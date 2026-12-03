@@ -1,7 +1,11 @@
 # `aether-rc-1`: run a validator for Aether's launch rehearsal
 
-**Status: applications open.** Joshua set the dates and the GitHub form on
-2026-11-05; the rest is settled in `docs/MAINNET.md` §3 and §8.
+**Status: closed with no applications (2026-12-03).** Nobody applied by
+11-27, so `aether-rc-1` didn't run. `aether-1` launches with one
+validator instead and others join by mining: see
+[SOLO-LAUNCH.md](SOLO-LAUNCH.md). The rest of this page is kept as
+written; anyone who wants to run a validator can still follow
+[OPERATOR.md](OPERATOR.md) and mine into a seat.
 
 ## The invitation
 

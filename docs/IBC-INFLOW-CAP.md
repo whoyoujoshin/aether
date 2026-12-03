@@ -314,6 +314,12 @@ that block once restarted.
 
 ## Listing on aether-1
 
+**The spread lock first** ([SOLO-LAUNCH.md](SOLO-LAUNCH.md)): on a fresh
+chain, a proposal that changes these params is refused until at least
+four validators are active and none holds over a third of the power, so
+while the founder's validator is alone or dominant every path stays
+closed.
+
 **Genesis lists nothing.** The Injective channel doesn't exist at
 genesis, and IBC channels are permissionless and numbered first come,
 first served: if genesis listed `channel-0` for Injective's USDC, whoever

@@ -15,4 +15,6 @@ var (
 	ErrUnroutableProposalMsg   = sdkerrors.Register(ModuleName, 10, "execute_msg has no registered message handler")
 	ErrInvalidExecuteMsgSigner = sdkerrors.Register(ModuleName, 11, "execute_msg must have exactly this module's own account as its sole signer")
 	ErrNotActiveValidator      = sdkerrors.Register(ModuleName, 12, "only an active validator may vote")
+	ErrSpreadLocked            = sdkerrors.Register(ModuleName, 13, "held until the validator set is spread out")
+	ErrDelegatesAuthority      = sdkerrors.Register(ModuleName, 14, "a proposal may not hand governance's authority to anyone")
 )

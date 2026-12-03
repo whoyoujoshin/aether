@@ -476,8 +476,8 @@ position, and the plan keeps it.
 | Phase | Where | What | Exit when |
 |---|---|---|---|
 | 0 | testnet | the seat fix (§1) behind an activation height; invite takeover attempts (the bug hunt, [BUG-HUNT.md](BUG-HUNT.md), from 2026-11-06) | two weeks with no successful takeover; alerts tested |
-| 1 | `aether-rc-1`, thrown away after ([RC-1.md](RC-1.md): invitation, timeline, checklist) | mainnet build, gates from height 1, outside operators, reproducible binaries, genesis rehearsal | a clean launch and a week of running |
-| 2 | `aether-1` | mining, AETH transfers, services priced in AETH; IBC closed | a few weeks without a consensus bug |
+| 1 | `aether-rc-1`, thrown away after ([RC-1.md](RC-1.md): invitation, timeline, checklist). **Replaced 2026-12-03** by a solo rehearsal on an `aether-rc-solo` devnet ([SOLO-LAUNCH.md](SOLO-LAUNCH.md)): no operator applied | mainnet build, gates from height 1, outside operators, reproducible binaries, genesis rehearsal | a clean launch and a week of running |
+| 2 | `aether-1`, one validator at genesis ([SOLO-LAUNCH.md](SOLO-LAUNCH.md)) | mining, AETH transfers, services priced in AETH; IBC inflow and treasury spends held by the spread lock | a few weeks without a consensus bug, and a spread set |
 | 3 | `aether-1` | the one USDC channel with its inflow cap; services in USDC | the cap raised by governance in steps |
 | 4 | `aether-1` | Osmosis channel, the AETH/OSMO pool, more counterparties | — |
 
@@ -552,5 +552,5 @@ funds (a consensus change to `MsgSubmitPoW`, kept as a later option).
 | First USDC path | Injective (Noble is being wound down by Circle) | Injective, as on the testnet | **Injective** |
 | Inflow cap | an amount | low at launch, raised by governance | **5,000 USDC**, chain-wide, raised by governance |
 | Fees | a minimum price, USDC accepted, where fees go | accept USDC; fees to the treasury | **accept USDC; fees to the treasury** (built: `app/fees.go`). Minimum price **decided 2026-11-03: 0.0001uaeth and 0.0005 per gas in the USDC voucher** (a send at the 400,000 default limit: 0.00004 AETH or $0.0002), with tipping above it (built: `app/tipping.go`, #207). A lone native mining submission with valid proof-of-work needs no fee (built: `app/mining_fee.go`, 2026-11-01), so a miner can send a find with an empty balance; its account must still exist on chain, which the opener provides (see "Opening a new miner's account") |
-| Operators | who, and how many | seven or more before phase 2 | **the §3 definition, as drafted** (2026-11-05): one controller each, spread out, mines its own seat, runs it properly, reachable; seven before phase 2, none over a third |
+| Operators | who, and how many | seven or more before phase 2 | **the §3 definition, as drafted** (2026-11-05): one controller each, spread out, mines its own seat, runs it properly, reachable; seven before phase 2, none over a third. **Changed 2026-12-03: a solo launch** ([SOLO-LAUNCH.md](SOLO-LAUNCH.md)). `aether-rc-1` drew no applications, so `aether-1` starts with Joshua's validator alone and others join by mining; the spread lock holds treasury spends and IBC inflow listings until four validators are seated and none holds over a third. The §3 definition stays the bar for calling the set independent |
 | Legal | — | one consultation before phase 2 | Joshua is researching it |

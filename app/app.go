@@ -568,7 +568,7 @@ func New(
 		app.EscrowKeeper = escrow.NewKeeper(appCodec, app.keys[escrow.StoreKey], app.BankKeeper, logger)
 	}
 	if inflowCapCutover.wire {
-		app.InflowCapKeeper = inflowcap.NewKeeper(appCodec, app.keys[inflowcap.StoreKey], app.BankKeeper, authtypes.NewModuleAddress(governance.ModuleName).String())
+		app.InflowCapKeeper = inflowcap.NewKeeper(appCodec, app.keys[inflowcap.StoreKey], app.BankKeeper, authtypes.NewModuleAddress(governance.ModuleName).String()).WithSpreadLock(app.GovernanceKeeper.CheckSpreadInflowCap)
 	}
 
 	// Module manager
