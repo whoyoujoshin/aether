@@ -151,10 +151,8 @@ func (k msgServer) SubmitParamChangeProposal(goCtx context.Context, msg *MsgSubm
 		return nil, sdkerrors.Wrapf(ErrUnroutableProposalMsg, "no registered handler for %s", sdk.MsgTypeURL(sdkMsg))
 	}
 
-	if spreadLockedMsg(sdkMsg) {
-		if err := k.Keeper.checkSpread(ctx, "a change to the inflow caps"); err != nil {
-			return nil, err
-		}
+	if err := k.Keeper.checkSpreadMsg(ctx, sdkMsg); err != nil {
+		return nil, err
 	}
 
 	proposalID := k.Keeper.NextProposalID(ctx)

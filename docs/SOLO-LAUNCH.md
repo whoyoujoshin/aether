@@ -40,6 +40,13 @@ validator passes any proposal. So on a fresh chain (`aether-1`,
 - **Changes to x/inflowcap's params**, which list the tokens other chains
   may send in. Genesis lists none, so IBC inflow (USDC included) stays
   closed.
+- **Any IBC message** (added 2026-12-03, Joshua's call on Gitty's
+  review): client recovery, IBC software upgrades, and the params of IBC
+  clients, connections, channels, transfer and interchain accounts, so
+  the founder alone can't prepare to swap the client behind a channel
+  listed later.
+- **A send from governance's own account** (the same call), which holds
+  other proposals' pending deposits, not the treasury.
 
 **Spread** means at least `SpreadMinValidators` (4) active validators,
 none holding more than a third of the voting power. The check runs when
@@ -79,12 +86,10 @@ What it does and doesn't do:
 - **Other param changes still pass** (voting period, pow params), as
   they would with any validator set.
 - **The testnet is never locked**, so its history replays unchanged.
-- **Not covered, open (from the same review):** a bank send from
-  governance's own module account passes (it holds other proposals'
-  pending deposits, not the treasury); IBC client recovery and IBC core
-  params aren't held, so after the lock lifts governance could swap a
-  listed channel's client; pow params (top-K, epoch length) can change
-  while locked, and they shape when the lock lifts.
+- **Not held, by choice:** pow params (top-K, epoch length), consensus
+  params and bank's send-enabled list can change while locked. None
+  spends the treasury or opens an inflow path; pow params shape when the
+  lock lifts, which the founder controls during the solo phase anyway.
 
 Checked by `x/governance/spread_lock_test.go`, the fresh-chain app
 tests that pass proposals (`TestTreasuryCoinSpend_GovernancePaysUSDC`,

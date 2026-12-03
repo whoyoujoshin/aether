@@ -9,6 +9,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/cosmos-sdk/x/authz"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	"github.com/whoyoujoshin/aether/gates"
 )
@@ -16,13 +17,15 @@ import (
 // The spread lock (docs/SOLO-LAUNCH.md). A fresh chain may start with
 // one validator, its founder's, and fill its seats as miners join. While
 // it does, governance is whoever holds the seats, so on a fresh chain
-// (aether-1, aether-rc-*) two kinds of proposal wait until the set is
-// spread out:
+// (aether-1, aether-rc-*) these proposals wait until the set is spread
+// out:
 //
 //   - a treasury spend, of any denom;
 //   - a change to x/inflowcap's params, which is what lists a token
 //     another chain may send in (genesis lists none, so IBC inflow stays
-//     closed).
+//     closed);
+//   - any IBC message, and a send from governance's own account
+//     (spreadLockedMsg).
 //
 // The set is spread when at least SpreadMinValidators validators are
 // active and none holds more than 1/SpreadMaxShareDenom of the total
@@ -87,26 +90,62 @@ type nestedMsgs interface {
 }
 
 // spreadLockedMsg reports whether a param-change proposal's message is,
-// or carries, one the spread lock holds back. A carrier whose messages
-// can't be read is held back too.
-func spreadLockedMsg(msg sdk.Msg) bool {
-	if sdk.MsgTypeURL(msg) == inflowCapUpdateParams {
-		return true
+// or carries, one the spread lock holds back, and if so what it is. A
+// carrier whose messages can't be read is held back too. Held back:
+//
+//   - a change to x/inflowcap's params (it lists inflow paths);
+//   - any IBC message: client recovery, IBC software upgrades, and the
+//     params of IBC clients, connections, channels, transfer and
+//     interchain accounts (Joshua's call on Gitty's review, 2026-12-03:
+//     these could swap the client behind a channel listed later);
+//   - a send from governance's own account, which holds other
+//     proposals' pending deposits (the same review).
+func spreadLockedMsg(msg sdk.Msg, gov sdk.AccAddress) (string, bool) {
+	url := sdk.MsgTypeURL(msg)
+	switch {
+	case url == inflowCapUpdateParams:
+		return "a change to the inflow caps", true
+	case strings.HasPrefix(url, ibcPrefix):
+		return "an IBC message (" + url + ")", true
+	}
+	switch m := msg.(type) {
+	case *banktypes.MsgSend:
+		if isGov(m.FromAddress, gov) {
+			return "a send from governance's own account", true
+		}
+	case *banktypes.MsgMultiSend:
+		for _, in := range m.Inputs {
+			if isGov(in.Address, gov) {
+				return "a send from governance's own account", true
+			}
+		}
 	}
 	n, ok := msg.(nestedMsgs)
 	if !ok {
-		return false
+		return "", false
 	}
 	inner, err := n.GetMessages()
 	if err != nil {
-		return true
+		return "a message whose contents can't be read", true
 	}
 	for _, m := range inner {
-		if spreadLockedMsg(m) {
-			return true
+		if what, locked := spreadLockedMsg(m, gov); locked {
+			return what, true
 		}
 	}
-	return false
+	return "", false
+}
+
+// ibcPrefix is the type URL prefix of every ibc-go message.
+const ibcPrefix = "/ibc."
+
+// checkSpreadMsg refuses a param-change proposal's message the spread
+// lock holds back, while it holds.
+func (k Keeper) checkSpreadMsg(ctx sdk.Context, msg sdk.Msg) error {
+	if what, locked := spreadLockedMsg(msg, authtypes.NewModuleAddress(ModuleName)); locked {
+		return k.checkSpread(ctx, what)
+	}
+	return nil
 }
 
 // CheckSpreadInflowCap is checkSpread for x/inflowcap's own handler, so a

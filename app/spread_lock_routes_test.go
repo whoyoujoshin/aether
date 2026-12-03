@@ -11,6 +11,9 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/cosmos-sdk/x/authz"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
+	clienttypes "github.com/cosmos/ibc-go/v8/modules/core/02-client/types"
 	"github.com/stretchr/testify/require"
 
 	"github.com/whoyoujoshin/aether/gates"
@@ -154,4 +157,34 @@ func TestSpreadLock_UpperCaseGovernanceAddress(t *testing.T) {
 	t.Run("locked", check)
 	spreadTheSet(t, f.appA, f.a.GetContext())
 	t.Run("after the lock lifts", check)
+}
+
+// Joshua's call on Gitty's review (2026-12-03): while the lock holds, a
+// proposal may not send from governance's own account (it holds other
+// proposals' pending deposits) or carry any IBC message (client recovery,
+// IBC params), so a client behind a channel listed later can't be
+// swapped by the founder alone. Once the set is spread they pass.
+func TestSpreadLock_GovernanceSendsAndIBC(t *testing.T) {
+	f, gov, _ := spreadRouteFixture(t)
+	someone := sdk.AccAddress("spread_recipient____")
+	coins := sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1))
+	send := banktypes.NewMsgSend(gov, someone, coins)
+	upperSend := banktypes.NewMsgSend(gov, someone, coins)
+	upperSend.FromAddress = strings.ToUpper(gov.String())
+	multi := banktypes.NewMsgMultiSend(banktypes.NewInput(gov, coins), []banktypes.Output{banktypes.NewOutput(someone, coins)})
+	clientParams := clienttypes.NewMsgUpdateParams(gov.String(), clienttypes.DefaultParams())
+	recover := clienttypes.NewMsgRecoverClient(gov.String(), "07-tendermint-0", "07-tendermint-1")
+	transferParams := transfertypes.NewMsgUpdateParams(gov.String(), transfertypes.DefaultParams())
+
+	held := []sdk.Msg{send, upperSend, multi, clientParams, recover, transferParams}
+	for _, m := range held {
+		require.ErrorIs(t, proposeParamChange(t, f, m), governance.ErrSpreadLocked, sdk.MsgTypeURL(m))
+		wrapped := authz.NewMsgExec(gov, []sdk.Msg{m})
+		require.ErrorIs(t, proposeParamChange(t, f, &wrapped), governance.ErrSpreadLocked, "nested "+sdk.MsgTypeURL(m))
+	}
+
+	spreadTheSet(t, f.appA, f.a.GetContext())
+	for _, m := range []sdk.Msg{send, clientParams, transferParams} {
+		require.NoError(t, proposeParamChange(t, f, m), sdk.MsgTypeURL(m))
+	}
 }
