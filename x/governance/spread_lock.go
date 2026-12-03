@@ -134,21 +134,21 @@ type accountMsg interface{ GetAccount() string }
 // delegatesGovernance reports whether msg, or a message it carries,
 // hands governance's authority to someone. A carrier whose messages
 // can't be read counts as one that does.
-func delegatesGovernance(msg sdk.Msg, gov string) bool {
+func delegatesGovernance(msg sdk.Msg, gov sdk.AccAddress) bool {
 	// authz's messages have no generated getters, so these are matched
 	// by type.
 	switch m := msg.(type) {
 	case *authz.MsgGrant:
-		if m.Granter == gov {
+		if isGov(m.Granter, gov) {
 			return true
 		}
 	case *feegrant.MsgGrantAllowance:
-		if m.Granter == gov {
+		if isGov(m.Granter, gov) {
 			return true
 		}
 	}
 	if strings.HasPrefix(sdk.MsgTypeURL(msg), accountAuthPrefix) {
-		if a, ok := msg.(accountMsg); ok && a.GetAccount() == gov {
+		if a, ok := msg.(accountMsg); ok && isGov(a.GetAccount(), gov) {
 			return true
 		}
 	}
@@ -174,8 +174,19 @@ func (k Keeper) checkDelegation(ctx sdk.Context, msg sdk.Msg) error {
 	if !gates.Fresh(ctx.ChainID()) {
 		return nil
 	}
-	if delegatesGovernance(msg, authtypes.NewModuleAddress(ModuleName).String()) {
+	if delegatesGovernance(msg, authtypes.NewModuleAddress(ModuleName)) {
 		return sdkerrors.Wrapf(ErrDelegatesAuthority, "%s", sdk.MsgTypeURL(msg))
 	}
 	return nil
+}
+
+// isGov reports whether addr names governance's account. Bech32 also
+// accepts an address written all in upper case, and the SDK decodes it to
+// the same account, so this compares decoded bytes, never the string
+// (Gitty's re-review, 2026-12-03: an upper-case granter passed a string
+// compare). An address that doesn't decode names no account here; its
+// own handler refuses it.
+func isGov(addr string, gov sdk.AccAddress) bool {
+	a, err := sdk.AccAddressFromBech32(addr)
+	return err == nil && a.Equals(gov)
 }

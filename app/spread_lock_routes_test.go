@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -120,4 +121,37 @@ func TestSpreadLock_InflowCapHandlerChecksItself(t *testing.T) {
 	spreadTheSet(t, f.appA, ctx)
 	require.NoError(t, runMsg(t, f.appA, ctx, update))
 	require.Equal(t, update.Params.Entries, f.appA.InflowCapKeeper.GetParams(ctx).Entries)
+}
+
+// Gitty's re-review (2026-12-03): bech32 also accepts an address written
+// all in upper case, which decodes to the same account, so a granter or
+// account compared as a string got past the delegation check. Every form
+// is refused now, at the top level and nested, locked or not.
+func TestSpreadLock_UpperCaseGovernanceAddress(t *testing.T) {
+	f, gov, update := spreadRouteFixture(t)
+	upper := strings.ToUpper(gov.String())
+	grantee := sdk.AccAddress("spread_grantee______")
+	exp := f.a.GetContext().BlockTime().Add(time.Hour)
+
+	grant, err := authz.NewMsgGrant(gov, grantee, authz.NewGenericAuthorization(sdk.MsgTypeURL(update)), &exp)
+	require.NoError(t, err)
+	grant.Granter = upper
+	allowance, err := feegrant.NewMsgGrantAllowance(&feegrant.BasicAllowance{}, gov, grantee)
+	require.NoError(t, err)
+	allowance.Granter = upper
+	reg := &accountauth.MsgRegisterAuthenticator{Account: upper, Authenticator: &accountauth.Authenticator{
+		Kind: &accountauth.Authenticator_SessionKey{SessionKey: &accountauth.SessionKey{
+			Pubkey: make([]byte, 1312), ExpiresAtUnix: exp.Unix(),
+			AllowedMsgTypes: []string{sdk.MsgTypeURL(update)}, SpendLimitUaeth: "0"}}}}
+
+	check := func(t *testing.T) {
+		for _, m := range []sdk.Msg{grant, allowance, reg} {
+			require.ErrorIs(t, proposeParamChange(t, f, m), governance.ErrDelegatesAuthority, sdk.MsgTypeURL(m))
+			wrapped := authz.NewMsgExec(gov, []sdk.Msg{m})
+			require.ErrorIs(t, proposeParamChange(t, f, &wrapped), governance.ErrDelegatesAuthority, "nested "+sdk.MsgTypeURL(m))
+		}
+	}
+	t.Run("locked", check)
+	spreadTheSet(t, f.appA, f.a.GetContext())
+	t.Run("after the lock lifts", check)
 }

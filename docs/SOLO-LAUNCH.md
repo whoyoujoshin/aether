@@ -61,7 +61,9 @@ account (then `MsgExecAuthenticated`). Now:
   grant or fee allowance with governance as granter, or any
   x/accountauth message naming governance's account, at any depth of
   nesting. Without this a grant made while the founder governs alone
-  would outlive the lock.
+  would outlive the lock. Addresses are compared as decoded bytes, not
+  strings: bech32 also accepts an all-upper-case address for the same
+  account, which got past a string compare (Gitty's re-review).
 - `MsgExecAuthenticated` has `GetMessages()`, so the nested checks see
   inside it.
 
