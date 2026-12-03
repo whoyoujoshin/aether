@@ -61,10 +61,22 @@ What it does and doesn't do:
   they would with any validator set.
 - **The testnet is never locked**, so its history replays unchanged.
 
-Checked by `x/governance/spread_lock_test.go`, the two fresh-chain app
+Checked by `x/governance/spread_lock_test.go`, the fresh-chain app
 tests that pass proposals (`TestTreasuryCoinSpend_GovernancePaysUSDC`,
 `TestInflowCap_ListedByGovernance`: refused with two validators, passed
-with four), and `scripts/rc/solo-launch.sh` on a devnet.
+with four; `TestInflowCap_SpreadLockSeesThroughMsgExec`: an inflow-cap
+change wrapped in an authz `MsgExec` is refused too), and on a devnet.
+
+**Rehearsal (2026-12-03, `scripts/rc/solo-launch.sh`, an
+`aether-rc-solo` devnet, 20-block epochs):** the founder alone made
+blocks from genesis, registered its key from its first reward (4.25
+AETH), and its treasury spend was refused at block ~12 (code 13, "1
+active validators, 4 needed"). Three miners were opened with 1 AETH
+each, registered and mined; the founder's power went 100, 90, 80, 70,
+60, 50, 40% (10 points an epoch) and held at about 40%, its share of the
+work, so the lock stayed shut. With the founder's duty turned down it
+fell to 33.4% (still locked) and then 29.6%, with the others at 26.6,
+25.5 and 18.3%, and the same spend was accepted (code 0) at block ~410.
 
 ## What a solo launch means
 

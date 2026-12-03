@@ -6,9 +6,10 @@
 # expect the chain to run on A alone, each newcomer to gain power through
 # the seat rule (at most 10 points an epoch), and the spread lock to
 # refuse a treasury spend until four validators are seated and none holds
-# over a third, then to accept it.
+# over a third, then to accept it. Once the three are mining, the founder
+# turns its duty down to 0.05, so the set can spread.
 # For speed only: difficulty 20,000 and 20-block epochs (2 s blocks).
-# Takes about 15 minutes on 4 cores, and uses ports 26157-26358,
+# Takes about 30 minutes on 4 cores, and uses ports 26157-26358,
 # 26656-26658, 9090-9390 and 1317-1417.
 #
 #   scripts/rc/solo-launch.sh            # work dir: $TMPDIR/aether-solo
@@ -116,6 +117,10 @@ for op in b c d; do
   register $op
   mine $op 0.25
 done
+# The founder started first and gets a bigger share of the shared cores,
+# so on one machine it would hold ~40% of the work and the lock (rightly)
+# stays shut. Turn its duty down so the set can spread.
+pkill -f "powminer --miner $MA"; sleep 1; mine a 0.05
 
 spread() { python3 - <<'PYEOF' 2>/dev/null
 import json,urllib.request
