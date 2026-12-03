@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -24,7 +25,8 @@ func TestTreasuryCoinSpend_MovesWithFeesToTreasury(t *testing.T) {
 // holds USDC, a proposal to pay some of it passes through the real
 // x/governance, and the recipient gets it from the treasury's bank
 // balance while the uaeth ledger doesn't move. One for more than the
-// treasury holds passes the vote but fails execution.
+// treasury holds passes the vote but fails execution. Both wait for the
+// spread lock: refused with two validators, accepted with four.
 func TestTreasuryCoinSpend_GovernancePaysUSDC(t *testing.T) {
 	f := newLigaseFixtureOn(t, 0, gates.RehearsalPrefix+"test-a")
 	app := f.appA
@@ -44,6 +46,14 @@ func TestTreasuryCoinSpend_GovernancePaysUSDC(t *testing.T) {
 	srv := governance.NewMsgServerImpl(gov)
 
 	recipient := sdk.AccAddress("usdc_spend_recipient")
+	// Two validators: the spread lock holds the spend back until four
+	// share the power (docs/SOLO-LAUNCH.md).
+	_, err := srv.SubmitProposal(f.a.GetContext(), &governance.MsgSubmitProposal{
+		Proposer: voter.String(), Recipient: recipient.String(), Amount: "1000000" + testUSDC, Deposit: "25000000",
+	})
+	require.ErrorIs(t, err, governance.ErrSpreadLocked)
+	spreadTheSet(t, app, f.a.GetContext())
+
 	propose := func(amount string) uint64 {
 		res, err := srv.SubmitProposal(f.a.GetContext(), &governance.MsgSubmitProposal{
 			Proposer: voter.String(), Recipient: recipient.String(), Amount: amount, Deposit: "25000000",
@@ -70,4 +80,15 @@ func TestTreasuryCoinSpend_GovernancePaysUSDC(t *testing.T) {
 	require.Equal(t, sdkmath.NewInt(2_000_000), app.BankKeeper.GetBalance(ctx, treasuryAddr, testUSDC).Amount)
 	require.True(t, app.BankKeeper.GetBalance(ctx, recipient, "uaeth").IsZero())
 	require.Equal(t, ledger, app.TreasuryKeeper.GetTreasuryBalance(ctx), "the uaeth ledger doesn't move for USDC")
+}
+
+// spreadTheSet seats validators until four share the power equally, so
+// the spread lock (docs/SOLO-LAUNCH.md) no longer holds on a fresh chain.
+func spreadTheSet(t *testing.T, app *App, ctx sdk.Context) {
+	t.Helper()
+	for i := 0; len(app.PowKeeper.IterateActiveValidators(ctx)) < governance.SpreadMinValidators; i++ {
+		app.PowKeeper.SetActiveValidator(ctx, sdk.AccAddress(fmt.Sprintf("spread_seat_%08d", i)))
+	}
+	locked, why := app.GovernanceKeeper.SpreadLocked(ctx)
+	require.False(t, locked, why)
 }

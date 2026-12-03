@@ -1,0 +1,126 @@
+# Solo launch: `aether-1` with one validator
+
+**Decided 2026-12-03 (Joshua):** `aether-1` launches with one genesis
+validator, Joshua's. Other validators join the way the seat rule already
+lets them: by mining. This replaces the plan to wait for seven
+independent operators before launch (`MAINNET.md` §3, §8), after
+`aether-rc-1` drew no applications.
+
+## What the chain already does
+
+Nothing in the seat rule needs a minimum number of validators
+(`docs/SEAT-RULE.md`):
+
+- `cmd/rcgenesis` with one operator makes a genesis with one validator.
+  CometBFT runs on one validator.
+- Anyone who mines native work and registers a consensus key can earn a
+  seat. A miner qualifies with 1% of the last three epochs' work, and the
+  top 21 are seated. Power follows work.
+- A newcomer gains at most 10 points of the total power an epoch, so
+  passing a third takes about 4 epochs (~10 h) and two thirds about 7
+  (~17 h). `minerwatch` alerts on `validator_new` and
+  `power_concentrated`.
+- Once 21 seats are taken, the top 21 by work hold them.
+- A boundary where nobody qualifies keeps the current set.
+- Merged (AuxPoW) work earns its share of the reward but seats nobody
+  on `aether-1` (`FreshMergedSeatWorkHeight`). AuxPoW doesn't add
+  consensus security: blocks are final when validators holding two
+  thirds of the power sign them, and PoW decides who those validators
+  are.
+
+## The spread lock (built 2026-12-03)
+
+While the set is the founder's, governance is the founder's: one
+validator passes any proposal. So on a fresh chain (`aether-1`,
+`aether-rc-*`) two kinds of proposal wait until the set is spread out
+(`x/governance/spread_lock.go`):
+
+- **Treasury spends**, of any denom. Fees and the treasury's share of
+  rewards still collect; nothing leaves.
+- **Changes to x/inflowcap's params**, which list the tokens other chains
+  may send in. Genesis lists none, so IBC inflow (USDC included) stays
+  closed.
+
+**Spread** means at least `SpreadMinValidators` (4) active validators,
+none holding more than a third of the voting power. The check runs when
+the proposal is submitted (refused with governance code 13,
+`ErrSpreadLocked`) and again when it passes, since the set can change
+during the vote (the proposal lands `EXECUTION_FAILED`, deposits
+refunded).
+
+What it does and doesn't do:
+
+- **No proposal can lift it.** It is code, not a param. A founder who ran
+  a build without it would compute a different state from every other
+  node, and any full node would see the app hash split. That's why a
+  second, independent full node matters from block 1 (Roles, below).
+- **It counts seats, not people.** One person mining into four accounts
+  would lift it. It is a public, checkable commitment, not a proof of
+  independence.
+- **Other param changes still pass** (voting period, pow params), as
+  they would with any validator set.
+- **The testnet is never locked**, so its history replays unchanged.
+
+Checked by `x/governance/spread_lock_test.go`, the two fresh-chain app
+tests that pass proposals (`TestTreasuryCoinSpend_GovernancePaysUSDC`,
+`TestInflowCap_ListedByGovernance`: refused with two validators, passed
+with four), and `scripts/rc/solo-launch.sh` on a devnet.
+
+## What a solo launch means
+
+Say these plainly in the launch announcement:
+
+1. **One machine is the chain.** When the founder's validator is down, no
+   blocks are made, and nothing is lost: blocks resume when it is back.
+   It runs on a server, never on DardenPC.
+2. **Early on, a takeover is cheap.** The founder's seat is as strong as
+   the founder's hash. Anyone with more native hash passes a third of
+   the power in ~10 hours and two thirds in ~17. That is the rule working,
+   and the alerts make it visible, but nothing stops it.
+3. **The founder governs until the set is spread.** The lock keeps the
+   treasury and IBC inflow shut until then. Other governance is the
+   founder's.
+4. **Legal is still open** (`MAINNET.md` §7): one consultation before
+   launch is still the recommendation.
+
+## Roles
+
+- **Joshua:** the only genesis validator and its miner, from block 1
+  (the miner registers the genesis key from its first reward, as in
+  `docs/OPERATOR.md`). On a server with a sentry node in front.
+- **Gitty:** a non-validating full node from block 1, at their own
+  provider: the public seed and RPC, and the independent check that every
+  block's app hash is the one the released binary computes. Gitty may
+  mine into a seat later like anyone else.
+- **Not two validators at genesis.** With two at equal power, blocks need
+  both (two thirds of the power), so either one down stops the chain:
+  worse than one.
+
+## Before genesis
+
+- [ ] The validator server (Joshua): a new one, or one of the four
+      testnet droplets retired from the testnet (Sydney, say). A fresh
+      consensus key there; no testnet key is reused.
+- [ ] Gitty's full node server, another provider and region.
+- [ ] The release: tag at the launch commit, binaries from
+      `scripts/rc/build-aetherd.sh` (reproducible), sha256s published.
+- [ ] A rehearsal on an `aether-rc-solo` devnet from the release build
+      (`scripts/rc/solo-launch.sh`).
+- [ ] The genesis: `operators.json` with one entry (Joshua's consensus
+      key and miner address), `rcgenesis --chain-id aether-1
+      --genesis-time <T>`, its sha256 published; Gitty's node starts
+      from the same file.
+- [ ] Endpoints: Gitty's RPC/gRPC in `wallet/network.go` and
+      `clients/testdata/networks.json` (`aether-1` has none yet).
+- [ ] The explorer and `faucet --opener` (opens new miners' accounts;
+      funded from what the founder mines, not from genesis).
+- [ ] `minerwatch` alerts on both nodes, to someone who'll see them.
+- [ ] The announcement, with the four points above.
+
+## Claims about quantum resistance
+
+Accurate wording: **account signatures are post-quantum** (ML-DSA-44),
+and an account can rotate its key without changing its address.
+Validators' consensus keys are ed25519, as in every CometBFT chain, and
+IBC light clients verify the other chain's signatures. Don't say "the
+chain is quantum-safe".

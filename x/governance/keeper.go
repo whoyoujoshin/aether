@@ -572,6 +572,10 @@ func (k Keeper) refundDeposits(ctx sdk.Context, proposalID uint64) error {
 // v1 scope per the locked design -- treasury-spend only; parameter
 // changes are an explicitly deferred v1.1 fast-follow.
 func (k Keeper) executeTreasurySpend(ctx sdk.Context, proposal Proposal) error {
+	if err := k.checkSpread(ctx, "a treasury spend"); err != nil {
+		return err
+	}
+
 	recipientAddr, err := sdk.AccAddressFromBech32(proposal.Recipient)
 	if err != nil {
 		return sdkerrors.Wrapf(err, "invalid recipient address on passed proposal %d", proposal.Id)
@@ -675,6 +679,12 @@ func (k Keeper) executeParamChange(ctx sdk.Context, proposal Proposal) error {
 	handler := k.router.Handler(sdkMsg)
 	if handler == nil {
 		return sdkerrors.Wrapf(ErrUnroutableProposalMsg, "no registered handler for %s", sdk.MsgTypeURL(sdkMsg))
+	}
+
+	if spreadLockedMsg(sdkMsg) {
+		if err := k.checkSpread(ctx, "a change to the inflow caps"); err != nil {
+			return err
+		}
 	}
 
 	_, err := handler(ctx, sdkMsg)

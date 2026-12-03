@@ -11,6 +11,7 @@ import (
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/cosmos/cosmos-sdk/x/authz"
 	ibctransfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
 	clienttypes "github.com/cosmos/ibc-go/v8/modules/core/02-client/types"
 	channeltypes "github.com/cosmos/ibc-go/v8/modules/core/04-channel/types"
@@ -337,12 +338,17 @@ func TestInflowCap_ListedByGovernance(t *testing.T) {
 
 	anyMsg, err := codectypes.NewAnyWithValue(update)
 	require.NoError(t, err)
+	// With two validators the spread lock keeps every path closed
+	// (docs/SOLO-LAUNCH.md); with four sharing the power it may open.
+	_, err = srv.SubmitParamChangeProposal(f.a.GetContext(), &governance.MsgSubmitParamChangeProposal{Proposer: voter.String(), Deposit: "25000000", ExecuteMsg: anyMsg})
+	require.ErrorIs(t, err, governance.ErrSpreadLocked)
+	spreadTheSet(t, f.appA, f.a.GetContext())
 	res, err := srv.SubmitParamChangeProposal(f.a.GetContext(), &governance.MsgSubmitParamChangeProposal{Proposer: voter.String(), Deposit: "25000000", ExecuteMsg: anyMsg})
 	require.NoError(t, err)
-	// Quorum is 60% of the active validators: the genesis one votes too
+	// Quorum is 60% of the active set's weight: every validator votes
 	// (a msg server call needs no key).
 	active := f.appA.PowKeeper.IterateActiveValidators(f.a.GetContext())
-	require.Len(t, active, 2)
+	require.Len(t, active, governance.SpreadMinValidators)
 	for _, v := range active {
 		_, err = srv.Vote(f.a.GetContext(), &governance.MsgVote{ProposalId: res.ProposalId, Voter: v.String(), Option: governance.VoteOption_VOTE_OPTION_YES})
 		require.NoError(t, err)
@@ -359,4 +365,22 @@ func TestInflowCap_ListedByGovernance(t *testing.T) {
 	require.True(t, f.lastAckSuccess, "listed by governance: in, up to the cap")
 	f.send(1, receiver, "")
 	require.False(t, f.lastAckSuccess, "over the cap")
+}
+
+// The spread lock can't be stepped around by wrapping the inflow-cap
+// change in an authz MsgExec that governance signs for itself.
+func TestInflowCap_SpreadLockSeesThroughMsgExec(t *testing.T) {
+	f := newLigaseFixtureOn(t, 0, gates.RehearsalPrefix+"test-a")
+	voter := f.a.SenderAccount.GetAddress()
+	gov := f.appA.GovernanceKeeper
+	govAddr := authtypes.NewModuleAddress(governance.ModuleName)
+	update := &inflowcap.MsgUpdateParams{
+		Authority: govAddr.String(),
+		Params:    inflowcap.Params{Entries: []inflowcap.Entry{{ChannelId: f.path.EndpointA.ChannelID, Denom: "uaeth", Cap: sdkmath.NewInt(1000)}}},
+	}
+	exec := authz.NewMsgExec(govAddr, []sdk.Msg{update})
+	anyMsg, err := codectypes.NewAnyWithValue(&exec)
+	require.NoError(t, err)
+	_, err = governance.NewMsgServerImpl(gov).SubmitParamChangeProposal(f.a.GetContext(), &governance.MsgSubmitParamChangeProposal{Proposer: voter.String(), Deposit: "25000000", ExecuteMsg: anyMsg})
+	require.ErrorIs(t, err, governance.ErrSpreadLocked)
 }
