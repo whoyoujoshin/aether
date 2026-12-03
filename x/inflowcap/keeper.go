@@ -19,6 +19,8 @@ type Keeper struct {
 	storeKey  storetypes.StoreKey
 	bank      BankKeeper
 	authority string
+	// spreadLock, if set, refuses a list change while the spread lock holds.
+	spreadLock func(sdk.Context) error
 }
 
 // NewKeeper's authority is the only signer MsgUpdateParams accepts: the
@@ -28,6 +30,13 @@ func NewKeeper(cdc codec.BinaryCodec, storeKey storetypes.StoreKey, bank BankKee
 }
 
 func (k Keeper) GetAuthority() string { return k.authority }
+
+// WithSpreadLock makes UpdateParams refuse while lock returns an error,
+// whatever route the message took (governance, authz, accountauth).
+func (k Keeper) WithSpreadLock(lock func(sdk.Context) error) Keeper {
+	k.spreadLock = lock
+	return k
+}
 
 // GetParams is the allowlist; empty (everything refused) if never set.
 func (k Keeper) GetParams(ctx sdk.Context) Params {

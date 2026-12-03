@@ -24,7 +24,13 @@ func (k msgServer) UpdateParams(goCtx context.Context, msg *MsgUpdateParams) (*M
 	if err := msg.Params.Validate(); err != nil {
 		return nil, ErrInvalidParams.Wrap(err.Error())
 	}
-	k.SetParams(sdk.UnwrapSDKContext(goCtx), msg.Params)
+	ctx := sdk.UnwrapSDKContext(goCtx)
+	if k.spreadLock != nil {
+		if err := k.spreadLock(ctx); err != nil {
+			return nil, err
+		}
+	}
+	k.SetParams(ctx, msg.Params)
 	return &MsgUpdateParamsResponse{}, nil
 }
 

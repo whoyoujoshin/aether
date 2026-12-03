@@ -1,0 +1,123 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	sdkmath "cosmossdk.io/math"
+	"cosmossdk.io/x/feegrant"
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/cosmos/cosmos-sdk/x/authz"
+	"github.com/stretchr/testify/require"
+
+	"github.com/whoyoujoshin/aether/gates"
+	"github.com/whoyoujoshin/aether/x/accountauth"
+	"github.com/whoyoujoshin/aether/x/governance"
+	"github.com/whoyoujoshin/aether/x/inflowcap"
+)
+
+// Gitty's review of the spread lock (2026-12-03) found two routes past
+// it: a proposal could hand governance's authority to a key (an authz
+// grant, or an authenticator on governance's own account), and the key
+// could then list an inflow path without a vote. Now the inflow-cap
+// handler checks the lock itself, whatever route reaches it, and on a
+// fresh chain no proposal may hand governance's authority to anyone.
+
+func spreadRouteFixture(t *testing.T) (*ligaseFixture, sdk.AccAddress, *inflowcap.MsgUpdateParams) {
+	t.Helper()
+	f := newLigaseFixtureOn(t, 0, gates.RehearsalPrefix+"test-a")
+	gov := authtypes.NewModuleAddress(governance.ModuleName)
+	update := &inflowcap.MsgUpdateParams{
+		Authority: gov.String(),
+		Params:    inflowcap.Params{Entries: []inflowcap.Entry{{ChannelId: f.path.EndpointA.ChannelID, Denom: "uaeth", Cap: sdkmath.NewInt(1000)}}},
+	}
+	return f, gov, update
+}
+
+func proposeParamChange(t *testing.T, f *ligaseFixture, msg sdk.Msg) error {
+	t.Helper()
+	anyMsg, err := codectypes.NewAnyWithValue(msg)
+	require.NoError(t, err)
+	_, err = governance.NewMsgServerImpl(f.appA.GovernanceKeeper).SubmitParamChangeProposal(f.a.GetContext(), &governance.MsgSubmitParamChangeProposal{
+		Proposer: f.a.SenderAccount.GetAddress().String(), Deposit: "25000000", ExecuteMsg: anyMsg,
+	})
+	return err
+}
+
+func runMsg(t *testing.T, app *App, ctx sdk.Context, msg sdk.Msg) error {
+	t.Helper()
+	h := app.MsgServiceRouter().Handler(msg)
+	require.NotNil(t, h, sdk.MsgTypeURL(msg))
+	_, err := h(ctx, msg)
+	return err
+}
+
+// Route 1: an authz grant of governance's authority.
+func TestSpreadLock_AuthzGrantRoute(t *testing.T) {
+	f, gov, update := spreadRouteFixture(t)
+	grantee := sdk.AccAddress("spread_grantee______")
+	exp := f.a.GetContext().BlockTime().Add(time.Hour)
+
+	// A proposal to grant it is refused, locked or not.
+	grant, err := authz.NewMsgGrant(gov, grantee, authz.NewGenericAuthorization(sdk.MsgTypeURL(update)), &exp)
+	require.NoError(t, err)
+	require.ErrorIs(t, proposeParamChange(t, f, grant), governance.ErrDelegatesAuthority)
+	allowance, err := feegrant.NewMsgGrantAllowance(&feegrant.BasicAllowance{}, gov, grantee)
+	require.NoError(t, err)
+	require.ErrorIs(t, proposeParamChange(t, f, allowance), governance.ErrDelegatesAuthority)
+	// Also when wrapped in a MsgExec governance signs for itself.
+	wrapped := authz.NewMsgExec(gov, []sdk.Msg{grant})
+	require.ErrorIs(t, proposeParamChange(t, f, &wrapped), governance.ErrDelegatesAuthority)
+
+	// Had a grant existed anyway, the grantee's MsgExec is refused by the
+	// inflow-cap handler while the lock holds.
+	ctx := f.a.GetContext()
+	require.NoError(t, f.appA.AuthzKeeper.SaveGrant(ctx, grantee, gov, authz.NewGenericAuthorization(sdk.MsgTypeURL(update)), &exp))
+	exec := authz.NewMsgExec(grantee, []sdk.Msg{update})
+	require.ErrorIs(t, runMsg(t, f.appA, ctx, &exec), governance.ErrSpreadLocked)
+	require.Empty(t, f.appA.InflowCapKeeper.GetParams(ctx).Entries, "nothing listed")
+
+	spreadTheSet(t, f.appA, ctx)
+	require.ErrorIs(t, proposeParamChange(t, f, grant), governance.ErrDelegatesAuthority, "refused after the lock lifts too")
+}
+
+// Route 2: a key put on governance's own account through x/accountauth.
+func TestSpreadLock_AccountAuthRoute(t *testing.T) {
+	f, gov, update := spreadRouteFixture(t)
+	guardian := sdk.AccAddress("spread_guardian_____")
+	reg := &accountauth.MsgRegisterAuthenticator{Account: gov.String(), Authenticator: &accountauth.Authenticator{
+		Kind: &accountauth.Authenticator_SessionKey{SessionKey: &accountauth.SessionKey{
+			Pubkey: make([]byte, 1312), ExpiresAtUnix: f.a.GetContext().BlockTime().Add(time.Hour).Unix(),
+			AllowedMsgTypes: []string{sdk.MsgTypeURL(update)}, SpendLimitUaeth: "0"}}}}
+	require.ErrorIs(t, proposeParamChange(t, f, reg), governance.ErrDelegatesAuthority)
+	recovery := &accountauth.MsgSetRecovery{Account: gov.String(), GuardianPubkeys: [][]byte{make([]byte, 1312)}, Threshold: 1}
+	require.ErrorIs(t, proposeParamChange(t, f, recovery), governance.ErrDelegatesAuthority)
+
+	// Inside MsgExecAuthenticated (now readable through GetMessages), inside
+	// a MsgExec governance signs: still found.
+	inner, err := codectypes.NewAnyWithValue(reg)
+	require.NoError(t, err)
+	authed := &accountauth.MsgExecAuthenticated{Signer: guardian.String(), Account: guardian.String(), Msgs: []*codectypes.Any{inner}}
+	wrapped := authz.NewMsgExec(gov, []sdk.Msg{authed})
+	require.ErrorIs(t, proposeParamChange(t, f, &wrapped), governance.ErrDelegatesAuthority)
+
+	// And an inflow-cap change carried by MsgExecAuthenticated is seen too.
+	up, err := codectypes.NewAnyWithValue(update)
+	require.NoError(t, err)
+	carried := authz.NewMsgExec(gov, []sdk.Msg{&accountauth.MsgExecAuthenticated{Signer: guardian.String(), Account: guardian.String(), Msgs: []*codectypes.Any{up}}})
+	require.ErrorIs(t, proposeParamChange(t, f, &carried), governance.ErrSpreadLocked)
+}
+
+// The inflow-cap handler checks the lock on its own, so even a message
+// that reaches it with governance's authority some other way is refused
+// while the set isn't spread, and accepted once it is.
+func TestSpreadLock_InflowCapHandlerChecksItself(t *testing.T) {
+	f, _, update := spreadRouteFixture(t)
+	ctx := f.a.GetContext()
+	require.ErrorIs(t, runMsg(t, f.appA, ctx, update), governance.ErrSpreadLocked)
+	spreadTheSet(t, f.appA, ctx)
+	require.NoError(t, runMsg(t, f.appA, ctx, update))
+	require.Equal(t, update.Params.Entries, f.appA.InflowCapKeeper.GetParams(ctx).Entries)
+}

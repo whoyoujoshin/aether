@@ -686,6 +686,9 @@ func (k Keeper) executeParamChange(ctx sdk.Context, proposal Proposal) error {
 			return err
 		}
 	}
+	if err := k.checkDelegation(ctx, sdkMsg); err != nil {
+		return err
+	}
 
 	_, err := handler(ctx, sdkMsg)
 	return err

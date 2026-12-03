@@ -48,6 +48,23 @@ the proposal is submitted (refused with governance code 13,
 during the vote (the proposal lands `EXECUTION_FAILED`, deposits
 refunded).
 
+**Every route is checked (Gitty's review, 2026-12-03).** The first
+version checked only the message a proposal carried, and Gitty found two
+routes past it, both through a key holding governance's authority: an
+authz grant from governance, and an authenticator on governance's own
+account (then `MsgExecAuthenticated`). Now:
+
+- x/inflowcap's own handler checks the lock (`WithSpreadLock`), so a
+  list change is refused whatever route reaches it.
+- On a fresh chain no proposal may hand governance's authority to anyone
+  (governance code 14, `ErrDelegatesAuthority`), locked or not: an authz
+  grant or fee allowance with governance as granter, or any
+  x/accountauth message naming governance's account, at any depth of
+  nesting. Without this a grant made while the founder governs alone
+  would outlive the lock.
+- `MsgExecAuthenticated` has `GetMessages()`, so the nested checks see
+  inside it.
+
 What it does and doesn't do:
 
 - **No proposal can lift it.** It is code, not a param. A founder who ran
@@ -60,12 +77,21 @@ What it does and doesn't do:
 - **Other param changes still pass** (voting period, pow params), as
   they would with any validator set.
 - **The testnet is never locked**, so its history replays unchanged.
+- **Not covered, open (from the same review):** a bank send from
+  governance's own module account passes (it holds other proposals'
+  pending deposits, not the treasury); IBC client recovery and IBC core
+  params aren't held, so after the lock lifts governance could swap a
+  listed channel's client; pow params (top-K, epoch length) can change
+  while locked, and they shape when the lock lifts.
 
 Checked by `x/governance/spread_lock_test.go`, the fresh-chain app
 tests that pass proposals (`TestTreasuryCoinSpend_GovernancePaysUSDC`,
 `TestInflowCap_ListedByGovernance`: refused with two validators, passed
 with four; `TestInflowCap_SpreadLockSeesThroughMsgExec`: an inflow-cap
-change wrapped in an authz `MsgExec` is refused too), and on a devnet.
+change wrapped in an authz `MsgExec` is refused too),
+`app/spread_lock_routes_test.go` (the authz-grant and accountauth routes,
+and the handler's own check; each fails with its fix removed), and on a
+devnet.
 
 **Rehearsal (2026-12-03, `scripts/rc/solo-launch.sh`, an
 `aether-rc-solo` devnet, 20-block epochs):** the founder alone made

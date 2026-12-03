@@ -1,6 +1,8 @@
 package accountauth
 
 import (
+	"fmt"
+
 	cdctypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
@@ -18,4 +20,19 @@ func (msg MsgExecAuthenticated) UnpackInterfaces(unpacker cdctypes.AnyUnpacker) 
 		}
 	}
 	return nil
+}
+
+// GetMessages returns the messages MsgExecAuthenticated carries, as
+// authz's MsgExec does, so a check that walks nested messages (the
+// governance spread lock) sees inside it.
+func (msg MsgExecAuthenticated) GetMessages() ([]sdk.Msg, error) {
+	msgs := make([]sdk.Msg, len(msg.Msgs))
+	for i, any := range msg.Msgs {
+		m, ok := any.GetCachedValue().(sdk.Msg)
+		if !ok {
+			return nil, fmt.Errorf("message %d of MsgExecAuthenticated isn't unpacked", i)
+		}
+		msgs[i] = m
+	}
+	return msgs, nil
 }

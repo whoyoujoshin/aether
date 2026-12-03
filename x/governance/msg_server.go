@@ -143,6 +143,10 @@ func (k msgServer) SubmitParamChangeProposal(goCtx context.Context, msg *MsgSubm
 		return nil, sdkerrors.Wrapf(ErrInvalidExecuteMsgSigner, "execute_msg's signer must be %s, got %s", governanceAddr.String(), sdk.AccAddress(signers[0]).String())
 	}
 
+	if err := k.Keeper.checkDelegation(ctx, sdkMsg); err != nil {
+		return nil, err
+	}
+
 	if k.Keeper.router.Handler(sdkMsg) == nil {
 		return nil, sdkerrors.Wrapf(ErrUnroutableProposalMsg, "no registered handler for %s", sdk.MsgTypeURL(sdkMsg))
 	}

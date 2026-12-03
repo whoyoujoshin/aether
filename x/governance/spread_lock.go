@@ -2,9 +2,13 @@ package governance
 
 import (
 	"fmt"
+	"strings"
 
 	sdkerrors "cosmossdk.io/errors"
+	"cosmossdk.io/x/feegrant"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/cosmos/cosmos-sdk/x/authz"
 
 	"github.com/whoyoujoshin/aether/gates"
 )
@@ -103,4 +107,75 @@ func spreadLockedMsg(msg sdk.Msg) bool {
 		}
 	}
 	return false
+}
+
+// CheckSpreadInflowCap is checkSpread for x/inflowcap's own handler, so a
+// list change is refused on every route that reaches it.
+func (k Keeper) CheckSpreadInflowCap(ctx sdk.Context) error {
+	return k.checkSpread(ctx, "a change to the inflow caps")
+}
+
+// Governance's authority can't be handed to a key on a fresh chain
+// (Gitty's review of the spread lock, 2026-12-03). A proposal that
+// granted governance's authority (an authz grant or fee allowance with
+// governance as granter) or put a key on governance's own account (any
+// x/accountauth message naming it: an authenticator, a recovery set, a
+// rotation) would let that key act for governance without a vote: past
+// the spread lock while it holds, and for good after it lifts. Such a
+// proposal is refused when submitted and when it passes, at any depth of
+// nesting. The testnet is unchanged.
+
+// accountAuthPrefix is x/accountauth's message type URL prefix, so
+// governance needn't import x/accountauth.
+const accountAuthPrefix = "/aether.accountauth."
+
+type accountMsg interface{ GetAccount() string }
+
+// delegatesGovernance reports whether msg, or a message it carries,
+// hands governance's authority to someone. A carrier whose messages
+// can't be read counts as one that does.
+func delegatesGovernance(msg sdk.Msg, gov string) bool {
+	// authz's messages have no generated getters, so these are matched
+	// by type.
+	switch m := msg.(type) {
+	case *authz.MsgGrant:
+		if m.Granter == gov {
+			return true
+		}
+	case *feegrant.MsgGrantAllowance:
+		if m.Granter == gov {
+			return true
+		}
+	}
+	if strings.HasPrefix(sdk.MsgTypeURL(msg), accountAuthPrefix) {
+		if a, ok := msg.(accountMsg); ok && a.GetAccount() == gov {
+			return true
+		}
+	}
+	n, ok := msg.(nestedMsgs)
+	if !ok {
+		return false
+	}
+	inner, err := n.GetMessages()
+	if err != nil {
+		return true
+	}
+	for _, m := range inner {
+		if delegatesGovernance(m, gov) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkDelegation refuses, on a fresh chain, a param-change proposal's
+// message that hands governance's authority to someone.
+func (k Keeper) checkDelegation(ctx sdk.Context, msg sdk.Msg) error {
+	if !gates.Fresh(ctx.ChainID()) {
+		return nil
+	}
+	if delegatesGovernance(msg, authtypes.NewModuleAddress(ModuleName).String()) {
+		return sdkerrors.Wrapf(ErrDelegatesAuthority, "%s", sdk.MsgTypeURL(msg))
+	}
+	return nil
 }
