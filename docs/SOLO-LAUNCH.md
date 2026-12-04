@@ -111,6 +111,25 @@ work, so the lock stayed shut. With the founder's duty turned down it
 fell to 33.4% (still locked) and then 29.6%, with the others at 26.6,
 25.5 and 18.3%, and the same spend was accepted (code 0) at block ~410.
 
+**Gitty's rerun (2026-12-03, at `a6801cb`, 8 cores, about 8 minutes):**
+passed. The founder's spend was refused alone (code 13, "1 active
+validators, 4 needed"); after the three miners joined its share fell 10
+points an epoch from 100% to 41.2%, then to 31.2% with the others at
+25.3, 24.3 and 19.1% at tip 165, and the same spend was accepted (code
+0). All four `register` calls returned code 0, with no panics or
+consensus failures; rehearsal genesis sha256 `638da5b0…6fd41e`. That
+run predates #248, so it is rerun on the release build before genesis.
+
+**Genesis carries no grants (built 2026-12-04, `cmd/rcgenesis`).**
+Genesis never passes through governance's proposal checks, so
+`rcgenesis` refuses a base with any authz grant or fee allowance, or a
+non-empty x/accountauth section (whose genesis has no fields today): a
+fresh chain starts with none, as it starts with no balances. A grant
+from governance's own account in genesis would otherwise act for
+governance without a vote. Anyone can rerun `rcgenesis` on a fresh
+`aetherd init` base with the published `operators.json` and compare the
+sha256.
+
 ## What a solo launch means
 
 Say these plainly in the launch announcement:
@@ -146,7 +165,11 @@ Say these plainly in the launch announcement:
 - [ ] The validator server (Joshua): a new one, or one of the four
       testnet droplets retired from the testnet (Sydney, say). A fresh
       consensus key there; no testnet key is reused.
-- [ ] Gitty's full node server, another provider and region.
+- [ ] Gitty's full node server, another provider and region. Gitty's
+      pick (2026-12-03, waiting on Joshua): Akamai Cloud (Linode) Tokyo
+      `jp-tyo-3`, 4 vCPU, 8 GB RAM, 160 GB disk, 5 TB transfer,
+      $48/month; alternates Hetzner Cloud Helsinki (about €30.49/month)
+      or Singapore (about €49.49/month), before VAT.
 - [ ] The release: tag at the launch commit, binaries from
       `scripts/rc/build-aetherd.sh` (reproducible), sha256s published.
 - [ ] A rehearsal on an `aether-rc-solo` devnet from the release build
@@ -154,7 +177,8 @@ Say these plainly in the launch announcement:
 - [ ] The genesis: `operators.json` with one entry (Joshua's consensus
       key and miner address), `rcgenesis --chain-id aether-1
       --genesis-time <T>`, its sha256 published; Gitty's node starts
-      from the same file.
+      from the same file, and Gitty reruns `rcgenesis` on a fresh base
+      to check the hash (it refuses any grant in the base).
 - [ ] Endpoints: Gitty's RPC/gRPC in `wallet/network.go` and
       `clients/testdata/networks.json` (`aether-1` has none yet).
 - [ ] The explorer and `faucet --opener` (opens new miners' accounts;

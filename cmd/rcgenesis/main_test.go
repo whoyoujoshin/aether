@@ -11,6 +11,7 @@ import (
 
 	cmttypes "github.com/cometbft/cometbft/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	genutiltypes "github.com/cosmos/cosmos-sdk/x/genutil/types"
 	"github.com/stretchr/testify/require"
 
@@ -136,6 +137,29 @@ func TestBuild_Refusals(t *testing.T) {
 	funded["app_state"].(map[string]any)["bank"].(map[string]any)["balances"] = []any{map[string]any{"address": miner(9), "coins": []any{}}}
 	fundedBz, _ := json.Marshal(funded)
 
+	// Grants in the base: genesis never passes through governance's
+	// proposal checks, so a grant from governance's own account here
+	// would act for it without a vote (docs/SOLO-LAUNCH.md).
+	gov := sdk.MustBech32ifyAddressBytes("aether", authtypes.NewModuleAddress("governance"))
+	with := func(module, field string, v any) []byte {
+		var g map[string]any
+		require.NoError(t, json.Unmarshal(base, &g))
+		g["app_state"].(map[string]any)[module].(map[string]any)[field] = v
+		bz, _ := json.Marshal(g)
+		return bz
+	}
+	authzGrant := with("authz", "authorization", []any{map[string]any{
+		"granter": gov, "grantee": miner(9),
+		"authorization": map[string]any{"@type": "/cosmos.authz.v1beta1.GenericAuthorization", "msg": "/aether.inflowcap.v1.MsgUpdateParams"},
+	}})
+	allowance := with("feegrant", "allowances", []any{map[string]any{
+		"granter": gov, "grantee": miner(9), "allowance": map[string]any{"@type": "/cosmos.feegrant.v1beta1.BasicAllowance"},
+	}})
+	var aaState map[string]any
+	require.NoError(t, json.Unmarshal(base, &aaState))
+	aaState["app_state"].(map[string]any)["accountauth"] = map[string]any{"authenticators": []any{map[string]any{"account": gov}}}
+	aaBz, _ := json.Marshal(aaState)
+
 	for _, c := range []struct {
 		name    string
 		base    []byte
@@ -153,6 +177,9 @@ func TestBuild_Refusals(t *testing.T) {
 		{"short key", base, shortKey, "aether-rc-1", "an ed25519 key is 32"},
 		{"not ed25519", base, secpKey, "aether-rc-1", "consensus keys are ed25519"},
 		{"balance in base", fundedBz, threeOperators(), "aether-1", "fair launch"},
+		{"authz grant in base", authzGrant, threeOperators(), "aether-1", "authz grants"},
+		{"fee allowance in base", allowance, threeOperators(), "aether-1", "fee allowances"},
+		{"accountauth state in base", aaBz, threeOperators(), "aether-1", "accountauth state"},
 	} {
 		_, err := build(c.base, c.ops, c.chainID, when)
 		require.Error(t, err, c.name)
