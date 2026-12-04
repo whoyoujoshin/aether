@@ -165,11 +165,18 @@ Say these plainly in the launch announcement:
 - [ ] The validator server (Joshua): a new one, or one of the four
       testnet droplets retired from the testnet (Sydney, say). A fresh
       consensus key there; no testnet key is reused.
-- [ ] Gitty's full node server, another provider and region. Gitty's
-      pick (2026-12-03, waiting on Joshua): Akamai Cloud (Linode) Tokyo
-      `jp-tyo-3`, 4 vCPU, 8 GB RAM, 160 GB disk, 5 TB transfer,
-      $48/month; alternates Hetzner Cloud Helsinki (about €30.49/month)
-      or Singapore (about €49.49/month), before VAT.
+- [x] Gitty's full node server, another provider and region: Akamai
+      Cloud (Linode) Shared 8 GB in Tokyo 3 (4 vCPU, 160 GB disk,
+      $48/month), Ubuntu 24.04, `104.105.139.18`, up 2026-12-04.
+      Prepared the same day (Gitty): chrony synchronized; SSH keys only
+      (password login off, root by key only); ufw denies incoming except
+      22 and 26656; a no-shell `aether` user with home `/var/lib/aether`;
+      an empty `/opt/aether/bin`; the journal capped at 500 MB. No Go, no
+      repo clone, no key, no aetherd yet. Still to do: a reboot for a
+      pending libc6 update, then the binary, `aetherd init` and its
+      config once the launch tag exists, and the genesis file on the day.
+      The node runs as `aether` with `--home /var/lib/aether/.aether`,
+      RPC and gRPC on localhost until Caddy fronts them on 443.
 - [ ] The release: tag at the launch commit, binaries from
       `scripts/rc/build-aetherd.sh` (reproducible), sha256s published.
 - [ ] A rehearsal on an `aether-rc-solo` devnet from the release build
