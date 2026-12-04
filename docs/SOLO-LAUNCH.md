@@ -178,9 +178,18 @@ Say these plainly in the launch announcement:
 
 ## Before genesis
 
-- [ ] The validator server (Joshua): a new one, or one of the four
-      testnet droplets retired from the testnet (Sydney, say). A fresh
-      consensus key there; no testnet key is reused.
+- [x] The validator server: `aether-1-validator`, a new DigitalOcean
+      droplet (`s-4vcpu-8gb`, $48/month, Ubuntu 24.04) in London,
+      `159.65.92.50`, created 2026-12-04. London is apart from the
+      testnet's seed (NYC), sync3 (SF), Sydney and the Tokyo full node.
+      Hardened as Tokyo was; no Go, repo, key, binary or service yet. Its
+      consensus key is made fresh there, only when Joshua says; no
+      testnet key is reused. No testnet droplet is deleted for it yet:
+      Gitty's check (2026-12-04, peer-1 out of the set) found sync4
+      holding 28.0% of the testnet's power, so deleting it would leave
+      72.0% online until liveness removals (at most 10% of the power an
+      epoch) drain it, and then the seed (41.4%) and Sydney (36.6%) each
+      over a third. It stays until the testnet is retired.
 - [x] Gitty's full node server, another provider and region: Akamai
       Cloud (Linode) Shared 8 GB in Tokyo 3 (4 vCPU, 160 GB disk,
       $48/month), Ubuntu 24.04, `104.105.139.18`, up 2026-12-04.
