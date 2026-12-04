@@ -151,7 +151,7 @@ func (k msgServer) SubmitParamChangeProposal(goCtx context.Context, msg *MsgSubm
 		return nil, sdkerrors.Wrapf(ErrUnroutableProposalMsg, "no registered handler for %s", sdk.MsgTypeURL(sdkMsg))
 	}
 
-	if err := k.Keeper.checkSpreadMsg(ctx, sdkMsg); err != nil {
+	if err := k.Keeper.checkParamChange(ctx, sdkMsg); err != nil {
 		return nil, err
 	}
 
