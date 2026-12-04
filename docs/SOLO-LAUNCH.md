@@ -180,7 +180,10 @@ Say these plainly in the launch announcement:
 
 - [x] The validator server: `aether-1-validator`, a new DigitalOcean
       droplet (`s-4vcpu-8gb`, $48/month, Ubuntu 24.04) in London,
-      `159.65.92.50`, created 2026-12-04. London is apart from the
+      created 2026-12-04. Its IP is kept out of this repo and every
+      public place: Tokyo is its sentry and only peer (London runs
+      `pex = false`, allows 26656 only from Tokyo; Tokyo lists it as a
+      persistent, private and unconditional peer). London is apart from the
       testnet's seed (NYC), sync3 (SF), Sydney and the Tokyo full node.
       Hardened as Tokyo was; no Go, repo, key, binary or service yet. Its
       consensus key is made fresh there, only when Joshua says; no
