@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -10,12 +11,17 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/cosmos-sdk/x/authz"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
+	clienttypes "github.com/cosmos/ibc-go/v8/modules/core/02-client/types"
 	"github.com/stretchr/testify/require"
 
 	"github.com/whoyoujoshin/aether/gates"
 	"github.com/whoyoujoshin/aether/x/accountauth"
+	"github.com/whoyoujoshin/aether/x/escrow"
 	"github.com/whoyoujoshin/aether/x/governance"
 	"github.com/whoyoujoshin/aether/x/inflowcap"
+	"github.com/whoyoujoshin/aether/x/pow"
 )
 
 // Gitty's review of the spread lock (2026-12-03) found two routes past
@@ -120,4 +126,112 @@ func TestSpreadLock_InflowCapHandlerChecksItself(t *testing.T) {
 	spreadTheSet(t, f.appA, ctx)
 	require.NoError(t, runMsg(t, f.appA, ctx, update))
 	require.Equal(t, update.Params.Entries, f.appA.InflowCapKeeper.GetParams(ctx).Entries)
+}
+
+// Gitty's re-review (2026-12-03): bech32 also accepts an address written
+// all in upper case, which decodes to the same account, so a granter or
+// account compared as a string got past the delegation check. Every form
+// is refused now, at the top level and nested, locked or not.
+func TestSpreadLock_UpperCaseGovernanceAddress(t *testing.T) {
+	f, gov, update := spreadRouteFixture(t)
+	upper := strings.ToUpper(gov.String())
+	grantee := sdk.AccAddress("spread_grantee______")
+	exp := f.a.GetContext().BlockTime().Add(time.Hour)
+
+	grant, err := authz.NewMsgGrant(gov, grantee, authz.NewGenericAuthorization(sdk.MsgTypeURL(update)), &exp)
+	require.NoError(t, err)
+	grant.Granter = upper
+	allowance, err := feegrant.NewMsgGrantAllowance(&feegrant.BasicAllowance{}, gov, grantee)
+	require.NoError(t, err)
+	allowance.Granter = upper
+	reg := &accountauth.MsgRegisterAuthenticator{Account: upper, Authenticator: &accountauth.Authenticator{
+		Kind: &accountauth.Authenticator_SessionKey{SessionKey: &accountauth.SessionKey{
+			Pubkey: make([]byte, 1312), ExpiresAtUnix: exp.Unix(),
+			AllowedMsgTypes: []string{sdk.MsgTypeURL(update)}, SpendLimitUaeth: "0"}}}}
+
+	check := func(t *testing.T) {
+		for _, m := range []sdk.Msg{grant, allowance, reg} {
+			require.ErrorIs(t, proposeParamChange(t, f, m), governance.ErrDelegatesAuthority, sdk.MsgTypeURL(m))
+			wrapped := authz.NewMsgExec(gov, []sdk.Msg{m})
+			require.ErrorIs(t, proposeParamChange(t, f, &wrapped), governance.ErrDelegatesAuthority, "nested "+sdk.MsgTypeURL(m))
+		}
+	}
+	t.Run("locked", check)
+	spreadTheSet(t, f.appA, f.a.GetContext())
+	t.Run("after the lock lifts", check)
+}
+
+// Joshua's call on Gitty's review (2026-12-03): while the lock holds, a
+// proposal may not send from governance's own account (it holds other
+// proposals' pending deposits) or carry any IBC message (client recovery,
+// IBC params), so a client behind a channel listed later can't be
+// swapped by the founder alone. Once the set is spread they pass.
+func TestSpreadLock_GovernanceSendsAndIBC(t *testing.T) {
+	f, gov, _ := spreadRouteFixture(t)
+	someone := sdk.AccAddress("spread_recipient____")
+	coins := sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1))
+	send := banktypes.NewMsgSend(gov, someone, coins)
+	upperSend := banktypes.NewMsgSend(gov, someone, coins)
+	upperSend.FromAddress = strings.ToUpper(gov.String())
+	multi := banktypes.NewMsgMultiSend(banktypes.NewInput(gov, coins), []banktypes.Output{banktypes.NewOutput(someone, coins)})
+	clientParams := clienttypes.NewMsgUpdateParams(gov.String(), clienttypes.DefaultParams())
+	recover := clienttypes.NewMsgRecoverClient(gov.String(), "07-tendermint-0", "07-tendermint-1")
+	transferParams := transfertypes.NewMsgUpdateParams(gov.String(), transfertypes.DefaultParams())
+
+	held := []sdk.Msg{send, upperSend, multi, clientParams, recover, transferParams}
+	for _, m := range held {
+		require.ErrorIs(t, proposeParamChange(t, f, m), governance.ErrSpreadLocked, sdk.MsgTypeURL(m))
+		wrapped := authz.NewMsgExec(gov, []sdk.Msg{m})
+		require.ErrorIs(t, proposeParamChange(t, f, &wrapped), governance.ErrSpreadLocked, "nested "+sdk.MsgTypeURL(m))
+	}
+
+	spreadTheSet(t, f.appA, f.a.GetContext())
+	for _, m := range []sdk.Msg{send, clientParams, transferParams} {
+		require.NoError(t, proposeParamChange(t, f, m), sdk.MsgTypeURL(m))
+	}
+}
+
+// Gitty's review of #248 (2026-12-04): an escrow paid from governance's
+// account got past the list of held message types, and a pow top-K below
+// four would keep the lock from ever lifting. Now, while the lock holds,
+// no param change passes at all, and no proposal may ever set top-K
+// below SpreadMinValidators.
+func TestSpreadLock_EveryParamChangeWhileLocked(t *testing.T) {
+	f, gov, _ := spreadRouteFixture(t)
+	ctx := f.a.GetContext()
+	pk := f.appA.PowKeeper
+	powParams := func(topK int64) *pow.MsgUpdateParams {
+		return &pow.MsgUpdateParams{
+			Authority: gov.String(), EpochLength: pk.GetEpochLength(ctx), TopKSize: topK,
+			BondCooldown: pk.GetBondCooldown(ctx), RecencyWindowK: pk.GetRecencyWindowK(ctx),
+			BeaconRoundsPerBlock: 1,
+		}
+	}
+	coins := sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1000))
+	payee := sdk.AccAddress("spread_escrow_payee_")
+	escrowFromGov := &escrow.MsgCreateEscrow{Payer: gov.String(), Payee: payee.String(), Amount: coins, Terms: "t", ExpiresAt: ctx.BlockTime().Add(time.Hour).Unix(), OnExpiry: escrow.ON_EXPIRY_RELEASE}
+	upperEscrow := *escrowFromGov
+	upperEscrow.Payer = strings.ToUpper(gov.String())
+
+	locked := []sdk.Msg{escrowFromGov, &upperEscrow, powParams(21)}
+	for _, m := range locked {
+		require.ErrorIs(t, proposeParamChange(t, f, m), governance.ErrSpreadLocked, sdk.MsgTypeURL(m))
+		wrapped := authz.NewMsgExec(gov, []sdk.Msg{m})
+		require.ErrorIs(t, proposeParamChange(t, f, &wrapped), governance.ErrSpreadLocked, "nested "+sdk.MsgTypeURL(m))
+	}
+
+	lowTopK := func(t *testing.T) {
+		err := proposeParamChange(t, f, powParams(governance.SpreadMinValidators-1))
+		require.ErrorIs(t, err, governance.ErrSpreadLocked)
+		require.ErrorContains(t, err, "ever spreading out")
+		wrapped := authz.NewMsgExec(gov, []sdk.Msg{powParams(1)})
+		require.ErrorIs(t, proposeParamChange(t, f, &wrapped), governance.ErrSpreadLocked)
+	}
+	t.Run("top-K below four, locked", lowTopK)
+
+	spreadTheSet(t, f.appA, f.a.GetContext())
+	for _, m := range []sdk.Msg{escrowFromGov, powParams(21), powParams(governance.SpreadMinValidators)} {
+		require.NoError(t, proposeParamChange(t, f, m), sdk.MsgTypeURL(m))
+	}
+	t.Run("top-K below four, after the lock lifts", lowTopK)
 }

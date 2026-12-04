@@ -681,10 +681,8 @@ func (k Keeper) executeParamChange(ctx sdk.Context, proposal Proposal) error {
 		return sdkerrors.Wrapf(ErrUnroutableProposalMsg, "no registered handler for %s", sdk.MsgTypeURL(sdkMsg))
 	}
 
-	if spreadLockedMsg(sdkMsg) {
-		if err := k.checkSpread(ctx, "a change to the inflow caps"); err != nil {
-			return err
-		}
+	if err := k.checkParamChange(ctx, sdkMsg); err != nil {
+		return err
 	}
 	if err := k.checkDelegation(ctx, sdkMsg); err != nil {
 		return err

@@ -37,9 +37,20 @@ validator passes any proposal. So on a fresh chain (`aether-1`,
 
 - **Treasury spends**, of any denom. Fees and the treasury's share of
   rewards still collect; nothing leaves.
-- **Changes to x/inflowcap's params**, which list the tokens other chains
-  may send in. Genesis lists none, so IBC inflow (USDC included) stays
-  closed.
+- **Every param-change proposal**, whatever it carries (2026-12-04). That
+  covers the inflow caps (genesis lists none, so IBC inflow, USDC
+  included, stays closed), IBC client recovery and params, sends and
+  escrows from governance's own account (it holds other proposals'
+  pending deposits), and pow params. The lock first held a list of
+  message types; each review found one the list missed (an escrow paid
+  from governance's account; a pow top-K that keeps the lock from
+  lifting), so it now holds them all. The founder governs alone until
+  the lock lifts, so nothing is lost: a change needed before then is a
+  binary upgrade every node can see.
+
+**Never, locked or not, may a proposal set pow's top-K below 4.** Fewer
+seats than the lock needs would keep it from ever lifting, and with the
+lock holding no proposal could raise it again.
 
 **Spread** means at least `SpreadMinValidators` (4) active validators,
 none holding more than a third of the voting power. The check runs when
@@ -61,7 +72,9 @@ account (then `MsgExecAuthenticated`). Now:
   grant or fee allowance with governance as granter, or any
   x/accountauth message naming governance's account, at any depth of
   nesting. Without this a grant made while the founder governs alone
-  would outlive the lock.
+  would outlive the lock. Addresses are compared as decoded bytes, not
+  strings: bech32 also accepts an all-upper-case address for the same
+  account, which got past a string compare (Gitty's re-review).
 - `MsgExecAuthenticated` has `GetMessages()`, so the nested checks see
   inside it.
 
@@ -74,15 +87,7 @@ What it does and doesn't do:
 - **It counts seats, not people.** One person mining into four accounts
   would lift it. It is a public, checkable commitment, not a proof of
   independence.
-- **Other param changes still pass** (voting period, pow params), as
-  they would with any validator set.
 - **The testnet is never locked**, so its history replays unchanged.
-- **Not covered, open (from the same review):** a bank send from
-  governance's own module account passes (it holds other proposals'
-  pending deposits, not the treasury); IBC client recovery and IBC core
-  params aren't held, so after the lock lifts governance could swap a
-  listed channel's client; pow params (top-K, epoch length) can change
-  while locked, and they shape when the lock lifts.
 
 Checked by `x/governance/spread_lock_test.go`, the fresh-chain app
 tests that pass proposals (`TestTreasuryCoinSpend_GovernancePaysUSDC`,
@@ -90,7 +95,9 @@ tests that pass proposals (`TestTreasuryCoinSpend_GovernancePaysUSDC`,
 with four; `TestInflowCap_SpreadLockSeesThroughMsgExec`: an inflow-cap
 change wrapped in an authz `MsgExec` is refused too),
 `app/spread_lock_routes_test.go` (the authz-grant and accountauth routes,
-and the handler's own check; each fails with its fix removed), and on a
+upper-case addresses, the handler's own check, every param change held
+while locked including an escrow from governance, and top-K below 4
+never; each fails with its fix removed), and on a
 devnet.
 
 **Rehearsal (2026-12-03, `scripts/rc/solo-launch.sh`, an
