@@ -118,7 +118,20 @@ points an epoch from 100% to 41.2%, then to 31.2% with the others at
 25.3, 24.3 and 19.1% at tip 165, and the same spend was accepted (code
 0). All four `register` calls returned code 0, with no panics or
 consensus failures; rehearsal genesis sha256 `638da5b0…6fd41e`. That
-run predates #248, so it is rerun on the release build before genesis.
+run predates #248.
+
+**Gitty's rerun at `7e9c666` (2026-12-04, after #248 and #249, 8 cores,
+6 min 32 s):** passed. The founder's spend was refused alone (code 13,
+"1 active validators, 4 needed"). The fourth validator appeared at tip
+83, and the lock still held until none was over a third. It lifted at
+tip 163 with 31.0, 30.0, 21.5 and 17.5%, and the same spend was accepted
+(code 0). All four `register` calls returned code 0, and the founder's
+first reward was 4.25 AETH. Rehearsal genesis sha256
+`f0487a61c34cb479d16567abe5d0ee047304a46509f69f6f98eac0e68a03ed48`.
+The rehearsal submits only a treasury spend, so #248's refusal of every
+param change while locked is checked by the app tests
+(`app/spread_lock_routes_test.go`), not on the devnet. It is run once
+more on the release build.
 
 **Genesis carries no grants (built 2026-12-04, `cmd/rcgenesis`).**
 Genesis never passes through governance's proposal checks, so
@@ -128,7 +141,10 @@ fresh chain starts with none, as it starts with no balances. A grant
 from governance's own account in genesis would otherwise act for
 governance without a vote. Anyone can rerun `rcgenesis` on a fresh
 `aetherd init` base with the published `operators.json` and compare the
-sha256.
+sha256. Gitty checked it at `7e9c666` (2026-12-04): a fresh
+`aetherd init` base was accepted and wrote an `aether-1` genesis, and a
+base with one authz grant, one fee allowance or a non-empty accountauth
+section was refused, each with its own error.
 
 ## What a solo launch means
 
@@ -172,9 +188,11 @@ Say these plainly in the launch announcement:
       (password login off, root by key only); ufw denies incoming except
       22 and 26656; a no-shell `aether` user with home `/var/lib/aether`;
       an empty `/opt/aether/bin`; the journal capped at 500 MB. No Go, no
-      repo clone, no key, no aetherd yet. Still to do: a reboot for a
-      pending libc6 update, then the binary, `aetherd init` and its
-      config once the launch tag exists, and the genesis file on the day.
+      repo clone, no key, no aetherd yet. Rebooted for a libc6 update
+      and renamed `aether-tokyo` the same day (back on SSH in about 90 s,
+      ufw and the clock unchanged, kernel `6.8.0-149-generic`). Still to
+      do: the binary, `aetherd init` and its config once the launch tag
+      exists, and the genesis file on the day.
       The node runs as `aether` with `--home /var/lib/aether/.aether`,
       RPC and gRPC on localhost until Caddy fronts them on 443.
 - [ ] The release: tag at the launch commit, binaries from
