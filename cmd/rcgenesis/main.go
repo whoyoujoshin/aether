@@ -173,6 +173,9 @@ func build(base []byte, ops []Operator, chainID, genesisTime string) ([]byte, er
 	if lenOf(bank["balances"]) > 0 || lenOf(bank["supply"]) > 0 {
 		return nil, errors.New("base genesis gives someone a balance: every AETH is mined (the fair launch)")
 	}
+	if err := noDelegations(appState); err != nil {
+		return nil, err
+	}
 
 	seenName, seenKey, seenMiner := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	validators := make([]any, 0, len(ops))
@@ -297,4 +300,35 @@ func lenOf(v any) int {
 		return len(a)
 	}
 	return 0
+}
+
+// noDelegations refuses a base genesis in which anyone may act for
+// another account: an authz grant, a fee allowance, or anything in
+// x/accountauth's section. A fresh chain starts with none, as it starts
+// with no balances. Genesis never passes through governance's proposal
+// checks, so this is where a grant from governance's own account (which
+// would let its grantee act for governance without a vote, past the
+// spread lock, docs/SOLO-LAUNCH.md) is kept out; refusing every grant
+// keeps the rule simple and checkable by anyone who reruns rcgenesis
+// and compares the sha256. x/accountauth's genesis has no fields today
+// (its InitGenesis reads nothing); a non-empty section is refused so a
+// field added later can't slip one in unchecked.
+func noDelegations(appState map[string]any) error {
+	if authz, ok := appState["authz"].(map[string]any); ok {
+		if n := lenOf(authz["authorization"]); n > 0 {
+			return fmt.Errorf("base genesis has %d authz grants: a fresh chain starts with none, so no key can act for another account (governance's above all) without a vote", n)
+		}
+	}
+	if feegrant, ok := appState["feegrant"].(map[string]any); ok {
+		if n := lenOf(feegrant["allowances"]); n > 0 {
+			return fmt.Errorf("base genesis has %d fee allowances: a fresh chain starts with none", n)
+		}
+	}
+	if aa, ok := appState["accountauth"]; ok && aa != nil {
+		m, isMap := aa.(map[string]any)
+		if !isMap || len(m) > 0 {
+			return errors.New("base genesis has accountauth state: a fresh chain starts with no authenticators, recovery sets or stored keys")
+		}
+	}
+	return nil
 }
