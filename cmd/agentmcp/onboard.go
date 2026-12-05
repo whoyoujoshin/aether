@@ -20,28 +20,15 @@ import (
 )
 
 // Onboarding: `agentmcp init` sets up an agent wallet in one step, and
-// request_testnet_funds lets an agent top itself up from the testnet
-// faucet.
-
-// The public testnet's endpoints: what `agentmcp init` connects to by default.
-var (
-	testnetFaucet = wallet.TestnetNetwork.Faucet
-	testnetGRPC   = wallet.TestnetNetwork.GRPC
-	testnetRPC    = wallet.TestnetNetwork.RPC
-)
+// request_testnet_funds lets an agent top itself up from a devnet's
+// faucet (--faucet). aether-1 has no faucet, and the public testnet that
+// had one was retired on 2026-12-05.
 
 var (
 	faucetURL string    // "" disables request_testnet_funds
 	initOut   io.Writer = os.Stdout
 	fundsWait           = 2 * time.Minute
 )
-
-func defaultFaucet(chain string) string {
-	if chain == "aether-testnet-1" {
-		return testnetFaucet
-	}
-	return ""
-}
 
 type faucetResult struct {
 	Status  int
@@ -90,7 +77,7 @@ type requestFundsOutput struct {
 
 func toolRequestTestnetFunds(ctx context.Context, _ *mcp.CallToolRequest, _ requestFundsInput) (*mcp.CallToolResult, requestFundsOutput, error) {
 	if faucetURL == "" {
-		return nil, requestFundsOutput{}, newError(codeFaucetUnavailable, "no faucet is configured for "+chainID+" (testnet only; set --faucet)")
+		return nil, requestFundsOutput{}, newError(codeFaucetUnavailable, "no faucet is configured for "+chainID+" (devnets only, with --faucet; aether-1 has no faucet)")
 	}
 	w, err := newWallet()
 	if err != nil {
@@ -119,23 +106,24 @@ func toolRequestTestnetFunds(ctx context.Context, _ *mcp.CallToolRequest, _ requ
 	return nil, requestFundsOutput{}, newError(codeFaucetUnavailable, fmt.Sprintf("the faucet refused (HTTP %d): %s", r.Status, r.Message))
 }
 
-// runInit is `agentmcp init`: create the agent wallet, fund it from the
-// testnet faucet, and print how to connect an MCP client.
+// runInit is `agentmcp init`: create the agent wallet, fund it from a
+// devnet's faucet when one is given, and print how to connect an MCP
+// client. With neither --network nor --chain-id it sets up for aether-1.
 func runInit(args []string) error {
 	fs := flag.NewFlagSet("init", flag.ExitOnError)
 	fs.StringVar(&keyringDir, "keyring-dir", defaultKeyringDir(), "directory for the agent's dedicated keyring")
 	fs.StringVar(&accountName, "account-name", "agent", "name of the agent's key")
-	fs.StringVar(&grpcEndpoint, "grpc", "", "node gRPC endpoint (default: the public testnet node on aether-testnet-1, else localhost:9090)")
-	fs.StringVar(&rpcEndpoint, "rpc", "", "node CometBFT RPC endpoint (default: the public testnet node on aether-testnet-1, else http://localhost:26657)")
-	fs.StringVar(&chainID, "chain-id", "aether-testnet-1", "chain ID")
-	faucet := fs.String("faucet", "", "faucet URL (default: the public testnet faucet on aether-testnet-1)")
+	fs.StringVar(&grpcEndpoint, "grpc", "", "node gRPC endpoint (default: the network's public node, else localhost:9090)")
+	fs.StringVar(&rpcEndpoint, "rpc", "", "node CometBFT RPC endpoint (default: the network's public node, else http://localhost:26657)")
+	fs.StringVar(&chainID, "chain-id", wallet.DefaultNetwork.ChainID, "chain ID")
+	faucet := fs.String("faucet", "", "a devnet faucet's /request URL for starter funds (default: none)")
 	noFaucet := fs.Bool("no-faucet", false, "don't request starter funds")
-	network := fs.String("network", "", `"testnet" or "mainnet": its chain ID and public endpoints; on mainnet the key goes in an encrypted keyring and nothing is asked of a faucet`)
+	network := fs.String("network", "", `"mainnet" (the default when --chain-id isn't given): its chain ID and public endpoints; the key goes in an encrypted keyring and nothing is asked of a faucet`)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	keyringBackend = "test"
-	if err := applyNetwork(fs, *network, nil); err != nil {
+	if err := applyNetwork(fs, defaultNetworkName(fs, *network), nil); err != nil {
 		return err
 	}
 	realFunds := false
@@ -146,18 +134,12 @@ func runInit(args []string) error {
 	}
 	if grpcEndpoint == "" {
 		grpcEndpoint = "localhost:9090"
-		if chainID == "aether-testnet-1" {
-			grpcEndpoint = testnetGRPC
-		}
 	}
 	if rpcEndpoint == "" {
 		rpcEndpoint = "http://localhost:26657"
-		if chainID == "aether-testnet-1" {
-			rpcEndpoint = testnetRPC
-		}
 	}
-	if *faucet == "" && !*noFaucet {
-		*faucet = defaultFaucet(chainID)
+	if *noFaucet {
+		*faucet = ""
 	}
 	out := initOut
 

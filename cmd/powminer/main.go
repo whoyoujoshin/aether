@@ -20,8 +20,8 @@
 // Usage:
 //
 //	go run ./cmd/powminer --miner aether1... --rpc http://host:26657 --grpc host:9090
-//	go run ./cmd/powminer --miner aether1... --from realminer --auto-submit --loop \
-//	  --rpc http://157.245.252.221:26657 --grpc 157.245.252.221:9090
+//	go run ./cmd/powminer --miner aether1... --from miner --auto-submit --loop \
+//	  --rpc https://rpc.104-105-139-18.sslip.io --grpc grpc.104-105-139-18.sslip.io:443
 package main
 
 import (
@@ -299,7 +299,7 @@ func main() {
 	minerStr := flag.String("miner", "", "bech32 miner address (required)")
 	rpcAddr := flag.String("rpc", "http://127.0.0.1:26657", "CometBFT RPC address, for querying real chain height/hash")
 	grpcAddr := flag.String("grpc", "localhost:9090", "gRPC address, for querying real current difficulty via x/pow's query service")
-	chainID := flag.String("chain-id", "aether-testnet-1", "chain ID, printed in the submit command")
+	chainID := flag.String("chain-id", "aether-1", "chain ID, printed in the submit command")
 	maxAttempts := flag.Uint64("max-attempts", 10_000_000, "give up after this many nonce attempts")
 	autoSubmit := flag.Bool("auto-submit", false, "sign and broadcast the submission directly via the wallet library, instead of just printing a CLI command")
 	fromKey := flag.String("from", "", "keyring name of the miner account (required with --auto-submit)")

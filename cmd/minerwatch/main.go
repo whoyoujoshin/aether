@@ -261,7 +261,7 @@ func parseAddresses(list string, args []string) ([]string, error) {
 
 func main() {
 	addressList := flag.String("address", "", "address(es) to watch, comma-separated (or pass them as arguments)")
-	grpcEndpoint := flag.String("grpc", "grpc.157-245-252-221.sslip.io:443", "node gRPC endpoint (defaults to the public testnet, over TLS)")
+	grpcEndpoint := flag.String("grpc", wallet.DefaultNetwork.GRPC, "node gRPC endpoint (defaults to aether-1's public node, over TLS)")
 	webhook := flag.String("webhook", "", "POST each event here as JSON; empty: stdout only")
 	secret := flag.String("secret", "", "sign webhook bodies with this HMAC key ("+SignatureHeader+"); defaults to $MINERWATCH_SECRET")
 	interval := flag.Duration("interval", 30*time.Second, "how often to check for a new block")

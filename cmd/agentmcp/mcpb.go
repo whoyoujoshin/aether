@@ -31,7 +31,7 @@ const (
 	registryName = "io.github.whoyoujoshin/aether-wallet"
 	repoURL      = "https://github.com/whoyoujoshin/aether"
 	// The registry caps this at 100 characters.
-	shortDescription = "Testnet wallet for AI agents on Aether: pay, get paid and buy from paid APIs, with spending caps."
+	shortDescription = "Wallet for AI agents on Aether (aether-1): pay, get paid and buy from paid APIs, with spending caps."
 )
 
 type mcpbTool struct {
@@ -49,8 +49,9 @@ type mcpbUserConfig struct {
 }
 
 type mcpbCommand struct {
-	Command string   `json:"command"`
-	Args    []string `json:"args,omitempty"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
 }
 
 type mcpbManifest struct {
@@ -119,13 +120,14 @@ func buildMCPBManifest(ctx context.Context, ver string) (*mcpbManifest, error) {
 	m := &mcpbManifest{
 		ManifestVersion: "0.3",
 		Name:            "aether-wallet",
-		DisplayName:     "Aether testnet wallet",
+		DisplayName:     "Aether wallet",
 		Version:         ver,
 		Description:     shortDescription,
-		LongDescription: "A wallet an AI agent can use on the Aether public testnet (`aether-testnet-1`): check its balance, send AETH, " +
-			"invoice and wait for payment, pay for HTTP 402 APIs, find paid services, and top itself up from the testnet faucet.\n\n" +
-			"On first use it creates its own account in the keyring folder below. Spending is capped per payment and per 24 hours by this server. " +
-			"**Testnet only: the account is a disposable hot wallet, so never send it anything of value.**\n\n" +
+		LongDescription: "A wallet an AI agent can use on Aether's mainnet (`aether-1`): check its balance, send AETH, " +
+			"invoice and wait for payment, pay for HTTP 402 APIs and find paid services.\n\n" +
+			"On first use it creates its own account in the keyring folder below, encrypted with the passphrase in the file you choose. " +
+			"Spending is capped per payment and per 24 hours by this server. " +
+			"**AETH on aether-1 is real: the account is a hot wallet, so fund it only with what you'd accept losing.**\n\n" +
 			"Owner approvals, webhook alerts and spending from your own account under a chain-enforced grant are available when you run `agentmcp` yourself: " +
 			repoURL + "#ai-agent-wallet-mcp",
 		Icon:          "icon.png",
@@ -134,7 +136,7 @@ func buildMCPBManifest(ctx context.Context, ver string) (*mcpbManifest, error) {
 		Support:       repoURL + "/issues",
 		Privacy:       []string{repoURL + "/blob/main/docs/PRIVACY.md"},
 		License:       "MIT",
-		Keywords:      []string{"aether", "wallet", "payments", "x402", "testnet", "crypto", "agents"},
+		Keywords:      []string{"aether", "wallet", "payments", "x402", "crypto", "agents"},
 		Tools:         tools,
 		Compatibility: map[string]any{"platforms": []string{"darwin", "win32", "linux"}},
 	}
@@ -149,31 +151,28 @@ func buildMCPBManifest(ctx context.Context, ver string) (*mcpbManifest, error) {
 			Description: "Most the agent may spend in any rolling 24 hours, in uaeth."},
 		"keyring_dir": {Type: "directory", Title: "Keyring folder", Required: false, Default: "${HOME}/.aether-agent",
 			Description: "Where the agent's key and spending records live. Keep it private: whoever can read it controls the account."},
-		"usdc_per_tx_limit": {Type: "string", Title: "USDC per-payment limit", Required: false, Default: "1 USDC",
-			Description: `Most the agent may send in one USDC payment, with its unit (e.g. "1 USDC"). USDC is Circle's testnet USDC from Injective, over Aether's direct channel to it; its caps are separate from AETH's.`},
-		"usdc_daily_limit": {Type: "string", Title: "USDC daily limit", Required: false, Default: "5 USDC",
-			Description: `Most USDC the agent may spend in any rolling 24 hours, with its unit (e.g. "5 USDC").`},
+		"keyring_passphrase_file": {Type: "file", Title: "Keyring passphrase file", Required: true,
+			Description: "A file only you can read (at least 8 characters) holding the passphrase that encrypts the agent's key. Keep a copy: without it the key can't be opened."},
 	}
-	usdc := wallet.TestnetUSDC
 
 	// One bundle for every platform. MCPB picks a command per OS but not
 	// per CPU, so on macOS a launcher picks the Intel or Apple Silicon
 	// binary; Windows gets .exe appended to the default command.
+	// aether-1 (--network mainnet: its public endpoints and the encrypted
+	// file keyring). No USDC until aether-1's USDC path is open.
 	args := []string{
-		"--grpc", testnetGRPC, "--rpc", testnetRPC, "--chain-id", "aether-testnet-1",
+		"--network", wallet.MainnetNetwork.Name,
 		"--keyring-dir", "${user_config.keyring_dir}",
 		"--per-tx-limit", "${user_config.per_tx_limit}",
 		"--daily-limit", "${user_config.daily_limit}",
-		"--usdc-path", usdc.Path, "--usdc-base-denom", usdc.BaseDenom, "--usdc-issuer", usdc.Issuer,
-		"--usdc-per-tx-limit", "${user_config.usdc_per_tx_limit}",
-		"--usdc-daily-limit", "${user_config.usdc_daily_limit}",
 	}
+	env := map[string]string{wallet.KeyringPassphraseFileEnv: "${user_config.keyring_passphrase_file}"}
 	s := &m.Server
 	s.Type, s.EntryPoint = "binary", "server/agentmcp"
-	s.MCPConfig.Command, s.MCPConfig.Args = "${__dirname}/server/agentmcp", args
+	s.MCPConfig.Command, s.MCPConfig.Args, s.MCPConfig.Env = "${__dirname}/server/agentmcp", args, env
 	s.MCPConfig.PlatformOverrides = map[string]mcpbCommand{
-		"win32":  {Command: "${__dirname}/server/agentmcp.exe", Args: args},
-		"darwin": {Command: "/bin/sh", Args: append([]string{"${__dirname}/server/darwin/agentmcp.sh"}, args...)},
+		"win32":  {Command: "${__dirname}/server/agentmcp.exe", Args: args, Env: env},
+		"darwin": {Command: "/bin/sh", Args: append([]string{"${__dirname}/server/darwin/agentmcp.sh"}, args...), Env: env},
 	}
 	return m, nil
 }
@@ -192,7 +191,7 @@ func buildServerJSON(ver, bundleURL, sha, remote string) (map[string]any, error)
 	doc := map[string]any{
 		"$schema":     "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
 		"name":        registryName,
-		"title":       "Aether testnet wallet",
+		"title":       "Aether wallet",
 		"description": shortDescription,
 		"version":     ver,
 		"websiteUrl":  repoURL + "#ai-agents-start-here",

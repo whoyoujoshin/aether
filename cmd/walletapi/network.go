@@ -8,19 +8,20 @@ import (
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
-// --network testnet|mainnet (wallet.Network): the chain this wallet uses,
-// with its public node, explorer and USDC unless the flags give them. The
-// desktop app passes it from its Settings. A network with no public node
-// needs --grpc and --rpc; mainnet holds real funds, so the keyring must be
-// the encrypted one.
+// --network mainnet (wallet.Network): the chain this wallet uses, with
+// its public node, explorer and USDC unless the flags give them. The
+// desktop app passes it from its Settings; with neither --network nor
+// --chain-id it is mainnet. A network with no public node needs --grpc
+// and --rpc; mainnet holds real funds, so the keyring must be the
+// encrypted one. The public testnet was retired on 2026-12-05.
 
-// network is the network in use: "testnet", "mainnet", or "" when the
-// flags name a chain directly.
+// network is the network in use: "mainnet", or "" when the flags name a
+// chain directly.
 var network string
 
-// testnetExplorer is the testnet's explorer (no wallet.Network field: only
-// the wallet links to it).
-const testnetExplorer = "https://explorer.157-245-252-221.sslip.io"
+// mainnetExplorer is aether-1's public explorer (no wallet.Network field:
+// only the wallet links to it), whose /api/mine/work the Mine tab reads.
+const mainnetExplorer = "https://explorer.104-105-139-18.sslip.io"
 
 func applyNetwork(fs *flag.FlagSet, name string, usdc *wallet.USDCSetting) error {
 	if name == "" {
@@ -53,8 +54,8 @@ func applyNetwork(fs *flag.FlagSet, name string, usdc *wallet.USDCSetting) error
 	}
 	if !set["explorer"] {
 		explorerURL = ""
-		if n.Name == wallet.TestnetNetwork.Name {
-			explorerURL = testnetExplorer
+		if n.Name == wallet.MainnetNetwork.Name {
+			explorerURL = mainnetExplorer
 		}
 	}
 	if usdc != nil {
@@ -75,4 +76,11 @@ func handleNetwork(w http.ResponseWriter, r *http.Request) {
 		out["real"], out["faucet"] = n.Real, n.Faucet
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// flagGiven reports whether the flag called name was set on fs.
+func flagGiven(fs *flag.FlagSet, name string) bool {
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == name })
+	return given
 }

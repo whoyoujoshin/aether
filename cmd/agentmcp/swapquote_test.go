@@ -223,17 +223,15 @@ func TestQuoteSwap_Failures(t *testing.T) {
 		wantCode(t, err, codeSwapNotConfigured)
 	})
 
-	t.Run("default only on the testnet", func(t *testing.T) {
+	t.Run("off by default on every chain (the testnet pool is retired)", func(t *testing.T) {
 		useOsmosis(t, "")
 		prev := chainID
 		t.Cleanup(func() { chainID = prev })
-		chainID = "aether-devnet"
-		if got := osmosisRESTList(); got != nil {
-			t.Errorf("devnet endpoints = %v", got)
-		}
-		chainID = "aether-testnet-1"
-		if got := osmosisRESTList(); len(got) == 0 {
-			t.Error("no testnet default")
+		for _, c := range []string{"aether-devnet", "aether-1", "aether-testnet-1"} {
+			chainID = c
+			if got := osmosisRESTList(); got != nil {
+				t.Errorf("%s endpoints = %v", c, got)
+			}
 		}
 	})
 }

@@ -3,7 +3,7 @@
 // sends it a client's payment to check (POST /verify) or to put on chain
 // (POST /settle); GET /supported names what it handles.
 //
-//	go run ./cmd/facilitator --listen :8403 --grpc localhost:9090 --chain-id aether-testnet-1
+//	go run ./cmd/facilitator --listen :8403 --grpc localhost:9090 --chain-id aether-1
 //
 // It holds no key: the payer signs the whole transaction, pays its fee,
 // and this only checks and broadcasts it. Anyone may call it: it handles
@@ -31,7 +31,7 @@ func main() {
 
 	listen := flag.String("listen", ":8403", "address to serve on")
 	grpcEndpoint := flag.String("grpc", "localhost:9090", "node gRPC endpoint")
-	chainID := flag.String("chain-id", "aether-testnet-1", "chain payments are on")
+	chainID := flag.String("chain-id", "aether-1", "chain payments are on")
 	maxConcurrent := flag.Int("max-concurrent", 32, "most /verify and /settle requests handled at once (each simulates on the node); more get 503")
 	settleTimeout := flag.Duration("settle-timeout", 80*time.Second, "how long /settle waits for the transaction to land in a block (a requirement's maxTimeoutSeconds, when larger, wins); the default answers before @x402/core's 90s facilitator timeout")
 	flag.Parse()

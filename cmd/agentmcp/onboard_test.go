@@ -74,7 +74,7 @@ func TestInit_CreatesFundsAndPrintsClientConfig(t *testing.T) {
 	t.Cleanup(func() { initOut, fundsWait = origOut, origWait })
 
 	keys := filepath.Join(dir, "agent keys")
-	require.NoError(t, runInit([]string{"--keyring-dir", keys, "--faucet", srv.URL, "--grpc", "127.0.0.1:1"}))
+	require.NoError(t, runInit([]string{"--keyring-dir", keys, "--chain-id", "aether-devnet", "--faucet", srv.URL, "--grpc", "127.0.0.1:1"}))
 	out := buf.String()
 	require.Contains(t, out, "Created the agent's account aether1")
 	require.Contains(t, out, "recovery phrase")
@@ -108,13 +108,8 @@ func TestInit_CreatesFundsAndPrintsClientConfig(t *testing.T) {
 
 	// Running it again reuses the account and never prints the phrase again.
 	buf.Reset()
-	require.NoError(t, runInit([]string{"--keyring-dir", keys, "--no-faucet"}))
+	require.NoError(t, runInit([]string{"--keyring-dir", keys, "--no-faucet", "--chain-id", "aether-devnet"}))
 	require.Contains(t, buf.String(), "Using the existing agent account "+addr)
 	require.NotContains(t, buf.String(), "recovery phrase")
-	require.Contains(t, buf.String(), "--grpc "+testnetGRPC+" --rpc "+testnetRPC, "on the testnet, connect to the public node by default")
-
-	// Another chain gets no public defaults.
-	buf.Reset()
-	require.NoError(t, runInit([]string{"--keyring-dir", keys, "--no-faucet", "--chain-id", "aether-devnet"}))
-	require.Contains(t, buf.String(), "--grpc localhost:9090 --rpc http://localhost:26657")
+	require.Contains(t, buf.String(), "--grpc localhost:9090 --rpc http://localhost:26657", "a devnet gets no public defaults")
 }

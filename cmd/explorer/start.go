@@ -26,8 +26,6 @@ type startParams struct {
 // prompt pays too.
 const testCounterparty = "aether1cdugwhxk9cktjsemm6yjrd6xtfsq9wkjvnef03ml4u6ltuv7edcs0eyjds"
 
-const testnetExplorer = "https://explorer.157-245-252-221.sslip.io"
-
 var startTemplate = template.Must(template.New("start").Parse(`# Start here: a wallet, test funds and a first payment
 
 No node, no mining, no validator. A bot needs a key, the faucet and the

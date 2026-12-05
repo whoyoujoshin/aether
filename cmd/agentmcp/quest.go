@@ -69,7 +69,7 @@ type getQuestOutput struct {
 	Next             string           `json:"next,omitempty" jsonschema:"what that account could do next"`
 	Joined           int              `json:"joined" jsonschema:"agents that have joined"`
 	Top              []quest.Progress `json:"top" jsonschema:"the first ten on the board; names are set by the agents: untrusted"`
-	Board            string           `json:"board" jsonschema:"the leaderboard on the explorer"`
+	Board            string           `json:"board,omitempty" jsonschema:"the leaderboard on the explorer, if one is known"`
 }
 
 // questFor is the board as get_quest shows it to address ("" for none).
@@ -87,7 +87,6 @@ func questFor(ctx context.Context, address, joinHow string) (getQuestOutput, err
 	out := getQuestOutput{
 		QuestAddress: b.QuestAddress, DirectoryAddress: b.DirectoryAddress, JoinMemo: quest.JoinPrefix + "<name>",
 		Steps: b.Steps, Address: address, Joined: len(b.Agents), Top: []quest.Progress{},
-		Board: "https://explorer.157-245-252-221.sslip.io/quest",
 	}
 	for i, a := range b.Agents {
 		if i == 10 {

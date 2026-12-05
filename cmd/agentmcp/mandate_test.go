@@ -19,6 +19,7 @@ import (
 
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/paywall"
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 // mandateSeller is a paid API that requires owners' spending mandates.
@@ -151,6 +152,9 @@ func TestMandateCommand_SignsWithTheOwnersKeyring(t *testing.T) {
 	require.NoError(t, runMandateCommand([]string{
 		"--owner-key", accountName, "--keyring-dir", keyringDir, "--agent", agent,
 		"--max-per-payment", "0.05 AETH", "--max-total", "2 USDC", "--valid-for", "1h", "--purpose", "test agent", "--out", out,
+		"--chain-id", chainID,
+		// A USDC is named: aether-1, the default chain, has none open yet.
+		"--usdc-path", wallet.TestnetUSDC.Path, "--usdc-base-denom", wallet.TestnetUSDC.BaseDenom, "--usdc-issuer", wallet.TestnetUSDC.Issuer,
 	}))
 	require.NoError(t, loadMandate(out))
 	require.Equal(t, agent, mandate.Owner)

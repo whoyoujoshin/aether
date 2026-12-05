@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 // The explorer run on aether-1 words everything for mainnet: no testnet
@@ -46,7 +48,7 @@ func TestMainnet_PagesAndCardsHaveNoTestnetWording(t *testing.T) {
 	for path, body := range pages {
 		// The card's JSON keeps its "faucet" key (null here); that's the schema.
 		low := strings.ToLower(strings.ReplaceAll(body, `"faucet"`, `""`))
-		for _, bad := range []string{"testnet", "test funds", "disposable", "faucet", "157.245.252.221", "sslip.io"} {
+		for _, bad := range []string{"testnet", "test funds", "disposable", "faucet", "157.245.252.221", "157-245-252-221"} {
 			require.NotContains(t, low, bad, "%s mentions %q on mainnet", path, bad)
 		}
 		require.Contains(t, body, "aether-1", path)
@@ -55,7 +57,8 @@ func TestMainnet_PagesAndCardsHaveNoTestnetWording(t *testing.T) {
 	var card agentCardDTO
 	require.NoError(t, json.Unmarshal([]byte(pages["/api/agents"]), &card))
 	require.Nil(t, card.Faucet, "no faucet is advertised when none is configured")
-	require.Equal(t, agentEndpointsDTO{Explorer: "https://explorer.example"}, card.Endpoints, "no RPC, gRPC or seed unless a flag names one")
+	require.Equal(t, agentEndpointsDTO{RPC: wallet.MainnetNetwork.RPC, GRPC: wallet.MainnetNetwork.GRPC, Explorer: "https://explorer.example"},
+		card.Endpoints, "aether-1's published RPC and gRPC (wallet.Network), and no seed unless a flag names one")
 	require.NotContains(t, card.MCP.Tools, "request_testnet_funds")
 	require.Contains(t, card.MCP.Tools, "send_aeth")
 	require.Nil(t, card.MCP.TestWallet)

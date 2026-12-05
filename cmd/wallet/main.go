@@ -66,7 +66,7 @@ func main() {
 	rootCmd.PersistentFlags().StringVar(&keyringDir, "keyring-dir", defaultHomeDir(), "keyring storage directory")
 	rootCmd.PersistentFlags().StringVar(&keyringBackend, "keyring-backend", "test", "keyring backend (test|file|os)")
 	rootCmd.PersistentFlags().StringVar(&grpcEndpoint, "grpc", "localhost:9090", "node gRPC endpoint")
-	rootCmd.PersistentFlags().StringVar(&chainID, "chain-id", "aether-testnet-1", "chain ID")
+	rootCmd.PersistentFlags().StringVar(&chainID, "chain-id", "aether-1", "chain ID")
 	rootCmd.PersistentFlags().StringVar(&feeSetting.GasPrice, "gas-price", "auto", `price per gas to pay: "auto" pays the node's minimum (minimum-gas-prices), or a price such as 0.0001uaeth`)
 	rootCmd.PersistentFlags().Float64Var(&feeSetting.Tip, "tip", 1, "multiple of the price to pay, at least 1: 2 pays twice the minimum, ahead of those paying the minimum when blocks are full")
 

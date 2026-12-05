@@ -27,7 +27,8 @@
 //
 // Usage:
 //
-//	go run ./cmd/faucet --from faucet --chain-id aether-testnet-1 --amount 1000000
+//	go run ./cmd/faucet --from faucet --chain-id aether-rc-dev --amount 1000000   # a devnet faucet
+//	go run ./cmd/faucet --opener --from opener --chain-id aether-1                # aether-1's account opener
 package main
 
 import (
@@ -623,7 +624,7 @@ func expectedSequence(r wallet.BroadcastResult) (uint64, bool) {
 
 func main() {
 	fromKey := flag.String("from", "faucet", "keyring name of the funded faucet account")
-	chainID := flag.String("chain-id", "aether-testnet-1", "chain ID to broadcast against")
+	chainID := flag.String("chain-id", "aether-1", "chain ID to broadcast against")
 	amount := flag.Int64("amount", 1_000_000, "amount to dispense per request, in uaeth (with --opener, 1,000 unless given)")
 	opener := flag.Bool("opener", false, "account opener: fund each address once, only while the chain has no account for it (for a chain with no faucet; docs/MAINNET.md)")
 	keyringBackend := flag.String("keyring-backend", "test", "keyring backend the faucet account is stored in")

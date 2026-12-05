@@ -7,12 +7,27 @@ import (
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
-// --network testnet|mainnet: everything agentmcp needs to know about a
-// public network without being told each part (wallet.Network,
-// docs/CONNECT.md). It sets --chain-id, the public endpoints where some are
-// published, and the USDC, unless the flag is given; a flag given wins.
-// Without --network nothing changes: --chain-id and the other flags'
-// defaults are what they always were.
+// --network mainnet: everything agentmcp needs to know about a public
+// network without being told each part (wallet.Network, docs/CONNECT.md).
+// It sets --chain-id, the public endpoints, and the USDC, unless the flag
+// is given; a flag given wins. With neither --network nor --chain-id,
+// agentmcp is on aether-1 (wallet.DefaultNetwork). With --chain-id alone
+// (a devnet), nothing changes: the other flags' defaults are what they
+// always were.
+
+// defaultNetworkName is the --network to apply: the one given, else the
+// default network's when --chain-id isn't given either.
+func defaultNetworkName(fs *flag.FlagSet, name string) string {
+	if name != "" {
+		return name
+	}
+	chainGiven := false
+	fs.Visit(func(f *flag.Flag) { chainGiven = chainGiven || f.Name == "chain-id" })
+	if chainGiven {
+		return ""
+	}
+	return wallet.DefaultNetwork.Name
+}
 
 // applyNetwork fills in, from the network called name, what the flags in
 // fs left unset. usdc is the USDC flags' setting.

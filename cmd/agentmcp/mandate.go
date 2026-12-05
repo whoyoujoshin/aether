@@ -166,9 +166,9 @@ func runMandateCommand(args []string) error {
 	payTo := fs.String("pay-to", "", "optional: the only payees allowed (comma-separated addresses)")
 	validFor := fs.Duration("valid-for", 30*24*time.Hour, "how long the mandate lasts from now")
 	purpose := fs.String("purpose", "", "optional: what the agent is for, shown to sellers (one line)")
-	chain := fs.String("chain-id", "aether-testnet-1", "chain ID")
+	chain := fs.String("chain-id", wallet.DefaultNetwork.ChainID, "chain ID")
 	out := fs.String("out", "mandate.json", "file to write")
-	usdc := wallet.USDCFlags(fs, wallet.TestnetUSDC)
+	usdc := wallet.USDCFlags(fs, wallet.USDCSetting{})
 	_ = fs.Parse(args)
 	if *ownerKey == "" || *dir == "" || *agent == "" || *maxPer == "" {
 		return errors.New("--owner-key, --keyring-dir, --agent and --max-per-payment are required")

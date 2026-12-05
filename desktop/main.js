@@ -15,7 +15,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 
 const PORT = 8090;
-const EXPLORER_URL = "https://explorer.157-245-252-221.sslip.io";
+const EXPLORER_URL = "https://explorer.104-105-139-18.sslip.io"; // aether-1's public explorer
 const RELEASES_URL = "https://github.com/whoyoujoshin/aether/releases";
 const HEALTH_URL = `http://localhost:${PORT}/api/accounts`;
 const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
@@ -73,8 +73,9 @@ function backendBinaryPath() {
 // window for the password, holds it in memory only, and moves accounts an
 // earlier version kept unencrypted into it (cmd/walletapi/keyring.go).
 // The network (Settings → Network) lives in settings.json beside the
-// keyring: testnet by default; mainnet needs a node's gRPC and RPC, since
-// no public mainnet node exists yet.
+// keyring. It is always mainnet (aether-1): the public testnet was
+// retired on 2026-12-05, so an old "testnet" setting means mainnet too.
+// A node's gRPC and RPC, if given, replace aether-1's public node.
 function settingsPath() {
   return path.join(app.getPath("userData"), "settings.json");
 }
@@ -86,11 +87,10 @@ function readSettings() {
   }
 }
 function validNetwork(s) {
-  if (!s || (s.network !== "testnet" && s.network !== "mainnet")) return "network must be testnet or mainnet";
-  if (s.network === "mainnet") {
-    if (!/^[^\s/]+:\d+$/.test(s.grpc || "")) return "mainnet needs the node's gRPC as host:port";
-    if (!/^https?:\/\/\S+$/.test(s.rpc || "")) return "mainnet needs the node's RPC as a URL";
-  }
+  if (!s || s.network !== "mainnet") return "network must be mainnet (the public testnet was retired on 2026-12-05)";
+  if (!s.grpc && !s.rpc) return ""; // aether-1's public node
+  if (!/^[^\s/]+:\d+$/.test(s.grpc || "")) return "a node's gRPC must be host:port";
+  if (!/^https?:\/\/\S+$/.test(s.rpc || "")) return "a node's RPC must be a URL";
   return "";
 }
 
@@ -101,10 +101,9 @@ function backendArgs() {
     "--keyring-backend", "file",
     "--legacy-keyring-dir", path.join(os.homedir(), ".aether"),
   ];
-  if (s.network === "mainnet" && !validNetwork(s)) {
-    args.push("--network", "mainnet", "--grpc", s.grpc, "--rpc", s.rpc);
-  } else {
-    args.push("--network", "testnet");
+  args.push("--network", "mainnet");
+  if (s.network === "mainnet" && s.grpc && s.rpc && !validNetwork(s)) {
+    args.push("--grpc", s.grpc, "--rpc", s.rpc);
   }
   return args;
 }
