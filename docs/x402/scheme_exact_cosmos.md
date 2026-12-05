@@ -25,7 +25,7 @@ arrived over IBC (`ibc/<hash>`), such as USDC from Noble.
 
 `network` is the CAIP-2 identifier in the `cosmos` namespace:
 `cosmos:<chain-id>`, e.g. `cosmos:cosmoshub-4`, `cosmos:osmosis-1`,
-`cosmos:aether-testnet-1`.
+`cosmos:aether-1`.
 
 ## PaymentRequirements
 
@@ -43,7 +43,7 @@ arrived over IBC (`ibc/<hash>`), such as USDC from Noble.
 ```json
 {
   "scheme": "exact",
-  "network": "cosmos:aether-testnet-1",
+  "network": "cosmos:aether-1",
   "amount": "250000",
   "asset": "uaeth",
   "payTo": "aether1e6r6g8mat6aqax9l29wwmrfhp52hjzrpwevqqq9tcj0lm8egdhjs9q44xl",
@@ -80,7 +80,7 @@ transport specs.
   "resource": { "url": "https://api.example.com/weather", "mimeType": "application/json" },
   "accepted": {
     "scheme": "exact",
-    "network": "cosmos:aether-testnet-1",
+    "network": "cosmos:aether-1",
     "amount": "250000",
     "asset": "uaeth",
     "payTo": "aether1e6r6g8mat6aqax9l29wwmrfhp52hjzrpwevqqq9tcj0lm8egdhjs9q44xl",
