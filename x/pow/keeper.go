@@ -1177,6 +1177,7 @@ func (k Keeper) ClearValidatorLiveness(ctx sdk.Context, minerAddr sdk.AccAddress
 // every block, alongside the existing equivocation check.
 func (k Keeper) CheckValidatorLiveness(ctx sdk.Context) {
 	votes := ctx.CometInfo().GetLastCommit().Votes()
+	k.recordProofBlock(ctx)
 
 	for i := 0; i < votes.Len(); i++ {
 		vote := votes.Get(i)
@@ -1186,11 +1187,14 @@ func (k Keeper) CheckValidatorLiveness(ctx sdk.Context) {
 		if !found {
 			continue
 		}
+		signed := vote.GetBlockIDFlag() == comet.BlockIDFlagCommit
+		if signed {
+			k.recordProofSignature(ctx, minerAddr)
+		}
 		if !k.IsActiveValidator(ctx, minerAddr) {
 			continue
 		}
 
-		signed := vote.GetBlockIDFlag() == comet.BlockIDFlagCommit
 		shouldRemove := k.RecordValidatorSigning(ctx, minerAddr, signed)
 
 		if shouldRemove && !k.mayRemoveForDowntime(ctx, minerAddr) {

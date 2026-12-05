@@ -192,6 +192,16 @@ type seat struct {
 // work only (from SeatHardeningHeight); otherwise every candidate's work
 // counts toward it.
 func computeSeats(cands []seatCandidate, prev []seat, topK int64, eligibleTotal bool) ([]seat, bool) {
+	return computeSeatsHeld(cands, prev, topK, eligibleTotal, nil)
+}
+
+// computeSeatsHeld is computeSeats with held: validators (in prev) that
+// haven't proven they sign (signing_proof.go), whose share of the power
+// may not rise at this boundary. Each keeps at most its current share;
+// what the rule would have moved to it stays with the others, in
+// proportion to their new power, so its share can't creep up as theirs
+// fall either. With no others it keeps everyone where they are.
+func computeSeatsHeld(cands []seatCandidate, prev []seat, topK int64, eligibleTotal bool, held map[string]bool) ([]seat, bool) {
 	total := math.ZeroInt()
 	for _, c := range cands {
 		if eligibleTotal && !c.Eligible {
@@ -266,6 +276,9 @@ func computeSeats(cands []seatCandidate, prev []seat, topK int64, eligibleTotal 
 				final[string(a)] = (c*(gain-limit) + t*limit) / gain
 			}
 		}
+	}
+	if len(held) > 0 && prevTotal > 0 {
+		final = holdShares(final, current, order, held)
 	}
 
 	var out []seat
@@ -376,7 +389,7 @@ func (k Keeper) computeSeatUpdates(ctx sdk.Context, epoch int64) []abci.Validato
 		}
 	}
 
-	seats, ok := computeSeats(cands, prev, k.GetTopKSize(ctx), hardened)
+	seats, ok := computeSeatsHeld(cands, prev, k.GetTopKSize(ctx), hardened, k.unprovenSigners(ctx, epoch, prev))
 	if !ok {
 		k.logger.Info("no qualified validator candidates this epoch, leaving validator set unchanged", "epoch", epoch)
 		return nil
@@ -466,4 +479,43 @@ func (k Keeper) keyHeir(ctx sdk.Context, a sdk.AccAddress) sdk.AccAddress {
 		return nil
 	}
 	return holder
+}
+
+// holdShares caps each held validator's power at its current share
+// (both in SeatPowerScale units) and gives the rest of the scale to the
+// others in proportion to their power; if none has any, every validator
+// keeps its current power.
+func holdShares(final, current map[string]int64, order []sdk.AccAddress, held map[string]bool) map[string]int64 {
+	out := make(map[string]int64, len(order))
+	heldSum, othersSum := int64(0), int64(0)
+	for _, a := range order {
+		k := string(a)
+		if held[k] {
+			p := final[k]
+			if c := current[k]; p > c {
+				p = c
+			}
+			out[k] = p
+			heldSum += p
+		} else {
+			othersSum += final[k]
+		}
+	}
+	if othersSum <= 0 {
+		for _, a := range order {
+			out[string(a)] = current[string(a)]
+		}
+		return out
+	}
+	room := SeatPowerScale - heldSum
+	if room < 0 {
+		room = 0
+	}
+	for _, a := range order {
+		k := string(a)
+		if !held[k] {
+			out[k] = math.NewInt(final[k]).MulRaw(room).QuoRaw(othersSum).Int64()
+		}
+	}
+	return out
 }
