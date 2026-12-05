@@ -209,8 +209,15 @@ Say these plainly in the launch announcement:
       exists, and the genesis file on the day.
       The node runs as `aether` with `--home /var/lib/aether/.aether`,
       RPC and gRPC on localhost until Caddy fronts them on 443.
-- [ ] The release: tag at the launch commit, binaries from
-      `scripts/rc/build-aetherd.sh` (reproducible), sha256s published.
+- [x] The release: **`v1.0.0`**, tagged 2026-12-05 by Joshua at
+      `29a682329209692a1c1083ae0d0f98eb68d29f0d`. The release run built
+      the four archives and published a full release with mainnet notes;
+      the desktop installer, MCP bundle, MCP Registry and client
+      packages were skipped, as designed. Its `aetherd` matches a clean
+      `scripts/rc/build-aetherd.sh` build of the tag: linux/amd64
+      `01065d7c1c334f6152e18988ec69a6f5073a103302d892c8307859fe776df51a`,
+      windows/amd64
+      `28e424e8468437456c34d9b3780bc27f7610f847500893463677e68d345ecf93`.
       Tag the commit by its hash (`git tag v1.0.0 <sha>`), never a
       branch name. A tag without `-testnet` publishes the binaries
       alone, as a full release with mainnet notes: no desktop installer
