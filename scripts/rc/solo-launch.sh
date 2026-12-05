@@ -89,9 +89,16 @@ except Exception as e: print("register: not json")'
 }
 bal() { HOME=$S/a $B q bank balances $1 --node tcp://localhost:26657 -o json 2>/dev/null | python3 -c 'import json,sys;b=json.load(sys.stdin)["balances"];print(next((x["amount"] for x in b if x["denom"]=="uaeth"),"0"))'; }
 # propose: a 1 uaeth treasury spend from the founder; prints the CheckTx/DeliverTx code and log.
+# The founder's powminer signs its finds from the same account, so a find
+# waiting in the mempool can take the sequence the CLI just read ("account
+# sequence mismatch", SDK code 32). That's the race, not the lock: retry.
 propose() {
-  local r; r=$(HOME=$S/a $B tx governance submit-proposal $MA 1 0 --from miner --chain-id $CID --keyring-backend test --home $S/a/.aether \
-    --node tcp://localhost:26657 --fees 200uaeth --gas 400000 -y -o json 2>&1)
+  local r i
+  for i in 1 2 3 4 5; do
+    r=$(HOME=$S/a $B tx governance submit-proposal $MA 1 0 --from miner --chain-id $CID --keyring-backend test --home $S/a/.aether \
+      --node tcp://localhost:26657 --fees 200uaeth --gas 400000 -y -o json 2>&1)
+    case $r in *"account sequence mismatch"*) echo "sequence race with the founder's miner, retrying ($i)"; sleep 3;; *) break;; esac
+  done
   local h; h=$(echo "$r" | python3 -c 'import json,sys
 try: r=json.loads(sys.stdin.read()); print(r.get("txhash","")) if r.get("code",0)==0 else print("CHECKTX", r.get("code"), r.get("raw_log","")[:160])
 except Exception: print("CHECKTX not json")')
