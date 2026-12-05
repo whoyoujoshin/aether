@@ -19,8 +19,13 @@ permissions:
   contents: read
 
 jobs:
+  # Only -testnet tags publish the clients. A mainnet tag (v1.0.0) publishes
+  # nothing here until aether-1 has public endpoints for the clients to name;
+  # a version on npm or PyPI can never be replaced. Every other job needs
+  # this one, so they are skipped with it.
   version:
     name: Version from tag
+    if: endsWith(github.ref_name, '-testnet')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
