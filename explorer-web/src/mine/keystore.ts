@@ -1,6 +1,6 @@
 // The miner key, kept in this browser's storage. It is a real Aether
 // account: rewards are paid to it, and anyone who can read this browser's
-// storage can spend them. For the testnet; keep the recovery phrase.
+// storage can spend them. Keep the recovery phrase.
 import { Key } from "./chain";
 
 const STORE = "aether-miner-key-v1";
