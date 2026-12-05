@@ -224,13 +224,45 @@ Say these plainly in the launch announcement:
       (testnet wallets don't see it either way: their update channel is
       `testnet`), no MCP bundle or Registry entry, and no npm or PyPI
       clients, until `aether-1` has public endpoints for them.
-- [ ] A rehearsal on an `aether-rc-solo` devnet from the release build
-      (`scripts/rc/solo-launch.sh`).
-- [ ] The genesis: `operators.json` with one entry (Joshua's consensus
-      key and miner address), `rcgenesis --chain-id aether-1
-      --genesis-time <T>`, its sha256 published; Gitty's node starts
-      from the same file, and Gitty reruns `rcgenesis` on a fresh base
-      to check the hash (it refuses any grant in the base).
+- [x] A rehearsal on an `aether-rc-solo` devnet from the release build
+      (Gitty, 2026-12-05, `v1.0.0` binary): passed with the tag's script
+      (lifted at tip 181, 27.6/27.0/25.7/19.6; spend code 0). A rerun
+      with main's script held the lock (one miner at 34.4%) and then
+      drained the founder, whose duty the script turns down to 0.05:
+      rehearsal tuning, not a bug (seats follow work; the lock never
+      protects a seat).
+- [x] The genesis: [`mainnet/genesis.json`](../mainnet/genesis.json),
+      sha256 `d61e98355f456efbf97b10c08915e09bcc51731237331e0df1dbd8907dda760c`,
+      from [`mainnet/operators.json`](../mainnet/operators.json) (sha256
+      `a17a3c76d7293abb6a0d601268dbe59b99a19cef74c6c4965cffdfd758df829d`):
+      `aetherd init genesis-base --chain-id aether-1` on a fresh home,
+      then `rcgenesis --base <home>/config/genesis.json --operators
+      operators.json --chain-id aether-1 --genesis-time
+      2026-12-05T06:00:00Z`, both from `v1.0.0`. Gitty built it twice
+      and Claude twice on fresh bases, the same hash each time; Tokyo
+      and London start from it. One validator (London, `9A78BD5E…`,
+      power 1,000,000), one account (the founder's miner
+      `aether1ksl6a2x…22kh`), no balances.
+
+## Launch (2026-12-05)
+
+- **Block 1** at 12:00:00 AM CST (06:00 UTC), proposed and signed by
+  London alone. Tokyo's app hash matched London's at block 1 and 4,801.
+  Neither `aetherd` restarted.
+- **The founder's miner** first ran with `--fees 40uaeth`, which an
+  empty account can't pay, so no proof landed. A lone native proof
+  needs no fee (`app/mining_fee.go`), so it runs with `--fees 0uaeth`
+  (`powminer`'s default; its help text no longer suggests otherwise).
+  With no seat work, the boundary at block 1,439 left the set as it
+  was.
+- **First accepted proof** at height 4,753 (tx `3F029FD6…87B3`, code 0),
+  reward 4.25 AETH.
+- **London's key registered** to the founder's miner at height 4,790
+  (tx `C8242698…CB81`, code 0). The miner was stopped for it (it signs
+  from the same account, the sequence race of the rehearsal) and
+  restarted at 6:42 AM CST. The seat then showed 285,960 work, eligible.
+
+## Still open after launch
 - [ ] Endpoints: Gitty's RPC/gRPC in `wallet/network.go` and
       `clients/testdata/networks.json` (`aether-1` has none yet).
 - [ ] The explorer and `faucet --opener` (opens new miners' accounts;

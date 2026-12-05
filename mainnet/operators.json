@@ -1,0 +1,7 @@
+[
+ {
+  "name": "founder",
+  "consensus_pubkey": {"@type":"/cosmos.crypto.ed25519.PubKey","key":"L57kHyNrBI3tUYAx/j7RBikfnXih9rgN6zz43QJUgOY="},
+  "miner": "aether1ksl6a2xdu0dmkxny02zx0h87y4pv707nrm49w4kexxxgu4sgpxeqss22kh"
+ }
+]
