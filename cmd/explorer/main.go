@@ -20,6 +20,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -498,6 +499,7 @@ func main() {
 	flag.StringVar(&grpcEndpoint, "grpc", "localhost:9090", "node gRPC endpoint")
 	flag.StringVar(&rpcEndpoint, "rpc", "http://localhost:26657", "node CometBFT RPC endpoint")
 	port := flag.String("port", "8081", "HTTP port to serve the API on")
+	listen := flag.String("listen", "", "address to bind (default: every interface); 127.0.0.1 behind a reverse proxy such as Caddy")
 	staticDir := flag.String("static", "", "optional path to explorer-web's built static assets to serve alongside the API")
 	flag.StringVar(&chainID, "chain-id", "aether-testnet-1", "chain ID listed services must be on")
 	flag.BoolVar(&directoryAllowPrivate, "directory-allow-private", false, "fetch service manifests from private/loopback addresses (local devnets only)")
@@ -558,7 +560,7 @@ func main() {
 		mux.Handle("/", spaFallback(*staticDir, fileServer))
 	}
 
-	addr := ":" + *port
+	addr := net.JoinHostPort(*listen, *port)
 	log.Printf("Aether explorer API listening on %s (querying gRPC %s, RPC %s)", addr, grpcEndpoint, rpcEndpoint)
 	log.Fatal(http.ListenAndServe(addr, mux))
 }

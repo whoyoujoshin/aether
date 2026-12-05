@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { ChainSelector, useChain } from "../chain";
+import { useNetwork } from "../network";
 
 /** The shared search box logic: the backend decides whether it's an address, tx or block. */
 export function useSearch() {
@@ -57,6 +58,9 @@ export function TopBar({ home = false }: { home?: boolean }) {
   const path = useLocation().pathname;
   const helixPage = path === "/" || path === "/blocks";
   const withSwitch = !!useChain().ibcName && helixPage;
+  // The Faucet page is for a chain whose operator advertises a faucet (the testnet); the mainnet has none.
+  const net = useNetwork();
+  const navLinks = links.filter(([to]) => to !== "/faucet" || (net.loaded && net.faucet));
   const searchPlaceholder = withSwitch || helixPage ? "Search either chain" : "Search address, hash or height";
 
   return (
@@ -67,7 +71,7 @@ export function TopBar({ home = false }: { home?: boolean }) {
         <span className="brand-sub">Explorer</span>
       </Link>
       <nav className="nav-links">
-        {links.map(([to, label]) => (
+        {navLinks.map(([to, label]) => (
           <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
             {label}
           </NavLink>

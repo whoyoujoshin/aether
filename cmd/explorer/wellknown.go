@@ -81,6 +81,15 @@ type serverCardDTO struct {
 	Warnings       []string              `json:"warnings"`
 }
 
+// serverCardFunds is the card's words about getting funds: a testnet has a
+// faucet, mainnet doesn't.
+func serverCardFunds() string {
+	if isMainnet() {
+		return ""
+	}
+	return " and test funds"
+}
+
 func handleServerCard(w http.ResponseWriter, r *http.Request) {
 	scheme := "http"
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
@@ -92,7 +101,7 @@ func handleServerCard(w http.ResponseWriter, r *http.Request) {
 		ServerInfo: serverCardInfoDTO{Name: "aether-wallet", Title: "Aether wallet"},
 		Name:       mcpRegistryName,
 		Description: "A wallet for AI agents on Aether, a proof-of-work chain with post-quantum (ML-DSA-44) signatures: " +
-			"get an address and test funds, send and receive payments in AETH or USDC under spending limits, " +
+			"get an address" + serverCardFunds() + ", send and receive payments in AETH or USDC under spending limits, " +
 			"pay for APIs that answer HTTP 402, sell your own, and use on-chain escrow.",
 		WebsiteURL:     host,
 		Repository:     serverCardRepoDTO{URL: repoURL, Source: "github"},
@@ -103,7 +112,7 @@ func handleServerCard(w http.ResponseWriter, r *http.Request) {
 			Init:     "agentmcp init",
 			Bundle:   repoURL + "/releases/latest",
 			Registry: mcpRegistryName,
-			Tools:    agentmcpTools,
+			Tools:    walletTools(),
 		},
 		Chain: serverCardChainDTO{
 			ChainID:       chainID,
@@ -112,10 +121,7 @@ func handleServerCard(w http.ResponseWriter, r *http.Request) {
 			AgentCard:     host + "/api/agents",
 			Start:         host + "/start.md",
 		},
-		Warnings: []string{
-			"Testnet: use disposable keys and never anything of value.",
-			"No independent security audit yet.",
-		},
+		Warnings: chainWarnings(),
 	}
 	if publicMCP != "" {
 		card.Remotes = append(card.Remotes, serverCardRemoteDTO{

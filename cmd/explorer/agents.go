@@ -63,6 +63,44 @@ var publicTestWallet string
 
 const repoURL = "https://github.com/whoyoujoshin/aether"
 
+// mainnetChainID is the production chain. An explorer run with
+// --chain-id aether-1 words its pages, cards and start page for mainnet
+// (real value, no faucet, no hosted test wallet); every other chain ID keeps
+// the testnet wording.
+const mainnetChainID = "aether-1"
+
+func isMainnet() bool { return chainID == mainnetChainID }
+
+// walletTools is the MCP wallet's tool list as this deployment advertises
+// it: request_testnet_funds is left out on mainnet, where there is no
+// testnet faucet to ask.
+func walletTools() []string {
+	if !isMainnet() {
+		return agentmcpTools
+	}
+	tools := make([]string, 0, len(agentmcpTools))
+	for _, t := range agentmcpTools {
+		if t != "request_testnet_funds" {
+			tools = append(tools, t)
+		}
+	}
+	return tools
+}
+
+// chainWarnings are the warnings every card carries.
+func chainWarnings() []string {
+	if isMainnet() {
+		return []string{
+			"Mainnet: transactions are final, and a lost key or recovery phrase can't be recovered.",
+			"No independent security audit yet.",
+		}
+	}
+	return []string{
+		"Testnet: use disposable keys and never anything of value.",
+		"No independent security audit yet.",
+	}
+}
+
 func resolvePublicEndpoints() {
 	if chainID != "aether-testnet-1" {
 		return
@@ -191,7 +229,7 @@ func handleAgents(w http.ResponseWriter, r *http.Request) {
 		MCP: agentMCPDTO{
 			Install:    "go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest",
 			Init:       "agentmcp init",
-			Tools:      agentmcpTools,
+			Tools:      walletTools(),
 			Remote:     publicMCP,
 			ServerCard: "/.well-known/mcp/server-card.json",
 		},
@@ -210,10 +248,7 @@ func handleAgents(w http.ResponseWriter, r *http.Request) {
 			"jobBoard":    repoURL + "/blob/main/docs/JOBS.md",
 			"llms":        "/llms.txt",
 		},
-		Warnings: []string{
-			"Testnet: use disposable keys and never anything of value.",
-			"No independent security audit yet.",
-		},
+		Warnings: chainWarnings(),
 	}
 	if chainID == "aether-testnet-1" {
 		card.Docs["jobs"] = testnetJobs + "/jobs"
