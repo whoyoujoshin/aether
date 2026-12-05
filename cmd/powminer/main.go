@@ -305,7 +305,7 @@ func main() {
 	keyringBackend := flag.String("keyring-backend", "test", "keyring backend the miner account is stored in")
 	loop := flag.Bool("loop", false, "keep mining and submitting continuously (requires --auto-submit); runs until interrupted")
 	duty := flag.Float64("duty", 1, "with --loop: the fraction of the time to spend hashing, above 0 and at most 1. After each round it rests for the hashing time x (1-duty)/duty, so it mines at about duty of its full rate. Seat work, and so voting power, follows its share of all the work: 0.6 takes a miner doing 42% of the work to about 30%")
-	feesStr := flag.String("fees", "0uaeth", "fee per submission; a node with --minimum-gas-prices needs at least gas x that price (400000 gas at 0.0001uaeth is 40uaeth)")
+	feesStr := flag.String("fees", "0uaeth", "fee per submission; leave it at 0uaeth: a lone native submission needs no fee in any node's mempool (app/mining_fee.go), and any fee is taken from the miner's balance, which a new miner doesn't have")
 	flag.Parse()
 
 	fees, err := sdk.ParseCoinsNormalized(*feesStr)
