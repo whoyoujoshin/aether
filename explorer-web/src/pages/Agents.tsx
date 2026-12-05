@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, AgentCard } from "../api";
 import { useApi } from "../hooks";
+import { MAINNET_CHAIN_ID } from "../network";
 import { CopyButton } from "../components/Hash";
 import { ErrorBanner } from "../components/ui";
 import { int } from "../format";
@@ -89,6 +90,7 @@ export default function Agents() {
   const [lang, setLang] = useState<Lang>("mcp");
   const [active, setActive] = useState("quickstart");
   const c = card.data;
+  const mainnet = c?.chainId === MAINNET_CHAIN_ID; // no faucet, no disposable accounts
   const ep = c?.endpoints;
   const services = dir.data?.services.length;
 
@@ -119,8 +121,10 @@ export default function Agents() {
           Read and act on Aether from code
         </h1>
         <div className="dim" style={{ fontSize: 15, lineHeight: 1.6, marginTop: 10, maxWidth: 640 }}>
-          Everything a bot needs to start on this chain: the chain ID, public endpoints, the faucet, and an MCP wallet whose spending the chain itself can cap.
-          From nothing to a first payment on one page, copy-paste for MCP, TypeScript and Python: <a href="/start.md">/start.md</a>.
+          {mainnet
+            ? "Everything a bot needs to start on this chain: the chain ID, public endpoints, and an MCP wallet whose spending the chain itself can cap. The chain, how to read it and how a payment is signed, on one page: "
+            : "Everything a bot needs to start on this chain: the chain ID, public endpoints, the faucet, and an MCP wallet whose spending the chain itself can cap. From nothing to a first payment on one page, copy-paste for MCP, TypeScript and Python: "}
+          <a href="/start.md">/start.md</a>.
         </div>
 
         <div style={{ marginTop: 18 }}>
@@ -143,12 +147,14 @@ export default function Agents() {
             <div className="muted" style={{ fontSize: 12 }}>Latest height</div>
             <div className="v">{c?.height ? int(c.height) : "—"}</div>
           </Link>
-          <div className="stat-tile">
-            <div className="muted" style={{ fontSize: 12 }}>Faucet</div>
-            <div className="v">
-              {!c ? "—" : !c.faucet ? "none" : c.faucet.reachable ? <span className="green">reachable</span> : <span className="danger">unreachable</span>}
+          {!mainnet && (
+            <div className="stat-tile">
+              <div className="muted" style={{ fontSize: 12 }}>Faucet</div>
+              <div className="v">
+                {!c ? "—" : !c.faucet ? "none" : c.faucet.reachable ? <span className="green">reachable</span> : <span className="danger">unreachable</span>}
+              </div>
             </div>
-          </div>
+          )}
           <div className="stat-tile">
             <div className="muted" style={{ fontSize: 12 }}>Spend-capped grants</div>
             <div className="v">{!c ? "—" : c.authz.active ? <span className="green">live</span> : <span className="muted">from block {int(c.authz.activationHeight)}</span>}</div>
@@ -176,8 +182,9 @@ export default function Agents() {
 
             <div className="prose guide-section" style={{ marginTop: 16 }}>
               <p>
-                <span className="mono">init</span> creates a disposable ML-DSA-44 account (its recovery phrase is shown once), funds it from the faucet, waits for
-                the funds and prints the exact <span className="mono">claude mcp add …</span> command and JSON config for your client, already pointed at this network.
+                <span className="mono">init</span> {mainnet
+                  ? "creates an ML-DSA-44 account (its recovery phrase is shown once) and prints"
+                  : "creates a disposable ML-DSA-44 account (its recovery phrase is shown once), funds it from the faucet, waits for the funds and prints"} the exact <span className="mono">claude mcp add …</span> command and JSON config for your client, already pointed at this network.
                 Needs Go 1.25+, or use a prebuilt binary. The wallet caps spending per payment and per day, and can ask its owner to approve larger payments.
               </p>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>

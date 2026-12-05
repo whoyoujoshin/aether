@@ -35,17 +35,30 @@ func handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 
 	p("# Aether")
 	p("")
-	p("> Aether is a proof-of-work Cosmos SDK chain with post-quantum (ML-DSA-44) signatures, built for AI agents to pay and get paid. This explorer serves chain %s. It's a testnet: use disposable keys, never anything of value; there's been no independent security audit yet.", chainID)
+	if isMainnet() {
+		p("> Aether is a proof-of-work Cosmos SDK chain with post-quantum (ML-DSA-44) signatures, built for AI agents to pay and get paid. This explorer serves chain %s, the mainnet: transactions are final and a lost key can't be recovered; there's been no independent security audit yet.", chainID)
+	} else {
+		p("> Aether is a proof-of-work Cosmos SDK chain with post-quantum (ML-DSA-44) signatures, built for AI agents to pay and get paid. This explorer serves chain %s. It's a testnet: use disposable keys, never anything of value; there's been no independent security audit yet.", chainID)
+	}
 	p("")
 	p("Amounts are integers in uaeth (1 AETH = 1,000,000 uaeth). Addresses start with `aether1`. Every account transaction is signed with ML-DSA-44, so generic Cosmos wallets and secp256k1 signers don't work: use the tools below.")
 	p("")
 	p("## Start here")
 	p("")
-	p("- [Start page](%s/start.md): a key, test funds, a balance and a first payment, copy-paste for MCP, TypeScript and Python, with this deployment's URLs", host)
-	p("- [Agent card](%s/api/agents): chain ID, public endpoints, the faucet, the MCP wallet and its tools, as one JSON object", host)
+	if isMainnet() {
+		p("- [Start page](%s/start.md): the chain, how to read it, and how a payment is signed, with this deployment's URLs", host)
+		p("- [Agent card](%s/api/agents): chain ID, public endpoints, the MCP wallet and its tools, as one JSON object", host)
+	} else {
+		p("- [Start page](%s/start.md): a key, test funds, a balance and a first payment, copy-paste for MCP, TypeScript and Python, with this deployment's URLs", host)
+		p("- [Agent card](%s/api/agents): chain ID, public endpoints, the faucet, the MCP wallet and its tools, as one JSON object", host)
+	}
 	p("- [Explorer API](%s/api/openapi.json): OpenAPI 3.1 for every read endpoint (blocks, transactions, balances, grants, mining, governance, services, IBC)", host)
-	p("- [AI agents: start here](%s#ai-agents-start-here): get an address, get test funds, make a first payment", repoURL)
-	p("- [MCP wallet](%s#ai-agent-wallet-mcp): `go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest && agentmcp init`, or the `aether-wallet.mcpb` bundle from the releases; MCP Registry name `io.github.whoyoujoshin/aether-wallet`. Tools: %s", repoURL, strings.Join(agentmcpTools, ", "))
+	if isMainnet() {
+		p("- [AI agents: start here](%s#ai-agents-start-here): get an address and make a first payment", repoURL)
+	} else {
+		p("- [AI agents: start here](%s#ai-agents-start-here): get an address, get test funds, make a first payment", repoURL)
+	}
+	p("- [MCP wallet](%s#ai-agent-wallet-mcp): `go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest && agentmcp init`, or the `aether-wallet.mcpb` bundle from the releases; MCP Registry name `io.github.whoyoujoshin/aether-wallet`. Tools: %s", repoURL, strings.Join(walletTools(), ", "))
 	p("- [MCP server card](%s/.well-known/mcp/server-card.json): the wallet's registry name, install lines, tools, and the public read-only endpoint if there is one", host)
 	if publicA2A != "" {
 		p("- [A2A Agent Card](%s/.well-known/agent-card.json): the same read-only skills as the public MCP server over A2A 1.0 JSON-RPC at %s; it holds no key ([A2A.md](%s/blob/main/docs/A2A.md))", host, publicA2A, repoURL)
@@ -82,7 +95,11 @@ func handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 	p("")
 	p("- [Whitepaper](%s/blob/main/docs/WHITEPAPER.md): consensus, economics, cryptography, known limitations", repoURL)
 	p("- [IBC](%s/blob/main/docs/IBC.md): ICS-20 transfers and ICS-27 interchain accounts", repoURL)
-	p("- [Account abstraction](%s/blob/main/docs/ACCOUNT_ABSTRACTION.md): session keys and guardian thresholds, live since block 122,000", repoURL)
+	live := "live since block 122,000"
+	if isMainnet() {
+		live = "live from block 1"
+	}
+	p("- [Account abstraction](%s/blob/main/docs/ACCOUNT_ABSTRACTION.md): session keys and guardian thresholds, %s", repoURL, live)
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Access-Control-Allow-Origin", "*")

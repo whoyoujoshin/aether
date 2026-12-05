@@ -460,7 +460,7 @@ export interface AgentCard {
   endpoints: { rpc: string; grpc: string; faucet: string; explorer: string; seed: string };
   faucet: { url: string; request: string; reachable: boolean | null } | null;
   authz: { activationHeight: number; active: boolean };
-  mcp: { install: string; init: string; tools: string[] };
+  mcp: { install: string; init: string; tools: string[]; testWallet?: { url: string } };
   paymentSchemes: string[];
   docs: Record<string, string>;
   warnings: string[];

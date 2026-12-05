@@ -4,13 +4,14 @@ import { api } from "../api";
 import { AddressLink, TxHash } from "../components/Hash";
 import { aeth, duration, int } from "../format";
 import { solveChallenge } from "../faucetwork";
+import { useNetwork } from "../network";
 import { fetchAccount, Miner, type MineAccount, type MinerState, type Submission } from "../mine/engine";
 import { forgetKey, loadKey, newKey, saveKey } from "../mine/keystore";
 import type { Key } from "../mine/chain";
 
 // Mining in the browser. The hashing runs on this computer; the explorer
 // only hands out the block to mine on (one cached read for everyone) and
-// relays finds. Testnet AETH has no market value.
+// relays finds. On the testnet, its AETH has no market value.
 
 const RELEASES = "https://github.com/whoyoujoshin/aether/releases";
 
@@ -43,6 +44,7 @@ function statusTag(s: Submission) {
 
 /** Create or recover the miner account. */
 function KeySetup({ onReady }: { onReady: (key: Key) => void }) {
+  const net = useNetwork();
   const [fresh, setFresh] = useState<{ key: Key; mnemonic: string } | null>(null);
   const [saved, setSaved] = useState(false);
   const [recover, setRecover] = useState(false);
@@ -98,7 +100,7 @@ function KeySetup({ onReady }: { onReady: (key: Key) => void }) {
       <div className="eyebrow red">Step 1 of 2 · Your miner account</div>
       <h2 className="mine-h2">Mine Aether in this browser</h2>
       <p className="muted">
-        Your computer does the hashing. Each find is signed here by your miner account and sent to the Aether testnet; if
+        Your computer does the hashing. Each find is signed here by your miner account and sent to the Aether {net.mainnet ? "mainnet" : "testnet"}; if
         the chain accepts it, the block reward goes to that account. The chain takes one find a block, so a find can still lose
         to another miner's.
       </p>
@@ -153,8 +155,9 @@ function KeySetup({ onReady }: { onReady: (key: Key) => void }) {
   );
 }
 
-/** A new account exists on chain only once it receives funds: one faucet drip. */
+/** A new account exists on chain only once it receives funds: one drip from the faucet (the testnet) or the account opener (the mainnet). */
 function Activate({ address, onDone }: { address: string; onDone: () => void }) {
+  const net = useNetwork();
   const [phase, setPhase] = useState<"idle" | "pow" | "sending" | "waiting" | "error">("idle");
   const [hashes, setHashes] = useState(0);
   const [error, setError] = useState("");
@@ -192,14 +195,16 @@ function Activate({ address, onDone }: { address: string; onDone: () => void }) 
     }
   }
 
-  const label = { idle: "Activate with a faucet drip", pow: `Proving you're a browser… ${int(hashes)} hashes`, sending: "Sending…", waiting: "Waiting for the next block…", error: "Try again" }[phase];
+  const label = { idle: net.mainnet ? "Open the account" : "Activate with a faucet drip", pow: `Proving you're a browser… ${int(hashes)} hashes`, sending: "Sending…", waiting: "Waiting for the next block…", error: "Try again" }[phase];
   return (
     <div className="card-glow card-pad mine-setup">
       <div className="eyebrow red">Step 2 of 2 · Activate the account</div>
-      <h2 className="mine-h2">One faucet drip opens the account</h2>
+      <h2 className="mine-h2">{net.mainnet ? "One small transfer opens the account" : "One faucet drip opens the account"}</h2>
       <p className="muted">
-        A new account appears on chain when it first receives funds, and it must exist to sign a submission. The faucet sends
-        it free testnet AETH once; mining pays from then on.
+        A new account appears on chain when it first receives funds, and it must exist to sign a submission.{" "}
+        {net.mainnet
+          ? "The account opener sends it a small amount of AETH once; mining pays from then on."
+          : "The faucet sends it free testnet AETH once; mining pays from then on."}
       </p>
       <button type="button" className="btn-red" disabled={phase !== "idle" && phase !== "error"} onClick={go}>
         {label}
@@ -312,6 +317,7 @@ function MinerPanel({ keyObj, account, onForget, onRefresh }: { keyObj: Key; acc
 }
 
 export default function Mine() {
+  const net = useNetwork();
   const [key, setKey] = useState<Key | null>(() => loadKey()?.key ?? null);
   const [account, setAccount] = useState<MineAccount | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -336,7 +342,10 @@ export default function Mine() {
         <div>
           <h1 className="page-title">Mine</h1>
           <div className="page-sub">
-            Native scrypt mining on the Aether testnet, from this browser. Testnet AETH has no market value. A miner with enough
+            {net.mainnet
+              ? "Native scrypt mining on the Aether mainnet, from this browser."
+              : "Native scrypt mining on the Aether testnet, from this browser. Testnet AETH has no market value."}{" "}
+            A miner with enough
             of the work and its own node becomes one of the <Link to="/validators">validators</Link>.
           </div>
         </div>
