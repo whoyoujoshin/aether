@@ -348,7 +348,10 @@ command line:
       (`--faucet-api`, Gitty, 2026-12-05; only the explorer restarted).
       Checked over HTTPS: a bad address refused, an existing account
       `account_exists`. The `/faucet` page, hidden from the menu, says
-      on mainnet that there is no faucet and points to Mine.
+      on mainnet that there is no faucet and points to Mine (#263; live
+      on Tokyo from `8660b50`, Gitty, 2026-12-05 at about height 5,597:
+      explorer binary `9c366523…dfd35`, web files `f6919547…c84e`; only
+      the explorer restarted, the previous build kept for rollback).
 - [ ] `minerwatch` alerts on both nodes, to someone who'll see them.
 - [ ] The announcement, with the four points above.
 
