@@ -242,7 +242,7 @@ export class Miner {
         const chainSeq = BigInt(acct.sequence ?? "0");
         const seq = this.nextSeq !== undefined && this.nextSeq > chainSeq ? this.nextSeq : chainSeq;
         const signed = buildTx(this.key, [msgSubmitPoW(this.key.address, h)], {
-          chainId: this.state.work?.chainId ?? "aether-testnet-1", accountNumber: BigInt(acct.accountNumber ?? "0"), sequence: seq, gasLimit: GAS_LIMIT,
+          chainId: this.state.work?.chainId ?? "aether-1", accountNumber: BigInt(acct.accountNumber ?? "0"), sequence: seq, gasLimit: GAS_LIMIT,
         });
         const r = await submitTx(signed.txBytes);
         if (r.code === 0) {

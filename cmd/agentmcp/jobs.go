@@ -26,7 +26,6 @@ import (
 // the hire is create_escrow with the job's terms.
 
 const (
-	testnetJobBoard = "https://explorer.157-245-252-221.sslip.io/jobs"
 	// inlineDelivery is how much of a delivery get_job returns inline.
 	inlineDelivery = 32 << 10
 
@@ -41,13 +40,6 @@ func init() { retryableCodes[codeJobBoardOffline] = true }
 
 // jobBoardURL is the host's /jobs URL (--job-board).
 var jobBoardURL string
-
-func defaultJobBoard(chain string) string {
-	if chain == "aether-testnet-1" {
-		return testnetJobBoard
-	}
-	return ""
-}
 
 var jobHTTP = &http.Client{Timeout: 20 * time.Second}
 

@@ -79,22 +79,22 @@
       },
       "AETHER_RPC_URL": {
         "type": "string",
-        "description": "Node RPC (default the public testnet, https://rpc.157-245-252-221.sslip.io).",
+        "description": "Node RPC (default aether-1's public node, https://rpc.104-105-139-18.sslip.io).",
         "required": false
       },
       "AETHER_CHAIN_ID": {
         "type": "string",
-        "description": "Default aether-testnet-1.",
+        "description": "Default aether-1.",
         "required": false
       },
       "AETHER_FAUCET_URL": {
         "type": "string",
-        "description": "Testnet faucet (default the public one; \"none\" turns it off).",
+        "description": "A devnet faucet's /request URL for AETHER_REQUEST_TESTNET_FUNDS (default none: aether-1 has no faucet, and the public testnet was retired on 2026-12-05).",
         "required": false
       },
       "AETHER_USDC_PATH": {
         "type": "string",
-        "description": "Denom trace of the USDC to accept, e.g. transfer/channel-2 (testnet USDC from Injective). Unset: AETH only.",
+        "description": "Denom trace of the USDC to accept, once aether-1's USDC path is open (e.g. transfer/channel-N for Circle's USDC from Injective). Unset: AETH only.",
         "required": false
       },
       "AETHER_USDC_BASE_DENOM": {

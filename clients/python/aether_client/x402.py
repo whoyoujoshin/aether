@@ -6,7 +6,7 @@ x402Client (or any client with the same interface)::
     from aether_client.x402 import ExactAetherScheme
 
     client = x402Client()
-    client.register("cosmos:aether-testnet-1", ExactAetherScheme(AetherClient(rpc), key))
+    client.register("cosmos:aether-1", ExactAetherScheme(AetherClient(rpc), key))
 
 The payment is a signed bank send of exactly the amount to payTo, which the
 resource server's facilitator checks and broadcasts (see the Go package x402
@@ -28,7 +28,7 @@ _DENOM = re.compile(r"[a-zA-Z][a-zA-Z0-9/:._-]{2,127}")
 
 
 def x402_network(chain_id: str) -> str:
-    """The CAIP-2 network of an Aether chain: "cosmos:aether-testnet-1" for the testnet."""
+    """The CAIP-2 network of an Aether chain: "cosmos:aether-1" for mainnet."""
     return f"cosmos:{chain_id}"
 
 

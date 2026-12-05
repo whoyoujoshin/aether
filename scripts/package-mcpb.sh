@@ -3,19 +3,20 @@
 # the MCP Registry's server.json for it. The release workflow runs this for
 # every tag; to try it locally:
 #
-#   bash scripts/package-mcpb.sh v0.2.1-testnet dist/mcpb
+#   bash scripts/package-mcpb.sh v1.0.1 dist/mcpb
 #
 # Writes <out>/aether-wallet.mcpb and <out>/server.json. Needs Go and npx.
 set -euo pipefail
 
-TAG=${1:?usage: package-mcpb.sh <tag, e.g. v0.2.1-testnet> <out dir>}
+TAG=${1:?usage: package-mcpb.sh <tag, e.g. v1.0.1> <out dir>}
 OUT=${2:?usage: package-mcpb.sh <tag> <out dir>}
 VERSION=${TAG#v}
 URL="https://github.com/whoyoujoshin/aether/releases/download/$TAG/aether-wallet.mcpb"
-# The public read-only MCP endpoint (agentmcp --http on the seed, live
-# since 2026-10-03). Every registry version lists it, so a release never
-# drops it; REMOTE= (empty) leaves it out.
-REMOTE=${REMOTE-https://explorer.157-245-252-221.sslip.io/mcp}
+# A public read-only MCP endpoint (agentmcp --http) for the registry
+# entry to list, if one runs. None by default: the testnet seed's /mcp
+# went with the testnet (retired 2026-12-05), and its sslip.io name now
+# follows an IP address someone else may hold, so never list it again.
+REMOTE=${REMOTE-}
 MCPB_CLI=@anthropic-ai/mcpb@2.1.2
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

@@ -4,7 +4,7 @@
 // paid ones to --upstream.
 //
 //	go run ./cmd/paywall --upstream http://localhost:8000 --pay-to aether1... \
-//	    --price "0.01 AETH" --grpc localhost:9090 --chain-id aether-testnet-1
+//	    --price "0.01 AETH" --grpc localhost:9090 --chain-id aether-1
 //
 // With --prepaid-ledger it also offers the aether-prepaid scheme: an
 // agent deposits once and pays per request by signature, with no block
@@ -79,7 +79,7 @@ func main() {
 	usdc := wallet.USDCFlags(flag.CommandLine, wallet.USDCSetting{})
 	payFees := wallet.FeeFlags(flag.CommandLine) // what prepaid payouts and pull collections pay for gas
 	grpcEndpoint := flag.String("grpc", "localhost:9090", "node gRPC endpoint used to verify payments")
-	chainID := flag.String("chain-id", "aether-testnet-1", "chain ID payments must be on")
+	chainID := flag.String("chain-id", "aether-1", "chain ID payments must be on")
 	description := flag.String("description", "", "what a payment buys, shown to payers and in the service directory")
 	name := flag.String("name", "", "the service's name in its manifest and the service directory")
 	publicURL := flag.String("public-url", "", "the URL clients reach this proxy at; prints how to list it in the service directory")

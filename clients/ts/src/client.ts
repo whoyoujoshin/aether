@@ -4,7 +4,7 @@ import { Key, PUBKEY_BYTES, isAddress } from "./keys.js";
 import { buildSend, buildTx, memoOf, DEFAULT_GAS_LIMIT, MSG_SEND_TYPE_URL, SEND_AUTHORIZATION_TYPE_URL, type AnyMsg, SignedTx } from "./tx.js";
 import { decodeAccountPubKey, decodeRotation, ROTATION_QUERY_PATH, rotationRequest, signsFor, type Rotation } from "./rotation.js";
 import { AETH, Assets, DENOM, type Asset, type UsdcSetting } from "./amount.js";
-import { networkByName, usdcWith } from "./networks.js";
+import { DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, networkByName, networkForChain, usdcWith } from "./networks.js";
 import { decodeInflowCaps, INFLOW_CAPS_PATH, type InflowCaps } from "./inflowCaps.js";
 import { feeFor, parseGasPrices, type Fee, type GasPrice } from "./fees.js";
 
@@ -118,23 +118,27 @@ export class AetherClient {
    * 2 pays twice the minimum, ahead of those paying the minimum when blocks are full.
    */
   /**
-   * network ("testnet" or "mainnet") fills in what isn't given: the chain ID,
-   * the public RPC where one is published, and the USDC. Mainnet has no public
-   * endpoint yet, so give rpc there.
+   * network ("mainnet") fills in what isn't given: the chain ID, the public
+   * RPC, and the USDC. With neither network nor chainId, the client is on
+   * aether-1 (DEFAULT_NETWORK), through its public RPC unless rpc is given;
+   * a chainId of a devnet needs its rpc.
    */
-  constructor(readonly opts: { rpc?: string; chainId?: string; network?: "testnet" | "mainnet"; fetch?: typeof fetch; gasPrice?: string; tip?: number } & UsdcSetting) {
+  constructor(readonly opts: { rpc?: string; chainId?: string; network?: string; fetch?: typeof fetch; gasPrice?: string; tip?: number } & UsdcSetting) {
     const given: UsdcSetting = { usdcChannel: opts.usdcChannel, usdcPath: opts.usdcPath, usdcBaseDenom: opts.usdcBaseDenom, usdcIssuer: opts.usdcIssuer };
     let usdc = given;
     let rpc = opts.rpc;
-    this.chainIdResolved = opts.chainId ?? "aether-testnet-1";
-    if (opts.network) {
-      const n = networkByName(opts.network);
+    this.chainIdResolved = opts.chainId ?? DEFAULT_NETWORK.chainId;
+    const n = opts.network ? networkByName(opts.network) : opts.chainId ? networkForChain(opts.chainId) : DEFAULT_NETWORK;
+    if (n) {
       if (opts.chainId && opts.chainId !== n.chainId) throw new Error(`network ${n.name} is chain ${n.chainId}, but chainId is ${opts.chainId}`);
       this.chainIdResolved = n.chainId;
       rpc = rpc || n.rpc;
       usdc = usdcWith(n, given);
     }
-    if (!rpc) throw new Error(opts.network ? `no public RPC for ${opts.network} yet: give rpc` : "rpc is required");
+    if (!rpc) {
+      if (opts.chainId === RETIRED_TESTNET_CHAIN_ID) networkByName(RETIRED_TESTNET_CHAIN_ID); // throws: retired
+      throw new Error(n ? `no public RPC for ${n.name} yet: give rpc` : "rpc is required for a chain with no public network");
+    }
     this.rpc = new Rpc(rpc, opts.fetch);
     this.assets = new Assets(usdc);
   }

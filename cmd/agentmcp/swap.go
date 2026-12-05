@@ -42,18 +42,13 @@ const (
 	statusSwapSettled  = "settled"
 )
 
-// osmosisSwapContract is --osmosis-swap-contract: "" is the testnet one
-// on aether-testnet-1, "off" turns swap_aeth off.
+// osmosisSwapContract is --osmosis-swap-contract: "" or "off" turns
+// swap_aeth off. Its testnet contract and pool went with the public
+// testnet, retired on 2026-12-05, so nothing is on by default.
 var osmosisSwapContract string
 
 func swapContract() string {
-	switch osmosisSwapContract {
-	case "off":
-		return ""
-	case "":
-		if chainID == "aether-testnet-1" {
-			return testnetSwapContract
-		}
+	if osmosisSwapContract == "off" {
 		return ""
 	}
 	return osmosisSwapContract
@@ -135,7 +130,7 @@ func swapAeth(ctx context.Context, in swapAethInput) (swapAethOutput, error) {
 	var out swapAethOutput
 	contract := swapContract()
 	if contract == "" {
-		return out, newError(codeSwapNotConfigured, "swap_aeth is off on this server (no --osmosis-swap-contract, or not aether-testnet-1)")
+		return out, newError(codeSwapNotConfigured, "swap_aeth is off on this server (no --osmosis-swap-contract)")
 	}
 	if granter != "" {
 		return out, newError(codeInvalidArgument, "swap_aeth isn't available in grant mode: the chain caps grant spending only for plain sends, so a transfer from the granter's account would be uncapped. Run without --granter, with this agent's own funds")

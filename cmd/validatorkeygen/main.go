@@ -76,9 +76,9 @@ func run(args []string, out io.Writer) error {
 	keyFile := fs.String("key-file", "", "priv_validator_key.json to read instead of <home>/config/priv_validator_key.json")
 	newKey := fs.Bool("new-key", false, "generate a fresh consensus key instead of using the node's; it must be installed on the node before registering")
 	existingPrivKeyB64 := fs.String("existing-priv-key-b64", "", "base64-encoded ed25519 private key (64 bytes) to use instead of a key file -- e.g. priv_validator_key.json's priv_key.value")
-	chainID := fs.String("chain-id", "aether-testnet-1", "chain ID for the printed command")
-	fees := fs.String("fees", "0aeth", "fee for the printed command; a node with a minimum gas price needs at least its price x the gas")
-	keyringBackend := fs.String("keyring-backend", "test", "keyring backend of the miner's key, for the printed command")
+	chainID := fs.String("chain-id", "aether-1", "chain ID for the printed command")
+	fees := fs.String("fees", "200uaeth", "fee for the printed command; a node with a minimum gas price needs at least its price x the gas (aether-1: 0.0001uaeth a gas)")
+	keyringBackend := fs.String("keyring-backend", "file", "keyring backend of the miner's key, for the printed command")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

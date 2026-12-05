@@ -20,7 +20,7 @@ func networkFlags(t *testing.T, args ...string) (*flag.FlagSet, *string, *wallet
 	fs := flag.NewFlagSet("t", flag.ContinueOnError)
 	fs.StringVar(&grpcEndpoint, "grpc", "localhost:9090", "")
 	fs.StringVar(&rpcEndpoint, "rpc", "http://localhost:26657", "")
-	fs.StringVar(&chainID, "chain-id", "aether-testnet-1", "")
+	fs.StringVar(&chainID, "chain-id", wallet.DefaultNetwork.ChainID, "")
 	fs.StringVar(&keyringBackend, "keyring-backend", "test", "")
 	network := fs.String("network", "", "")
 	usdc := wallet.USDCFlags(fs, wallet.USDCSetting{})
@@ -28,16 +28,31 @@ func networkFlags(t *testing.T, args ...string) (*flag.FlagSet, *string, *wallet
 	return fs, network, usdc
 }
 
-func TestNetwork_TestnetSetsItsEndpointsAndUSDC(t *testing.T) {
-	fs, network, usdc := networkFlags(t, "--network", "testnet")
-	require.NoError(t, applyNetwork(fs, *network, usdc))
-	require.Equal(t, "aether-testnet-1", chainID)
-	require.Equal(t, wallet.TestnetNetwork.GRPC, grpcEndpoint)
-	require.Equal(t, wallet.TestnetNetwork.RPC, rpcEndpoint)
-	require.Equal(t, wallet.TestnetUSDC, *usdc)
-	require.Equal(t, "test", keyringBackend)
-	require.Equal(t, wallet.TestnetNetwork.JobBoard, testnetJobBoard)
-	require.Equal(t, wallet.TestnetNetwork.Faucet, defaultFaucet(chainID))
+// The public testnet was retired on 2026-12-05: --network testnet is
+// refused with a reason, never pointed at its old servers.
+func TestNetwork_TheRetiredTestnetIsRefused(t *testing.T) {
+	for _, name := range []string{"testnet", "aether-testnet-1"} {
+		fs, network, usdc := networkFlags(t, "--network", name)
+		require.ErrorContains(t, applyNetwork(fs, *network, usdc), "retired", name)
+	}
+}
+
+// With neither --network nor --chain-id, agentmcp is on aether-1; with
+// --chain-id alone (a devnet), no network is applied.
+func TestNetwork_DefaultIsMainnetUnlessAChainIsGiven(t *testing.T) {
+	fs, network, usdc := networkFlags(t)
+	name := defaultNetworkName(fs, *network)
+	require.Equal(t, "mainnet", name)
+	require.NoError(t, applyNetwork(fs, name, usdc))
+	require.Equal(t, "aether-1", chainID)
+	require.Equal(t, wallet.MainnetNetwork.GRPC, grpcEndpoint)
+	require.Equal(t, wallet.MainnetNetwork.RPC, rpcEndpoint)
+	require.Equal(t, "file", keyringBackend)
+
+	fs, network, _ = networkFlags(t, "--chain-id", "aether-rc-dev")
+	require.Equal(t, "", defaultNetworkName(fs, *network))
+	fs, network, _ = networkFlags(t, "--network", "mainnet", "--chain-id", "aether-1")
+	require.Equal(t, "mainnet", defaultNetworkName(fs, *network))
 }
 
 func TestNetwork_MainnetDefaults(t *testing.T) {
@@ -48,8 +63,6 @@ func TestNetwork_MainnetDefaults(t *testing.T) {
 	require.Equal(t, wallet.MainnetNetwork.RPC, rpcEndpoint)
 	require.Equal(t, "file", keyringBackend, "real funds: an encrypted keyring by default")
 	require.Equal(t, wallet.MainnetUSDC("channel-7"), *usdc, "a path alone is Circle's USDC on Injective")
-	require.Empty(t, defaultFaucet(chainID), "no faucet on mainnet")
-	require.Empty(t, defaultJobBoard(chainID))
 	require.NoError(t, checkRealFundsKeyring())
 
 	// Without a USDC path, AETH only: the channel isn't open yet.
@@ -59,7 +72,7 @@ func TestNetwork_MainnetDefaults(t *testing.T) {
 }
 
 func TestNetwork_GivenFlagsWinAndConflictsAreRefused(t *testing.T) {
-	fs, network, usdc := networkFlags(t, "--network", "testnet", "--grpc", "localhost:9999")
+	fs, network, usdc := networkFlags(t, "--network", "mainnet", "--grpc", "localhost:9999")
 	require.NoError(t, applyNetwork(fs, *network, usdc))
 	require.Equal(t, "localhost:9999", grpcEndpoint)
 
@@ -69,7 +82,7 @@ func TestNetwork_GivenFlagsWinAndConflictsAreRefused(t *testing.T) {
 	fs, network, usdc = networkFlags(t, "--network", "devnet")
 	require.ErrorContains(t, applyNetwork(fs, *network, usdc), "unknown network")
 
-	// No --network: nothing changes.
+	// No --network applied (a devnet's --chain-id): nothing changes.
 	fs, network, usdc = networkFlags(t)
 	require.NoError(t, applyNetwork(fs, *network, usdc))
 	require.Equal(t, "localhost:9090", grpcEndpoint)

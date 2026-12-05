@@ -26,18 +26,6 @@ class Network:
     real: bool  # funds have real value: keep keys encrypted; nothing hands out free funds
 
 
-TESTNET = Network(
-    name="testnet",
-    chain_id="aether-testnet-1",
-    rpc="https://rpc.157-245-252-221.sslip.io",
-    grpc="grpc.157-245-252-221.sslip.io:443",
-    faucet="https://faucet.157-245-252-221.sslip.io/request",
-    opener="",
-    job_board="https://explorer.157-245-252-221.sslip.io/jobs",
-    usdc=NetworkUSDC("transfer/channel-2", "erc20:0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d", "Injective"),
-    real=False,
-)
-
 MAINNET = Network(
     name="mainnet",
     chain_id="aether-1",
@@ -50,15 +38,22 @@ MAINNET = Network(
     real=True,
 )
 
-NETWORKS: Tuple[Network, ...] = (TESTNET, MAINNET)
+NETWORKS: Tuple[Network, ...] = (MAINNET,)
+
+DEFAULT_NETWORK = MAINNET  # used when neither a network nor a chain is given
+
+RETIRED_TESTNET_CHAIN_ID = "aether-testnet-1"  # the public testnet, retired on 2026-12-05 and no longer listed
 
 
 def network_by_name(name: str) -> Network:
-    """The network called name ("testnet", "mainnet") or with that chain ID."""
+    """The network called name ("mainnet") or with that chain ID."""
     for n in NETWORKS:
         if name.lower() == n.name or name == n.chain_id:
             return n
-    raise ValueError(f'unknown network "{name}": want testnet or mainnet')
+    if name.lower() == "testnet" or name == RETIRED_TESTNET_CHAIN_ID:
+        raise ValueError(f"the public testnet ({RETIRED_TESTNET_CHAIN_ID}) was retired on 2026-12-05: "
+                         "use mainnet (aether-1), or a devnet of your own")
+    raise ValueError(f'unknown network "{name}": want mainnet')
 
 
 def network_for_chain(chain_id: str) -> Optional[Network]:

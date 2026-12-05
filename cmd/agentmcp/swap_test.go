@@ -48,7 +48,7 @@ func setupSwap(t *testing.T) (*swapFake, string) {
 	o := newFakeOsmosis(t)
 	useOsmosis(t, o.URL)
 	prev := osmosisSwapContract
-	osmosisSwapContract = ""
+	osmosisSwapContract = testnetSwapContract // nothing is on by default now
 	t.Cleanup(func() { osmosisSwapContract = prev })
 	w, err := newWallet()
 	require.NoError(t, err)
@@ -303,6 +303,9 @@ func setupSandboxSwap(t *testing.T) (*swapFake, string, string) {
 	dialChain = func() (chain, error) { return s, nil }
 	o := newFakeOsmosis(t)
 	useOsmosis(t, o.URL)
+	prev := osmosisSwapContract
+	osmosisSwapContract = testnetSwapContract // nothing is on by default now
+	t.Cleanup(func() { osmosisSwapContract = prev })
 	h, entropy, err := sb.newHandle()
 	require.NoError(t, err)
 	_, address, err := walletFromEntropy(entropy)

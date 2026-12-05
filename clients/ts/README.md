@@ -9,7 +9,7 @@ TypeScript client for the [Aether](https://github.com/whoyoujoshin/aether) chain
 ```ts
 import { AetherClient, Key, fetchPaid, findServices, rateService, withdrawPrepaid } from "aether-chain-client";
 
-const client = new AetherClient({ rpc: "http://localhost:26657", chainId: "aether-testnet-1" });
+const client = new AetherClient({ rpc: "http://localhost:26657", chainId: "aether-1" });
 const key = Key.fromMnemonic(process.env.AETHER_MNEMONIC!); // same address as `aetherd keys add` / `agentmcp`
 // After a key rotation (docs/PQ-KEY-ROTATION.md) the account keeps its address; the new key sends from it:
 //   const key = await client.keyFor(Key.fromMnemonic(newPhrase), "aether1...the account");
@@ -40,14 +40,14 @@ ahead of transactions paying the minimum when blocks are full.
 
 `AetherToolkit` turns a client and key into seven tools for a model: balance,
 transaction status, the service directory, a quote for swapping AETH into OSMO
-on Osmosis testnet, a payment, a paid API call and the testnet faucet. Spending is capped in code (per payment and per rolling 24 hours,
+(when given Osmosis endpoints), a payment, a paid API call and a devnet's faucet (aether-1 has none). Spending is capped in code (per payment and per rolling 24 hours,
 checked before anything is signed), a send's `idempotency_key` never pays twice,
 and a failure comes back as `{error: {code, message}}` for the model to read.
 
 ```ts
 import { AetherClient, AetherToolkit, Key } from "aether-chain-client";
 
-const kit = new AetherToolkit(new AetherClient({ rpc: "https://rpc.157-245-252-221.sslip.io" }),
+const kit = new AetherToolkit(new AetherClient({ network: "mainnet" }), // aether-1's public node; the default too
   Key.fromMnemonic(process.env.AETHER_MNEMONIC!), { maxPerPayment: "0.1 AETH", dailyBudget: "1 AETH" });
 const tools = kit.toolSpecs();             // OpenAI-style function tools; "anthropic" for Messages API tools
 const result = await kit.call(name, args); // answer the model's tool call
@@ -76,8 +76,8 @@ adapter) and GOAT 0.5 (and its Vercel AI adapter). For ElizaOS, use
 `aether-mcp` is a read-only Aether MCP server over stdio, in this package: the
 public `/mcp`'s `get_balance`, `get_transaction_status`, `find_services`,
 `quote_swap` and `get_inflow_caps`, run on your own machine. It holds no key and
-can't send anything. `quote_swap` reads Osmosis testnet's own estimate for the
-AETH/OSMO pool (1370); the swap itself is agentmcp's `swap_aeth`.
+can't send anything. `quote_swap` is off unless given Osmosis endpoints: its
+AETH/OSMO pool (1370) was on the public testnet, retired on 2026-12-05.
 `get_inflow_caps` (`AetherClient.inflowCaps()`, and `aether_get_inflow_caps` in
 the toolkit) lists the tokens other chains may send onto Aether and the room
 each has left: a transfer of anything else, or over the room, is refused and
@@ -87,14 +87,14 @@ refunded on the sending chain (`docs/IBC-INFLOW-CAP.md`).
 { "mcpServers": { "aether": { "command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"] } } }
 ```
 
-It reads the public testnet node by default; `AETHER_RPC_URL`, `AETHER_CHAIN_ID`
+It reads aether-1's public node by default; `AETHER_RPC_URL`, `AETHER_CHAIN_ID`
 and `AETHER_USDC_PATH` / `AETHER_USDC_BASE_DENOM` / `AETHER_USDC_ISSUER` point it
 elsewhere. To spend, use the full wallet (`agentmcp`) or `AetherToolkit` above.
 
 ## Standard x402 (v2)
 
 `aether-chain-client/x402` is the x402 v2 `exact` scheme on Aether (network
-`cosmos:aether-testnet-1`) for Coinbase's `@x402/core` client and `@x402/fetch`:
+`cosmos:aether-1`) for Coinbase's `@x402/core` client and `@x402/fetch`:
 a 402 that accepts it is paid with a signed send of exactly the amount, which
 the resource server's facilitator (`cmd/facilitator`) checks and broadcasts.
 
@@ -104,9 +104,9 @@ import { wrapFetchWithPayment } from "@x402/fetch";
 import { AetherClient, Key } from "aether-chain-client";
 import { ExactAetherScheme } from "aether-chain-client/x402";
 
-const network = "cosmos:aether-testnet-1";
+const network = "cosmos:aether-1";
 const pay = new x402Client()
-  .register(network, new ExactAetherScheme(new AetherClient({ rpc: "https://rpc.157-245-252-221.sslip.io" }), key))
+  .register(network, new ExactAetherScheme(new AetherClient({ network: "mainnet" }), key))
   // x402Client pays only USD stablecoins it knows unless told otherwise.
   .setSpendControls({ allowedAssets: [{ network, asset: "uaeth", maxAmountPerPayment: "1000000" }] });
 const res = await wrapFetchWithPayment(fetch, pay)("https://api.example/paid");
@@ -123,7 +123,7 @@ Charge per request from a Node service -- all three payment schemes, the `/.well
 import express from "express";
 import { AetherClient, Key, Paywall } from "aether-chain-client";
 
-const client = new AetherClient({ rpc: "http://localhost:26657", chainId: "aether-testnet-1" });
+const client = new AetherClient({ rpc: "http://localhost:26657", chainId: "aether-1" });
 const pw = new Paywall({
   client, payTo: "aether1...", price: "0.01 AETH", name: "Weather", description: "Forecasts by city",
   prepaid: {

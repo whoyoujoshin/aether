@@ -28,8 +28,9 @@ import (
 // the pool's swap fee. Read-only: it signs nothing and moves nothing.
 // AETH -> OSMO only, the direction contracts/aether-swap swaps.
 
-// Testnet defaults (aether-testnet-1). The two channel ends are the
-// path both denoms are derived from.
+// The retired testnet's values (aether-testnet-1, retired 2026-12-05):
+// the pool id and channel ends quotes still default to when endpoints are
+// given. The two channel ends are the path both denoms are derived from.
 const (
 	testnetOsmosisPool         = 1370
 	testnetOsmosisChannel      = "channel-3"     // on Aether
@@ -42,8 +43,7 @@ const (
 var testnetOsmosisREST = []string{"https://lcd.osmotest5.osmosis.zone", "https://lcd.testnet.osmosis.zone"}
 
 var (
-	// osmosisREST is --osmosis-rest: "" picks the testnet defaults on
-	// aether-testnet-1, "off" turns quote_swap off.
+	// osmosisREST is --osmosis-rest: "" or "off" turns quote_swap off.
 	osmosisREST string
 	osmosisPool uint64
 
@@ -59,13 +59,7 @@ const (
 
 // osmosisRESTList is --osmosis-rest resolved: nil means quotes are off.
 func osmosisRESTList() []string {
-	switch osmosisREST {
-	case "off":
-		return nil
-	case "":
-		if chainID == "aether-testnet-1" {
-			return testnetOsmosisREST
-		}
+	if osmosisREST == "" || osmosisREST == "off" {
 		return nil
 	}
 	var out []string
@@ -134,7 +128,7 @@ func toolQuoteSwap(ctx context.Context, _ *mcp.CallToolRequest, in quoteSwapInpu
 func quoteSwap(ctx context.Context, in quoteSwapInput) (quoteSwapOutput, error) {
 	bases := osmosisRESTList()
 	if len(bases) == 0 {
-		return quoteSwapOutput{}, newError(codeSwapNotConfigured, "quote_swap is off on this server (no --osmosis-rest, or not aether-testnet-1)")
+		return quoteSwapOutput{}, newError(codeSwapNotConfigured, "quote_swap is off on this server (no --osmosis-rest)")
 	}
 	a, amount, err := parseAssetAmount(in.Amount)
 	if err != nil {

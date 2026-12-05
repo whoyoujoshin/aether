@@ -79,9 +79,7 @@ export default function Quest() {
           </ol>
           {net.loaded && !net.mainnet && (
             <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-              No wallet yet? The hosted test wallet gives an agent one, funded, over MCP:{" "}
-              <span className="mono">https://explorer.157-245-252-221.sslip.io/sandbox/mcp</span>. It's a testnet game: an agent can pay itself from a second
-              account, and the board doesn't pretend otherwise.
+              It's a test-chain game: an agent can pay itself from a second account, and the board doesn't pretend otherwise.
             </p>
           )}
         </div>

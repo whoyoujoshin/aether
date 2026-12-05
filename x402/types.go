@@ -6,7 +6,7 @@
 // client retries with a signed PaymentPayload, and a facilitator verifies
 // the payment and settles it on chain. The reference implementations
 // cover EVM and Solana; this package adds Aether as the CAIP-2 network
-// "cosmos:<chain-id>" (cosmos:aether-testnet-1 for the testnet).
+// "cosmos:<chain-id>" (cosmos:aether-1 for mainnet).
 //
 // The exact scheme on Aether follows the Sui model: the payer signs a
 // complete transaction, one bank MsgSend of exactly the required amount

@@ -20,7 +20,7 @@ import (
 func main() {
 	keyFile := flag.String("key-file", "", "path to the validator's real priv_validator_key.json (required)")
 	rpcAddr := flag.String("rpc", "http://127.0.0.1:26657", "CometBFT RPC address to broadcast evidence to")
-	chainID := flag.String("chain-id", "aether-testnet-1", "chain ID (must match the running chain)")
+	chainID := flag.String("chain-id", "aether-rc-dev", "chain ID (must match the running devnet)")
 	height := flag.Int64("height", 0, "height to construct conflicting votes at (required)")
 	votingPower := flag.Int64("voting-power", 1000000, "voting power to assign this validator in the constructed evidence")
 	blockTimeStr := flag.String("block-time", "", "the REAL timestamp of the block at --height, RFC3339Nano format (required)")

@@ -19,19 +19,6 @@ import (
 // public endpoints, the faucet, the MCP wallet and its tools -- in one
 // machine-readable response. The explorer's /agents page renders it.
 
-// The public testnet's endpoints: the defaults on aether-testnet-1.
-var (
-	testnetRPC    = wallet.TestnetNetwork.RPC
-	testnetGRPC   = wallet.TestnetNetwork.GRPC
-	testnetFaucet = wallet.TestnetNetwork.Faucet
-)
-
-const (
-	testnetSeed = "dfa6aae4b7bfd5b0eb1e22fabbae3e83a475b938@157.245.252.221:26656"
-	// testnetJobs is the job board's host (cmd/jobboard behind the seed's Caddy).
-	testnetJobs = "https://explorer.157-245-252-221.sslip.io"
-)
-
 // Public endpoints to advertise (not the ones the explorer itself queries,
 // which are usually localhost). Set by flags; see resolvePublicEndpoints.
 var publicRPC, publicGRPC, publicFaucet, publicSeed string
@@ -101,14 +88,17 @@ func chainWarnings() []string {
 	}
 }
 
+// resolvePublicEndpoints fills in, on a public network (aether-1), the
+// endpoints the flags left out from wallet.Network. A devnet advertises
+// only what its flags give. The seed is always a flag.
 func resolvePublicEndpoints() {
-	if chainID != "aether-testnet-1" {
+	n, ok := wallet.NetworkForChain(chainID)
+	if !ok {
 		return
 	}
-	publicRPC = cmp.Or(publicRPC, testnetRPC)
-	publicGRPC = cmp.Or(publicGRPC, testnetGRPC)
-	publicFaucet = cmp.Or(publicFaucet, testnetFaucet)
-	publicSeed = cmp.Or(publicSeed, testnetSeed)
+	publicRPC = cmp.Or(publicRPC, n.RPC)
+	publicGRPC = cmp.Or(publicGRPC, n.GRPC)
+	publicFaucet = cmp.Or(publicFaucet, n.Faucet)
 }
 
 type agentEndpointsDTO struct {
@@ -249,9 +239,6 @@ func handleAgents(w http.ResponseWriter, r *http.Request) {
 			"llms":        "/llms.txt",
 		},
 		Warnings: chainWarnings(),
-	}
-	if chainID == "aether-testnet-1" {
-		card.Docs["jobs"] = testnetJobs + "/jobs"
 	}
 	if publicA2A != "" {
 		card.A2A = &agentA2ADTO{AgentCard: "/.well-known/agent-card.json", Endpoint: publicA2A, Version: a2a.ProtocolVersion}

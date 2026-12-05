@@ -26,8 +26,9 @@ func TestMCPBManifest(t *testing.T) {
 		require.NotEmpty(t, tool.Description, tool.Name)
 	}
 
-	// Every command runs agentmcp against the public testnet with the
-	// user's settings, and every setting it references exists and has a default.
+	// Every command runs agentmcp on aether-1 with the user's settings and
+	// the keyring passphrase file in its environment, and every setting it
+	// references exists and is required or has a default.
 	cfg := m.Server.MCPConfig
 	commands := map[string]mcpbCommand{"default": cfg.mcpbCommand}
 	for os, c := range cfg.PlatformOverrides {
@@ -37,25 +38,18 @@ func TestMCPBManifest(t *testing.T) {
 	ref := regexp.MustCompile(`\$\{user_config\.([a-z_]+)\}`)
 	for os, c := range commands {
 		joined := strings.Join(c.Args, " ")
-		require.Contains(t, joined, "--grpc "+testnetGRPC+" --rpc "+testnetRPC+" --chain-id aether-testnet-1", os)
-		for _, key := range ref.FindAllStringSubmatch(joined, -1) {
+		require.Contains(t, joined, "--network mainnet", os)
+		require.NotContains(t, joined, "--keyring-backend test", os)
+		require.NotContains(t, joined, "--usdc", os, "no USDC until aether-1's path is open")
+		require.Equal(t, "${user_config.keyring_passphrase_file}", c.Env[wallet.KeyringPassphraseFileEnv], os)
+		refs := ref.FindAllStringSubmatch(joined+" "+c.Env[wallet.KeyringPassphraseFileEnv], -1)
+		for _, key := range refs {
 			uc, ok := m.UserConfig[key[1]]
 			require.True(t, ok, "%s references undefined user_config.%s", os, key[1])
-			require.NotNil(t, uc.Default, "user_config.%s needs a default: clients may not substitute blanks", key[1])
+			require.True(t, uc.Required || uc.Default != nil, "user_config.%s needs a default or must be required: clients may not substitute blanks", key[1])
 		}
 	}
-	// The bundle knows the testnet's USDC, and its caps are settings
-	// that parse as USDC.
-	joined := strings.Join(cfg.Args, " ")
-	require.Contains(t, joined, "--usdc-path "+wallet.TestnetUSDC.Path+" --usdc-base-denom "+wallet.TestnetUSDC.BaseDenom+" --usdc-issuer Injective")
-	for _, key := range []string{"usdc_per_tx_limit", "usdc_daily_limit"} {
-		require.Contains(t, joined, "${user_config."+key+"}")
-		assets, err := wallet.NewAssetsFor(wallet.TestnetUSDC)
-		require.NoError(t, err)
-		as, _, err := assets.Parse(m.UserConfig[key].Default.(string))
-		require.NoError(t, err, key)
-		require.Equal(t, "USDC", as.Symbol, key)
-	}
+	require.True(t, m.UserConfig["keyring_passphrase_file"].Required)
 	require.Equal(t, "${__dirname}/server/agentmcp", cfg.Command)
 	require.Equal(t, "${__dirname}/server/agentmcp.exe", cfg.PlatformOverrides["win32"].Command)
 	require.Equal(t, "${__dirname}/server/darwin/agentmcp.sh", cfg.PlatformOverrides["darwin"].Args[0], "scripts/mcpb/agentmcp.sh picks the Mac's CPU")

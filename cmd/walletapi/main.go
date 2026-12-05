@@ -322,11 +322,11 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	flag.StringVar(&keyringDir, "keyring-dir", defaultHomeDir(), "keyring storage directory")
-	flag.StringVar(&keyringBackend, "keyring-backend", "test", `keyring backend (test|file|os); "file" (what the desktop app runs) is encrypted, its password typed into the wallet window`)
-	flag.StringVar(&grpcEndpoint, "grpc", "grpc.157-245-252-221.sslip.io:443", "node gRPC endpoint (defaults to the public testnet, over TLS)")
-	flag.StringVar(&rpcEndpoint, "rpc", "https://rpc.157-245-252-221.sslip.io", "node RPC endpoint (defaults to the public testnet, over TLS)")
-	flag.StringVar(&chainID, "chain-id", "aether-testnet-1", "chain ID")
-	flag.StringVar(&explorerURL, "explorer", "https://explorer.157-245-252-221.sslip.io", "explorer whose /api/mine/work the Mine tab mines on (one cached read for every miner); empty: read the work from --grpc")
+	flag.StringVar(&keyringBackend, "keyring-backend", "file", `keyring backend (file|test|os); "file" (the default, and what the desktop app runs) is encrypted, its password typed into the wallet window; aether-1 refuses "test"`)
+	flag.StringVar(&grpcEndpoint, "grpc", wallet.DefaultNetwork.GRPC, "node gRPC endpoint (defaults to aether-1's public node, over TLS)")
+	flag.StringVar(&rpcEndpoint, "rpc", wallet.DefaultNetwork.RPC, "node RPC endpoint (defaults to aether-1's public node, over TLS)")
+	flag.StringVar(&chainID, "chain-id", wallet.DefaultNetwork.ChainID, "chain ID (given alone, a devnet's: then nothing else is filled in)")
+	flag.StringVar(&explorerURL, "explorer", mainnetExplorer, "explorer whose /api/mine/work the Mine tab mines on (one cached read for every miner); empty: read the work from --grpc")
 	flag.StringVar(&port, "port", "8090", "local HTTP port to listen on")
 	flag.StringVar(&legacyKeyringDir, "legacy-keyring-dir", "", "another test keyring (e.g. the CLI's ~/.aether) whose keys can be brought over one at a time; empty: none")
 	// Shows and sends that USDC. The desktop app can set it through the
@@ -337,9 +337,12 @@ func main() {
 		BaseDenom: os.Getenv("AETHER_USDC_BASE_DENOM"),
 		Issuer:    os.Getenv("AETHER_USDC_ISSUER"),
 	})
-	netName := flag.String("network", "", `"testnet" or "mainnet": that network's chain, public node, explorer and USDC unless given; mainnet needs the encrypted keyring`)
+	netName := flag.String("network", "", `"mainnet" (the default when --chain-id isn't given): its chain, public node, explorer and USDC unless given; it needs the encrypted keyring`)
 	flag.DurationVar(&lockAfter, "lock-after", 15*time.Minute, "with the encrypted keyring, forget its password after this long unused (0: never; a running miner counts as use)")
 	flag.Parse()
+	if *netName == "" && !flagGiven(flag.CommandLine, "chain-id") {
+		*netName = wallet.DefaultNetwork.Name
+	}
 	if err := applyNetwork(flag.CommandLine, *netName, usdc); err != nil {
 		log.Fatal(err)
 	}

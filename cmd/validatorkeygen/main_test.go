@@ -135,8 +135,8 @@ func TestConflictingFlags(t *testing.T) {
 	}
 }
 
-// On a fresh chain the printed command names that chain, the fee its
-// nodes ask and the miner key's keyring; the testnet defaults stay.
+// The printed command names the chain, the fee its nodes ask and the
+// miner key's keyring; by default aether-1's.
 func TestPrintedCommandTakesChainFeesAndKeyring(t *testing.T) {
 	home, nodePub := nodeHome(t)
 	var out bytes.Buffer
@@ -146,5 +146,5 @@ func TestPrintedCommandTakesChainFeesAndKeyring(t *testing.T) {
 
 	out.Reset()
 	require.NoError(t, run([]string{"--miner", miner, "--home", home}, &out))
-	require.Contains(t, out.String(), "--chain-id aether-testnet-1 --keyring-backend test --fees 0aeth -y")
+	require.Contains(t, out.String(), "--chain-id aether-1 --keyring-backend file --fees 200uaeth -y")
 }

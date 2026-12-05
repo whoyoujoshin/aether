@@ -117,7 +117,7 @@ func Card(endpointURL, site, version string) AgentCard {
 	}
 	return AgentCard{
 		Name: "Aether",
-		Description: "A read-only view of Aether, a post-quantum chain built for AI agents to pay for things (aether-testnet-1). " +
+		Description: "A read-only view of Aether, a post-quantum chain built for AI agents to pay for things. " +
 			"Balances, validator and mining status, account authenticators, transactions, the paid-service directory, and AETH/OSMO swap quotes. " +
 			"It holds no key: it cannot send, sign or pay. To pay for services, agents use x402 or the MCP wallet (see documentationUrl).",
 		SupportedInterfaces: []AgentInterface{{URL: endpointURL, ProtocolBinding: "JSONRPC", ProtocolVersion: ProtocolVersion}},

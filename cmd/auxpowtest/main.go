@@ -195,7 +195,7 @@ func main() {
 	templateHeight := flag.Int64("template-height", 0, "commit to this recent Aether height (needs --template-block-hash and --reward-address); 0 builds a pre-activation proof with an arbitrary aux hash")
 	templateBlockHash := flag.String("template-block-hash", "", "hex block hash of the Aether block at --template-height")
 	rewardAddress := flag.String("reward-address", "", "aether1... address the reward goes to, committed in the proof")
-	aetherChainID := flag.String("aether-chain-id", "aether-testnet-1", "Aether chain ID the template commits to")
+	aetherChainID := flag.String("aether-chain-id", "aether-rc-dev", "Aether chain ID the template commits to")
 	auxpowdURL := flag.String("auxpowd", "", "act as a pool against this cmd/auxpowd JSON-RPC URL instead of writing a file (see pool.go); needs --reward-address")
 	rpcUser := flag.String("rpc-user", "", "auxpowd JSON-RPC username (--auxpowd)")
 	rpcPassword := flag.String("rpc-password", "", "auxpowd JSON-RPC password (--auxpowd)")
@@ -303,5 +303,5 @@ func main() {
 	}
 
 	fmt.Printf("\nWrote valid AuxPoW submission to %s\n", *output)
-	fmt.Printf("Submit with:\n  aetherd tx pow submit-auxpow %s --from <your-account> --chain-id aether-testnet-1 --keyring-backend test --fees 0aeth -y\n", *output)
+	fmt.Printf("Submit with:\n  aetherd tx pow submit-auxpow %s --from <your-account> --chain-id %s --keyring-backend test --fees 0aeth -y\n", *output, *aetherChainID)
 }

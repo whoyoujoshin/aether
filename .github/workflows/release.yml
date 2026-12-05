@@ -73,10 +73,11 @@ jobs:
           path: aether-${{ matrix.suffix }}.tar.gz
 
   # The MCP bundle, the desktop installer and the MCP Registry entry ship
-  # only with -testnet tags. A mainnet tag (v1.0.0) publishes the node
-  # binaries alone: the wallet, the bundle and the clients ship with the
-  # -testnet tags and reach aether-1 with --network mainnet, and a mainnet
-  # installer must not reach the testnet wallets' update check.
+  # only with -testnet tags, and the public testnet was retired on
+  # 2026-12-05, so for now they don't ship: an aether-1 bundle and
+  # installer hold real funds and wait for their own release decision.
+  # A plain tag publishes the binaries here (and the clients, from
+  # publish-clients.yml).
   mcpb:
     name: Build agentmcp MCPB bundle
     if: endsWith(github.ref_name, '-testnet')
@@ -157,7 +158,7 @@ jobs:
 
           Includes: `aetherd` (the node), `powminer` (native PoW miner), `wallet` (CLI wallet), `validatorkeygen` (registers a node's consensus key to a miner), `minerwatch` (alerts for a miner or validator), `chainwatch` (height, halt and safe-to-stop alerts), and the service programs (`faucet`, `explorer`, `agentmcp`, `paywall`).
 
-          No desktop wallet, MCP bundle or client packages ship with this release: they ship with the `-testnet` releases and reach `aether-1` with `--network mainnet`.
+          The TypeScript and Python clients (`aether-chain-client` on npm and PyPI) and the ElizaOS plugin are published from this tag too; they default to `aether-1`. No desktop wallet or MCP bundle ships yet. The public testnet (`aether-testnet-1`) was retired on 2026-12-05.
           EOF
           fi
           cat notes.md

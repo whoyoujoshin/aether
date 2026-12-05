@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 func TestAgentCard(t *testing.T) {
@@ -43,16 +45,18 @@ func TestAgentCard(t *testing.T) {
 		return card
 	}
 
-	// Full defaults: the testnet's own endpoints, all TLS since scripts/tls
-	// went live. No plain-HTTP warning here -- that's the point of that work.
-	rpcEndpoint, chainID = node.URL, "aether-testnet-1"
+	// Full defaults on aether-1: its public endpoints from wallet.Network,
+	// all TLS; no faucet, and no seed unless the flag names one. No
+	// plain-HTTP warning here.
+	rpcEndpoint, chainID = node.URL, "aether-1"
 	publicRPC, publicGRPC, publicSeed, publicFaucet = "", "", "", ""
 	resolvePublicEndpoints()
 	card := get()
-	require.Equal(t, "aether-testnet-1", card.ChainID)
+	require.Equal(t, "aether-1", card.ChainID)
 	require.Equal(t, int64(113900), card.Height)
-	require.Equal(t, agentEndpointsDTO{RPC: testnetRPC, GRPC: testnetGRPC, Faucet: testnetFaucet, Seed: testnetSeed,
+	require.Equal(t, agentEndpointsDTO{RPC: wallet.MainnetNetwork.RPC, GRPC: wallet.MainnetNetwork.GRPC,
 		Explorer: "http://explorer.example:8081"}, card.Endpoints)
+	require.NotContains(t, card.Endpoints.RPC, "157-245-252-221", "never the retired testnet's seed")
 	require.True(t, strings.HasPrefix(card.Endpoints.RPC, "https://"), "the default is TLS now, not the plain-HTTP seed port")
 	require.NotContains(t, card.Warnings, "Endpoints are plain HTTP (no TLS): some sandboxes won't reach them.")
 

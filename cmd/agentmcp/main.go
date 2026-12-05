@@ -38,13 +38,13 @@
 //
 // Usage (stdio transport, for a local MCP client; the default):
 //
-//	go run ./cmd/agentmcp --grpc localhost:9090 --chain-id aether-testnet-1 \
+//	go run ./cmd/agentmcp --grpc localhost:9090 --chain-id aether-rc-dev \
 //	    --per-tx-limit 1000000 --daily-limit 5000000 [--granter aether1...]
 //
 // Public read-only HTTP (no keyring, no spend tools), for a URL a bot
 // can connect to without installing a package:
 //
-//	go run ./cmd/agentmcp --http 127.0.0.1:8090 --grpc <node>:9090 --chain-id aether-testnet-1
+//	go run ./cmd/agentmcp --http 127.0.0.1:8090 --grpc <node>:9090 --chain-id aether-1
 //
 // Streamable HTTP is at /mcp. Bind it to loopback and reverse-proxy
 // that path; see scripts/tls/Caddyfile.
@@ -449,8 +449,8 @@ func main() {
 		return
 	}
 	flag.StringVar(&grpcEndpoint, "grpc", "localhost:9090", "node gRPC endpoint")
-	flag.StringVar(&chainID, "chain-id", "aether-testnet-1", "chain ID")
-	network := flag.String("network", "", `"testnet" or "mainnet": sets --chain-id, the public endpoints where some are published, and the USDC for that network, unless given; on mainnet the keyring is encrypted (file) by default, and the test keyring is refused`)
+	flag.StringVar(&chainID, "chain-id", wallet.DefaultNetwork.ChainID, "chain ID (given alone, a devnet's: then nothing else is filled in)")
+	network := flag.String("network", "", `"mainnet" (the default when --chain-id isn't given): sets --chain-id, the public endpoints and the USDC, unless given; the keyring is encrypted (file) by default, and the test keyring is refused`)
 	flag.StringVar(&keyringDir, "keyring-dir", defaultKeyringDir(), "directory for the agent's dedicated keyring")
 	flag.StringVar(&keyringBackend, "keyring-backend", "test", `keyring backend -- "test" (unencrypted) or "file" (encrypted, its passphrase read from the file $AETHER_KEYRING_PASSPHRASE_FILE names); see this file's package doc comment before using anything but a small, disposable balance`)
 	flag.StringVar(&accountName, "account-name", "agent", "name of the managed account within the keyring")
@@ -464,9 +464,9 @@ func main() {
 	trust := flag.String("trust", "", "comma-separated addresses whose service ratings you trust (besides --approver and this agent); find_services reports their ratings separately")
 	flag.StringVar(&notifyWebhook, "notify-webhook", "", "URL to POST a JSON alert to on every payment, approval request and refusal")
 	flag.StringVar(&notifySecret, "notify-secret", "", "if set, alerts carry X-Aether-Signature: hex HMAC-SHA256 of the body with this secret")
-	flag.StringVar(&faucetURL, "faucet", "", "testnet faucet URL for request_testnet_funds (default: the public faucet on aether-testnet-1; \"off\" disables)")
-	flag.StringVar(&osmosisREST, "osmosis-rest", "", `Osmosis REST endpoints quote_swap reads, comma-separated and tried in order (default on aether-testnet-1: the public Osmosis testnet ones; "off" turns quote_swap off)`)
-	flag.StringVar(&osmosisSwapContract, "osmosis-swap-contract", "", `contracts/aether-swap on Osmosis that swap_aeth sends AETH to (default on aether-testnet-1: the testnet one; "off" turns swap_aeth off)`)
+	flag.StringVar(&faucetURL, "faucet", "", "a devnet faucet's /request URL for request_testnet_funds (default: none; aether-1 has no faucet)")
+	flag.StringVar(&osmosisREST, "osmosis-rest", "", `Osmosis REST endpoints quote_swap reads, comma-separated and tried in order (default: none, so quote_swap is off; its pool was on the retired testnet)`)
+	flag.StringVar(&osmosisSwapContract, "osmosis-swap-contract", "", `contracts/aether-swap on Osmosis that swap_aeth sends AETH to (default: none, so swap_aeth is off)`)
 	flag.Uint64Var(&osmosisPool, "osmosis-pool", 0, "the AETH/OSMO pool quote_swap reads (default: 1370, the testnet pool)")
 	flag.BoolVar(&directoryAllowPrivate, "directory-allow-private", false, "let find_services/announce_service fetch manifests from private/loopback addresses (local devnets only)")
 	flag.StringVar(&feeGranter, "fee-granter", "", "pay transaction fees from this account's x/feegrant allowance to the agent")
@@ -486,10 +486,10 @@ func main() {
 	usdcPerTx := flag.String("usdc-per-tx-limit", "", `most USDC one payment may spend, with unit (e.g. "5 USDC"); USDC spending stays off until this and --usdc-daily-limit are set`)
 	usdcDaily := flag.String("usdc-daily-limit", "", `most USDC spendable in any rolling 24h, with unit (e.g. "20 USDC")`)
 	usdcThreshold := flag.String("usdc-approval-threshold", "", `USDC payments above this (e.g. "10 USDC") wait for the owner's approval; requires --approver`)
-	flag.StringVar(&jobBoardURL, "job-board", "", `job board host's /jobs URL, which stores job specs and deliveries (default on aether-testnet-1: the public one; "off" turns the job tools' texts off)`)
+	flag.StringVar(&jobBoardURL, "job-board", "", `job board host's /jobs URL, which stores job specs and deliveries (default: none, so the job tools' texts are off)`)
 	flag.StringVar(&mandateFile, "mandate-file", "", "an owner's spending mandate (agentmcp mandate) to send with every paid request (docs/MANDATES.md)")
 	flag.Parse()
-	if err := applyNetwork(flag.CommandLine, *network, usdc); err != nil {
+	if err := applyNetwork(flag.CommandLine, defaultNetworkName(flag.CommandLine, *network), usdc); err != nil {
 		log.Fatal(err)
 	}
 	if err := fees.Validate(); err != nil {
@@ -506,16 +506,10 @@ func main() {
 		log.Fatal(err)
 	}
 
-	switch faucetURL {
-	case "":
-		faucetURL = defaultFaucet(chainID)
-	case "off":
+	if faucetURL == "off" {
 		faucetURL = ""
 	}
-	switch jobBoardURL {
-	case "":
-		jobBoardURL = defaultJobBoard(chainID)
-	case "off":
+	if jobBoardURL == "off" {
 		jobBoardURL = ""
 	}
 	jobBoardURL = strings.TrimRight(jobBoardURL, "/")

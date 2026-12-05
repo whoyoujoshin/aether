@@ -8,18 +8,22 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 var updateStart = flag.Bool("update-docs", false, "rewrite docs/START.md from the /start.md template")
 
-// docs/START.md is /start.md as the public testnet's explorer serves it.
+// mainnetExplorer is aether-1's public explorer (on Tokyo, behind Caddy).
+const mainnetExplorer = "https://explorer.104-105-139-18.sslip.io"
+
+// docs/START.md is /start.md as aether-1's public explorer serves it.
 // Edit the template in start.go, then: go test ./cmd/explorer -run TestStartDoc -update-docs
-func TestStartDoc_MatchesTestnetRendering(t *testing.T) {
+func TestStartDoc_MatchesMainnetRendering(t *testing.T) {
 	got := renderStart(startParams{
-		ChainID:   "aether-testnet-1",
-		Explorer:  testnetExplorer,
-		RPC:       testnetRPC,
-		Faucet:    testnetFaucet,
+		ChainID:   "aether-1",
+		Explorer:  mainnetExplorer,
+		RPC:       wallet.MainnetNetwork.RPC,
 		Recipient: testCounterparty,
 	})
 	const path = "../../docs/START.md"

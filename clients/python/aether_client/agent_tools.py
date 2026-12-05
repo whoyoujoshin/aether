@@ -2,13 +2,13 @@
 
 AetherToolkit wraps a client and (optionally) a key as a handful of tools an
 agent can call: check a balance, send a payment, check a transaction, find paid
-APIs in the on-chain directory, call one and pay for it, and ask the testnet
-faucet for funds. The same tools come out in each framework's own form:
+APIs in the on-chain directory, call one and pay for it, and (on a devnet with a
+faucet) ask it for funds. The same tools come out in each framework's own form:
 
     from aether_client import AetherClient, Key
     from aether_client.agent_tools import AetherToolkit
 
-    kit = AetherToolkit(AetherClient("https://rpc.157-245-252-221.sslip.io"), Key.from_mnemonic(...),
+    kit = AetherToolkit(AetherClient(network="mainnet"), Key.from_mnemonic(...),
                         max_per_payment="0.1 AETH", daily_budget="1 AETH")
     kit.langchain()       # LangChain / LangGraph tools
     kit.openai_agents()   # OpenAI Agents SDK FunctionTools
@@ -39,9 +39,8 @@ from .client import AetherClient
 from .directory import find_services
 from .keys import Key, is_address
 from .paywall import PaymentError, fetch_paid
-from .swap_quote import OSMO_ON_AETHER, TESTNET_OSMOSIS_POOL, TESTNET_OSMOSIS_REST, SwapQuoter
+from .swap_quote import OSMO_ON_AETHER, TESTNET_OSMOSIS_POOL, SwapQuoter
 
-TESTNET_FAUCET = "https://faucet.157-245-252-221.sslip.io/request"
 _DAY = 24 * 3600
 _MAX_BODY = 64 * 1024  # of an API response passed back to the model
 
@@ -79,11 +78,13 @@ class AetherToolkit:
     """Aether tools for an agent. key=None gives the read-only tools only."""
 
     def __init__(self, client: AetherClient, key: Optional[Key] = None, *, max_per_payment: str = "1 AETH",
-                 daily_budget: str = "5 AETH", faucet_url: Optional[str] = TESTNET_FAUCET,
+                 daily_budget: str = "5 AETH", faucet_url: Optional[str] = None,
                  clock: Callable[[], float] = time.time, osmosis_rest: Optional[List[str]] = None,
                  osmosis_pool: int = TESTNET_OSMOSIS_POOL, osmosis_fetch=None):
-        """osmosis_rest: the Osmosis REST endpoints aether_quote_swap reads, in order ([] turns it off);
-        by default the public testnet ones when the client is on aether-testnet-1."""
+        """faucet_url: a devnet faucet's /request URL for aether_request_testnet_funds; None (the default):
+        none, as aether-1 has no faucet and the public testnet was retired on 2026-12-05.
+        osmosis_rest: the Osmosis REST endpoints aether_quote_swap reads, in order; None or [] (the
+        default) turns it off, its testnet pool having gone with the retired testnet."""
         self.client = client
         self.key = key
         self.faucet_url = faucet_url
@@ -98,8 +99,6 @@ class AetherToolkit:
         self._spent: List[list] = []  # [time, base units] in the cap's asset
         self._sends: Dict[str, dict] = {}  # idempotency key -> result
         self._sending: set = set()  # idempotency keys being sent now
-        if osmosis_rest is None and getattr(client, "chain_id", None) == "aether-testnet-1":
-            osmosis_rest = TESTNET_OSMOSIS_REST
         self._quoter = SwapQuoter(osmosis_rest, osmosis_pool, osmosis_fetch, clock) if osmosis_rest else None
 
     # --- spending limits ---
@@ -313,7 +312,7 @@ class AetherToolkit:
         return out
 
     def request_testnet_funds(self) -> dict:
-        """Testnet only: ask the Aether faucet to send this agent starter AETH (rate-limited per address)."""
+        """Devnets only: ask the configured faucet to send this agent starter AETH (rate-limited per address). aether-1 has no faucet."""
         if self.key is None:
             return _error("READ_ONLY", "this toolkit has no key")
         if not self.faucet_url:

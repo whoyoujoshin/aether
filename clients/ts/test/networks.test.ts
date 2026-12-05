@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { AetherClient, NETWORKS, networkByName, networkForChain, usdcWith } from "../src/index.js";
+import { AetherClient, DEFAULT_NETWORK, MAINNET, NETWORKS, networkByName, networkForChain, usdcWith } from "../src/index.js";
 
 // clients/testdata/networks.json: the public networks every client names
 // (the Go wallet's wallet/network.go, the Python client's networks.py).
@@ -27,6 +27,10 @@ test("networks match the shared vectors", () => {
   });
   assert.throws(() => networkByName("devnet"), /unknown network/);
   assert.equal(networkForChain("aether-rc-1"), undefined);
+  assert.ok(file.retired.length);
+  for (const r of file.retired) assert.throws(() => networkByName(r), /retired/, r);
+  assert.equal(networkForChain("aether-testnet-1"), undefined);
+  assert.equal(DEFAULT_NETWORK, MAINNET);
 });
 
 test("usdcWith matches the shared vectors", () => {
@@ -37,9 +41,9 @@ test("usdcWith matches the shared vectors", () => {
 });
 
 test("a client on a network takes its chain ID, RPC and USDC", () => {
-  const t = new AetherClient({ network: "testnet" });
-  assert.equal(t.chainId, "aether-testnet-1");
-  assert.ok(t.assets.bySymbol("USDC"), "the testnet's USDC");
+  assert.throws(() => new AetherClient({ network: "testnet" }), /retired/);
+  assert.throws(() => new AetherClient({ chainId: "aether-testnet-1" }), /retired/);
+  assert.equal(new AetherClient({ chainId: "aether-testnet-1", rpc: "http://x" }).chainId, "aether-testnet-1", "a node of one's own still works");
 
   assert.equal(new AetherClient({ network: "mainnet" }).chainId, "aether-1", "its public RPC");
   const m = new AetherClient({ network: "mainnet", rpc: "http://localhost:26657", usdcPath: "transfer/channel-7" });
@@ -50,5 +54,9 @@ test("a client on a network takes its chain ID, RPC and USDC", () => {
   assert.equal(new AetherClient({ network: "mainnet", rpc: "http://localhost:26657" }).assets.bySymbol("USDC"), undefined, "no USDC until its channel is given");
 
   assert.throws(() => new AetherClient({ network: "mainnet", rpc: "http://x", chainId: "aether-testnet-1" }), /is chain aether-1/);
-  assert.equal(new AetherClient({ rpc: "http://x" }).chainId, "aether-testnet-1", "no network: as before");
+  const d = new AetherClient({});
+  assert.equal(d.chainId, "aether-1", "no network: aether-1");
+  assert.equal(d.opts.rpc, undefined);
+  assert.equal(new AetherClient({ rpc: "http://x" }).chainId, "aether-1", "no network, an rpc: still aether-1");
+  assert.throws(() => new AetherClient({ chainId: "aether-rc-dev" }), /rpc is required/);
 });
