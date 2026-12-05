@@ -238,7 +238,7 @@ export class Miner {
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         const acct = await fetchAccount(this.key.address);
-        if (!acct.exists) throw new Error("the account doesn't exist yet: get the faucet's first drip");
+        if (!acct.exists) throw new Error("the account doesn't exist yet: open it first");
         const chainSeq = BigInt(acct.sequence ?? "0");
         const seq = this.nextSeq !== undefined && this.nextSeq > chainSeq ? this.nextSeq : chainSeq;
         const signed = buildTx(this.key, [msgSubmitPoW(this.key.address, h)], {

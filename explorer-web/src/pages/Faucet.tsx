@@ -6,6 +6,7 @@ import { AddressLink, TxHash } from "../components/Hash";
 import { StackBar } from "../components/ui";
 import { aeth, compact, duration, int, timeAgo } from "../format";
 import { isAetherAddress, randomAetherAddress, solveChallenge } from "../faucetwork";
+import { useNetwork } from "../network";
 
 // Who asked: agents (signed agent key) red, people (browser proof of work)
 // bone, unverified API calls dim.
@@ -369,6 +370,23 @@ export default function Faucet() {
   const stats = useApi(api.faucetStats, [tick], 15000);
   const drips = useApi(() => api.faucetDrips(20), [tick], 10000);
   const s = stats.data;
+  const net = useNetwork();
+
+  // aether-1 has no faucet: the menu hides this page, and a typed URL
+  // lands here. New miners' accounts are opened from the Mine page.
+  if (net.mainnet) {
+    return (
+      <div className="page">
+        <div className="card card-pad">
+          <div className="eyebrow red">Opening an account</div>
+          <h1 className="faucet-title">aether-1 has no faucet</h1>
+          <div className="muted">
+            AETH comes from mining. A new miner's account is opened once with a small transfer from the <Link to="/mine">Mine page</Link>.
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (stats.error && !s) {
     return (

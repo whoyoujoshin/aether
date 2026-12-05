@@ -23,6 +23,7 @@ class TestNetworks(unittest.TestCase):
             self.assertEqual(n.rpc, v["rpc"])
             self.assertEqual(n.grpc, v["grpc"])
             self.assertEqual(n.faucet, v["faucet"])
+            self.assertEqual(n.opener, v["opener"])
             self.assertEqual(n.job_board, v["jobBoard"])
             self.assertEqual((n.usdc.path, n.usdc.base_denom, n.usdc.issuer),
                              (v["usdc"]["path"], v["usdc"]["baseDenom"], v["usdc"]["issuer"]))
@@ -46,8 +47,7 @@ class TestNetworks(unittest.TestCase):
         self.assertEqual(t.chain_id, "aether-testnet-1")
         self.assertIsNotNone(t.assets.by_symbol("USDC"))
 
-        with self.assertRaisesRegex(ValueError, "no public RPC for mainnet yet"):
-            AetherClient(network="mainnet")
+        self.assertEqual(AetherClient(network="mainnet").chain_id, "aether-1", "its public RPC")
         m = AetherClient("http://localhost:26657", network="mainnet", usdc_path="transfer/channel-7")
         self.assertEqual(m.chain_id, "aether-1")
         self.assertEqual(m.assets.by_symbol("USDC").origin, "Injective over transfer/channel-7")

@@ -41,7 +41,7 @@ test("a client on a network takes its chain ID, RPC and USDC", () => {
   assert.equal(t.chainId, "aether-testnet-1");
   assert.ok(t.assets.bySymbol("USDC"), "the testnet's USDC");
 
-  assert.throws(() => new AetherClient({ network: "mainnet" }), /no public RPC for mainnet yet/);
+  assert.equal(new AetherClient({ network: "mainnet" }).chainId, "aether-1", "its public RPC");
   const m = new AetherClient({ network: "mainnet", rpc: "http://localhost:26657", usdcPath: "transfer/channel-7" });
   assert.equal(m.chainId, "aether-1");
   const usdc = m.assets.bySymbol("USDC");

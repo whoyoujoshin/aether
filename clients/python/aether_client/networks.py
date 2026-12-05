@@ -20,6 +20,7 @@ class Network:
     rpc: str  # "" where none is published yet: give your own node then
     grpc: str
     faucet: str  # "" on a network with none: mainnet has no faucet
+    opener: str  # the account opener's /request URL ("" where none runs): 0.001 AETH once to a new address
     job_board: str
     usdc: NetworkUSDC
     real: bool  # funds have real value: keep keys encrypted; nothing hands out free funds
@@ -31,6 +32,7 @@ TESTNET = Network(
     rpc="https://rpc.157-245-252-221.sslip.io",
     grpc="grpc.157-245-252-221.sslip.io:443",
     faucet="https://faucet.157-245-252-221.sslip.io/request",
+    opener="",
     job_board="https://explorer.157-245-252-221.sslip.io/jobs",
     usdc=NetworkUSDC("transfer/channel-2", "erc20:0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d", "Injective"),
     real=False,
@@ -39,9 +41,10 @@ TESTNET = Network(
 MAINNET = Network(
     name="mainnet",
     chain_id="aether-1",
-    rpc="",
-    grpc="",
+    rpc="https://rpc.104-105-139-18.sslip.io",
+    grpc="grpc.104-105-139-18.sslip.io:443",
     faucet="",
+    opener="https://open.104-105-139-18.sslip.io/request",
     job_board="",
     usdc=NetworkUSDC("", "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a", "Injective"),
     real=True,

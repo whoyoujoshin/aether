@@ -39,9 +39,11 @@ func TestNetwork_TestnetAndMainnet(t *testing.T) {
 	require.Equal(t, false, out["real"])
 	require.Equal(t, wallet.TestnetNetwork.Faucet, out["faucet"])
 
-	// Mainnet: no public node yet, and only the encrypted keyring.
+	// Mainnet: its public node unless one is given, and only the encrypted keyring.
 	fs, usdc = walletFlags(t, "--keyring-backend", "file")
-	require.ErrorContains(t, applyNetwork(fs, "mainnet", usdc), "no public node yet")
+	require.NoError(t, applyNetwork(fs, "mainnet", usdc))
+	require.Equal(t, wallet.MainnetNetwork.GRPC, grpcEndpoint)
+	require.Equal(t, wallet.MainnetNetwork.RPC, rpcEndpoint)
 	fs, usdc = walletFlags(t, "--grpc", "localhost:9090", "--rpc", "http://localhost:26657")
 	require.ErrorContains(t, applyNetwork(fs, "mainnet", usdc), "encrypted keyring")
 	fs, usdc = walletFlags(t, "--grpc", "localhost:9090", "--rpc", "http://localhost:26657", "--keyring-backend", "file", "--usdc-path", "transfer/channel-7")

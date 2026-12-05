@@ -4,7 +4,7 @@
 //   npx -y -p aether-chain-client aether-mcp
 //
 // Settings come from the environment: AETHER_NETWORK (testnet, the default,
-// or mainnet, which has no public node yet so needs AETHER_RPC_URL),
+// or mainnet),
 // AETHER_RPC_URL (default the network's public node), AETHER_CHAIN_ID
 // (default the network's), and
 // AETHER_USDC_PATH / AETHER_USDC_BASE_DENOM / AETHER_USDC_ISSUER for a USDC

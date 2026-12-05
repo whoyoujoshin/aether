@@ -186,7 +186,7 @@ function Activate({ address, onDone }: { address: string; onDone: () => void }) 
           return;
         }
       }
-      throw new Error("the drip hasn't landed yet; reload in a minute");
+      throw new Error("the transfer hasn't landed yet; reload in a minute");
     } catch (e) {
       if (!ctl.signal.aborted) {
         setError(e instanceof Error ? e.message : String(e));

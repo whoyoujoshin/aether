@@ -13,6 +13,12 @@ export interface Network {
   grpc: string;
   /** "" on a network with none: mainnet has no faucet. */
   faucet: string;
+  /**
+   * The account opener's /request URL, "" where none runs: it sends a new
+   * miner's address 0.001 AETH once, only while the chain has no account for
+   * it, so its first proof can land.
+   */
+  opener: string;
   jobBoard: string;
   /**
    * The USDC its tools accept. On mainnet the base denom and issuer are known
@@ -30,6 +36,7 @@ export const TESTNET: Network = {
   rpc: "https://rpc.157-245-252-221.sslip.io",
   grpc: "grpc.157-245-252-221.sslip.io:443",
   faucet: "https://faucet.157-245-252-221.sslip.io/request",
+  opener: "",
   jobBoard: "https://explorer.157-245-252-221.sslip.io/jobs",
   usdc: { path: "transfer/channel-2", baseDenom: "erc20:0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d", issuer: "Injective" },
   real: false,
@@ -38,9 +45,10 @@ export const TESTNET: Network = {
 export const MAINNET: Network = {
   name: "mainnet",
   chainId: "aether-1",
-  rpc: "",
-  grpc: "",
+  rpc: "https://rpc.104-105-139-18.sslip.io",
+  grpc: "grpc.104-105-139-18.sslip.io:443",
   faucet: "",
+  opener: "https://open.104-105-139-18.sslip.io/request",
   jobBoard: "",
   usdc: { path: "", baseDenom: "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a", issuer: "Injective" },
   real: true,

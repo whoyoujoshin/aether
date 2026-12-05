@@ -1,5 +1,5 @@
 {
-  "about": "Aether's public networks, as every client names them: --network in agentmcp (wallet/network.go), network in the TypeScript (src/networks.ts) and Python (aether_client/networks.py) clients. Endpoints are empty where none is published yet. On mainnet the USDC path is empty until the Injective channel is opened and listed after launch; a path given alone is then Circle's USDC on Injective over it (usdcWith). Checked by wallet/network_test.go, test/networks.test.ts and tests/test_networks.py.",
+  "about": "Aether's public networks, as every client names them: --network in agentmcp (wallet/network.go), network in the TypeScript (src/networks.ts) and Python (aether_client/networks.py) clients. Endpoints are empty where none is published yet. opener is the account opener (cmd/faucet --opener), which funds a new address once with 0.001 AETH so its first mining proof can land; empty where none runs. On mainnet the USDC path is empty until the Injective channel is opened and listed after launch; a path given alone is then Circle's USDC on Injective over it (usdcWith). Checked by wallet/network_test.go, test/networks.test.ts and tests/test_networks.py.",
   "networks": [
     {
       "name": "testnet",
@@ -7,6 +7,7 @@
       "rpc": "https://rpc.157-245-252-221.sslip.io",
       "grpc": "grpc.157-245-252-221.sslip.io:443",
       "faucet": "https://faucet.157-245-252-221.sslip.io/request",
+      "opener": "",
       "jobBoard": "https://explorer.157-245-252-221.sslip.io/jobs",
       "usdc": {"path": "transfer/channel-2", "baseDenom": "erc20:0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d", "issuer": "Injective"},
       "real": false
@@ -14,9 +15,10 @@
     {
       "name": "mainnet",
       "chainId": "aether-1",
-      "rpc": "",
-      "grpc": "",
+      "rpc": "https://rpc.104-105-139-18.sslip.io",
+      "grpc": "grpc.104-105-139-18.sslip.io:443",
       "faucet": "",
+      "opener": "https://open.104-105-139-18.sslip.io/request",
       "jobBoard": "",
       "usdc": {"path": "", "baseDenom": "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a", "issuer": "Injective"},
       "real": true
