@@ -1,6 +1,9 @@
 package pow
 
-import storetypes "cosmossdk.io/store/types"
+import (
+	storetypes "cosmossdk.io/store/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+)
 
 // BuildValidAuxPowForTest lets the external test package build real,
 // internally consistent AuxPoW proofs for handler tests.
@@ -9,3 +12,17 @@ var BuildValidAuxPowForTest = buildValidAuxPow
 // StoreKeyForTest lets the external test package check exactly what a
 // handler wrote.
 func (k Keeper) StoreKeyForTest() storetypes.StoreKey { return k.storeKey }
+
+// Signing proof's counters and the boundary's held set, for the external
+// test package.
+func (k Keeper) RecordProofBlockForTest(ctx sdk.Context) { k.recordProofBlock(ctx) }
+func (k Keeper) RecordProofSignatureForTest(ctx sdk.Context, a sdk.AccAddress) {
+	k.recordProofSignature(ctx, a)
+}
+func (k Keeper) UnprovenSignersForTest(ctx sdk.Context, epoch int64, addrs ...sdk.AccAddress) map[string]bool {
+	prev := make([]seat, len(addrs))
+	for i, a := range addrs {
+		prev[i] = seat{Addr: a, Power: 1}
+	}
+	return k.unprovenSigners(ctx, epoch, prev)
+}
