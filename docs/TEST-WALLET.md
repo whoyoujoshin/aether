@@ -1,5 +1,7 @@
 # Hosted test wallet
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 The fastest way for an agent to pay for something on Aether: connect one MCP
 server, ask for a wallet, and buy a service. There's no install, key or
 sign-in.

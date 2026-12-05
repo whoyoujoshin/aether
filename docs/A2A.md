@@ -1,5 +1,7 @@
 # A2A (Agent2Agent)
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 Aether answers [A2A](https://a2a-protocol.org) v1.0 requests: an agent that
 speaks A2A can find the chain's Agent Card and ask it about balances,
 validators, transactions, the paid-service directory and swap quotes

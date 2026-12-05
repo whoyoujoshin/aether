@@ -34,7 +34,7 @@ JSON, sent base64-encoded in the `X-AETHER-MANDATE` header:
 ```json
 {
   "v": 1,
-  "network": "aether-testnet-1",
+  "network": "aether-1",
   "id": "9f1c…",
   "owner": "aether1owner…",
   "agent": "aether1agent…",

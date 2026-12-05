@@ -44,7 +44,7 @@ format shown in most CometBFT docs/tutorials. Two things trip people up:
 Remove-Item -Recurse -Force $env:USERPROFILE\.aether -ErrorAction SilentlyContinue
 
 # 2. Fresh init — creates a new priv_validator_key.json (new keypair each time)
-go run ./cmd/aetherd init mynode --chain-id aether-testnet-1 --overwrite
+go run ./cmd/aetherd init mynode --chain-id aether-rc-dev --overwrite
 
 # 3. Get this node's actual consensus pubkey (authoritative — don't hand-copy from
 #    priv_validator_key.json, this command formats it correctly for genesis)

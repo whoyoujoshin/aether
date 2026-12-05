@@ -1,5 +1,7 @@
 # v0.2.18-testnet on the testnet: tipping, the price query, every tool paying the minimum
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 This release changes no consensus rule on `aether-testnet-1`, so there is
 no activation height and nothing halts. A node on 0.2.17 and a node on
 0.2.18 agree on every block; validators can swap in any order, one at a

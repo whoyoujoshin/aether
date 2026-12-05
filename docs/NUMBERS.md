@@ -1,5 +1,7 @@
 # Numbers
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. aether-1 runs the same consensus settings (about 5 s blocks). For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 What an agent paying on the Aether testnet can expect, with each figure
 labelled as measured on the live testnet, set in configuration, or
 published by someone else. This is a testnet: these are not mainnet

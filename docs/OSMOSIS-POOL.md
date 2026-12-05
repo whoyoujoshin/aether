@@ -1,5 +1,7 @@
 # AETH pool on Osmosis testnet
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 A real AETH pool on `osmo-test-5`, so AETH has a market price an agent
 can quote and, in a later step, swap against. It uses the IBC path that
 reopened on 2026-10-17 (Aether `channel-3` ↔ Osmosis `channel-11852`,

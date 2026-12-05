@@ -1,5 +1,7 @@
 # Ops runbook: height alerts and binary cutovers
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 For the four validators of `aether-testnet-1` (seed, sync3, sync4, peer-1). This is the repeatable procedure. Past one-off swaps are written up in `docs/UPGRADE-*.md`; use the scripts here for the next one.
 
 Nothing in this runbook changes consensus. Builds happen on a workstation or in CI. A compile on a validator has halted the chain (2026-10-17, sync3).

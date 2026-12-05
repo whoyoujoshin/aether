@@ -1,5 +1,7 @@
 # Become a validator on the Aether testnet, step by step
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. To run a node and earn a seat on aether-1, follow [OPERATOR.md](OPERATOR.md). For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 This takes you from nothing to a validator seat on `aether-testnet-1`, the
 public testnet. Nothing on it has value. You need a Linux server and an
 hour of attention, then time while your node catches up.

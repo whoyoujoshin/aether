@@ -4,27 +4,28 @@ Tags are pushed by hand, so nothing reaches `@latest`, the release downloads or 
 
 ## 1. Tag
 
-From a clone, on the merge commit you're releasing (normally the tip of `main`):
+From a clone, on the merge commit you're releasing, named by its full hash (never a branch name):
 
 ```bash
 git fetch origin
-git tag -a v0.2.1-testnet origin/main -m "v0.2.1-testnet: <what changed>"
-git push origin v0.2.1-testnet
+git tag v1.0.3 <merge-commit-sha>
+git push origin v1.0.3
 ```
 
-Versions are `vMAJOR.MINOR.PATCH-testnet`; Go orders them, so `go install .../agentmcp@latest` picks the newest.
+Versions are `vMAJOR.MINOR.PATCH` since aether-1's launch (`v1.0.0`, 2026-12-05); Go orders them, so `go install .../agentmcp@latest` picks the newest. Tags up to `v0.2.22-testnet` were the public testnet's, retired 2026-12-05: don't push `-testnet` tags any more. Each tag publishes the clients at its number, and a second tag with the same number would fail there.
 
-The registry never accepts a version twice. `0.2.6-testnet` was published to it by hand on 2026-10-03 (to add the remote), with no matching release, so the next tag is `v0.2.7-testnet` or later.
+Before tagging a consensus change, build `aetherd` from the commit with `scripts/rc/build-aetherd.sh` (linux and windows) on two machines and compare sha256: the release's `aetherd` must match.
 
 ## 2. Release Binaries (automatic, about 5 minutes)
 
-`.github/workflows/release.yml` publishes a prerelease with:
+`.github/workflows/release.yml` publishes a full release (not a prerelease) with:
 
-- `aether-<platform>.tar.gz` for Linux, Windows and macOS (Intel and Apple Silicon): `aetherd`, `wallet`, `faucet`, `explorer`, `agentmcp`, `paywall`, `powminer`
-- `aether-wallet.mcpb`: agentmcp as an MCP bundle for every platform (built by `scripts/package-mcpb.sh`)
-- `server.json`: the bundle's MCP Registry entry, with its SHA-256, and the public read-only endpoint (`https://explorer.157-245-252-221.sslip.io/mcp`) as its remote
+- `aether-<platform>.tar.gz` for Linux, Windows and macOS (Intel and Apple Silicon): `aetherd` (built reproducibly), `wallet`, `faucet`, `explorer`, `agentmcp`, `paywall`, `powminer`, `validatorkeygen`, `minerwatch`, `chainwatch`
+- `SHA256SUMS` for the archives
 
-Check the run in the Actions tab and that the release has all six files.
+The MCP bundle (`aether-wallet.mcpb`), its MCP Registry entry (`server.json`) and the desktop installer are built only for `-testnet` tags, so they don't ship now: an aether-1 bundle and installer hold real funds and wait for their own release decision. The rest of this page's MCP Registry steps apply only once they do. The workflow writes stock release notes; paste the real ones in with Edit afterwards.
+
+Check the run in the Actions tab, and that the published `aetherd` matches the reproducible build.
 
 ## 3. MCP Registry (automatic)
 
@@ -40,7 +41,7 @@ mcp-publisher publish
 
 ## 4. npm and PyPI (automatic)
 
-The same tag runs `publish-clients.yml`, which tests both clients and publishes them as `aether-chain-client`: the TypeScript client to [npm](https://www.npmjs.com/package/aether-chain-client), the Python client to [PyPI](https://pypi.org/project/aether-chain-client/) (imported as `aether_client`). The version is the tag's number: `v0.2.9-testnet` publishes `0.2.9`. A registry never accepts a version twice, so a failed release is fixed with the next tag, not a re-run.
+The same tag runs `publish-clients.yml`, which tests both clients and publishes them as `aether-chain-client`: the TypeScript client to [npm](https://www.npmjs.com/package/aether-chain-client), the Python client to [PyPI](https://pypi.org/project/aether-chain-client/) (imported as `aether_client`). The version is the tag's number: `v1.0.2` publishes `1.0.2` (and `v0.2.9-testnet` published `0.2.9`). A registry never accepts a version twice, so a failed release is fixed with the next tag, not a re-run.
 
 - Neither registry needs a secret: both trust this repository's `publish-clients.yml` by name (a trusted publisher on the `aether-chain-client` package on npm and project on PyPI). Renaming the file breaks publishing until both are updated too.
 - npm's package settings disallow token publishing, so a leaked token can't publish; only this workflow can.

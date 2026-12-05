@@ -23,12 +23,14 @@ For everything listed below:
   `clients/python/tests/test_contract.py`. `docs/START.md` is checked
   against the page the explorer serves (`cmd/explorer/start_test.go`).
 
-Testnet caveat: this covers the interfaces, not the chain. A testnet can
-be reset, and its funds have no value.
+This covers the interfaces, not the chain. aether-1 is the mainnet:
+transactions are final and AETH is real. The public testnet
+(`aether-testnet-1`), whose hosts this page used to name, was retired on
+2026-12-05.
 
 ## The stable set
 
-### Explorer (`https://explorer.157-245-252-221.sslip.io`)
+### Explorer (`https://explorer.104-105-139-18.sslip.io`)
 
 | Path | What's stable |
 |--|--|
@@ -41,7 +43,12 @@ be reset, and its funds have no value.
 
 Errors from `/api/*` are JSON `{"error": "..."}` with a 4xx or 5xx status.
 
-### Faucet (`https://faucet.157-245-252-221.sslip.io`)
+### Faucet and account opener (`https://open.104-105-139-18.sslip.io`)
+
+aether-1 runs the faucet program as an account opener (`faucet --opener`):
+the same paths and fields, 0.001 AETH once to an address with no account
+yet, and `account_exists` for one that has. A devnet may run it as a
+faucet.
 
 | Path | What's stable |
 |--|--|

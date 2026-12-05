@@ -1,5 +1,7 @@
 # Payments benchmark: can your agent pay for an API?
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 `paybench` gives a model the hosted test wallet's tools
 ([TEST-WALLET.md](TEST-WALLET.md)) and a small set of payment tasks on the
 Aether testnet. Each task is a fresh conversation. The score comes from the

@@ -1,5 +1,7 @@
 # Connecting `aether-testnet-1` to Injective testnet (`injective-888`)
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 Runbook for a direct IBC channel from Aether's live testnet to Injective's
 public testnet, so Circle's testnet USDC on Injective
 (`erc20:0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d`) reaches Aether in
