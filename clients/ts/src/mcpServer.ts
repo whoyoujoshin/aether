@@ -12,7 +12,7 @@
 
 import { AetherClient } from "./client.js";
 import { AetherToolkit, INFLOW_CAPS_DESCRIPTION, ToolResult } from "./agentTools.js";
-import { TESTNET, networkByName, networkForChain, usdcWith } from "./networks.js";
+import { DEFAULT_NETWORK, networkByName, networkForChain, usdcWith } from "./networks.js";
 
 export const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 export const MCP_SERVER_NAME = "aether-wallet";
@@ -130,7 +130,7 @@ export interface McpServerOptions {
   rpc?: string;
   chainId?: string;
   /** "testnet" or "mainnet": its chain ID, RPC and USDC unless given. */
-  network?: "testnet" | "mainnet";
+  network?: string;
   usdcPath?: string;
   usdcBaseDenom?: string;
   usdcIssuer?: string;
@@ -139,18 +139,16 @@ export interface McpServerOptions {
   output?: NodeJS.WritableStream;
 }
 
-export const TESTNET_RPC = TESTNET.rpc;
-
 /** Serves MCP over stdio until the input closes. */
 export async function serveMcp(opts: McpServerOptions = {}): Promise<void> {
   // network (or a public chain ID) brings its RPC and USDC (networks.ts);
-  // with neither, the testnet, as before.
+  // with neither, aether-1 (DEFAULT_NETWORK).
   const named = opts.network ? networkByName(opts.network) : undefined;
   if (named && opts.chainId && opts.chainId !== named.chainId) throw new Error(`network ${named.name} is chain ${named.chainId}, but chainId is ${opts.chainId}`);
-  const chainId = opts.chainId ?? named?.chainId ?? TESTNET.chainId;
+  const chainId = opts.chainId ?? named?.chainId ?? DEFAULT_NETWORK.chainId;
   const network = named ?? networkForChain(chainId);
-  const rpc = opts.rpc ?? (network ? network.rpc : TESTNET_RPC);
-  if (!rpc) throw new Error(`no public RPC for ${network?.name ?? chainId} yet: set AETHER_RPC_URL to your node`);
+  const rpc = opts.rpc ?? network?.rpc;
+  if (!rpc) throw new Error(network ? `no public RPC for ${network.name} yet: set AETHER_RPC_URL to your node` : `${chainId} has no public network: set AETHER_RPC_URL to your node`);
   const given = { usdcPath: opts.usdcPath, usdcBaseDenom: opts.usdcBaseDenom, usdcIssuer: opts.usdcIssuer };
   const client = new AetherClient({ rpc, chainId, ...(network ? usdcWith(network, given) : given) });
   const tools = mcpTools(new AetherToolkit(client, undefined, { faucetUrl: null }));

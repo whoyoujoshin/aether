@@ -87,8 +87,8 @@ def test_refusals():
     assert len(calls) == 1, "a refused amount isn't retried on the next endpoint"
 
     kit = AetherToolkit(AetherClient("http://127.0.0.1:1", chain_id="aether-devnet"), faucet_url=None)
-    assert kit.quote_swap("1 AETH")["error"]["code"] == "SWAP_NOT_CONFIGURED", "off away from the testnet"
-    assert AetherToolkit(AetherClient("http://127.0.0.1:1"), faucet_url=None)._quoter is not None, "on by default on the testnet"
+    assert kit.quote_swap("1 AETH")["error"]["code"] == "SWAP_NOT_CONFIGURED", "off unless endpoints are given"
+    assert AetherToolkit(AetherClient("http://127.0.0.1:1"), faucet_url=None)._quoter is None, "off by default (its testnet pool is retired)"
 
 
 def test_through_the_toolkit():

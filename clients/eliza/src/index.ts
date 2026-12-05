@@ -8,10 +8,11 @@
 // agent can ask it to spend within them, so set them to what you'd lose.
 
 import type { Action, ActionResult, HandlerCallback, IAgentRuntime, Memory, Plugin, Provider, State } from "@elizaos/core";
-import { AetherClient, AetherToolkit, Key, TESTNET_FAUCET } from "aether-chain-client";
+import { AetherClient, AetherToolkit, Key, MAINNET } from "aether-chain-client";
 import type { ToolResult, ToolSpec } from "aether-chain-client";
 
-export const DEFAULT_RPC = "https://rpc.157-245-252-221.sslip.io";
+/** aether-1's public RPC: the default when AETHER_RPC_URL is unset. */
+export const DEFAULT_RPC = MAINNET.rpc;
 
 const toolkits = new WeakMap<IAgentRuntime, AetherToolkit>();
 
@@ -25,7 +26,7 @@ export function toolkitFromSettings(runtime: IAgentRuntime): AetherToolkit {
   const rpc = setting(runtime, "AETHER_RPC_URL") || DEFAULT_RPC;
   const client = new AetherClient({
     rpc,
-    chainId: setting(runtime, "AETHER_CHAIN_ID") || "aether-testnet-1",
+    chainId: setting(runtime, "AETHER_CHAIN_ID") || MAINNET.chainId,
     usdcPath: setting(runtime, "AETHER_USDC_PATH") || undefined,
     usdcBaseDenom: setting(runtime, "AETHER_USDC_BASE_DENOM") || undefined,
     usdcIssuer: setting(runtime, "AETHER_USDC_ISSUER") || undefined,
@@ -41,7 +42,7 @@ export function toolkitFromSettings(runtime: IAgentRuntime): AetherToolkit {
   return new AetherToolkit(client, key, {
     maxPerPayment: setting(runtime, "AETHER_MAX_PER_PAYMENT") || "1 AETH",
     dailyBudget: setting(runtime, "AETHER_DAILY_BUDGET") || "5 AETH",
-    faucetUrl: faucet === "none" ? null : faucet || TESTNET_FAUCET,
+    faucetUrl: faucet && faucet !== "none" ? faucet : null,
   });
 }
 
@@ -100,7 +101,7 @@ const DEFS: ActionDef[] = [
       const head = `${r.paid ? `Paid ${r.paid} (transaction ${r.txHash}). ` : ""}The API answered HTTP ${r.httpStatus ?? "?"}.`;
       return body ? `${head}\n\`\`\`\n${body.slice(0, 2000)}${body.length > 2000 || r.truncated ? "\n…" : ""}\n\`\`\`` : head;
     },
-    examples: [["Get the Aether chain pulse from https://explorer.157-245-252-221.sslip.io/svc/pulse, pay up to 0.001 AETH", "Calling it."]],
+    examples: [["Get the Aether chain pulse from https://example.com/svc/pulse, pay up to 0.001 AETH", "Calling it."]],
   },
   {
     tool: "aether_request_testnet_funds", action: "AETHER_REQUEST_TESTNET_FUNDS",
@@ -214,7 +215,7 @@ export const walletProvider: Provider = {
     }
     const s = kit.spendingStatus();
     return {
-      text: `Your Aether wallet: ${kit.key.address} (${kit.client.opts.chainId ?? "aether-testnet-1"}). You may pay at most ${s.perPaymentLimit} at a time and ${s.dailyBudget} per 24 hours; ${s.left} is left. Amounts always carry their unit.`,
+      text: `Your Aether wallet: ${kit.key.address} (${kit.client.chainId}). You may pay at most ${s.perPaymentLimit} at a time and ${s.dailyBudget} per 24 hours; ${s.left} is left. Amounts always carry their unit.`,
       values: { aetherAddress: kit.key.address, aetherBudgetLeft: s.left },
       data: { address: kit.key.address, ...s },
     };

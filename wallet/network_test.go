@@ -33,6 +33,7 @@ func TestNetworks_SharedVectors(t *testing.T) {
 			Name, Network string
 			Given, USDC   vecUSDC
 		}
+		Retired []string
 	}
 	require.NoError(t, json.Unmarshal(bz, &file))
 
@@ -67,7 +68,15 @@ func TestNetworks_SharedVectors(t *testing.T) {
 
 	_, err = NetworkByName("devnet")
 	require.Error(t, err)
-	_, ok := NetworkForChain("aether-rc-1")
+	require.NotEmpty(t, file.Retired)
+	for _, retired := range file.Retired {
+		_, err = NetworkByName(retired)
+		require.ErrorContains(t, err, "retired", retired)
+	}
+	_, ok := NetworkForChain("aether-testnet-1")
+	require.False(t, ok, "the retired testnet gets no public defaults")
+	require.Equal(t, MainnetNetwork, DefaultNetwork)
+	_, ok = NetworkForChain("aether-rc-1")
 	require.False(t, ok, "a rehearsal gets no public defaults")
 }
 

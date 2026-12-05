@@ -10,7 +10,7 @@ Python client for the [Aether](https://github.com/whoyoujoshin/aether) chain: ML
 import os
 from aether_client import AetherClient, Key, fetch_paid, find_services, rate_service, withdraw_prepaid
 
-client = AetherClient("http://localhost:26657", "aether-testnet-1")
+client = AetherClient("http://localhost:26657", "aether-1")
 key = Key.from_mnemonic(os.environ["AETHER_MNEMONIC"])  # same address as `aetherd keys add` / `agentmcp`
 # After a key rotation (docs/PQ-KEY-ROTATION.md) the account keeps its address; the new key sends from it:
 #   key = client.key_for(Key.from_mnemonic(new_phrase), "aether1...the account")
@@ -47,9 +47,9 @@ send of exactly what the 402 asks, and the server's facilitator broadcasts it.
 ## AI agent frameworks
 
 `AetherToolkit` gives an agent seven tools: check a balance, check a transaction,
-find paid APIs in the on-chain directory, quote an AETH to OSMO swap on Osmosis
-testnet, send a payment, call a paid API (paying it), and ask the testnet faucet
-for funds. Each framework gets them in its own form:
+find paid APIs in the on-chain directory, quote an AETH to OSMO swap (when given
+Osmosis endpoints), send a payment, call a paid API (paying it), and ask a devnet's
+faucet for funds (aether-1 has none). Each framework gets them in its own form:
 
 ```bash
 pip install "aether-chain-client[langchain]"      # or [openai-agents], [crewai], [llamaindex]
@@ -60,7 +60,7 @@ import os
 from aether_client import AetherClient, Key
 from aether_client.agent_tools import AetherToolkit
 
-client = AetherClient("https://rpc.157-245-252-221.sslip.io", "aether-testnet-1")
+client = AetherClient(network="mainnet")   # aether-1's public node; the default too
 kit = AetherToolkit(client, Key.from_mnemonic(os.environ["AETHER_MNEMONIC"]),
                     max_per_payment="0.1 AETH", daily_budget="1 AETH")
 
@@ -81,8 +81,8 @@ result = kit.call(name, arguments)   # ... and the answer to the model's tool ca
   transaction, directory, swap-quote and inflow-cap tools.
 - **Swap quotes.** `aether_quote_swap` reads Osmosis's own estimate for the AETH/OSMO
   pool (1370) and gives the OSMO out, the cost in fees and price impact, and a
-  `minOutput` for a slippage. It is on for `aether-testnet-1`; `osmosis_rest=[...]`
-  names other Osmosis REST endpoints and `osmosis_rest=[]` turns it off. It only
+  `minOutput` for a slippage. It is off unless `osmosis_rest=[...]` names Osmosis REST
+  endpoints: its pool was on the public testnet, retired on 2026-12-05. It only
   quotes: the swap itself is agentmcp's `swap_aeth` (see `docs/OSMOSIS-POOL.md`).
 - **Inflow caps.** `aether_get_inflow_caps` (`AetherClient.inflow_caps()`) lists the
   tokens other chains may send onto Aether and the room each has left. A transfer of
@@ -105,7 +105,7 @@ import os
 from fastapi import FastAPI, Request
 from aether_client import AetherClient, Key, Paywall
 
-client = AetherClient("http://localhost:26657", "aether-testnet-1")
+client = AetherClient("http://localhost:26657", "aether-1")
 pw = Paywall(client, "aether1...", "0.01 AETH", name="Weather", description="Forecasts by city",
              prepaid_ledger="ledger.json",           # customers' balances: back it up
              min_deposit="0.1 AETH",

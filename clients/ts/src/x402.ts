@@ -10,7 +10,7 @@ import { buildSend, DEFAULT_GAS_LIMIT } from "./tx.js";
 //   import { wrapFetchWithPayment } from "@x402/fetch";
 //   import { ExactAetherScheme } from "aether-chain-client/x402";
 //
-//   const pay = new x402Client().register("cosmos:aether-testnet-1", new ExactAetherScheme(client, key));
+//   const pay = new x402Client().register("cosmos:aether-1", new ExactAetherScheme(client, key));
 //   const fetchWithPay = wrapFetchWithPayment(fetch, pay);
 //
 // The payment is a signed bank send of exactly the amount to payTo, which
@@ -18,7 +18,7 @@ import { buildSend, DEFAULT_GAS_LIMIT } from "./tx.js";
 // package x402 and cmd/facilitator). It needs nothing from @x402/* at run
 // time: the types below match theirs.
 
-/** The CAIP-2 network of an Aether chain: "cosmos:aether-testnet-1" for the testnet. */
+/** The CAIP-2 network of an Aether chain: "cosmos:aether-1" for mainnet. */
 export function x402Network(chainId: string): string {
   return `cosmos:${chainId}`;
 }

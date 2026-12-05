@@ -7,7 +7,7 @@ from .amount import AETH, DENOM, Asset, Assets
 from .fees import fee_for, parse_gas_prices
 from .inflow_caps import INFLOW_CAPS_PATH, InflowCaps, decode_inflow_caps
 from .keys import PUBKEY_BYTES, Key, is_address
-from .networks import network_by_name, usdc_with
+from .networks import DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, network_by_name, network_for_chain, usdc_with
 from .proto import Writer, first, read_fields
 from .rotation import ROTATION_QUERY_PATH, Rotation, decode_account_pubkey, decode_rotation, rotation_request, signs_for
 from .rpc import Rpc, RpcError
@@ -132,24 +132,30 @@ class AetherClient:
         usdc_base_denom for USDC that arrives another way (see usdc_for). With one, amounts may be in
         USDC ("5 USDC"); without, USDC is an unknown unit, never guessed at.
 
-        network ("testnet" or "mainnet") fills in what isn't given: the chain ID, the public RPC where one
-        is published, and the USDC (networks.py). Give rpc to use a node of your own instead.
-        Without it, chain_id defaults to aether-testnet-1, as before."""
+        network ("mainnet") fills in what isn't given: the chain ID, the public RPC, and the USDC
+        (networks.py). With neither network nor chain_id, the client is on aether-1 (DEFAULT_NETWORK),
+        through its public RPC unless rpc is given; a chain_id of a devnet needs its rpc."""
         usdc = {k: v for k, v in (("usdc_channel", usdc_channel), ("usdc_path", usdc_path),
                                   ("usdc_base_denom", usdc_base_denom), ("usdc_issuer", usdc_issuer)) if v}
         if network:
             n = network_by_name(network)
+        elif chain_id:
+            n = network_for_chain(chain_id)
+        else:
+            n = DEFAULT_NETWORK
+        if n:
             if chain_id and chain_id != n.chain_id:
                 raise ValueError(f"network {n.name} is chain {n.chain_id}, but chain_id is {chain_id}")
             chain_id = n.chain_id
             rpc = rpc or n.rpc or None
             usdc = usdc_with(n, usdc_channel, usdc_path, usdc_base_denom, usdc_issuer)
-            if not rpc:
-                raise ValueError(f"no public RPC for {n.name} yet: give rpc")
         if not rpc:
-            raise ValueError("rpc is required")
+            if chain_id == RETIRED_TESTNET_CHAIN_ID:
+                network_by_name(chain_id)  # raises: retired
+            raise ValueError(f"no public RPC for {n.name} yet: give rpc" if n else
+                             "rpc is required for a chain with no public network")
         self.rpc = Rpc(rpc)
-        self.chain_id = chain_id or "aether-testnet-1"
+        self.chain_id = chain_id or DEFAULT_NETWORK.chain_id
         # gas_price: "auto" pays the node's own minimum, or a price such as "0.0001uaeth"; tip
         # multiplies it (at least 1): 2 pays twice the minimum, ahead of those paying the minimum
         # when blocks are full.

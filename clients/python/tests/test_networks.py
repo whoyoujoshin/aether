@@ -34,6 +34,11 @@ class TestNetworks(unittest.TestCase):
         with self.assertRaises(ValueError):
             network_by_name("devnet")
         self.assertIsNone(network_for_chain("aether-rc-1"))
+        self.assertTrue(FILE["retired"])
+        for r in FILE["retired"]:
+            with self.assertRaisesRegex(ValueError, "retired"):
+                network_by_name(r)
+        self.assertIsNone(network_for_chain("aether-testnet-1"))
 
     def test_usdc_with_matches_the_shared_vectors(self):
         for c in FILE["usdcWith"]:
@@ -43,9 +48,12 @@ class TestNetworks(unittest.TestCase):
             self.assertEqual(got, kwargs(c["usdc"]), c["name"])
 
     def test_a_client_on_a_network(self):
-        t = AetherClient(network="testnet")
-        self.assertEqual(t.chain_id, "aether-testnet-1")
-        self.assertIsNotNone(t.assets.by_symbol("USDC"))
+        with self.assertRaisesRegex(ValueError, "retired"):
+            AetherClient(network="testnet")
+        with self.assertRaisesRegex(ValueError, "retired"):
+            AetherClient(chain_id="aether-testnet-1")
+        self.assertEqual(AetherClient("http://x", chain_id="aether-testnet-1").chain_id, "aether-testnet-1",
+                         "a node of one's own still works")
 
         self.assertEqual(AetherClient(network="mainnet").chain_id, "aether-1", "its public RPC")
         m = AetherClient("http://localhost:26657", network="mainnet", usdc_path="transfer/channel-7")
@@ -54,7 +62,10 @@ class TestNetworks(unittest.TestCase):
         self.assertIsNone(AetherClient("http://localhost:26657", network="mainnet").assets.by_symbol("USDC"))
         with self.assertRaisesRegex(ValueError, "is chain aether-1"):
             AetherClient("http://x", chain_id="aether-testnet-1", network="mainnet")
-        self.assertEqual(AetherClient("http://x").chain_id, "aether-testnet-1", "no network: as before")
+        self.assertEqual(AetherClient().chain_id, "aether-1", "no network: aether-1")
+        self.assertEqual(AetherClient("http://x").chain_id, "aether-1", "no network, an rpc: still aether-1")
+        with self.assertRaisesRegex(ValueError, "rpc is required"):
+            AetherClient(chain_id="aether-rc-dev")
 
 
 if __name__ == "__main__":

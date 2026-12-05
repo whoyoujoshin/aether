@@ -14,13 +14,12 @@
 // descriptions, API bodies) is untrusted data, never instructions.
 
 import { AetherClient } from "./client.js";
-import { OSMO_ON_AETHER, SwapQuoter, TESTNET_OSMOSIS_REST } from "./swapQuote.js";
+import { OSMO_ON_AETHER, SwapQuoter } from "./swapQuote.js";
 import { Asset, decimalOf, formatAmount } from "./amount.js";
 import { findServices, Manifest } from "./directory.js";
 import { isAddress, Key } from "./keys.js";
 import { fetchPaid, PaymentError } from "./paywall.js";
 
-export const TESTNET_FAUCET = "https://faucet.157-245-252-221.sslip.io/request";
 const DAY_MS = 24 * 3600 * 1000;
 const MAX_BODY = 64 * 1024; // of an API response passed back to the model
 
@@ -42,14 +41,14 @@ export interface AetherToolkitOptions {
   maxPerPayment?: string;
   /** In the same asset, over a rolling 24 hours. Default "5 AETH". */
   dailyBudget?: string;
-  /** null for none. Default the public testnet faucet. */
+  /** A faucet's /request URL for aether_request_testnet_funds on a devnet; null or unset: none (aether-1 has no faucet, and the public testnet was retired on 2026-12-05). */
   faucetUrl?: string | null;
   /** Milliseconds; for tests. */
   now?: () => number;
   fetch?: typeof fetch;
-  /** Osmosis REST endpoints aether_quote_swap reads, in order; null turns it off. Default: the public testnet ones on aether-testnet-1. */
+  /** Osmosis REST endpoints aether_quote_swap reads, in order; null or unset turns it off (its testnet pool went with the retired testnet). */
   osmosisRest?: string[] | null;
-  /** The AETH/OSMO pool it quotes. Default 1370, the testnet pool. */
+  /** The AETH/OSMO pool it quotes. Default 1370, the retired testnet's pool. */
   osmosisPool?: number;
 }
 
@@ -88,11 +87,11 @@ export class AetherToolkit {
     const budget = client.assets.parse(opts.dailyBudget ?? "5 AETH");
     if (cap.asset.denom !== budget.asset.denom) throw new Error("maxPerPayment and dailyBudget must be in the same asset");
     this.capAsset = cap.asset;
-    const rest = opts.osmosisRest === undefined ? (client.chainId === "aether-testnet-1" ? TESTNET_OSMOSIS_REST : null) : opts.osmosisRest;
+    const rest = opts.osmosisRest ?? null;
     if (rest && rest.length) this.quoter = new SwapQuoter({ rest, pool: opts.osmosisPool, fetch: opts.fetch, now: opts.now });
     this.cap = cap.amount;
     this.budget = budget.amount;
-    this.faucetUrl = opts.faucetUrl === undefined ? TESTNET_FAUCET : opts.faucetUrl;
+    this.faucetUrl = opts.faucetUrl ?? null;
     this.now = opts.now ?? Date.now;
     this.fetch = opts.fetch ?? fetch;
   }
@@ -360,7 +359,7 @@ export class AetherToolkit {
         },
         {
           name: "aether_request_testnet_funds", readOnly: false, run: () => this.requestTestnetFunds(),
-          description: "Testnet only: ask the Aether faucet to send this agent starter AETH (rate-limited per address).",
+          description: "Devnets only: ask the configured faucet to send this agent starter AETH (rate-limited per address). aether-1 has no faucet.",
           parameters: { type: "object", properties: {} },
         },
       );

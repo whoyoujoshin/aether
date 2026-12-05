@@ -6,7 +6,7 @@ import type { UsdcSetting } from "./amount.js";
  * with `new AetherClient({ network: "mainnet", rpc })`.
  */
 export interface Network {
-  name: "testnet" | "mainnet";
+  name: "mainnet";
   chainId: string;
   /** Public endpoints, "" where none is published yet: give your own then. */
   rpc: string;
@@ -30,18 +30,6 @@ export interface Network {
   real: boolean;
 }
 
-export const TESTNET: Network = {
-  name: "testnet",
-  chainId: "aether-testnet-1",
-  rpc: "https://rpc.157-245-252-221.sslip.io",
-  grpc: "grpc.157-245-252-221.sslip.io:443",
-  faucet: "https://faucet.157-245-252-221.sslip.io/request",
-  opener: "",
-  jobBoard: "https://explorer.157-245-252-221.sslip.io/jobs",
-  usdc: { path: "transfer/channel-2", baseDenom: "erc20:0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d", issuer: "Injective" },
-  real: false,
-};
-
 export const MAINNET: Network = {
   name: "mainnet",
   chainId: "aether-1",
@@ -54,13 +42,22 @@ export const MAINNET: Network = {
   real: true,
 };
 
-export const NETWORKS: readonly Network[] = [TESTNET, MAINNET];
+export const NETWORKS: readonly Network[] = [MAINNET];
 
-/** The network called name ("testnet", "mainnet") or with that chain ID. */
+/** The network used when neither a network nor a chain is given. */
+export const DEFAULT_NETWORK: Network = MAINNET;
+
+/** The public testnet's chain ID: aether-testnet-1, retired on 2026-12-05 and no longer listed. */
+export const RETIRED_TESTNET_CHAIN_ID = "aether-testnet-1";
+
+/** The network called name ("mainnet") or with that chain ID. */
 export function networkByName(name: string): Network {
   const n = NETWORKS.find((n) => n.name === name.toLowerCase() || n.chainId === name);
-  if (!n) throw new Error(`unknown network "${name}": want testnet or mainnet`);
-  return n;
+  if (n) return n;
+  if (name.toLowerCase() === "testnet" || name === RETIRED_TESTNET_CHAIN_ID) {
+    throw new Error(`the public testnet (${RETIRED_TESTNET_CHAIN_ID}) was retired on 2026-12-05: use mainnet (aether-1), or a devnet of your own`);
+  }
+  throw new Error(`unknown network "${name}": want mainnet`);
 }
 
 /** The public network with chainId, or undefined for any other chain (a devnet, a rehearsal). */
