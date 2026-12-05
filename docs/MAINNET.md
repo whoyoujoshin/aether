@@ -471,6 +471,21 @@ Joshua lives, the hosted services that take payments, and what not to say in
 announcements. A fair launch with no sale and no premine is the strongest
 position, and the plan keeps it.
 
+**Decided 2026-12-05 (Joshua): launch without a legal review.** What keeps
+the position plain, at no cost:
+
+- **No sale, no premine, no allocation.** Genesis funds nobody;
+  `cmd/rcgenesis` refuses a funded base.
+- **No promises.** Announcements say what the chain does (mining, payments,
+  post-quantum account signatures), never price, returns, listings or
+  "investment".
+- **No custody of other people's money.** The hosted services take payment
+  for a service; nothing holds funds for anyone else.
+- **Bounty and opener paid from the treasury** by governance, in AETH, as
+  planned, not as a sale or a grant of value from Joshua.
+
+A consultation stays worth doing later, before USDC (phase 3) or a listing.
+
 ## 8. Launch order
 
 | Phase | Where | What | Exit when |
@@ -553,4 +568,4 @@ funds (a consensus change to `MsgSubmitPoW`, kept as a later option).
 | Inflow cap | an amount | low at launch, raised by governance | **5,000 USDC**, chain-wide, raised by governance |
 | Fees | a minimum price, USDC accepted, where fees go | accept USDC; fees to the treasury | **accept USDC; fees to the treasury** (built: `app/fees.go`). Minimum price **decided 2026-11-03: 0.0001uaeth and 0.0005 per gas in the USDC voucher** (a send at the 400,000 default limit: 0.00004 AETH or $0.0002), with tipping above it (built: `app/tipping.go`, #207). A lone native mining submission with valid proof-of-work needs no fee (built: `app/mining_fee.go`, 2026-11-01), so a miner can send a find with an empty balance; its account must still exist on chain, which the opener provides (see "Opening a new miner's account") |
 | Operators | who, and how many | seven or more before phase 2 | **the §3 definition, as drafted** (2026-11-05): one controller each, spread out, mines its own seat, runs it properly, reachable; seven before phase 2, none over a third. **Changed 2026-12-03: a solo launch** ([SOLO-LAUNCH.md](SOLO-LAUNCH.md)). `aether-rc-1` drew no applications, so `aether-1` starts with Joshua's validator alone and others join by mining; the spread lock holds treasury spends and IBC inflow listings until four validators are seated and none holds over a third. The §3 definition stays the bar for calling the set independent |
-| Legal | — | one consultation before phase 2 | Joshua is researching it |
+| Legal | — | one consultation before phase 2 | **skipped for launch** (Joshua, 2026-12-05); §7 lists what keeps the position plain |
