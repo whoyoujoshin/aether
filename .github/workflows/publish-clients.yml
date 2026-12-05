@@ -1,8 +1,8 @@
 # Publishes the TypeScript and Python clients as aether-chain-client on
 # npm and PyPI, and the ElizaOS plugin as elizaos-plugin-aether on npm,
-# when a release tag (v0.2.9-testnet and later) is pushed.
-# The version is the tag's number without "v" and "-testnet": the tag
-# v0.2.9-testnet publishes 0.2.9.
+# when a release tag is pushed. The version is the tag's number without
+# "v" (and without "-testnet", which tags up to v0.2.22-testnet carried):
+# v1.0.1 publishes 1.0.1.
 #
 # No secrets: npm and PyPI both trust this workflow file by name (a
 # trusted publisher for whoyoujoshin/aether, publish-clients.yml), through
@@ -19,13 +19,12 @@ permissions:
   contents: read
 
 jobs:
-  # Only -testnet tags publish the clients. A mainnet tag (v1.0.0) publishes
-  # nothing here until aether-1 has public endpoints for the clients to name;
-  # a version on npm or PyPI can never be replaced. Every other job needs
-  # this one, so they are skipped with it.
+  # Every release tag publishes the clients, which default to aether-1 since
+  # the public testnet's retirement (2026-12-05). A version on npm or PyPI
+  # can never be replaced, so a tag whose number was already published
+  # fails here rather than half-publishing.
   version:
     name: Version from tag
-    if: endsWith(github.ref_name, '-testnet')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
