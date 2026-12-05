@@ -304,7 +304,10 @@ RPC, gRPC and opener, so `--network mainnet` (agentmcp, walletapi) and
 ## Mining on aether-1
 
 Anyone can mine; a miner's account needs only the opener's 0.001 AETH,
-since a lone native proof pays no fee (`app/mining_fee.go`).
+since a lone native proof pays no fee (`app/mining_fee.go`). In a browser,
+the explorer's Mine page (`https://explorer.104-105-139-18.sslip.io/mine`)
+makes the key, opens the account and mines, with no node. From the
+command line:
 
 1. Download the `v1.0.0` archive for your platform and check it against
    the release's `SHA256SUMS`.
@@ -341,8 +344,11 @@ since a lone native proof pays no fee (`app/mining_fee.go`).
 - [x] Endpoints: in `wallet/network.go` and
       `clients/testdata/networks.json` (above).
 - [x] The opener: live, funded and tested (above).
-- [ ] The explorer's Mine page: point it at the opener (`--faucet-api`)
-      so a browser miner's account can be opened.
+- [x] The explorer's Mine page opens accounts through the opener
+      (`--faucet-api`, Gitty, 2026-12-05; only the explorer restarted).
+      Checked over HTTPS: a bad address refused, an existing account
+      `account_exists`. The `/faucet` page, hidden from the menu, says
+      on mainnet that there is no faucet and points to Mine.
 - [ ] `minerwatch` alerts on both nodes, to someone who'll see them.
 - [ ] The announcement, with the four points above.
 
