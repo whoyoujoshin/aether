@@ -423,7 +423,7 @@ func (k Keeper) VerifyMiningHeader(ctx sdk.Context, header MiningHeader) bool {
 
 func (k Keeper) AdjustDifficulty(ctx sdk.Context) math.Int {
 	lastTime, ok := k.GetLastBlockTime(ctx)
-	return k.retarget(ctx, k.GetDifficulty(ctx), lastTime, ok, k.GetMaxDifficulty(ctx))
+	return k.retarget(ctx, k.GetDifficulty(ctx), lastTime, ok, k.NativeMaxDifficultyAt(ctx))
 }
 
 func (k Keeper) DistributeBlockReward(ctx sdk.Context, miner sdk.AccAddress) error {

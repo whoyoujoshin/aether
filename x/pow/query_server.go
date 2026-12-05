@@ -98,9 +98,11 @@ func (q queryServer) CurrentEpoch(goCtx context.Context, req *QueryCurrentEpochR
 func (q queryServer) Params(goCtx context.Context, req *QueryParamsRequest) (*QueryParamsResponse, error) {
 	ctx := sdk.UnwrapSDKContext(goCtx)
 	return &QueryParamsResponse{
-		TargetBlockTime:      q.Keeper.GetTargetBlockTime(ctx),
-		MinDifficulty:        q.Keeper.GetMinDifficulty(ctx).String(),
-		MaxDifficulty:        q.Keeper.GetMaxDifficulty(ctx).String(),
+		TargetBlockTime: q.Keeper.GetTargetBlockTime(ctx),
+		MinDifficulty:   q.Keeper.GetMinDifficulty(ctx).String(),
+		// The cap in force: from NativeCapRaiseHeight on aether-1 it is
+		// NativeMaxDifficulty, not the stored max_difficulty.
+		MaxDifficulty:        q.Keeper.NativeMaxDifficultyAt(ctx).String(),
 		Difficulty:           q.Keeper.GetDifficulty(ctx).String(),
 		EpochLength:          q.Keeper.GetEpochLength(ctx),
 		TopKSize:             q.Keeper.GetTopKSize(ctx),
