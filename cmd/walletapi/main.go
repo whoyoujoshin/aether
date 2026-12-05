@@ -337,7 +337,7 @@ func main() {
 		BaseDenom: os.Getenv("AETHER_USDC_BASE_DENOM"),
 		Issuer:    os.Getenv("AETHER_USDC_ISSUER"),
 	})
-	netName := flag.String("network", "", `"testnet" or "mainnet": that network's chain, public node, explorer and USDC unless given; mainnet needs --grpc and --rpc (no public node yet) and the encrypted keyring`)
+	netName := flag.String("network", "", `"testnet" or "mainnet": that network's chain, public node, explorer and USDC unless given; mainnet needs the encrypted keyring`)
 	flag.DurationVar(&lockAfter, "lock-after", 15*time.Minute, "with the encrypted keyring, forget its password after this long unused (0: never; a running miner counts as use)")
 	flag.Parse()
 	if err := applyNetwork(flag.CommandLine, *netName, usdc); err != nil {

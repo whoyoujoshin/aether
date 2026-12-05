@@ -41,7 +41,6 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"golang.org/x/crypto/scrypt"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
@@ -160,7 +159,9 @@ func mineOne(rpcAddr, grpcAddr, minerStr string, minerAddr sdk.AccAddress, maxAt
 	if err != nil {
 		return header{}, 0, fmt.Errorf("creating RPC client: %w", err)
 	}
-	conn, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// TLS for a ":443" endpoint (a public node behind Caddy), plaintext
+	// otherwise, as every other client (wallet.GRPCCredentials).
+	conn, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(wallet.GRPCCredentials(grpcAddr)))
 	if err != nil {
 		return header{}, 0, fmt.Errorf("connecting to gRPC: %w", err)
 	}

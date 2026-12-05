@@ -223,7 +223,8 @@ Say these plainly in the launch announcement:
       alone, as a full release with mainnet notes: no desktop installer
       (testnet wallets don't see it either way: their update channel is
       `testnet`), no MCP bundle or Registry entry, and no npm or PyPI
-      clients, until `aether-1` has public endpoints for them.
+      clients: those ship with the `-testnet` tags and name both
+      networks.
 - [x] A rehearsal on an `aether-rc-solo` devnet from the release build
       (Gitty, 2026-12-05, `v1.0.0` binary): passed with the tag's script
       (lifted at tip 181, 27.6/27.0/25.7/19.6; spend code 0). A rerun
@@ -262,11 +263,86 @@ Say these plainly in the launch announcement:
   from the same account, the sequence race of the rehearsal) and
   restarted at 6:42 AM CST. The seat then showed 285,960 work, eligible.
 
+## Public endpoints (2026-12-05)
+
+All on Tokyo, behind Caddy on 443; London has none and is reachable only
+from Tokyo.
+
+| What | Where |
+|---|---|
+| RPC | `https://rpc.104-105-139-18.sslip.io` |
+| gRPC | `grpc.104-105-139-18.sslip.io:443` (TLS) |
+| Account opener | `https://open.104-105-139-18.sslip.io/request` |
+| Explorer | HTTPS through Caddy, mainnet wording (PR #262); the old `:8081` is closed |
+
+`wallet.MainnetNetwork` and `clients/testdata/networks.json` name the
+RPC, gRPC and opener, so `--network mainnet` (agentmcp, walletapi) and
+`network: "mainnet"` (TypeScript, Python) need no endpoint given.
+
+- **RPC comes from a second, non-validating `aetherd` on Tokyo**, not
+  from Tokyo's main node. CometBFT answers `net_info` and
+  `dump_consensus_state` by GET, by a JSON-RPC POST to `/` and over
+  `/websocket`, so blocking paths in Caddy can't keep London's address
+  out (clients need POST). The second node has its own home, RPC and gRPC
+  on other localhost ports, P2P on localhost only, `pex = false`, and
+  Tokyo's main node as its only peer, so it never learns London's
+  address. Gitty checked `net_info` by GET, POST and websocket: only
+  `127.0.0.1`. Caddy's path blocks stay as a backstop. Tokyo's main node
+  and London were not restarted for any of it.
+- **The opener** (`faucet --opener`, its own key in a file keyring on
+  Tokyo) sends a new address 0.001 AETH once, only while the chain has no
+  account for it. Address `aether1ey6gvlzhaw2qvfde2uhvk2ghwdajaaljuzp52g92rutgz3v8sftqqa9nwz`;
+  5 AETH from the founder at block 5,224 (tx `4077CF25…`; the founder's
+  miner paused for it). First opening at 5,235 (tx
+  `2179E673463F3A6C766AEA46E2B357E23C3D0114C1C1A3A267D4FCE851F84C98`,
+  code 0); the same address again was refused `account_exists`. While the
+  spread lock holds, treasury spends are refused, so the founder tops it
+  up; governance takes over once the set is spread. Its key has no
+  written recovery words: it is a small hot wallet, kept small, and a new
+  key replaces it if Tokyo is lost.
+
+## Mining on aether-1
+
+Anyone can mine; a miner's account needs only the opener's 0.001 AETH,
+since a lone native proof pays no fee (`app/mining_fee.go`).
+
+1. Download the `v1.0.0` archive for your platform and check it against
+   the release's `SHA256SUMS`.
+2. Make the miner's key in an encrypted keyring and write down its
+   words:
+
+   ```
+   wallet create miner --keyring-backend file
+   ```
+3. Open its account (once; `account_exists` means it is open already):
+
+   ```
+   curl -s -X POST https://open.104-105-139-18.sslip.io/request \
+     -H 'Content-Type: application/json' -d '{"address":"aether1..."}'
+   ```
+4. Mine, with the keyring's passphrase in a file only you can read
+   (`AETHER_KEYRING_PASSPHRASE_FILE`, docs/SERVICE-KEYS.md):
+
+   ```
+   powminer --miner aether1... --from miner --keyring-backend file --chain-id aether-1 \
+     --rpc https://rpc.104-105-139-18.sslip.io --grpc grpc.104-105-139-18.sslip.io:443 \
+     --auto-submit --loop
+   ```
+
+   `powminer` from `v1.0.0` reaches gRPC without TLS, so it can't use
+   the public `:443` endpoint; a build with the fix (after `v1.0.0`) can.
+   Until a release carries it, mine against a node of your own
+   (`--rpc http://127.0.0.1:26657 --grpc localhost:9090`).
+5. Rewards come with every accepted proof. A validator seat also needs a
+   node of your own and its consensus key registered to the miner
+   (`docs/OPERATOR.md` §6): seat work counts from then on.
+
 ## Still open after launch
-- [ ] Endpoints: Gitty's RPC/gRPC in `wallet/network.go` and
-      `clients/testdata/networks.json` (`aether-1` has none yet).
-- [ ] The explorer and `faucet --opener` (opens new miners' accounts;
-      funded from what the founder mines, not from genesis).
+- [x] Endpoints: in `wallet/network.go` and
+      `clients/testdata/networks.json` (above).
+- [x] The opener: live, funded and tested (above).
+- [ ] The explorer's Mine page: point it at the opener (`--faucet-api`)
+      so a browser miner's account can be opened.
 - [ ] `minerwatch` alerts on both nodes, to someone who'll see them.
 - [ ] The announcement, with the four points above.
 

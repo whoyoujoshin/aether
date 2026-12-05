@@ -25,9 +25,9 @@ func TestNetworks_SharedVectors(t *testing.T) {
 	require.NoError(t, err)
 	var file struct {
 		Networks []struct {
-			Name, ChainID, RPC, GRPC, Faucet, JobBoard string
-			USDC                                       vecUSDC
-			Real                                       bool
+			Name, ChainID, RPC, GRPC, Faucet, Opener, JobBoard string
+			USDC                                               vecUSDC
+			Real                                               bool
 		}
 		UsdcWith []struct {
 			Name, Network string
@@ -44,6 +44,7 @@ func TestNetworks_SharedVectors(t *testing.T) {
 		require.Equal(t, v.RPC, n.RPC, n.Name)
 		require.Equal(t, v.GRPC, n.GRPC, n.Name)
 		require.Equal(t, v.Faucet, n.Faucet, n.Name)
+		require.Equal(t, v.Opener, n.Opener, n.Name)
 		require.Equal(t, v.JobBoard, n.JobBoard, n.Name)
 		require.Equal(t, v.USDC.setting(), n.USDC, n.Name)
 		require.Equal(t, v.Real, n.Real, n.Name)

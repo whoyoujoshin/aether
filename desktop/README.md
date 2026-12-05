@@ -132,8 +132,8 @@ this since it only needs to run once per logo change.
   it.
 - Settings → Network picks testnet or mainnet. The choice lives in
   `settings.json` beside the keyring and walletapi restarts on it
-  (`--network`); mainnet has no public node yet, so it asks for a node's
-  gRPC and RPC, and walletapi refuses the unencrypted keyring there. The
+  (`--network`); on mainnet it uses aether-1's public node unless given
+  a node's gRPC and RPC, and walletapi refuses the unencrypted keyring there. The
   window labels the network and hides the faucet where there is none.
   The switch itself (the shell writing the setting and restarting
   walletapi) is untested in Electron so far; walletapi's side and the

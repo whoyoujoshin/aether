@@ -74,9 +74,9 @@ jobs:
 
   # The MCP bundle, the desktop installer and the MCP Registry entry ship
   # only with -testnet tags. A mainnet tag (v1.0.0) publishes the node
-  # binaries alone: aether-1 has no public endpoints for the wallet, the
-  # bundle or the clients yet, and a mainnet installer must not reach the
-  # testnet wallets' update check.
+  # binaries alone: the wallet, the bundle and the clients ship with the
+  # -testnet tags and reach aether-1 with --network mainnet, and a mainnet
+  # installer must not reach the testnet wallets' update check.
   mcpb:
     name: Build agentmcp MCPB bundle
     if: endsWith(github.ref_name, '-testnet')
@@ -157,7 +157,7 @@ jobs:
 
           Includes: `aetherd` (the node), `powminer` (native PoW miner), `wallet` (CLI wallet), `validatorkeygen` (registers a node's consensus key to a miner), `minerwatch` (alerts for a miner or validator), `chainwatch` (height, halt and safe-to-stop alerts), and the service programs (`faucet`, `explorer`, `agentmcp`, `paywall`).
 
-          No desktop wallet, MCP bundle or client packages ship with this release: `aether-1` has no public endpoints for them yet.
+          No desktop wallet, MCP bundle or client packages ship with this release: they ship with the `-testnet` releases and reach `aether-1` with `--network mainnet`.
           EOF
           fi
           cat notes.md

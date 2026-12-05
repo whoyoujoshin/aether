@@ -20,6 +20,11 @@ type Network struct {
 	GRPC string
 	// Faucet is "" on a network with none (mainnet has none, §6).
 	Faucet string
+	// Opener is the account opener's /request URL (cmd/faucet --opener),
+	// "" where none runs: it sends a new miner's address 0.001 AETH once,
+	// only while the chain has no account for it, so its first proof can
+	// land (docs/MAINNET.md, "Opening a new miner's account").
+	Opener string
 	// JobBoard is the job board host's /jobs URL, "" where none runs.
 	JobBoard string
 	// USDC is the USDC its tools accept. On mainnet the base denom and
@@ -47,8 +52,13 @@ var (
 	MainnetNetwork = Network{
 		Name:    "mainnet",
 		ChainID: "aether-1",
-		USDC:    USDCSetting{BaseDenom: InjectiveMainnetUSDCBaseDenom, Issuer: "Injective"},
-		Real:    true,
+		// Served from Tokyo by a non-validating node whose only peer is
+		// Tokyo's own (docs/SOLO-LAUNCH.md, "Public endpoints").
+		RPC:    "https://rpc.104-105-139-18.sslip.io",
+		GRPC:   "grpc.104-105-139-18.sslip.io:443",
+		Opener: "https://open.104-105-139-18.sslip.io/request",
+		USDC:   USDCSetting{BaseDenom: InjectiveMainnetUSDCBaseDenom, Issuer: "Injective"},
+		Real:   true,
 	}
 )
 

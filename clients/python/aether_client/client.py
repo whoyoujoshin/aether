@@ -133,7 +133,7 @@ class AetherClient:
         USDC ("5 USDC"); without, USDC is an unknown unit, never guessed at.
 
         network ("testnet" or "mainnet") fills in what isn't given: the chain ID, the public RPC where one
-        is published, and the USDC (networks.py). Mainnet has no public endpoint yet, so give rpc there.
+        is published, and the USDC (networks.py). Give rpc to use a node of your own instead.
         Without it, chain_id defaults to aether-testnet-1, as before."""
         usdc = {k: v for k, v in (("usdc_channel", usdc_channel), ("usdc_path", usdc_path),
                                   ("usdc_base_denom", usdc_base_denom), ("usdc_issuer", usdc_issuer)) if v}

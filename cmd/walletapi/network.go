@@ -10,8 +10,8 @@ import (
 
 // --network testnet|mainnet (wallet.Network): the chain this wallet uses,
 // with its public node, explorer and USDC unless the flags give them. The
-// desktop app passes it from its Settings. Mainnet has no public node yet,
-// so it needs --grpc and --rpc; it holds real funds, so the keyring must be
+// desktop app passes it from its Settings. A network with no public node
+// needs --grpc and --rpc; mainnet holds real funds, so the keyring must be
 // the encrypted one.
 
 // network is the network in use: "testnet", "mainnet", or "" when the
