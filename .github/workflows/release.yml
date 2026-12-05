@@ -41,11 +41,15 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
+          # aetherd is built the reproducible way (scripts/rc/build-aetherd.sh:
+          # Go from go.mod, -trimpath, no VCS stamp or build ID), so the
+          # published binary has the same sha256 as every operator's own build
+          # of the tag. No version ldflags: `aetherd version` prints nothing,
+          # as on the testnet's validators; check a binary by its sha256.
+          bash scripts/rc/build-aetherd.sh
           mkdir -p dist
-          # `aetherd version` prints the tag and commit (empty without these).
-          V=github.com/cosmos/cosmos-sdk/version
-          go build -ldflags "-X $V.Name=aether -X $V.AppName=aetherd -X $V.Version=${GITHUB_REF_NAME} -X $V.Commit=${GITHUB_SHA}" \
-            -o dist/aetherd${{ matrix.ext }} ./cmd/aetherd
+          mv "dist/rc/aetherd-${GOOS}-${GOARCH}${{ matrix.ext }}" dist/aetherd${{ matrix.ext }}
+          rmdir dist/rc
           go build -o dist/wallet${{ matrix.ext }} ./cmd/wallet
           go build -o dist/faucet${{ matrix.ext }} ./cmd/faucet
           go build -o dist/explorer${{ matrix.ext }} ./cmd/explorer

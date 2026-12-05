@@ -160,8 +160,10 @@ Say these plainly in the launch announcement:
 3. **The founder governs until the set is spread.** The lock keeps the
    treasury and IBC inflow shut until then. Other governance is the
    founder's.
-4. **Legal is still open** (`MAINNET.md` §7): one consultation before
-   launch is still the recommendation.
+4. **No legal review** (Joshua, 2026-12-05: launch without one;
+   `MAINNET.md` §7). The fair launch carries the position: no sale, no
+   premine, nothing promised. Say only what the chain does, never what
+   AETH might be worth.
 
 ## Roles
 
