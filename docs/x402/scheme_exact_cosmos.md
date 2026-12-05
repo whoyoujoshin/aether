@@ -3,7 +3,7 @@
 > Draft for `specs/schemes/exact/scheme_exact_cosmos.md` in
 > [x402-foundation/x402](https://github.com/x402-foundation/x402) (the
 > spec-only first PR its CONTRIBUTING.md asks for). A reference
-> implementation runs on Aether (`cosmos:aether-testnet-1`): Go facilitator
+> implementation runs on Aether (`cosmos:aether-1`): Go facilitator
 > `x402/` + `cmd/facilitator`, TypeScript client
 > `aether-chain-client/x402` (`ExactAetherScheme`), resource server
 > `paywall/` + `cmd/paywall`.
