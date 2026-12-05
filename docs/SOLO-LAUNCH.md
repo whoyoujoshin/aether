@@ -211,6 +211,12 @@ Say these plainly in the launch announcement:
       RPC and gRPC on localhost until Caddy fronts them on 443.
 - [ ] The release: tag at the launch commit, binaries from
       `scripts/rc/build-aetherd.sh` (reproducible), sha256s published.
+      Tag the commit by its hash (`git tag v1.0.0 <sha>`), never a
+      branch name. A tag without `-testnet` publishes the binaries
+      alone, as a full release with mainnet notes: no desktop installer
+      (testnet wallets don't see it either way: their update channel is
+      `testnet`), no MCP bundle or Registry entry, and no npm or PyPI
+      clients, until `aether-1` has public endpoints for them.
 - [ ] A rehearsal on an `aether-rc-solo` devnet from the release build
       (`scripts/rc/solo-launch.sh`).
 - [ ] The genesis: `operators.json` with one entry (Joshua's consensus

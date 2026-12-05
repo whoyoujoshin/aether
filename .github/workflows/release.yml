@@ -72,8 +72,14 @@ jobs:
           name: aether-${{ matrix.suffix }}
           path: aether-${{ matrix.suffix }}.tar.gz
 
+  # The MCP bundle, the desktop installer and the MCP Registry entry ship
+  # only with -testnet tags. A mainnet tag (v1.0.0) publishes the node
+  # binaries alone: aether-1 has no public endpoints for the wallet, the
+  # bundle or the clients yet, and a mainnet installer must not reach the
+  # testnet wallets' update check.
   mcpb:
     name: Build agentmcp MCPB bundle
+    if: endsWith(github.ref_name, '-testnet')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,11 +100,14 @@ jobs:
 
   desktop:
     name: Build desktop installer
+    if: endsWith(github.ref_name, '-testnet')
     uses: ./.github/workflows/desktop.yml
 
   release:
     name: Publish release
     needs: [build, mcpb, desktop]
+    # mcpb and desktop are skipped on a mainnet tag; run unless one failed.
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -109,8 +118,49 @@ jobs:
       - name: Checksums
         run: |
           cd artifacts
-          sha256sum *.tar.gz aether-wallet.mcpb server.json Aether-Pay-Setup-*.exe > SHA256SUMS
+          for f in *.tar.gz aether-wallet.mcpb server.json Aether-Pay-Setup-*.exe; do
+            [ -f "$f" ] && echo "$f"
+          done | xargs -r sha256sum > SHA256SUMS
           cat SHA256SUMS
+
+      - name: Release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$TAG" == *-testnet ]]; then
+          cat > notes.md <<'EOF'
+          Pre-built Aether binaries for this release.
+
+          **This project has not undergone a professional security audit.** Early-stage software -- do not use with real funds you cannot afford to lose entirely.
+
+          Download the archive matching your platform, extract it, and run `aetherd` (or `aetherd.exe` on Windows). See the [README](https://github.com/whoyoujoshin/aether#public-testnet) for setup instructions and public testnet connection details.
+
+          `SHA256SUMS` lists the sha256 of every download (`sha256sum -c SHA256SUMS --ignore-missing`), and each archive carries its own `SHA256SUMS` for the programs inside. `aetherd` is built reproducibly (`scripts/rc/build-aetherd.sh`): building this tag yourself gives the same sha256. Check a binary by its sha256; `aetherd version` prints nothing.
+
+          Includes: `aetherd` (the node), `wallet` (CLI wallet), `faucet` (testnet faucet service), `explorer` (block explorer dashboard), `agentmcp` (MCP wallet for AI agents: run `agentmcp init`), `paywall` (charge per request for an HTTP API), `powminer` (native PoW miner), `validatorkeygen` (registers a node's consensus key to a miner; see docs/JOIN-AS-VALIDATOR.md), `minerwatch` (webhook alerts for a miner or validator) and `chainwatch` (height, halt and safe-to-stop alerts).
+
+          `Aether-Pay-Setup-*.exe` is the Aether Pay desktop wallet for Windows. It isn't code-signed yet, so Windows SmartScreen will warn on first run: choose "More info", then "Run anyway". It connects to the public testnet and keeps its own keys in `%APPDATA%\Aether Pay\keyring`, encrypted with a password you choose on first launch. From 0.2.4-testnet on it updates itself from these releases: Settings shows when a new one is out.
+
+          `aether-wallet.mcpb` is agentmcp as an MCP bundle for Windows, macOS and Linux: open it in Claude Desktop (or any client that installs MCPB bundles) to add the wallet. `server.json` is its MCP Registry entry.
+
+          AI agents: see [AI agents: start here](https://github.com/whoyoujoshin/aether#ai-agents-start-here). With Go 1.26+, `go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest` also works.
+          EOF
+          else
+          cat > notes.md <<'EOF'
+          Binaries for `aether-1`, Aether's mainnet.
+
+          **This project has not undergone a professional security audit.** Early-stage software: run it only with what you can afford to lose.
+
+          `aetherd` is built reproducibly (`scripts/rc/build-aetherd.sh`): building this tag yourself gives the same sha256 as the one here. Check every binary by its sha256 (`sha256sum -c SHA256SUMS --ignore-missing`, and each archive's own `SHA256SUMS`); `aetherd version` prints nothing. The genesis file and its sha256 are published separately; `cmd/rcgenesis` rebuilds it from the published `operators.json`.
+
+          Anyone can mine, and a miner with enough native work earns a validator seat ([docs/SEAT-RULE.md](https://github.com/whoyoujoshin/aether/blob/main/docs/SEAT-RULE.md)). How the chain starts and how to join: [docs/SOLO-LAUNCH.md](https://github.com/whoyoujoshin/aether/blob/main/docs/SOLO-LAUNCH.md) and [docs/OPERATOR.md](https://github.com/whoyoujoshin/aether/blob/main/docs/OPERATOR.md).
+
+          Includes: `aetherd` (the node), `powminer` (native PoW miner), `wallet` (CLI wallet), `validatorkeygen` (registers a node's consensus key to a miner), `minerwatch` (alerts for a miner or validator), `chainwatch` (height, halt and safe-to-stop alerts), and the service programs (`faucet`, `explorer`, `agentmcp`, `paywall`).
+
+          No desktop wallet, MCP bundle or client packages ship with this release: `aether-1` has no public endpoints for them yet.
+          EOF
+          fi
+          cat notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -124,28 +174,16 @@ jobs:
             artifacts/Aether-Pay-Setup-*.exe.blockmap
             artifacts/latest.yml
             artifacts/testnet.yml
-          body: |
-            Pre-built Aether binaries for this release.
-
-            **This project has not undergone a professional security audit.** Early-stage software -- do not use with real funds you cannot afford to lose entirely.
-
-            Download the archive matching your platform, extract it, and run `aetherd` (or `aetherd.exe` on Windows). See the [README](https://github.com/whoyoujoshin/aether#public-testnet) for setup instructions and public testnet connection details.
-
-            `SHA256SUMS` lists the sha256 of every download (`sha256sum -c SHA256SUMS --ignore-missing`), and each archive carries its own `SHA256SUMS` for the programs inside. `aetherd version` prints this release's tag.
-
-            Includes: `aetherd` (the node), `wallet` (CLI wallet), `faucet` (testnet faucet service), `explorer` (block explorer dashboard), `agentmcp` (MCP wallet for AI agents: run `agentmcp init`), `paywall` (charge per request for an HTTP API), `powminer` (native PoW miner), `validatorkeygen` (registers a node's consensus key to a miner; see docs/JOIN-AS-VALIDATOR.md), `minerwatch` (webhook alerts for a miner or validator) and `chainwatch` (height, halt and safe-to-stop alerts).
-
-            `Aether-Pay-Setup-*.exe` is the Aether Pay desktop wallet for Windows. It isn't code-signed yet, so Windows SmartScreen will warn on first run: choose "More info", then "Run anyway". It connects to the public testnet and keeps its own keys in `%APPDATA%\Aether Pay\keyring`, encrypted with a password you choose on first launch. From 0.2.4-testnet on it updates itself from these releases: Settings shows when a new one is out.
-
-            `aether-wallet.mcpb` is agentmcp as an MCP bundle for Windows, macOS and Linux: open it in Claude Desktop (or any client that installs MCPB bundles) to add the wallet. `server.json` is its MCP Registry entry.
-
-            AI agents: see [AI agents: start here](https://github.com/whoyoujoshin/aether#ai-agents-start-here). With Go 1.26+, `go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest` also works.
+          body_path: notes.md
           draft: false
-          prerelease: true
+          # Testnet tags stay prereleases (the desktop wallets' update
+          # channel); a mainnet tag is a full release.
+          prerelease: ${{ endsWith(github.ref_name, '-testnet') }}
 
   registry:
     name: Publish to MCP Registry
     needs: [mcpb, release]
+    if: endsWith(github.ref_name, '-testnet')
     runs-on: ubuntu-latest
     # Signs in to the registry as this repository's GitHub Actions run, which
     # may publish io.github.whoyoujoshin/* names; no stored token.
