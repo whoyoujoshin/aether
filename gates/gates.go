@@ -56,3 +56,19 @@ func On(ctx sdk.Context, testnetHeight int64) bool {
 func At(ctx sdk.Context, testnetHeight int64) bool {
 	return ctx.BlockHeight() == Height(ctx.ChainID(), testnetHeight)
 }
+
+// AfterLaunch reports whether a change made after aether-1 launched
+// applies to ctx's block: on aether-1 from mainnetHeight (its blocks
+// below that height ran the old rule, so a replay must too), on
+// rehearsal chains (aether-rc-*) from FreshFrom, and never on any other
+// chain (the retired testnet, other devnets, unit tests with an empty
+// chain ID), whose history it isn't part of.
+func AfterLaunch(ctx sdk.Context, mainnetHeight int64) bool {
+	switch id := ctx.ChainID(); {
+	case id == MainnetChainID:
+		return ctx.BlockHeight() >= mainnetHeight
+	case strings.HasPrefix(id, RehearsalPrefix):
+		return ctx.BlockHeight() >= FreshFrom
+	}
+	return false
+}
