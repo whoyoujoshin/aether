@@ -273,7 +273,7 @@ from Tokyo.
 | RPC | `https://rpc.104-105-139-18.sslip.io` |
 | gRPC | `grpc.104-105-139-18.sslip.io:443` (TLS) |
 | Account opener | `https://open.104-105-139-18.sslip.io/request` |
-| Explorer | HTTPS through Caddy, mainnet wording (PR #262); the old `:8081` is closed |
+| Explorer | `https://explorer.104-105-139-18.sslip.io` (mainnet wording, PR #262; the old `:8081` is closed) |
 
 `wallet.MainnetNetwork` and `clients/testdata/networks.json` name the
 RPC, gRPC and opener, so `--network mainnet` (agentmcp, walletapi) and
