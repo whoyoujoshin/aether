@@ -1,6 +1,6 @@
 # Upgrade: the native difficulty cap (aether-1)
 
-aether-1's first consensus change after launch. From **H = 20,880**
+aether-1's first consensus change after launch. From **H = 9,000**
 (`NativeCapRaiseHeight`, `x/pow/native_cap.go`) the native track's
 difficulty cap is `1<<62` instead of the stored `max_difficulty`
 (100,000,000 at genesis).
@@ -10,7 +10,9 @@ difficulty cap is `1<<62` instead of the stored `max_difficulty`
 Difficulty is the expected number of hashes per accepted find, and the
 native track aims for one find a minute (`target_block_time` 60). A cap
 of 100,000,000 holds that only up to about 1.67 MH/s of native hash.
-Within a day of launch difficulty passed 40,000,000 (about 670 kH/s).
+On launch day difficulty passed 52,700,000 by 9:15 AM CST, and native
+hash ran about 1.7 to 2.1 MH/s soon after, almost all of it one outside
+miner: the cap was about an hour away.
 Past the cap, finds come faster than one a minute, up to one a block
 (the chain accepts one native find per block), and each pays a full
 reward: at 5-second blocks, issuance up to about twelve times the
@@ -60,14 +62,18 @@ Builds run on a workstation, never on a node.
    never both.
 4. **Check** each node's running binary by sha256, before H.
 
-**Abort line: 20,280** (H − 600, about 50 minutes before H). A node not
-swapped by then stays on the old binary, and the height moves later in
-a new release; an old binary still agrees until difficulty passes
-100,000,000 after H.
+**Abort line: 8,700** (H − 300, about 25 minutes before H). H is close
+because every hour at the cap mints up to about 60 AETH a minute
+instead of 5. If London isn't swapped by the abort line, H moves later
+in a new release: H must still be ahead of the tip when London starts
+the new binary, or blocks it already made with the old cap would be
+judged by the new one. Every other node must also swap before H:
+with hash over the cap, difficulty passes 100,000,000 within minutes of
+H, and an old binary falls off there.
 
 ## After H
 
-- Every node signed and followed 20,870–20,890 with matching app hashes.
+- Every node followed 8,990–9,010 with matching app hashes.
 - `q pow params` shows `max_difficulty` `4611686018427387904`.
 - Once difficulty passes 100,000,000 (whenever native hash passes about
   1.67 MH/s): finds stay about a minute apart, and all nodes agree on

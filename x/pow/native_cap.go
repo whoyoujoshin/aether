@@ -27,7 +27,7 @@ import (
 // NativeCapRaiseHeight is the aether-1 height the raise applies from.
 // Rehearsal chains (aether-rc-*) have it from block 1; the retired
 // testnet and other devnets never do.
-const NativeCapRaiseHeight int64 = 20_880
+const NativeCapRaiseHeight int64 = 9_000
 
 // NativeMaxDifficulty is the native track's cap from NativeCapRaiseHeight.
 const NativeMaxDifficulty int64 = 1 << 62
