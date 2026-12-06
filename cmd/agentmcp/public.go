@@ -180,8 +180,12 @@ func handlePublicHealth(w http.ResponseWriter, r *http.Request) {
 func servePublicHTTP(addr string) error {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           publicMux(newPublicServer()),
+		Handler:           newPublicLimiter(publicRatePerMin, publicBurst, publicMaxInFlight).limit(publicMux(newPublicServer())),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       20 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
 	}
 	log.Printf("public MCP at %s, A2A at %s (health %s)", listenURL(addr, "/mcp"), listenURL(addr, "/a2a"), listenURL(addr, "/healthz"))
 	return srv.ListenAndServe()

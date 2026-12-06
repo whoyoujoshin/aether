@@ -112,3 +112,29 @@ func TestServerJSON(t *testing.T) {
 		require.Error(t, runPackaging(bad, &bytes.Buffer{}), bad)
 	}
 }
+
+func TestServerJSONRemoteOnly(t *testing.T) {
+	var out bytes.Buffer
+	remote := "https://mcp.example/mcp"
+	require.NoError(t, runPackaging([]string{"server-json", "--version", "1.0.3", "--remote", remote}, &out))
+	var doc struct {
+		Name     string            `json:"name"`
+		Version  string            `json:"version"`
+		Packages []json.RawMessage `json:"packages"`
+		Remotes  []struct {
+			Type string `json:"type"`
+			URL  string `json:"url"`
+		} `json:"remotes"`
+	}
+	require.NoError(t, json.Unmarshal(out.Bytes(), &doc))
+	require.Equal(t, registryName, doc.Name)
+	require.Empty(t, doc.Packages, "no bundle named: no packages")
+	require.LessOrEqual(t, len(remoteOnlyDescription), 100, "the registry's limit")
+	require.NotContains(t, out.String(), "pay, get paid", "the hosted server can't pay")
+	require.Len(t, doc.Remotes, 1)
+	require.Equal(t, remote, doc.Remotes[0].URL)
+
+	// Neither a bundle nor a remote is still an error, as is half a bundle.
+	require.Error(t, runPackaging([]string{"server-json", "--version", "1.0.3"}, &bytes.Buffer{}))
+	require.Error(t, runPackaging([]string{"server-json", "--version", "1.0.3", "--sha256", strings.Repeat("ab", 32), "--remote", remote}, &bytes.Buffer{}))
+}

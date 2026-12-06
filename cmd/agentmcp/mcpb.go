@@ -34,6 +34,11 @@ const (
 	shortDescription = "Wallet for AI agents on Aether (aether-1): pay, get paid and buy from paid APIs, with spending caps."
 )
 
+// remoteOnlyDescription describes the registry entry that lists only the
+// hosted endpoint: it can't pay, so it must not say it can. Under 100
+// characters, the registry's cap.
+const remoteOnlyDescription = "Read-only aether-1 for AI agents: balances, transactions, mining, paid services. Holds no key."
+
 type mcpbTool struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -178,15 +183,21 @@ func buildMCPBManifest(ctx context.Context, ver string) (*mcpbManifest, error) {
 }
 
 func buildServerJSON(ver, bundleURL, sha, remote string) (map[string]any, error) {
-	if !strings.Contains(bundleURL, "mcp") {
-		return nil, errors.New("the registry requires the bundle URL to contain \"mcp\"")
-	}
-	if len(sha) != 64 || strings.Trim(strings.ToLower(sha), "0123456789abcdef") != "" {
-		return nil, fmt.Errorf("--sha256 must be 64 hex characters, got %q", sha)
-	}
 	remote, err := parseRemoteURL(remote)
 	if err != nil {
 		return nil, err
+	}
+	// Remote only: no bundle named and a remote URL given. The registry
+	// entry then lists just the hosted read-only endpoint, for a release
+	// with no .mcpb (an aether-1 bundle isn't published yet).
+	remoteOnly := bundleURL == "" && sha == "" && remote != ""
+	if !remoteOnly {
+		if !strings.Contains(bundleURL, "mcp") {
+			return nil, errors.New("the registry requires the bundle URL to contain \"mcp\"")
+		}
+		if len(sha) != 64 || strings.Trim(strings.ToLower(sha), "0123456789abcdef") != "" {
+			return nil, fmt.Errorf("--sha256 must be 64 hex characters, got %q", sha)
+		}
 	}
 	doc := map[string]any{
 		"$schema":     "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
@@ -196,13 +207,17 @@ func buildServerJSON(ver, bundleURL, sha, remote string) (map[string]any, error)
 		"version":     ver,
 		"websiteUrl":  repoURL + "#ai-agents-start-here",
 		"repository":  map[string]string{"url": repoURL, "source": "github"},
-		"packages": []map[string]any{{
+	}
+	if remoteOnly {
+		doc["description"] = remoteOnlyDescription
+	} else {
+		doc["packages"] = []map[string]any{{
 			"registryType": "mcpb",
 			"identifier":   bundleURL,
 			"version":      ver,
 			"fileSha256":   strings.ToLower(sha),
 			"transport":    map[string]string{"type": "stdio"},
-		}},
+		}}
 	}
 	// Empty by default. The live URL is filled in after the public
 	// process is actually deployed; publishing it early would point
