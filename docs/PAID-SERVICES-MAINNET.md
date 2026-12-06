@@ -1,7 +1,8 @@
 # Paid services on aether-1 (plan)
 
-> **Status: a plan, waiting on Joshua's decisions (below).** Nothing here is
-> deployed. The testnet's services are described in
+> **Status: decided 2026-12-06, not deployed yet.** Joshua chose the four
+> services below, `explorer.aethchain.org/svc/<name>`, and a new mainnet
+> payee key. The testnet's services are described in
 > [PAID-SERVICES.md](PAID-SERVICES.md), which is history.
 
 ## Why
@@ -128,14 +129,51 @@ x402 client, list them, and see `find_services` return them.
    `hello` once from a fresh account (opened by the opener) to see a
    payment land.
 
-## Decisions for Joshua
+## Decisions (Joshua, 2026-12-06)
 
-1. **Which services and prices:** hello, pulse, miners and verify at the
-   prices above? (address later; nothing in USDC yet.)
-2. **Where:** `explorer.aethchain.org/svc/<name>` (recommended), or a
-   separate `svc.aethchain.org`?
-3. **Payee:** a new mainnet payee key on your PC (recommended), or the
-   testnet's payee key reused?
+1. **Services:** hello, pulse, miners and verify at the prices above;
+   address later; nothing in USDC yet.
+2. **Where:** `https://explorer.aethchain.org/svc/<name>`.
+3. **Payee:** a new mainnet payee key, kept only on Joshua's PC.
+
+## Caddy (Gitty)
+
+In the `explorer.aethchain.org` site block, **before** the explorer's own
+catch-all `handle` (Caddy runs `handle` blocks with named matchers in the
+order written, and the explorer serves its page for every path it doesn't
+know). Back up the Caddyfile first, then `caddy validate` and reload:
+
+```
+	# BEGIN aether-1 paid services (docs/PAID-SERVICES-MAINNET.md)
+	@svc path /svc/*
+	request_body @svc {
+		max_size 64KB
+	}
+	@svc_hello path /svc/hello /svc/hello/*
+	handle @svc_hello {
+		uri strip_prefix /svc/hello
+		reverse_proxy 127.0.0.1:8411
+	}
+	@svc_verify path /svc/verify /svc/verify/*
+	handle @svc_verify {
+		uri strip_prefix /svc/verify
+		reverse_proxy 127.0.0.1:8413
+	}
+	@svc_pulse path /svc/pulse /svc/pulse/*
+	handle @svc_pulse {
+		uri strip_prefix /svc/pulse
+		reverse_proxy 127.0.0.1:8414
+	}
+	@svc_miners path /svc/miners /svc/miners/*
+	handle @svc_miners {
+		uri strip_prefix /svc/miners
+		reverse_proxy 127.0.0.1:8415
+	}
+	# END aether-1 paid services
+```
+
+64 KB is ample: the largest request is `verify`'s, an ML-DSA-44 key and
+signature in hex, about 8 KB.
 
 ## Not in this plan
 
