@@ -1,12 +1,12 @@
 # Connect an agent
 
-Two MCP servers, both on your own machine, each with a line or block for
-every common host. Both are on aether-1, the mainnet, through its public
-node unless you name another.
+Three MCP servers, each with a line or block for every common host. All
+are on aether-1, the mainnet.
 
 | Server | What the agent gets | How it runs |
 |---|---|---|
-| **Read-only** | Balances, transactions and the paid-service directory. Holds no key, can't send anything | `npx -y -p aether-chain-client aether-mcp` (Node 18+) |
+| **Hosted, read-only** | Balances, miner status, authenticators, transactions, the paid-service directory and IBC inflow caps. Holds no key, can't send anything | `https://mcp.aethchain.org/mcp`, nothing to install |
+| **Read-only, local** | Balances, transactions and the paid-service directory. Holds no key, can't send anything | `npx -y -p aether-chain-client aether-mcp` (Node 18+) |
 | **Your own wallet** | `agentmcp`: a spend-capped wallet whose key stays on your machine, encrypted (1 AETH per payment and 5 AETH a day by default) | `agentmcp init` prints its config |
 
 aether-1 is the mainnet: transactions are final and AETH is real. There is
@@ -18,7 +18,35 @@ no faucet. Fund an agent's wallet from an account you hold, or by mining
 > that still points at `*.157-245-252-221.sslip.io`: that IP may now belong
 > to someone else.
 
-## Read-only server
+## Hosted read-only server
+
+`https://mcp.aethchain.org/mcp`: Streamable HTTP, no sign-in. It holds no
+key: its six tools only read (`get_balance`, `get_miner_status`,
+`get_account_authenticators`, `get_transaction_status`, `find_services`,
+`get_inflow_caps`), and each one requires the address or hash it reads.
+The same tools are A2A skills at `https://mcp.aethchain.org/a2a`. Each
+caller gets 120 requests a minute (bursts of 40); past that the server
+answers 429 with `Retry-After`.
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http aether https://mcp.aethchain.org/mcp
+```
+
+**Claude Desktop, Cursor and most clients:**
+
+```json
+{ "mcpServers": { "aether": { "url": "https://mcp.aethchain.org/mcp" } } }
+```
+
+**VS Code** (`.vscode/mcp.json`):
+
+```json
+{ "servers": { "aether": { "type": "http", "url": "https://mcp.aethchain.org/mcp" } } }
+```
+
+## Read-only server on your own machine
 
 **Claude Code**
 

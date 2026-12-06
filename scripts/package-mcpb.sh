@@ -12,11 +12,11 @@ TAG=${1:?usage: package-mcpb.sh <tag, e.g. v1.0.1> <out dir>}
 OUT=${2:?usage: package-mcpb.sh <tag> <out dir>}
 VERSION=${TAG#v}
 URL="https://github.com/whoyoujoshin/aether/releases/download/$TAG/aether-wallet.mcpb"
-# A public read-only MCP endpoint (agentmcp --http) for the registry
-# entry to list, if one runs. None by default: the testnet seed's /mcp
-# went with the testnet (retired 2026-12-05), and its sslip.io name now
-# follows an IP address someone else may hold, so never list it again.
-REMOTE=${REMOTE-}
+# The public read-only MCP endpoint (agentmcp --http) the registry entry
+# lists: aether-1's, on Tokyo since 2026-12-06. REMOTE= (empty) lists
+# none. Never the retired testnet seed's /mcp: its sslip.io name follows
+# an IP address someone else may hold.
+REMOTE=${REMOTE-https://mcp.aethchain.org/mcp}
 MCPB_CLI=@anthropic-ai/mcpb@2.1.2
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

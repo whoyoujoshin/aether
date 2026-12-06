@@ -274,6 +274,7 @@ from Tokyo.
 | gRPC | `grpc.aethchain.org:443` (TLS) |
 | Account opener | `https://open.aethchain.org/request` |
 | Explorer | `https://explorer.aethchain.org` (mainnet wording, PR #262; the old `:8081` is closed) |
+| MCP (read-only) | `https://mcp.aethchain.org/mcp`, A2A at `/a2a` (`agentmcp --http` from `8e2acfb`, since 2026-12-06) |
 
 The names are on `aethchain.org` (Cloudflare DNS only, no proxy; Let's
 Encrypt certificates on Tokyo; Gitty, 2026-12-05, the opener's name at

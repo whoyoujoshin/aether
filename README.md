@@ -21,7 +21,9 @@ agentmcp init   # a new key in an encrypted keyring, and the MCP config for Clau
 
 No Go? `agentmcp` is in every platform's archive on the [releases page](../../releases). With no network named, it's on aether-1 through the public node. aether-1 has no faucet: an agent's AETH comes from mining (the explorer's [Mine page](https://explorer.aethchain.org/mine)) or from an account you hold.
 
-**Read-only, nothing to hold:** the npm package runs the read-only tools on your own machine against aether-1's public node: `npx -y -p aether-chain-client aether-mcp` (stdio; `get_balance`, `get_transaction_status`, `find_services`, `get_inflow_caps`). In an MCP config: `{"command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"]}`.
+**Read-only, nothing to install:** add the hosted server, `https://mcp.aethchain.org/mcp` (Streamable HTTP, no sign-in; `claude mcp add --transport http aether https://mcp.aethchain.org/mcp`). It holds no key and can't send anything: six read-only tools (`get_balance`, `get_miner_status`, `get_account_authenticators`, `get_transaction_status`, `find_services`, `get_inflow_caps`), also as A2A skills at `/a2a`, limited to 120 requests a minute per caller.
+
+**Read-only, on your own machine:** the npm package runs the read-only tools on your own machine against aether-1's public node: `npx -y -p aether-chain-client aether-mcp` (stdio; `get_balance`, `get_transaction_status`, `find_services`, `get_inflow_caps`). In an MCP config: `{"command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"]}`.
 
 [![Aether Wallet MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/whoyoujoshin/aether/badges/card.svg)](https://glama.ai/mcp/servers/whoyoujoshin/aether)
 
@@ -231,7 +233,7 @@ go run ./cmd/agentmcp --network mainnet --grpc localhost:9090 --rpc http://local
 go run ./cmd/agentmcp --http 127.0.0.1:8090 --network mainnet
 ```
 
-That listens on `http://127.0.0.1:8090/mcp`. Bind it to loopback. The explorer SPA serves `index.html` with HTTP 200 for unknown paths, so Caddy has to proxy `/mcp` to this process before that fallthrough (the `handle /mcp*` block in [`scripts/tls/Caddyfile`](scripts/tls/Caddyfile)). The retired testnet ran one at `explorer.157-245-252-221.sslip.io/mcp`, now gone; aether-1 has none yet.
+That listens on `http://127.0.0.1:8090/mcp`. Bind it to loopback. The explorer SPA serves `index.html` with HTTP 200 for unknown paths, so Caddy has to proxy `/mcp` to this process before that fallthrough (the `handle /mcp*` block in [`scripts/tls/Caddyfile`](scripts/tls/Caddyfile)). aether-1's runs at `https://mcp.aethchain.org/mcp` on its own hostname (no SPA in front of it), with the per-caller rate limit, the in-flight cap and the body cap on (`--http-rate-per-min`, `--http-burst`, `--http-max-inflight`). The retired testnet ran one at `explorer.157-245-252-221.sslip.io/mcp`, now gone.
 
 Built for how agents actually fail:
 
