@@ -35,10 +35,10 @@ Canonical design detail remains in [WHITEPAPER.md](WHITEPAPER.md). Live endpoint
 |--|--|
 | Chain ID | `aether-1` |
 | Seed | `efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656` |
-| RPC | `https://rpc.104-105-139-18.sslip.io` |
-| gRPC | `grpc.104-105-139-18.sslip.io:443` (TLS) |
-| Account opener | `https://open.104-105-139-18.sslip.io/request` (0.001 AETH once to a new address; not a faucet) |
-| Explorer | `https://explorer.104-105-139-18.sslip.io` |
+| RPC | `https://rpc.aethchain.org` |
+| gRPC | `grpc.aethchain.org:443` (TLS) |
+| Account opener | `https://open.aethchain.org/request` (0.001 AETH once to a new address; not a faucet) |
+| Explorer | `https://explorer.aethchain.org` |
 
 Epoch length is **1440** blocks; Top-K is **21** by epoch native work. Only **native** submissions increment Top-K standing.
 

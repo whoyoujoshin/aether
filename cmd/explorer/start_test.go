@@ -15,7 +15,7 @@ import (
 var updateStart = flag.Bool("update-docs", false, "rewrite docs/START.md from the /start.md template")
 
 // mainnetExplorer is aether-1's public explorer (on Tokyo, behind Caddy).
-const mainnetExplorer = "https://explorer.104-105-139-18.sslip.io"
+const mainnetExplorer = "https://explorer.aethchain.org"
 
 // docs/START.md is /start.md as aether-1's public explorer serves it.
 // Edit the template in start.go, then: go test ./cmd/explorer -run TestStartDoc -update-docs

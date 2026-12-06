@@ -21,7 +21,7 @@
 //
 //	go run ./cmd/powminer --miner aether1... --rpc http://host:26657 --grpc host:9090
 //	go run ./cmd/powminer --miner aether1... --from miner --auto-submit --loop \
-//	  --rpc https://rpc.104-105-139-18.sslip.io --grpc grpc.104-105-139-18.sslip.io:443
+//	  --rpc https://rpc.aethchain.org --grpc grpc.aethchain.org:443
 package main
 
 import (
