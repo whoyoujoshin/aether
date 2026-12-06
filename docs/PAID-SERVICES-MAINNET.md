@@ -126,7 +126,9 @@ four with `find_services` and bought each with `fetch_paid` (aether-memo):
 hello, pulse, miners and verify all `paid`, HTTP 200, with the expected
 bodies, and the payee's balance rose by exactly 1,501 uaeth. The systemd
 units themselves weren't run there (no systemd); the install script's own
-checks cover them on Tokyo.
+checks cover them on Tokyo. A second run with address added (same day): all five listed (795 uaeth
+left of 1,000), all five bought `paid`, including an address report on the
+buyer's own account, and the payee rose by exactly 2,501 uaeth.
 
 ## Deploy (Gitty, then Joshua)
 
