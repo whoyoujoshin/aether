@@ -48,6 +48,11 @@ exists, but every node still swaps before H.
 
 Builds run on a workstation, never on a node.
 
+`v1.0.4` (`2065df5`) carries H: linux `aetherd`
+`c39c98e282e2003019efb7d9c0868f59d65152880e48e877586731931d62dd08`,
+windows `aabdf2211e934be6e27202adc22a5376deeed311bf7c482bc61c3f2df2b71791`
+(the release and a clean `build-aetherd.sh` build match).
+
 1. **Build** the release tag (it carries H) with
    `scripts/rc/build-aetherd.sh`, linux and windows; compare sha256 with
    the release's `aetherd`.
@@ -57,7 +62,10 @@ Builds run on a workstation, never on a node.
    app hash as London.
 3. **Swap London last.** It holds all the power, so blocks pause while
    it restarts (seconds); stop it fully before starting the new binary,
-   never both. The founder's miner keeps running.
+   never both, and check it's running again (`systemctl is-active`).
+   The founder's miner keeps running. A lone validator needs
+   `double_sign_check_height = 0` to start (see SOLO-LAUNCH.md, "London's
+   restarts and the double-sign check").
 4. **Check** each node's running binary by sha256, before H.
 
 **Abort line: 42,600** (H − 600). If London isn't swapped by then, move

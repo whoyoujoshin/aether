@@ -1,0 +1,292 @@
+# aether-1 ↔ Osmosis, and the AETH/USDC pool (plan)
+
+> **Status: plan, 2026-12-06. Nothing here has run.** Joshua's decisions
+> (2026-12-06): a 50/50 AETH/USDC pool on Osmosis, 1,000 AETH beside
+> 500 USDC (opening at 0.50 USDC per AETH), paired with
+> **Injective-issued USDC**, not Noble's: Circle pauses USDC on Noble
+> for good on 2027-01-12. Also decided: Joshua funds Tokyo's Osmosis
+> relayer key with ~5 OSMO; one London restart for Helicase is approved;
+> the pool is created with `osmosisd` (step 9), not the Osmosis website,
+> which may not offer an unlisted AETH and would keep the pool key in a
+> browser. The testnet's path to Osmosis, which this follows, is in
+> [OSMOSIS-TESTNET.md](OSMOSIS-TESTNET.md) (history).
+
+## Before anything opens
+
+1. **The ICA host is off** ([UPGRADE-ICA-HOST.md](UPGRADE-ICA-HOST.md)):
+   every node on `v1.0.4`, block 43,200 passed, and every node agreed on
+   43,190–43,210. No connection opens before that.
+2. **Nothing is needed from governance.** Aether's transfer module is on
+   both ways, and native AETH leaving Aether isn't capped. AETH coming
+   home always passes the inflow cap (`ReceiverChainIsSource`). The cap
+   lists nothing, so USDC or OSMO sent *to* Aether is refused and
+   refunded on the sending chain. The pool doesn't need either one on
+   Aether. Listing USDC onto Aether waits for the spread lock, as before.
+
+## What it costs and what it risks
+
+- **London guards the pool.** Osmosis's light client of Aether trusts
+  Aether's validator set, which is London alone. Anyone with London's
+  consensus key could prove made-up transfers to Osmosis, mint AETH
+  there that doesn't exist on Aether, and sell it into the pool for its
+  USDC. The pool is sized for that (500 USDC) until there are more
+  validators.
+- **Issuance against the pool.** Miners earn about 6,000 AETH a day.
+  With 1,000 AETH in a constant-product pool, one day's issuance sold
+  into it would take about 86% of the USDC. The price is public from the
+  first block, and the USDC goes to whoever sells AETH.
+- **Wallets.** Keplr and Leap can't sign for Aether (ML-DSA-44 account
+  keys), so buyers can hold AETH on Osmosis, but moving it home needs
+  our `wallet` CLI, `aetherd` or Aether Pay. Sending *to* an `aether1…`
+  address from Osmosis is an ordinary Osmosis transaction, and Keplr
+  can sign it.
+- **Fees on Osmosis.** The relayer onto Osmosis pays OSMO for every
+  packet, acknowledgement and client update. A few OSMO lasts a long
+  time at this volume.
+
+## Who does what
+
+| | Where | Key |
+|---|---|---|
+| Open the path (`cmd/relayer`, once) | Tokyo | Aether: a new `relayer` key with ~1 AETH, from the founder. Osmosis: a new relayer key with a few OSMO |
+| Relay onto Osmosis (`cmd/outbound`) | Tokyo, as a service | the same Osmosis relayer key |
+| Relay onto Aether (Helicase) | London's `aetherd` (only proposers relay; London is the only one) | none |
+| Watch both clients (`cmd/ibcwatch`) | Tokyo | none |
+| Send 1,000 AETH to Osmosis | London (the founder's key lives there) | founder |
+| Bring 500 USDC to Osmosis, create the pool | Joshua | the pool key (below) |
+
+**The pool key** owns the LP shares, so it's Joshua's, kept like the
+mainnet payee: a new Osmosis key made on his PC and kept only there
+(not Tokyo, which holds only the relayer's few OSMO). It receives the
+1,000 AETH and the 500 USDC, then creates the pool. Decided 2026-12-06:
+`osmosisd` in WSL on Joshua's PC, in an encrypted `file` keyring (no
+Ledger; a browser wallet would hold the same value behind an
+extension). It signs only twice in normal life: creating the pool and,
+some day, withdrawing from it. Everything sent *to* it (the USDC, the
+AETH) needs no signature from it.
+
+## Step by step
+
+### 0. Endpoints (Gitty, from Tokyo)
+
+Osmosis mainnet: chain ID `osmosis-1`, bech32 `osmo`. The candidates are
+`https://rpc.osmosis.zone`, `grpc.osmosis.zone:443`, `https://lcd.osmosis.zone`.
+Check them from Tokyo as on the testnet, and choose another chain-registry
+endpoint if one fails:
+
+```bash
+curl -s https://rpc.osmosis.zone/status | jq -r .result.node_info.network   # osmosis-1
+curl -s 'https://rpc.osmosis.zone/tx_search?query="tx.height>1"&per_page=1' | jq -r .result.total_count
+```
+
+The second must print a number: Helicase and `cmd/outbound` find packets
+with `tx_search`. Helicase reads Osmosis from London too, so check the
+same from London.
+
+Then read what to pay, since Osmosis charges a base fee that moves:
+
+```bash
+curl -s https://lcd.osmosis.zone/osmosis/txfees/v1beta1/cur_eip_base_fee | jq
+```
+
+Use comfortably more than it for `-cparty-gas-prices` (the testnet took
+`0.05uosmo` after refusing `0.025`).
+
+### 1. Keys (Gitty and Joshua)
+
+- **Aether relayer key** (Tokyo): `aetherd keys add aether-relayer
+  --keyring-backend file --keyring-dir /var/lib/aether/relayer-keys`
+  (an ML-DSA key, as in [SELL.md](SELL.md)); the founder sends it 1 AETH
+  from London.
+- **Osmosis relayer key** (Tokyo): `osmosisd keys add relayer
+  --keyring-backend file --home /var/lib/aether/.osmosisd-relayer`;
+  Joshua funds it with ~5 OSMO (agreed 2026-12-06).
+- **Pool key** (Joshua's PC, in WSL):
+  1. Install WSL with Ubuntu (`wsl --install -d Ubuntu` in an
+     administrator PowerShell, then restart), and open Ubuntu.
+  2. Download the current `osmosisd` for linux/amd64 from Osmosis's
+     GitHub releases (`osmosis-labs/osmosis`) and check its sha256
+     against the release's checksums before running it:
+     ```bash
+     sha256sum osmosisd-*-linux-amd64   # must match the release's checksums file
+     chmod +x osmosisd-*-linux-amd64 && sudo mv osmosisd-*-linux-amd64 /usr/local/bin/osmosisd
+     osmosisd version
+     ```
+  3. Make the key in an encrypted keyring, inside WSL's own disk (not
+     under `/mnt/c`, so Windows tools and sync don't see it):
+     ```bash
+     osmosisd keys add aeth-pool --keyring-backend file --home ~/.osmosisd-pool
+     ```
+     It asks for a keyring password (keep it in your password manager)
+     and prints the recovery words once: write them down offline, as
+     for the mainnet payee. Note the `osmo1…` address.
+
+Both stay in `file` keyrings. The Aether key is used only by the
+handshake in step 2, which asks for its passphrase. The Osmosis key is
+also used by `cmd/outbound`, which runs unattended and opens it from a
+passphrase file (`-keyring-passphrase-file`, as on DardenPC) or a
+systemd credential ([SERVICE-KEYS.md](SERVICE-KEYS.md)).
+
+### 2. Open the path (Gitty, Tokyo, after 43,200)
+
+From a prebuild of `cmd/relayer` (never built on Tokyo), against
+Tokyo's main node:
+
+```bash
+aether-relayer \
+  -aether-rpc http://127.0.0.1:26657 -aether-grpc 127.0.0.1:9090 \
+  -aether-chain-id aether-1 \
+  -aether-key aether-relayer -aether-home /var/lib/aether/relayer-keys \
+  -aether-gas-prices 0.0001uaeth \
+  -cparty-rpc https://rpc.osmosis.zone -cparty-grpc grpc.osmosis.zone:443 \
+  -cparty-chain-id osmosis-1 -cparty-bech32-prefix osmo \
+  -cparty-key relayer -cparty-home /var/lib/aether/.osmosisd-relayer \
+  -cparty-gas-prices <from step 0> \
+  -keyring-backend file 2>&1 | tee ~/osmosis-mainnet-handshake.log
+```
+
+It creates a client on each chain, the connection and an `ics20-1`
+channel, then sends a small transfer out and back, and ends with `round
+trip complete`. Record from the log:
+
+- **Osmosis's client of Aether** (`created client 07-tendermint-<n> on
+  counterparty`): `cmd/outbound` keeps it fresh.
+- **Aether's client of Osmosis** (`created client 07-tendermint-<n> on
+  aether`): Helicase updates it.
+- **The channel on each side**: `transfer/channel-<a>` on Aether,
+  `transfer/channel-<o>` on Osmosis.
+
+Osmosis's client of Aether gets a trusting period of two thirds of
+`bond_cooldown` (43,200) times the measured block time: about 40 hours
+at 5 s blocks. If the run fails partway, send Claude the log before
+running it again: a second run opens a second set of clients.
+
+### 3. Relay onto Osmosis (Gitty, Tokyo)
+
+`cmd/outbound` as a service, as on the testnet
+([OSMOSIS-TESTNET.md](OSMOSIS-TESTNET.md) step 5), with the mainnet
+endpoints, `--client-id <Osmosis's client of Aether>`, `--refresh-after
+1h` and its own user. Check `curl -s 127.0.0.1:8095/healthz`.
+
+### 4. Relay onto Aether (Gitty, London: one restart, approved by Joshua 2026-12-06)
+
+London's `config/app.toml`:
+
+```toml
+[helicase]
+counterparty-rpc = "https://rpc.osmosis.zone"
+client-id = "07-tendermint-<Aether's client of Osmosis>"
+```
+
+It takes effect at the next restart. London is the only validator, so
+blocks pause while it restarts (seconds). Stop it fully before starting
+it again, and check it's running (`systemctl is-active`); the founder's
+miner keeps running. While London is alone its `double_sign_check_height`
+is 0 ([SOLO-LAUNCH.md](SOLO-LAUNCH.md), "London's restarts and the
+double-sign check"), or it won't start: check `config.toml` says 0
+before stopping it. Afterwards the log shows
+`helicase started`, with no repeated `helicase cycle failed`.
+
+### 5. Watch both clients (Gitty, Tokyo)
+
+An `ibcwatch` for both clients, posting to the existing alert channel:
+Aether's client of Osmosis (read from Tokyo's node) and Osmosis's client
+of Aether (read from Osmosis). It warns under 24 h left. With a 40-hour
+trusting period, `cmd/outbound` stopping for a day and a half would
+expire Osmosis's client of Aether. Reviving it would take Osmosis
+governance, as on the testnet in October.
+
+### 6. Check end to end (Gitty)
+
+1 AETH from the Aether relayer key to an Osmosis address over the new
+channel and back, relayed by the services (not `cmd/relayer`). Both legs
+should land within a minute or two. The AETH denom on Osmosis is
+`ibc/<hash>`, the hash of `transfer/channel-<o>/uaeth`; write it down.
+
+### 7. The USDC (Joshua)
+
+1. **Find the Injective-issued USDC on Osmosis.** It's an `ibc/…` denom
+   over Osmosis's channel to Injective. Take it from Osmosis's asset
+   list (`osmosis-labs/assetlists`, entry for USDC from Injective), and
+   check the trace: `curl -s https://lcd.osmosis.zone/ibc/apps/transfer/v1/denom_traces/<hash>`
+   must name Injective's channel and Circle's USDC base denom
+   (`erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a`). Not Noble's.
+2. **Check it trades on Osmosis** (the app's asset page, or a quote into
+   OSMO), so buyers have a way out of the USDC.
+3. **Move 500 of it to the pool key's address.** Skip:Go routes it from
+   wherever it is now.
+
+### 8. The AETH (London, founder)
+
+Pause the founder's miner (it signs from the same account), then:
+
+```bash
+aetherd tx ibc-transfer transfer transfer channel-<a> <pool key osmo1…> 1000000000uaeth \
+  --from <founder key> --chain-id aether-1 --gas auto --gas-prices 0.0001uaeth \
+  --packet-timeout-timestamp 3600000000000 -y
+```
+
+Restart the miner. Check the pool key received 1,000 of the AETH
+`ibc/…` denom on Osmosis. If the packet times out, Helicase relays the
+timeout and the AETH returns to the founder.
+
+### 9. Create the pool (Joshua, pool key)
+
+First read the pool-creation fee and pay it from the pool key on top of
+the deposit:
+
+```bash
+curl -s https://lcd.osmosis.zone/osmosis/poolmanager/v1beta1/Params | jq .params.pool_creation_fee
+```
+
+Then a balancer pool, weights 1:1, 0.3% swap fee as on the testnet,
+from a pool file:
+
+```json
+{
+  "weights": "1ibc/<AETH hash>,1ibc/<USDC hash>",
+  "initial-deposit": "1000000000ibc/<AETH hash>,500000000ibc/<USDC hash>",
+  "swap-fee": "0.003",
+  "exit-fee": "0.000"
+}
+```
+
+```bash
+osmosisd tx gamm create-pool --pool-file pool.json --from aeth-pool \
+  --keyring-backend file --home ~/.osmosisd-pool \
+  --chain-id osmosis-1 --node https://rpc.osmosis.zone:443 \
+  --gas auto --gas-adjustment 1.4 --gas-prices <from step 0>
+```
+
+Leave off `-y` so it shows the transaction before asking to sign; check
+the two denoms and amounts, then confirm. The pool key needs a little
+OSMO for the fee and the pool-creation fee on top: send it that with the
+USDC. Record the pool ID (`osmosisd q tx <hash>` shows it in the
+`pool_created` event).
+
+Later, to take liquidity out: `osmosisd tx gamm exit-pool --pool-id <id>
+--share-amount-in <shares> --min-amounts-out <...> --from aeth-pool
+--keyring-backend file --home ~/.osmosisd-pool …`. Osmosis also takes its taker fee on each swap, on
+top of the 0.3%.
+
+### 10. Make it findable (Claude drafts, Joshua submits)
+
+- A `cosmos/chain-registry` entry for aether-1 and the AETH asset, then
+  an `osmosis-labs/assetlists` entry. The Osmosis app shows an
+  unlisted token only by its `ibc/…` denom. The ticker clash with
+  another "AETH" is settled here (a distinct symbol or display name).
+- `wallet.MainnetNetwork`: the Osmosis channel, so `quote_swap` and the
+  explorer's IBC page know the path; a client release follows.
+- The explorer's `--ibc-rpc` gains Osmosis's RPC (the helix's second
+  strand).
+- A "bring AETH home" page: Osmosis to Aether with Keplr (any
+  `aether1…` address), Aether to Osmosis with `wallet` or Aether Pay.
+
+## After it's open
+
+- `cmd/outbound`'s `/healthz`, `ibcwatch` and Helicase's log are the
+  three things to watch.
+- The pool's own numbers (depth, price, 24 h volume) on Osmosis.
+- When there are four validators and the spread lock lifts, governance
+  can list Injective-issued USDC onto Aether over the Injective channel
+  (the plan's first USDC path, `MAINNET.md`), within the inflow cap.
