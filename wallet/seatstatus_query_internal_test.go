@@ -119,3 +119,45 @@ func TestSeatWindow_FallsBackToTheStore(t *testing.T) {
 	require.Equal(t, "25", w.current[a.String()].String())
 	require.Equal(t, "1025", w.total.String())
 }
+
+// Nobody qualifies (the only work is an unregistered miner's): the rule
+// leaves the set as it is, so an active validator with no work of its own
+// keeps its seat at this selection (aether-1 just after launch: the
+// founder alone, outside miners with no consensus key).
+func TestApplySeatRule_NobodyQualifiesKeepsTheSet(t *testing.T) {
+	founder, outsider := sdk.AccAddress("seat_status_founder_").String(), sdk.AccAddress("seat_status_outsider").String()
+	c := bufClient(t, func(s *grpc.Server) {
+		pow.RegisterQueryServer(s, &seatWorkServer{res: &pow.QuerySeatWorkResponse{
+			Epoch: 17, WindowTotal: "750000000", BarTotal: "0",
+			Entries: []*pow.SeatWorkInfo{{Address: outsider, WindowWork: "750000000", EpochWork: "75000000", Eligible: false}},
+		}})
+	})
+	st := &MinerStatus{Address: founder, Height: 25_131, ActiveValidator: true, RegisteredConsensusKey: true, TopKSize: 21,
+		Epoch: EpochStatus{Index: 17, SelectionHeight: 25_919}}
+	require.NoError(t, c.applySeatRule(context.Background(), st))
+	require.True(t, st.SetUnchanged)
+	require.True(t, st.OnTrack, "keeps its seat")
+	require.False(t, st.Eligible)
+	require.Equal(t, []string{IneligibleNoSeatWork}, st.NotEligibleBecause)
+	require.Zero(t, st.EligibleMiners)
+
+	// The outsider itself isn't a validator: unchanged doesn't seat it.
+	out := &MinerStatus{Address: outsider, Height: 25_131, TopKSize: 21, Epoch: EpochStatus{Index: 17, SelectionHeight: 25_919}}
+	require.NoError(t, c.applySeatRule(context.Background(), out))
+	require.True(t, out.SetUnchanged)
+	require.False(t, out.OnTrack)
+
+	// Once a registered miner qualifies, the set changes: the idle
+	// validator is no longer on track.
+	q := bufClient(t, func(s *grpc.Server) {
+		pow.RegisterQueryServer(s, &seatWorkServer{res: &pow.QuerySeatWorkResponse{
+			Epoch: 17, WindowTotal: "750000000", BarTotal: "750000000",
+			Entries: []*pow.SeatWorkInfo{{Address: outsider, WindowWork: "750000000", EpochWork: "75000000", Eligible: true, MeetsBar: true}},
+		}})
+	})
+	st2 := &MinerStatus{Address: founder, Height: 25_131, ActiveValidator: true, RegisteredConsensusKey: true, TopKSize: 21,
+		Epoch: EpochStatus{Index: 17, SelectionHeight: 25_919}}
+	require.NoError(t, q.applySeatRule(context.Background(), st2))
+	require.False(t, st2.SetUnchanged)
+	require.False(t, st2.OnTrack)
+}

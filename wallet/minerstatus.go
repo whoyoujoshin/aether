@@ -83,6 +83,11 @@ type MinerStatus struct {
 	Rank      int    `json:"rank,omitempty"`
 	OnTrack   bool   `json:"onTrack"`
 	WorkShare string `json:"workShare,omitempty"`
+	// SetUnchanged, under seat_work_power: no address qualifies for a seat
+	// over the window, so if the epoch ended now the validator set would
+	// stay as it is. An active validator then keeps its seat and power
+	// (OnTrack is true) even with no work of its own.
+	SetUnchanged bool `json:"setUnchanged,omitempty"`
 
 	// Under seat_work_power: the difficulty this address's accepted
 	// submissions met (native and AuxPoW) over the window, and the total

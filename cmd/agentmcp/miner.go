@@ -46,7 +46,8 @@ type getMinerStatusOutput struct {
 	TopKSize       int64  `json:"topKSize"`
 	EligibleMiners int    `json:"eligibleMiners"`
 	Rank           int    `json:"rank,omitempty" jsonschema:"1-based position among eligible miners by work (by seat work under seat_work_power); absent if not eligible"`
-	OnTrack        bool   `json:"onTrack" jsonschema:"would be picked if the epoch ended now; never true under beacon_weighted_sample, since a random draw isn't known in advance"`
+	OnTrack        bool   `json:"onTrack" jsonschema:"would be picked, or keep its seat, if the epoch ended now; never true under beacon_weighted_sample, since a random draw isn't known in advance"`
+	SetUnchanged   bool   `json:"setUnchanged,omitempty" jsonschema:"under seat_work_power: no address qualifies for a seat over the window, so if the epoch ended now the validator set would stay as it is and every active validator keeps its seat and power, with or without work of its own"`
 	WorkShare      string `json:"workShare,omitempty" jsonschema:"0 to 1: this address's share of all eligible work this epoch; under seat_work_power, its share of all the window's seat work, which must be at least 0.01 to qualify"`
 
 	SeatWork           string `json:"seatWork,omitempty" jsonschema:"under seat_work_power: the difficulty this address's accepted submissions met over the last 3 epochs, native and merged-mined; it decides seats and power"`
@@ -105,6 +106,7 @@ func minerStatusFor(ctx context.Context, address string) (getMinerStatusOutput, 
 		EligibleMiners:         st.EligibleMiners,
 		Rank:                   st.Rank,
 		OnTrack:                st.OnTrack,
+		SetUnchanged:           st.SetUnchanged,
 		WorkShare:              st.WorkShare,
 		SeatWork:               st.SeatWork,
 		SeatWorkThisEpoch:      st.SeatWorkThisEpoch,

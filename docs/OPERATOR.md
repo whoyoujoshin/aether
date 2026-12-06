@@ -203,7 +203,12 @@ powminer --miner <your miner address> --from miner --keyring-backend file \
 ```
 
 A native submission needs no fee. `powminer` reads the keyring in
-`~/.aether`; `--duty` below 1 makes it rest between rounds.
+`~/.aether`; `--duty` below 1 makes it rest between rounds. It hashes on
+one thread unless given `--threads N` (about 3,200 hashes a second per
+thread). On the validator's own machine leave it cores to sign with (on
+4 vCPUs, at most `--threads 2`) and run the miner at low priority
+(`nice -n 19`, or `Nice=19` in its systemd unit). A find takes about as
+many hashes as the difficulty, on average.
 
 **Why at once:** your genesis seat starts at equal power, but the seat
 rule moves power toward the miners who do the work, by up to 10 points of

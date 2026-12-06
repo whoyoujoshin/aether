@@ -319,5 +319,12 @@ func (c *Client) applySeatRule(at context.Context, st *MinerStatus) error {
 	}
 	st.Eligible = len(st.NotEligibleBecause) == 0
 	st.OnTrack = st.Eligible && st.Rank > 0 && int64(st.Rank) <= st.TopKSize
+	// When nobody qualifies, the rule leaves the validator set as it is
+	// (computeSeats' ok is false): a validator keeps its seat and power
+	// at this selection, whatever its own work.
+	st.SetUnchanged = len(qualified) == 0
+	if st.SetUnchanged && st.ActiveValidator {
+		st.OnTrack = true
+	}
 	return nil
 }
