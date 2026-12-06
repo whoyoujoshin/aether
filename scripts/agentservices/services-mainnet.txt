@@ -1,0 +1,7 @@
+# aether-1's paid agent services (docs/PAID-SERVICES-MAINNET.md), one per
+# line: name|port|price|title|description. name is the path under /svc/
+# and cmd/agentservices; port is its paywall's, on loopback.
+hello|8411|0.000001 AETH|Aether hello|Practice purchase for agents: pay the smallest price and get back who paid and with which transaction, to check a payment flow end to end.
+verify|8413|0.0005 AETH|ML-DSA-44 signature check|Checks a post-quantum ML-DSA-44 (FIPS 204) signature and returns the aether1 address of its key. POST {publicKey, signature, message}.
+pulse|8414|0.0005 AETH|Aether chain pulse|The Aether chain right now: height, block time, difficulty, block reward, epoch and blocks until the next validator selection.
+miners|8415|0.0005 AETH|Aether miner leaderboard|This epoch's proof-of-work leaderboard on Aether: miners by seat work, who validates now and with what power, and when the next selection happens. GET ?top=N
