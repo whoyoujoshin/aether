@@ -54,7 +54,12 @@
 **The pool key** owns the LP shares, so it's Joshua's, kept like the
 mainnet payee: a new Osmosis key made on his PC and kept only there
 (not Tokyo, which holds only the relayer's few OSMO). It receives the
-1,000 AETH and the 500 USDC, then creates the pool.
+1,000 AETH and the 500 USDC, then creates the pool. Decided 2026-12-06:
+`osmosisd` in WSL on Joshua's PC, in an encrypted `file` keyring (no
+Ledger; a browser wallet would hold the same value behind an
+extension). It signs only twice in normal life: creating the pool and,
+some day, withdrawing from it. Everything sent *to* it (the USDC, the
+AETH) needs no signature from it.
 
 ## Step by step
 
@@ -92,8 +97,25 @@ Use comfortably more than it for `-cparty-gas-prices` (the testnet took
 - **Osmosis relayer key** (Tokyo): `osmosisd keys add relayer
   --keyring-backend file --home /var/lib/aether/.osmosisd-relayer`;
   Joshua funds it with ~5 OSMO.
-- **Pool key** (Joshua's PC): a new Osmosis key, recovery words written
-  down offline. Note its `osmo1…` address.
+- **Pool key** (Joshua's PC, in WSL):
+  1. Install WSL with Ubuntu (`wsl --install -d Ubuntu` in an
+     administrator PowerShell, then restart), and open Ubuntu.
+  2. Download the current `osmosisd` for linux/amd64 from Osmosis's
+     GitHub releases (`osmosis-labs/osmosis`) and check its sha256
+     against the release's checksums before running it:
+     ```bash
+     sha256sum osmosisd-*-linux-amd64   # must match the release's checksums file
+     chmod +x osmosisd-*-linux-amd64 && sudo mv osmosisd-*-linux-amd64 /usr/local/bin/osmosisd
+     osmosisd version
+     ```
+  3. Make the key in an encrypted keyring, inside WSL's own disk (not
+     under `/mnt/c`, so Windows tools and sync don't see it):
+     ```bash
+     osmosisd keys add aeth-pool --keyring-backend file --home ~/.osmosisd-pool
+     ```
+     It asks for a keyring password (keep it in your password manager)
+     and prints the recovery words once: write them down offline, as
+     for the mainnet payee. Note the `osmo1…` address.
 
 Both stay in `file` keyrings. The Aether key is used only by the
 handshake in step 2, which asks for its passphrase. The Osmosis key is
@@ -225,12 +247,21 @@ from a pool file:
 ```
 
 ```bash
-osmosisd tx gamm create-pool --pool-file pool.json --from <pool key> \
+osmosisd tx gamm create-pool --pool-file pool.json --from aeth-pool \
+  --keyring-backend file --home ~/.osmosisd-pool \
   --chain-id osmosis-1 --node https://rpc.osmosis.zone:443 \
-  --gas auto --gas-adjustment 1.4 --gas-prices <from step 0> -y
+  --gas auto --gas-adjustment 1.4 --gas-prices <from step 0>
 ```
 
-Record the pool ID. Osmosis also takes its taker fee on each swap, on
+Leave off `-y` so it shows the transaction before asking to sign; check
+the two denoms and amounts, then confirm. The pool key needs a little
+OSMO for the fee and the pool-creation fee on top: send it that with the
+USDC. Record the pool ID (`osmosisd q tx <hash>` shows it in the
+`pool_created` event).
+
+Later, to take liquidity out: `osmosisd tx gamm exit-pool --pool-id <id>
+--share-amount-in <shares> --min-amounts-out <...> --from aeth-pool
+--keyring-backend file --home ~/.osmosisd-pool …`. Osmosis also takes its taker fee on each swap, on
 top of the 0.3%.
 
 ### 10. Make it findable (Claude drafts, Joshua submits)
