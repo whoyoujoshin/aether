@@ -380,7 +380,7 @@ command line:
 
 ## Changes after launch (2026-12-05)
 
-Both are consensus changes gated by `gates.AfterLaunch` (on aether-1 at
+Each is a consensus change gated by `gates.AfterLaunch` (on aether-1 at
 their own height, on `aether-rc-*` from block 1, never on the retired
 testnet or other devnets). Every node (London, Tokyo's main and RPC
 nodes, sync4) swapped one at a time, London last.
@@ -389,6 +389,7 @@ nodes, sync4) swapped one at a time, London last.
 |---|---|---|---|---|
 | Native difficulty cap `1<<62` (`x/pow/native_cap.go`, [runbook](UPGRADE-NATIVE-CAP.md)) | 9,000 | `v1.0.1` (`2d5d9fb`) | Native hash passed what the 100,000,000 cap holds at one find a minute; past it, finds come every block at a full reward each | 12:36 PM CST; app hashes matched 8,990–9,010; `max_difficulty` reads `4611686018427387904` |
 | Signing proof (`x/pow/signing_proof.go`, [runbook](UPGRADE-SIGNING-PROOF.md)) | 12,240 | `v1.0.2` (`1c2f914`) | A miner with most of the work could register a key, never sign, and climb past a third through the downtime reserve: a permanent halt | 5:07:56 PM CST; app hashes matched 12,230–12,250 |
+| ICA host off (`app/ica_host_gate.go`, [runbook](UPGRADE-ICA-HOST.md)) | 43,200 | next release | Genesis allows any message for interchain accounts other chains control; anyone can connect over IBC, and params can't change while the spread lock holds | not yet |
 
 - `v1.0.1`: linux `aetherd` `6f9a5d88…cea7`, windows `d03f08c2…82c9`.
 - `v1.0.2`: linux `aetherd`
