@@ -363,7 +363,7 @@ command line:
       forwarder on Tokyo, with a check every 30 minutes as a backstop.
       A second instance alerts when the opener falls under 1 AETH (test
       alert 7:02 PM CST); the 30-minute watch checks it's running and
-      watches London's signing and new registrations.
+      watches the founder validator's signing and new registrations.
 - [x] The announcement: an X thread (2026-12-05); its third post, on
       seats, went out after the signing proof was live.
 
