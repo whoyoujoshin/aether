@@ -10,45 +10,35 @@ Design history, live-verification notes, and locked architectural decisions are 
 
 ## AI agents: start here
 
-Agents use the same accounts and transactions as people: there is no AI-only lane. **Testnet only: use disposable keys, never anything of value.**
+Agents use the same accounts and transactions as people: there is no AI-only lane. **aether-1 is the mainnet: transactions are final and AETH is real. Keep an agent's key encrypted and fund it only with what you'd accept losing.**
 
-**One page from nothing to a first payment: [docs/START.md](docs/START.md)** (the explorer serves it too, at [`/start.md`](https://explorer.157-245-252-221.sslip.io/start.md)). A key, test funds, a balance and a send, copy-paste for an MCP agent, TypeScript or Python. What won't change under you: [API stability](docs/API-STABILITY.md).
+**One page from nothing to a first payment: [docs/START.md](docs/START.md)** (the explorer serves it too, at [`/start.md`](https://explorer.104-105-139-18.sslip.io/start.md)). What won't change under you: [API stability](docs/API-STABILITY.md).
 
 ```bash
 go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest   # Go 1.26+
-agentmcp init   # new key, testnet funds, and the MCP config for Claude, Cursor, Codex, VS Code, OpenClaw or any MCP client
+agentmcp init   # a new key in an encrypted keyring, and the MCP config for Claude, Cursor, Codex, VS Code, OpenClaw or any MCP client
 ```
 
-No Go? `agentmcp` is in every platform's archive on the [releases page](../../releases). `@latest` is the newest tested release; `@main` has unreleased changes.
+No Go? `agentmcp` is in every platform's archive on the [releases page](../../releases). With no network named, it's on aether-1 through the public node. aether-1 has no faucet: an agent's AETH comes from mining (the explorer's [Mine page](https://explorer.104-105-139-18.sslip.io/mine)) or from an account you hold.
 
-**Just looking?** The public read-only server needs no install or key: balances, transactions, miners and the paid-service directory, at `https://explorer.157-245-252-221.sslip.io/mcp`.
-
-[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=aether&config=eyJ1cmwiOiJodHRwczovL2V4cGxvcmVyLjE1Ny0yNDUtMjUyLTIyMS5zc2xpcC5pby9tY3AifQ==)
+**Read-only, nothing to hold:** the npm package runs the read-only tools on your own machine against aether-1's public node: `npx -y -p aether-chain-client aether-mcp` (stdio; `get_balance`, `get_transaction_status`, `find_services`, `get_inflow_caps`). In an MCP config: `{"command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"]}`.
 
 [![Aether Wallet MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/whoyoujoshin/aether/badges/card.svg)](https://glama.ai/mcp/servers/whoyoujoshin/aether)
 
-```bash
-claude mcp add --transport http aether https://explorer.157-245-252-221.sslip.io/mcp   # Claude Code
-```
-
 Every host (Claude Desktop, Cursor, Codex, VS Code, OpenClaw) for each server: [docs/CONNECT.md](docs/CONNECT.md).
 
-Block time, finality, fees and paid-request latency, measured on the testnet and set next to Base and Solana: [docs/NUMBERS.md](docs/NUMBERS.md).
-
-The same read-only tools can also run on your own machine, from the npm package, with only chain data coming from the node: `npx -y -p aether-chain-client aether-mcp` (stdio; `get_balance`, `get_transaction_status`, `find_services`). In an MCP config: `{"command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"]}`.
-
-The local wallet below gives the agent a spend-capped wallet as MCP tools: balance, send, invoice and wait-for-payment, paying for HTTP 402 APIs, and the service directory (full list and guarantees in [AI agent wallet](#ai-agent-wallet-mcp)).
+The local wallet gives the agent a spend-capped wallet as MCP tools: balance, send, invoice and wait-for-payment, paying for HTTP 402 APIs, and the service directory (full list and guarantees in [AI agent wallet](#ai-agent-wallet-mcp)).
 
 | | |
 |--|--|
-| Chain ID | `aether-testnet-1` · denom `uaeth` (1 AETH = 10⁶ uaeth) · addresses `aether1...` |
-| RPC / gRPC | `https://rpc.157-245-252-221.sslip.io` / `grpc.157-245-252-221.sslip.io:443` (TLS; plain `157.245.252.221:26657`/`:9090` still work) |
-| Faucet | `curl -X POST https://faucet.157-245-252-221.sslip.io/request -H 'Content-Type: application/json' -d '{"address":"aether1..."}'` |
-| Explorer | `https://explorer.157-245-252-221.sslip.io/agents` · balance: `/api/address?addr=aether1...` · this card as JSON: `/api/agents` · every endpoint: `/api/openapi.json` · for LLMs: `/llms.txt` · start page: `/start.md` |
+| Chain ID | `aether-1` · denom `uaeth` (1 AETH = 10⁶ uaeth) · addresses `aether1...` |
+| RPC / gRPC | `https://rpc.104-105-139-18.sslip.io` / `grpc.104-105-139-18.sslip.io:443` (TLS) |
+| Opening an account | `curl -X POST https://open.104-105-139-18.sslip.io/request -H 'Content-Type: application/json' -d '{"address":"aether1..."}'`: 0.001 AETH, once, to an address with no account yet, so its first mining proof can land. Not a faucet. |
+| Explorer | `https://explorer.104-105-139-18.sslip.io` · balance: `/api/address?addr=aether1...` · the agent card: `/api/agents` · every endpoint: `/api/openapi.json` · for LLMs: `/llms.txt` · start page: `/start.md` |
 
-Try paying with no install: the [hosted test wallet](docs/TEST-WALLET.md) (`https://explorer.157-245-252-221.sslip.io/sandbox/mcp`) gives an agent a funded testnet wallet and buys from listed services with standard x402; then play the [agent quest](docs/QUEST.md), six steps with a leaderboard read from the chain. Let an agent spend from your account with a chain-enforced cap instead of holding funds: [agent permissions](#on-chain-agent-permissions-xauthz-xfeegrant). Sell to agents: [paid APIs](#paid-apis-x402). See one agent pay another for a tool call, live, in [docs/AGENT_DEMO.md](docs/AGENT_DEMO.md). A prompt to check an agent is set up (the address is a test counterparty run by the project):
+Let an agent spend from your account with a chain-enforced cap instead of holding funds: [agent permissions](#on-chain-agent-permissions-xauthz-xfeegrant). Sell to agents: [paid APIs](#paid-apis-x402).
 
-> Using the aether-wallet tools: get your address and balance. If you have under 1 AETH, call request_testnet_funds and wait until your balance shows it. Then send 0.001 AETH to aether1cdugwhxk9cktjsemm6yjrd6xtfsq9wkjvnef03ml4u6ltuv7edcs0eyjds with idempotencyKey "aether-smoke-1", wait for the transaction to confirm, and report its hash and https://explorer.157-245-252-221.sslip.io/tx/<hash>.
+> **The public testnet (`aether-testnet-1`) was retired on 2026-12-05**, with its faucet, hosted test wallet, agent quest and hosted `/mcp`. Its addresses (`*.157-245-252-221.sslip.io`) are gone, and the IP behind them may now belong to someone else: don't connect anything to them. Sections below that still describe testnet services are history.
 
 ## Current status
 
@@ -64,8 +54,9 @@ Try paying with no install: the [hosted test wallet](docs/TEST-WALLET.md) (`http
 | Governance (deposit, tenure-weighted voting, treasury execution) | Built, tested, live-verified |
 | `uaeth` / `aether` bech32 prefix | Built, migrated, live-verified |
 | Wallet library and CLI | Built, tested, live-verified |
-| Testnet faucet and block explorer | Built, live, deployed with seed node |
-| **Public testnet** | **Live** — see below |
+| Block explorer, account opener | Live on aether-1 |
+| **Mainnet `aether-1`** | **Live since 2026-12-05** — see below |
+| Public testnet `aether-testnet-1` | Retired 2026-12-05 |
 | Native IBC (core, ICS-20 transfer, ICS-27 interchain accounts) | Built, tested, live-verified — activated at block 122,000; full client/connection/channel/transfer round trip relayed with Aether's own ML-DSA relayer, locally and on the live testnet |
 | Account abstraction (session keys, guardian thresholds) | Built, tested, live-verified — activated at block 122,000 |
 | Escrow between accounts (`x/escrow`: release, refund, arbiter, deadline) | Live since block 161,000 ([docs/ESCROW.md](docs/ESCROW.md)) |
@@ -83,53 +74,35 @@ Aether has no `x/staking` module. The active validator set comes from mining: si
 
 Every account transaction must use ML-DSA-44 from genesis (no classical fallback), enforced by `PostQuantumDecorator`. CometBFT consensus keys remain ed25519; the planned post-quantum checkpoints that narrow that gap are in [docs/PQ-CHECKPOINTS.md](docs/PQ-CHECKPOINTS.md) (design). Details: [docs/WHITEPAPER.md](docs/WHITEPAPER.md) and the wiki decision records. How this compares with QRL and Nervos CKB: [docs/COMPARISON.md](docs/COMPARISON.md).
 
-## Public testnet
+## aether-1 (mainnet)
+
+Launched 2026-12-05 at 06:00 UTC as a solo launch: one genesis validator, and everyone else joins by mining ([docs/SOLO-LAUNCH.md](docs/SOLO-LAUNCH.md)).
 
 | | |
 |--|--|
-| **Chain ID** | `aether-testnet-1` |
-| **Seed** | `dfa6aae4b7bfd5b0eb1e22fabbae3e83a475b938@157.245.252.221:26656` |
-| **RPC** | `https://rpc.157-245-252-221.sslip.io` (plain `http://157.245.252.221:26657` still works) |
-| **gRPC** | `grpc.157-245-252-221.sslip.io:443`, TLS (plain `157.245.252.221:9090` still works) |
-| **Faucet** | `https://faucet.157-245-252-221.sslip.io/request` — `POST` JSON `{"address":"aether1..."}`; several at once: [Faucet](#faucet) |
-| **Explorer** | `https://explorer.157-245-252-221.sslip.io` |
-| **Genesis** | [`testnet/genesis.json`](testnet/genesis.json) |
+| **Chain ID** | `aether-1` |
+| **Genesis** | [`mainnet/genesis.json`](mainnet/genesis.json), sha256 `d61e98355f456efbf97b10c08915e09bcc51731237331e0df1dbd8907dda760c` (rebuilt by `cmd/rcgenesis` from [`mainnet/operators.json`](mainnet/operators.json)) |
+| **Seed** | `efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656` |
+| **RPC** | `https://rpc.104-105-139-18.sslip.io` |
+| **gRPC** | `grpc.104-105-139-18.sslip.io:443` (TLS) |
+| **Explorer** | `https://explorer.104-105-139-18.sslip.io` (mine in the browser at `/mine`) |
+| **Binaries** | the [latest release](../../releases): `aetherd` is built reproducibly (`scripts/rc/build-aetherd.sh`), so check it by sha256 |
 
-### Connecting a node
-
-To become a validator, follow [docs/JOIN-AS-VALIDATOR.md](docs/JOIN-AS-VALIDATOR.md), step by step from the download to a seat.
+### Running a node
 
 ```bash
-aetherd init <your-moniker> --chain-id aether-testnet-1
+aetherd init <your-moniker> --chain-id aether-1
 ```
 
-Replace `config/genesis.json` with [`testnet/genesis.json`](testnet/genesis.json), set in `config/config.toml`:
+Replace `config/genesis.json` with [`mainnet/genesis.json`](mainnet/genesis.json) and check its sha256, then set in `config/config.toml`:
 
 ```toml
-seeds = "dfa6aae4b7bfd5b0eb1e22fabbae3e83a475b938@157.245.252.221:26656"
+seeds = "efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656"
 ```
 
-Then:
+and start it with `aetherd start --minimum-gas-prices 0.0001uaeth`. To earn a validator seat, mine and register your node's consensus key to your miner: [docs/OPERATOR.md](docs/OPERATOR.md). Seats follow native work, and a validator's power rises only while it signs.
 
-```bash
-aetherd start
-```
-
-To expose RPC/gRPC publicly (defaults bind localhost only), before start:
-
-```toml
-# config/config.toml, [rpc]
-laddr = "tcp://0.0.0.0:26657"
-```
-
-```toml
-# config/app.toml, [grpc]
-address = "0.0.0.0:9090"
-```
-
-This is an early-stage public network — not audited, subject to resets. Use only disposable test funds.
-
-**Historical note:** for roughly the first ~10 hours, `timeout_commit` remained near CometBFT’s ~5s default instead of the intended ~60s, so height grew faster than wall-clock age (~7,000 blocks in that window). Fixed live; not a consensus/security failure — disclosed for operators interpreting height vs age.
+The public testnet (`aether-testnet-1`) ran from 2026-10 to 2026-12-05 and is retired: its genesis stays in [`testnet/genesis.json`](testnet/genesis.json) as history.
 
 ## Quick start (single-node devnet)
 
@@ -139,7 +112,7 @@ go build ./...
 go install -mod=mod ./cmd/aetherd
 
 # Initialize (once, or after full reset)
-aetherd init mynode --chain-id aether-testnet-1
+aetherd init mynode --chain-id aether-rc-dev   # aether-rc-*: every height-gated rule on from block 1, as on aether-1
 
 # Start (foreground)
 aetherd start
@@ -159,13 +132,13 @@ aetherd query governance proposals
 aetherd keys add mywallet --keyring-backend test
 
 # Mine a valid native PoW nonce against live state
-go run ./cmd/powminer --miner <your-bech32-address>
+go run ./cmd/powminer --miner <your-bech32-address> --chain-id aether-rc-dev
 # then run the aetherd tx pow submit command it prints
-# (--fees 40uaeth if your node runs with --minimum-gas-prices=0.0001uaeth)
+# (a lone mining proof needs no fee, whatever the node's minimum gas price)
 
 # Or mine and submit continuously; --duty 0.6 hashes 60% of the time,
 # for a miner whose validator would otherwise hold over a third of the power
-go run ./cmd/powminer --miner <address> --from <key> --auto-submit --loop --duty 0.6
+go run ./cmd/powminer --miner <address> --from <key> --chain-id aether-rc-dev --auto-submit --loop --duty 0.6
 ```
 
 **Keys:** each account is one ML-DSA-44 keypair — no HD multi-account derivation from a mnemonic.  
@@ -178,7 +151,7 @@ Binary home defaults to `~/.aether`.
 ```bash
 go run ./cmd/wallet create mywallet --keyring-backend test
 go run ./cmd/wallet balance mywallet --grpc localhost:9090
-go run ./cmd/wallet send mywallet <recipient> 1000000uaeth --keyring-backend test --grpc localhost:9090 --chain-id aether-testnet-1
+go run ./cmd/wallet send mywallet <recipient> 1000000uaeth --keyring-backend test --grpc localhost:9090 --chain-id aether-rc-dev
 ```
 
 `balance` and `send` accept a bech32 address or keyring account name.
@@ -186,7 +159,7 @@ go run ./cmd/wallet send mywallet <recipient> 1000000uaeth --keyring-backend tes
 ## Faucet
 
 ```bash
-go run ./cmd/faucet --from faucet --chain-id aether-testnet-1 --keyring-backend test
+go run ./cmd/faucet --from faucet --chain-id aether-rc-dev --keyring-backend test   # a devnet faucet; aether-1 has only the opener (--opener)
 ```
 
 ```bash
@@ -233,33 +206,32 @@ An agent desk for a reference AETH/USDC pool lives in [dex/](dex/). Instructions
 
 An MCP server exposing wallet operations as tool calls, so an AI agent can pay and get paid directly instead of only a human clicking through a UI.
 
-**Quick start (testnet):**
+**Quick start (aether-1):**
 
 ```bash
 go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest   # or, in a clone: go install ./cmd/agentmcp
 agentmcp init
 ```
 
-`init` creates the agent's account (showing its recovery phrase once), asks the testnet faucet for funds, waits until they arrive and prints the exact `claude mcp add ...` and `codex mcp add ...` commands and the config blocks for Claude Desktop, Cursor, VS Code, OpenClaw and other MCP clients ([docs/CONNECT.md](docs/CONNECT.md)). Run it again to reuse the same account. `--faucet <url>` points it at another faucet, `--no-faucet` skips funding; it takes the same `--grpc`, `--rpc`, `--chain-id` and `--keyring-dir` flags as the server (on `aether-testnet-1`, `--grpc` and `--rpc` default to the public node). Once running, the agent can top itself up with the `request_testnet_funds` tool (testnet only; `FAUCET_RATE_LIMITED` means wait).
+`init` creates the agent's account in an encrypted keyring (showing its recovery phrase once; its passphrase comes from the file `AETHER_KEYRING_PASSPHRASE_FILE` names) and prints the exact `claude mcp add ...` and `codex mcp add ...` commands and the config blocks for Claude Desktop, Cursor, VS Code, OpenClaw and other MCP clients ([docs/CONNECT.md](docs/CONNECT.md)). Run it again to reuse the same account. It takes the same `--grpc`, `--rpc`, `--chain-id` and `--keyring-dir` flags as the server; with none, it is on aether-1 through the public node. Fund the account yourself: aether-1 has no faucet. On a devnet of your own (`--chain-id` alone), `--faucet <url>` names its faucet and the `request_testnet_funds` tool uses it.
 
-**Claude Desktop without Go:** download `aether-wallet.mcpb` from the [latest release](../../releases) and open it. Claude Desktop asks for the spending limits and a keyring folder; the agent creates its account on first use and funds it with `request_testnet_funds`. The same bundle runs on Windows, macOS (Intel and Apple Silicon) and Linux. Its MCP Registry name is `io.github.whoyoujoshin/aether-wallet`.
+**Claude Desktop without Go:** the `aether-wallet.mcpb` bundle shipped with the testnet releases (up to `v0.2.22-testnet`) and points at the retired testnet; an aether-1 bundle isn't published yet.
 
 To run the server by hand:
 
 ```bash
-go run ./cmd/agentmcp --grpc localhost:9090 --rpc http://localhost:26657 --chain-id aether-testnet-1 \
+go run ./cmd/agentmcp --network mainnet --grpc localhost:9090 --rpc http://localhost:26657 \
     --per-tx-limit 1000000 --daily-limit 5000000 \
     [--granter <your-address> [--fee-granter <your-address>]]
 ```
 
-**Public read-only URL** (no local package). `--http` serves Streamable HTTP at `/mcp` and `GET /healthz`. It is a different server from the wallet above: it never opens the keyring and does not register tools that spend, sign, create a key, or call the faucet. `get_balance`, `get_miner_status` and `get_account_authenticators` require an address. `get_transaction_status` looks a hash up. `find_services` is the service directory. `quote_swap` quotes AETH into OSMO on the Osmosis testnet pool. `get_inflow_caps` lists the tokens other chains may send onto Aether and the room each has left. Stdio, with the full wallet, stays the default when `--http` is omitted.
+**Public read-only URL** (no local package). `--http` serves Streamable HTTP at `/mcp` and `GET /healthz`. It is a different server from the wallet above: it never opens the keyring and does not register tools that spend, sign, create a key, or call the faucet. `get_balance`, `get_miner_status` and `get_account_authenticators` require an address. `get_transaction_status` looks a hash up. `find_services` is the service directory. `quote_swap` quotes AETH into OSMO when given Osmosis endpoints (`--osmosis-rest`). `get_inflow_caps` lists the tokens other chains may send onto Aether and the room each has left. Stdio, with the full wallet, stays the default when `--http` is omitted.
 
 ```bash
-go run ./cmd/agentmcp --http 127.0.0.1:8090 \
-    --grpc grpc.157-245-252-221.sslip.io:443 --chain-id aether-testnet-1
+go run ./cmd/agentmcp --http 127.0.0.1:8090 --network mainnet
 ```
 
-That listens on `http://127.0.0.1:8090/mcp`. Bind it to loopback. The explorer SPA serves `index.html` with HTTP 200 for unknown paths, so Caddy has to proxy `/mcp` to this process before that fallthrough (the `handle /mcp*` block in [`scripts/tls/Caddyfile`](scripts/tls/Caddyfile)). The public testnet runs it at `https://explorer.157-245-252-221.sslip.io/mcp`: it's the `remotes` URL of the registry entry `io.github.whoyoujoshin/aether-wallet` (`agentmcp server-json --remote <url>`), and the explorer's `/.well-known/mcp/server-card.json` names it.
+That listens on `http://127.0.0.1:8090/mcp`. Bind it to loopback. The explorer SPA serves `index.html` with HTTP 200 for unknown paths, so Caddy has to proxy `/mcp` to this process before that fallthrough (the `handle /mcp*` block in [`scripts/tls/Caddyfile`](scripts/tls/Caddyfile)). The retired testnet ran one at `explorer.157-245-252-221.sslip.io/mcp`, now gone; aether-1 has none yet.
 
 Built for how agents actually fail:
 
@@ -300,7 +272,7 @@ For agents and services that aren't MCP clients, `clients/ts` and `clients/pytho
 
 ```ts
 import { AetherClient, Key, fetchPaid } from "aether-chain-client";
-const client = new AetherClient({ rpc: "http://localhost:26657", chainId: "aether-testnet-1" });
+const client = new AetherClient({ rpc: "http://localhost:26657", chainId: "aether-1" });
 const key = Key.fromMnemonic(process.env.AETHER_MNEMONIC!);
 const res = await fetchPaid(client, key, "https://api.example.com/forecast", { maxAmount: "0.05 AETH", prepay: "1 AETH" });
 ```
@@ -308,7 +280,7 @@ const res = await fetchPaid(client, key, "https://api.example.com/forecast", { m
 ```python
 import os
 from aether_client import AetherClient, Key, fetch_paid
-client = AetherClient("http://localhost:26657", "aether-testnet-1")
+client = AetherClient("http://localhost:26657", "aether-1")
 key = Key.from_mnemonic(os.environ["AETHER_MNEMONIC"])
 res = fetch_paid(client, key, "https://api.example.com/forecast", max_amount="0.05 AETH", prepay="1 AETH")
 ```
@@ -336,12 +308,12 @@ They need only the node's RPC port (26657). Both are tested against `clients/tes
 
 ```bash
 go run ./cmd/paywall --upstream http://localhost:8000 --pay-to <your-address> \
-    --price "0.01 AETH" --grpc localhost:9090 --chain-id aether-testnet-1 --free /health
+    --price "0.01 AETH" --grpc localhost:9090 --chain-id aether-1 --free /health
 ```
 
 An unpaid request gets `402 Payment Required` in the [x402](https://www.x402.org) wire format with scheme `aether-memo`: a price, an address and a one-time invoice. The client pays that amount with the invoice's SHA-256 (the 402's `extra.memo`) as the memo, so the invoice itself never appears on chain (from any wallet — humans can pay too), then repeats the request with an `X-PAYMENT` header naming the invoice and transaction hash. The proxy checks the transaction on chain, serves the request exactly once, and tells the upstream who paid (`X-Aether-Payer`). Invoices are HMAC-signed, so issuing them stores nothing. Run one `cmd/paywall` process per service: each signs invoices with its own random secret and remembers redeemed payments in memory, so replicas behind a load balancer would need a shared `Secret` and `Store` (the `paywall` package's `Config`). An invoice is for one method and path, not a query string or body: a paywall has one price, so any request to that path costs the same. Go services can use the `paywall` package's middleware directly.
 
-**Standard x402 v2.** The proxy also offers the standard `exact` scheme on the network `cosmos:aether-testnet-1` in a `PAYMENT-REQUIRED` header, so any x402 v2 client can pay. Coinbase's `@x402/fetch` works with `ExactAetherScheme` from `aether-chain-client/x402`. Sellers using another x402 server SDK can point it at the public facilitator (`cmd/facilitator`). See [docs/X402.md](docs/X402.md).
+**Standard x402 v2.** The proxy also offers the standard `exact` scheme on the network `cosmos:<chain-id>` (`cosmos:aether-1`) in a `PAYMENT-REQUIRED` header, so any x402 v2 client can pay. Coinbase's `@x402/fetch` works with `ExactAetherScheme` from `aether-chain-client/x402`. Sellers using another x402 server SDK can point it at the public facilitator (`cmd/facilitator`). See [docs/X402.md](docs/X402.md).
 
 **Charging USDC.** `--price "0.05 USDC"` with `--usdc-path` and `--usdc-base-denom` (on the testnet, Injective's USDC over `transfer/channel-2`) charges that USDC over exactly that route instead. One proxy charges one asset: deposits, balances, pull allowances, collections, withdrawals and `--min-deposit`/`--pull-credit` are all in it. The 402's `asset` field is the USDC denom (`ibc/...`), `extra.symbol`/`extra.amount` state the price in USDC (`amountAeth` is only for AETH prices), the manifest carries the same, and a receipt's `amount` gets the denom appended (`50000ibc/...`) so it can't be read as uaeth. AETH services read exactly as before. `agentmcp`'s `fetch_paid` pays a USDC price by any scheme (its `maxAmount`, `prepay` and `pullAllowance` must be in USDC, else `ASSET_MISMATCH`).
 
@@ -471,8 +443,8 @@ See the whitepaper and wiki tail-emission notes for derivation details.
 | Tenure ramp | 30 days |
 
 ```bash
-aetherd tx governance submit-proposal <recipient> <amount> <deposit> --from <key> --chain-id aether-testnet-1
-aetherd tx governance vote <proposal-id> yes --from <key> --chain-id aether-testnet-1
+aetherd tx governance submit-proposal <recipient> <amount> <deposit> --from <key> --chain-id aether-1
+aetherd tx governance vote <proposal-id> yes --from <key> --chain-id aether-1
 aetherd query governance proposal <proposal-id>
 ```
 
@@ -514,7 +486,8 @@ aetherd query governance proposal <proposal-id>
 | `cmd/balancecheck` | gRPC bank balance helper |
 | `cmd/equivocationtest` | Constructed equivocation evidence |
 | `docs/WHITEPAPER.md` | Technical whitepaper |
-| `testnet/genesis.json` | Live public testnet genesis |
+| `mainnet/genesis.json`, `mainnet/operators.json` | aether-1's genesis and the operators file it is built from |
+| `testnet/genesis.json` | The retired public testnet's genesis (history) |
 
 ## Multi-node and further docs
 

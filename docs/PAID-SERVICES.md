@@ -1,5 +1,7 @@
 # Paid agent services
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 Six small paid APIs run on the seed so the on-chain service directory has
 real services for agents to find with `find_services` and buy with
 `fetch_paid`. They're `cmd/agentservices`, one process on `127.0.0.1:8500`,

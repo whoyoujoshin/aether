@@ -1,5 +1,7 @@
 # Reference demo: an agent pays another agent's tool call
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 The pitch for agent-to-agent money on Aether isn't "another chain" -- it's that one
 agent can pay another for a tool call, under a spend cap it (or its owner) sets,
 with no human in the payment loop. `scripts/demo-agent-payment.sh` proves that with

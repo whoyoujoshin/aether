@@ -1,5 +1,7 @@
 # PQ key rotation upgrade: on at block 518,940
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 **H = 518,940** (`RotationActivationHeight`, `x/accountauth/rotation.go`),
 chosen by Joshua on 2026-10-29 at tip 512,395. At 5.59 s blocks it is
 about **03:30 UTC on 2026-10-30, 10:30 PM CDT on the 29th**; 5.5 to 5.8 s

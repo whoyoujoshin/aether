@@ -1,70 +1,103 @@
 # Connect an agent
 
-Three MCP servers, each with a line or block for every common host. The
-first two are hosted: there's nothing to install, so start there.
+Two MCP servers, both on your own machine, each with a line or block for
+every common host. Both are on aether-1, the mainnet, through its public
+node unless you name another.
 
-| Server | What the agent gets | Where it runs |
+| Server | What the agent gets | How it runs |
 |---|---|---|
-| **Test wallet** | A funded testnet wallet (test AETH, and test USDC while the funder has some), paying listed services with standard x402, and the [agent quest](QUEST.md). Custodial, testnet only ([TEST-WALLET.md](TEST-WALLET.md)) | Hosted: `https://explorer.157-245-252-221.sslip.io/sandbox/mcp` |
-| **Read-only** | Balances, transactions, miners and the paid-service directory. Holds no key | Hosted: `https://explorer.157-245-252-221.sslip.io/mcp` |
-| **Your own wallet** | `agentmcp`: a spend-capped wallet whose key stays on your machine (1 AETH per payment and 5 AETH a day by default) | Local: `agentmcp init` prints its config |
+| **Read-only** | Balances, transactions and the paid-service directory. Holds no key, can't send anything | `npx -y -p aether-chain-client aether-mcp` (Node 18+) |
+| **Your own wallet** | `agentmcp`: a spend-capped wallet whose key stays on your machine, encrypted (1 AETH per payment and 5 AETH a day by default) | `agentmcp init` prints its config |
 
-## Hosted servers
+aether-1 is the mainnet: transactions are final and AETH is real. There is
+no faucet. Fund an agent's wallet from an account you hold, or by mining
+(the explorer's [Mine page](https://explorer.104-105-139-18.sslip.io/mine)).
 
-The test wallet is shown. For the read-only server, use the URL ending in
-`/mcp` instead of `/sandbox/mcp`, and another name.
+> The public testnet (`aether-testnet-1`), with its hosted test wallet and
+> hosted read-only `/mcp`, was retired on 2026-12-05. Remove any connector
+> that still points at `*.157-245-252-221.sslip.io`: that IP may now belong
+> to someone else.
+
+## Read-only server
 
 **Claude Code**
 
 ```bash
-claude mcp add --transport http aether-test-wallet https://explorer.157-245-252-221.sslip.io/sandbox/mcp
+claude mcp add aether -- npx -y -p aether-chain-client aether-mcp
 ```
 
-**Claude Desktop and claude.ai:** Settings → Connectors → Add custom
-connector, with the URL above. No sign-in is needed.
-
-**Cursor:** [![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=aether-test-wallet&config=eyJ1cmwiOiJodHRwczovL2V4cGxvcmVyLjE1Ny0yNDUtMjUyLTIyMS5zc2xpcC5pby9zYW5kYm94L21jcCJ9)
-or in `~/.cursor/mcp.json`:
+**Claude Desktop, Cursor and most clients** (`mcpServers`, e.g.
+`~/.cursor/mcp.json`):
 
 ```json
-{ "mcpServers": { "aether-test-wallet": { "url": "https://explorer.157-245-252-221.sslip.io/sandbox/mcp" } } }
+{ "mcpServers": { "aether": { "command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"] } } }
 ```
 
 **Codex** (`~/.codex/config.toml`):
 
 ```toml
-[mcp_servers.aether-test-wallet]
-url = "https://explorer.157-245-252-221.sslip.io/sandbox/mcp"
+[mcp_servers.aether]
+command = "npx"
+args = ["-y", "-p", "aether-chain-client", "aether-mcp"]
 ```
 
 **VS Code** (`.vscode/mcp.json`):
 
 ```json
-{ "servers": { "aether-test-wallet": { "type": "http", "url": "https://explorer.157-245-252-221.sslip.io/sandbox/mcp" } } }
+{ "servers": { "aether": { "type": "stdio", "command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"] } } }
 ```
 
 **OpenClaw** (merge into `~/.openclaw/openclaw.json`; `openclaw config
 schema` has the current fields):
 
 ```json
-{ "mcp": { "servers": { "aether-test-wallet": { "url": "https://explorer.157-245-252-221.sslip.io/sandbox/mcp", "transport": "streamable-http" } } } }
+{ "mcp": { "servers": { "aether": { "command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"] } } } }
 ```
 
-**Any other client** that speaks Streamable HTTP takes the URL as it is.
-For one that only runs local (stdio) servers, bridge it with
-`npx -y mcp-remote https://explorer.157-245-252-221.sslip.io/sandbox/mcp`.
+Settings come from the environment: `AETHER_RPC_URL` (default aether-1's
+public node), `AETHER_CHAIN_ID`, and `AETHER_USDC_PATH` /
+`AETHER_USDC_BASE_DENOM` / `AETHER_USDC_ISSUER` once aether-1's USDC path is
+open.
 
 Then try a prompt:
 
-> Create an Aether test wallet, wait until it's funded, find a paid service
-> under 0.001 AETH and buy one call from it. Show me what you got and the
-> payment's transaction.
+> Using the aether tools, look up the balance of
+> aether1ksl6a2xdu0dmkxny02zx0h87y4pv707nrm49w4kexxxgu4sgpxeqss22kh and
+> list the paid services in the directory.
+
+## Your own wallet
+
+```bash
+go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest   # Go 1.26+, or take it from a release archive
+agentmcp init
+```
+
+`init` creates the agent's key in an encrypted keyring (its passphrase
+asked, or read from the file `AETHER_KEYRING_PASSPHRASE_FILE` names) and
+prints the exact config for your machine: Claude Code's `claude mcp add`
+line, the `mcpServers` block (Claude Desktop, Cursor and most clients),
+Codex's `codex mcp add` line, VS Code's `.vscode/mcp.json` and OpenClaw's
+`mcp.servers` block, each with the spend caps set. The MCP client's
+environment needs `AETHER_KEYRING_PASSPHRASE_FILE` too. Run it again to
+print them again for the same key.
+
+- With neither `--network` nor `--chain-id`, agentmcp is on aether-1
+  (`--network mainnet`): its public endpoints, and the encrypted keyring.
+  It refuses to sign on aether-1 from the unencrypted test keyring.
+- `--grpc` and `--rpc` name a node of your own instead; a flag given wins.
+- `--chain-id` alone means a devnet of your own: nothing else is filled in,
+  and `--faucet <url>` names its faucet for `request_testnet_funds`.
+- USDC is Circle's USDC on Injective. Its channel isn't open on aether-1
+  yet, so the tools know only AETH; once it is listed, give its path alone
+  (`--usdc-path transfer/channel-N`) and the rest follows.
+
+Selling to agents instead? See [SELL.md](SELL.md).
 
 ## In your own agent's code
 
-The same URL works from the agent SDKs. A paid call waits for its block
-(a few seconds, longer if the chain is slow), so give the MCP client a
-timeout of a few minutes.
+Both servers run over stdio, so the agent SDKs start them as a command. A
+paid call waits for its block (a few seconds, longer if the chain is
+slow), so give the MCP client a timeout of a few minutes.
 
 **Claude Agent SDK** (Python, `pip install claude-agent-sdk`). MCP tools
 need permission, given here by `allowed_tools`:
@@ -75,10 +108,10 @@ from claude_agent_sdk import query, ClaudeAgentOptions, ResultMessage
 
 async def main():
     options = ClaudeAgentOptions(
-        mcp_servers={"aether-test-wallet": {"type": "http", "url": "https://explorer.157-245-252-221.sslip.io/sandbox/mcp"}},
-        allowed_tools=["mcp__aether-test-wallet__*"],
+        mcp_servers={"aether": {"command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"]}},
+        allowed_tools=["mcp__aether__*"],
     )
-    async for message in query(prompt="Create an Aether test wallet and buy one call from a paid service under 0.001 AETH.", options=options):
+    async for message in query(prompt="List the paid services in the Aether directory under 0.001 AETH.", options=options):
         if isinstance(message, ResultMessage) and message.subtype == "success":
             print(message.result)
 
@@ -94,68 +127,33 @@ client gives up on a call after 5 seconds unless told otherwise:
 ```python
 import asyncio
 from agents import Agent, Runner
-from agents.mcp import MCPServerStreamableHttp
+from agents.mcp import MCPServerStdio
 
 async def main():
-    async with MCPServerStreamableHttp(
-        name="aether-test-wallet",
-        params={"url": "https://explorer.157-245-252-221.sslip.io/sandbox/mcp"},
+    async with MCPServerStdio(
+        name="aether",
+        params={"command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"]},
         client_session_timeout_seconds=180,
         cache_tools_list=True,
     ) as aether:
-        agent = Agent(name="Buyer", instructions="Pay for services with the Aether test wallet.", mcp_servers=[aether])
-        result = await Runner.run(agent, "Create an Aether test wallet and buy one call from a paid service under 0.001 AETH.")
+        agent = Agent(name="Reader", instructions="Answer with the Aether tools.", mcp_servers=[aether])
+        result = await Runner.run(agent, "List the paid services in the Aether directory under 0.001 AETH.")
         print(result.final_output)
 
 asyncio.run(main())
 ```
 
-In TypeScript (`@openai/agents`): `new MCPServerStreamableHttp({ name,
-url, clientSessionTimeoutSeconds: 180 })`, then `await aether.connect()`
+In TypeScript (`@openai/agents`): `new MCPServerStdio({ name, command,
+args, clientSessionTimeoutSeconds: 180 })`, then `await aether.connect()`
 and pass it in the agent's `mcpServers`.
 
 For your own wallet, the `mcpServers` block `agentmcp init` prints goes
-into `mcp_servers` as it is; in the OpenAI SDK, use `MCPServerStdio` with
-the same `command` and `args`.
+into `mcp_servers` as it is.
 
-## Your own wallet
+## In code, without MCP
 
-```bash
-go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest   # Go 1.26+, or take it from a release archive
-agentmcp init
-```
-
-`init` creates the agent's key, asks the testnet faucet for funds, waits
-for them and prints the exact config for your machine. It prints Claude
-Code's `claude mcp add` line, the `mcpServers` block (Claude Desktop,
-Cursor and most clients), Codex's `codex mcp add` line, VS Code's
-`.vscode/mcp.json` and OpenClaw's `mcp.servers` block, each with the
-spend caps set. Run it again to print them again for the same key.
-
-Selling to agents instead? See [SELL.md](SELL.md).
-
-### Mainnet
-
-`--network mainnet` (or `testnet`) sets the chain ID, the public endpoints
-where some are published, and the USDC; a flag given wins. Mainnet,
-`aether-1`, holds real funds, so:
-
-- `agentmcp init --network mainnet` puts the key in an encrypted keyring
-  (`--keyring-backend file`, its passphrase asked, or read from the file
-  `AETHER_KEYRING_PASSPHRASE_FILE` names) and asks no faucet: there is none.
-  The MCP client's environment needs `AETHER_KEYRING_PASSPHRASE_FILE` too.
-- agentmcp refuses to sign on `aether-1` from the unencrypted test keyring.
-- No public mainnet node is published yet, so give `--grpc` and `--rpc`
-  (your own node by default: `localhost:9090`, `http://localhost:26657`).
-- USDC is Circle's USDC on Injective. Its channel opens after launch, so
-  until then the tools know only AETH; once it is listed, give its path
-  alone (`--usdc-path transfer/channel-N`) and the rest follows.
-
-In code: `new AetherClient({ network: "mainnet", rpc })` (TypeScript),
-`AetherClient(rpc, network="mainnet")` (Python), `AETHER_NETWORK=mainnet`
-for `aether-mcp`. The networks are in `clients/testdata/networks.json`,
-which every client is tested against.
-
-The read-only tools can also run locally from npm, with no key:
-`npx -y -p aether-chain-client aether-mcp`, or in an `mcpServers` block
-`{"command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"]}`.
+`new AetherClient({ network: "mainnet" })` (TypeScript, `aether-chain-client`
+on npm), `AetherClient(network="mainnet")` (Python, `aether-chain-client` on
+PyPI). With no network or chain given, both are on aether-1 too. The
+networks are in `clients/testdata/networks.json`, which every client is
+tested against.

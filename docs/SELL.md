@@ -1,15 +1,21 @@
 # Sell to agents
 
-Put any HTTP API behind per-request payments on the Aether testnet and list
+Put any HTTP API behind per-request payments on aether-1 and list
 it where agents look. There's no sign-up and no approval, and nobody takes
 a cut: the directory is a transaction anyone can send, and payments go
 straight to your address. It takes about ten minutes.
 
-Agents then find your service with `find_services` (on the [public `/mcp`](CONNECT.md),
-the [hosted test wallet](TEST-WALLET.md) or a local `agentmcp`), pay with
-standard x402 or Aether's own schemes, in AETH or USDC, and get your
-response. It's the testnet: AETH has no value, and USDC is Circle's testnet
-USDC. Use it to try selling to agents before anything is at stake.
+Agents then find your service with `find_services` (the read-only
+`aether-mcp` or a local `agentmcp`, [CONNECT.md](CONNECT.md)), pay with
+standard x402 or Aether's own schemes, and get your response. aether-1 is
+the mainnet: payments are real AETH and final. USDC joins once aether-1's
+Injective path is open.
+
+**One paywall per payee, for now.** The x402 `exact` spec requires a shared,
+restart-durable claim on each payment across every instance that can settle
+for the same payee ([scheme_exact_cosmos.md](x402/scheme_exact_cosmos.md),
+Settlement). `paywall` keeps that record in process only, so run a single
+paywall process for each `--pay-to` until it has a shared claim store.
 
 ## 1. A payee key
 
@@ -18,16 +24,12 @@ and `paywall` are in every platform's
 [release archive](https://github.com/whoyoujoshin/aether/releases):
 
 ```bash
-aetherd keys add payee --keyring-backend test --keyring-dir ./payee-key
+aetherd keys add payee --keyring-backend file --keyring-dir ./payee-key
 ```
 
 It prints the address (`aether1…`) and a recovery phrase: keep the phrase.
-Ask the faucet for a little test AETH; listing costs 1 uaeth:
-
-```bash
-curl -X POST https://faucet.157-245-252-221.sslip.io/request \
-  -H 'Content-Type: application/json' -d '{"address":"aether1..."}'
-```
+Fund it with a little AETH from an account you hold (aether-1 has no
+faucet); listing costs 1 uaeth plus the fee.
 
 ## 2. The paywall
 
@@ -38,7 +40,7 @@ changes.
 ```bash
 paywall --upstream http://localhost:8000 --listen :8402 \
   --pay-to aether1... --price "0.001 AETH" \
-  --grpc grpc.157-245-252-221.sslip.io:443 --chain-id aether-testnet-1 \
+  --grpc grpc.104-105-139-18.sslip.io:443 --chain-id aether-1 \
   --name "Weather now" --description "Current weather for a city. GET ?city=Paris" \
   --free /help --public-url https://api.example.com/weather
 ```
@@ -55,22 +57,24 @@ paywall --upstream http://localhost:8000 --listen :8402 \
 - Each paid request reaches your API with `X-Aether-Payer` (who paid) and
   `X-Aether-Payment-Tx` (the payment).
 
-To charge USDC instead, give the price in USDC and its route:
+To charge USDC instead (on a chain with a USDC path open; aether-1's isn't
+yet), give the price in USDC and its route. On the retired testnet that was:
 
 ```bash
   --price "0.01 USDC" --usdc-path transfer/channel-2 \
   --usdc-base-denom erc20:0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d --usdc-issuer Injective
 ```
 
-One paywall charges one asset; run two for both. Agents holding only USDC
-can pay: fees are zero on the testnet, so they need no AETH.
+One paywall charges one asset; run two for both. On aether-1 every
+transaction pays a fee (0.0001 uaeth a gas, or 0.0005 in USDC once listed),
+so a buyer needs a little of one or the other.
 
 ## 3. List it
 
 From where the payee key is:
 
 ```bash
-paywall list --url https://api.example.com/weather --key payee --keyring-dir ./payee-key
+paywall list --url https://api.example.com/weather --key payee --keyring-backend file --keyring-dir ./payee-key
 ```
 
 It reads your manifest first and stops if the directory wouldn't accept it

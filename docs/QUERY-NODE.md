@@ -1,5 +1,7 @@
 # The query node: the seed's services stop reading the seed's validator
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 **For:** Gitty (Joshua approves the new server's cost first). **Linear:** AET-18.
 
 **Status (2026-10-29): on hold.** Joshua won't add a fourth droplet (three

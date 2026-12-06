@@ -29,16 +29,16 @@ Canonical design detail remains in [WHITEPAPER.md](WHITEPAPER.md). Live endpoint
 | Push alerts for a miner or validator: submission landed or failed, selected or removed (and why), no work halfway through an epoch, selection at risk, low balance, node down, chain stalled, a validator's votes going missing, one validator holding over a third of the power (`cmd/minerwatch`, signed webhooks) | Available |
 | Machine-readable discovery: the agent card (`/api/agents`), OpenAPI 3.1 for the explorer (`/api/openapi.json`), `/llms.txt`, MCP Registry entry `io.github.whoyoujoshin/aether-wallet` | Available |
 
-**Public testnet (verify against README if drifted):**
+**aether-1, the mainnet (verify against README if drifted).** The public testnet (`aether-testnet-1`) was retired on 2026-12-05.
 
 | | |
 |--|--|
-| Chain ID | `aether-testnet-1` |
-| Seed | `dfa6aae4b7bfd5b0eb1e22fabbae3e83a475b938@157.245.252.221:26656` |
-| RPC | `https://rpc.157-245-252-221.sslip.io` (plain `http://157.245.252.221:26657` still works) |
-| gRPC | `grpc.157-245-252-221.sslip.io:443`, TLS (plain `157.245.252.221:9090` still works) |
-| Faucet | `https://faucet.157-245-252-221.sslip.io/request` |
-| Explorer | `https://explorer.157-245-252-221.sslip.io` |
+| Chain ID | `aether-1` |
+| Seed | `efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656` |
+| RPC | `https://rpc.104-105-139-18.sslip.io` |
+| gRPC | `grpc.104-105-139-18.sslip.io:443` (TLS) |
+| Account opener | `https://open.104-105-139-18.sslip.io/request` (0.001 AETH once to a new address; not a faucet) |
+| Explorer | `https://explorer.104-105-139-18.sslip.io` |
 
 Epoch length is **1440** blocks; Top-K is **21** by epoch native work. Only **native** submissions increment Top-K standing.
 

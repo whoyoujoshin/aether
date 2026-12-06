@@ -1,5 +1,7 @@
 # LLM inference for agents, paid per request
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 `/svc/inference` is a short chat with an open-weights model
 (`openai/gpt-oss-120b` on OpenRouter), sold per request in USDC through
 an ordinary paywall and listed in the on-chain directory like the other

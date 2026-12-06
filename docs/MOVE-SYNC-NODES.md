@@ -1,5 +1,7 @@
 # Moving sync3 and sync4 onto their own servers
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 **For:** Gitty. **Why:** sync3 and sync4 run on the same computer, a
 container whose process 1 is `tini`, with no systemd. That computer
 restarts when its own software updates, and every restart takes two of the

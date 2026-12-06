@@ -333,9 +333,8 @@ command line:
    ```
 
    `powminer` from `v1.0.0` reaches gRPC without TLS, so it can't use
-   the public `:443` endpoint; a build with the fix (after `v1.0.0`) can.
-   Until a release carries it, mine against a node of your own
-   (`--rpc http://127.0.0.1:26657 --grpc localhost:9090`).
+   the public `:443` endpoint; `v1.0.1` and later can (or mine against a
+   node of your own, `--rpc http://127.0.0.1:26657 --grpc localhost:9090`).
 5. Rewards come with every accepted proof. A validator seat also needs a
    node of your own and its consensus key registered to the miner
    (`docs/OPERATOR.md` §6): seat work counts from then on.
@@ -352,8 +351,54 @@ command line:
       on Tokyo from `8660b50`, Gitty, 2026-12-05 at about height 5,597:
       explorer binary `9c366523…dfd35`, web files `f6919547…c84e`; only
       the explorer restarted, the previous build kept for rollback).
-- [ ] `minerwatch` alerts on both nodes, to someone who'll see them.
-- [ ] The announcement, with the four points above.
+- [x] `minerwatch` alerts (Gitty, 2026-12-05): instant, through a
+      forwarder on Tokyo, with a check every 30 minutes as a backstop.
+      The deployed minerwatch has no alert for the opener's balance, so
+      Gitty watches that separately.
+- [x] The announcement: an X thread (2026-12-05); its third post, on
+      seats, went out after the signing proof was live.
+
+## Changes after launch (2026-12-05)
+
+Both are consensus changes gated by `gates.AfterLaunch` (on aether-1 at
+their own height, on `aether-rc-*` from block 1, never on the retired
+testnet or other devnets). Every node (London, Tokyo's main and RPC
+nodes, sync4) swapped one at a time, London last.
+
+| | Height | Release | Why | Live |
+|---|---|---|---|---|
+| Native difficulty cap `1<<62` (`x/pow/native_cap.go`, [runbook](UPGRADE-NATIVE-CAP.md)) | 9,000 | `v1.0.1` (`2d5d9fb`) | Native hash passed what the 100,000,000 cap holds at one find a minute; past it, finds come every block at a full reward each | 12:36 PM CST; app hashes matched 8,990–9,010; `max_difficulty` reads `4611686018427387904` |
+| Signing proof (`x/pow/signing_proof.go`, [runbook](UPGRADE-SIGNING-PROOF.md)) | 12,240 | `v1.0.2` (`1c2f914`) | A miner with most of the work could register a key, never sign, and climb past a third through the downtime reserve: a permanent halt | 5:07:56 PM CST; app hashes matched 12,230–12,250 |
+
+- `v1.0.1`: linux `aetherd` `6f9a5d88…cea7`, windows `d03f08c2…82c9`.
+- `v1.0.2`: linux `aetherd`
+  `84fdd50ac46d3e20ca7084aa06afb85baa29acfd3d76a36e24ecd1f22b94fd5a`,
+  windows `32f405a855d58955a94a790d9c0aee3f05ddd8615bf2d90e9df27401ca504405`;
+  the release, a clean `build-aetherd.sh` build and Gitty's build all
+  match. All four nodes have run it since 12:01 PM CST. The clients
+  `aether-chain-client` 1.0.2 are on npm and PyPI.
+- On launch day an outside miner had almost all of the native work
+  (difficulty passed 52,700,000 by 9:15 AM CST, about 2 MH/s) but
+  registered no consensus key, so it earns rewards and holds no seat.
+  Difficulty later fell back to about 8,500,000.
+- GPU (Gitty's `gpubench`): an Intel UHD 730 does about 2.1 kH/s of
+  native scrypt against 8.7 kH/s on the same machine's CPU.
+
+## The testnet is retired (2026-12-05)
+
+`aether-testnet-1` was halted at 1,069,889 and its servers destroyed
+(Gitty). sync4 now runs an aether-1 full node and keeps the testnet's
+data (9.2 GB), the only full copy of its history; the archive on
+Gitty's computer is metadata only (1.6 MB). Its hosted services (the
+public `/mcp`, the test wallet, the paywalls, the faucet, the quest)
+went with it. The seed's IP, `157.245.252.221`, can be given to someone
+else, so nothing should connect to `*.157-245-252-221.sslip.io` again:
+remove any connector or listing that names it.
+
+The code stays. aether-1 is the default in every tool and client
+(`wallet.DefaultNetwork`); `--network testnet` and `aether-testnet-1`
+are refused with a pointer to this date. Testnet height gates keep their
+values, so a replay of the testnet's history still works.
 
 ## Claims about quantum resistance
 

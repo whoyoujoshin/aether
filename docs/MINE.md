@@ -1,6 +1,6 @@
 # Mining from a browser or the desktop app
 
-Two ways to mine `aether-testnet-1` without a node or a command line:
+Two ways to mine `aether-1` without a node or a command line:
 
 - **The explorer's Mine page** (`/mine`): scrypt in Web Workers on the
   visitor's CPU. Nothing to install.
@@ -41,14 +41,17 @@ on the last `X-Forwarded-For` entry, the one Caddy added.
 
 1. **Account.** Create one (24 words, shown once with a download, kept in
    the browser's storage) or recover one from its phrase. Anyone who can
-   use that browser can spend what the account holds: testnet amounts only.
+   use that browser can spend what the account holds, so move what it
+   earns somewhere safer and keep the phrase.
 2. **Activate.** A new account exists on chain only once it receives
-   funds, and it must exist to sign. One faucet drip (the Faucet page's
-   proof-of-work flow) opens it. A mining submission itself needs no fee
-   even where nodes ask a minimum gas price (`app/mining_fee.go`). On
-   `aether-1`, with no faucet, the opener (`faucet --opener`, 0.001 AETH
-   once per new account, funded through the treasury) takes its place
-   (`docs/MAINNET.md`).
+   funds, and it must exist to sign. On `aether-1` the account opener
+   (`faucet --opener`) sends 0.001 AETH once to an address with no account
+   yet, behind a small proof of work; the page asks it for you. A mining
+   submission itself needs no fee even where nodes ask a minimum gas price
+   (`app/mining_fee.go`). The opener is funded from what the founder
+   mines while the spread lock keeps the treasury shut, then by
+   treasury-spend proposals (`docs/MAINNET.md`). A devnet can use a faucet
+   instead.
 3. **Mine.** Pick the threads (half the cores by default) and start. The
    page reads the work every 5 s and gives the threads a fresh header when
    the block it mines on is half the recency window old or the difficulty

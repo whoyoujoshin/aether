@@ -1,5 +1,7 @@
 # Explorer: IBC, account abstraction, and a refused counterparty RPC
 
+> **Retired testnet.** This page describes the public testnet (`aether-testnet-1`), retired on 2026-12-05, and its servers at `*.157-245-252-221.sslip.io`, which are gone: don't connect anything to them. It stays as history. For aether-1, see the [README](../README.md#aether-1-mainnet).
+
 The block explorer (`cmd/explorer`, `explorer-web`) has an IBC page, an
 account-abstraction page, and a quieter failure mode when a counterparty
 RPC refuses the host that runs the explorer.
