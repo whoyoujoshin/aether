@@ -194,6 +194,11 @@ func step(cfg config, address string, st *addrState, snap snapshot) []Event {
 			f["seatWork"] = s.SeatWork
 			f["message"] = fmt.Sprintf("%s has no mining work in epoch %d. Its seat work comes from the last %d epochs, so its share, and its power, fall at height %d, in %s, unless its miner lands work before then.",
 				address, s.Epoch.Index, pow.SeatWorkWindowEpochs, s.Epoch.SelectionHeight, when)
+			if s.SetUnchanged && s.ActiveValidator {
+				f["setUnchanged"] = true
+				f["message"] = fmt.Sprintf("%s has no mining work in epoch %d. No miner qualifies for a seat right now, so if none does by height %d, in %s, the validator set stays as it is and %s keeps its seat; a miner that registers a consensus key and lands work before then would enter.",
+					address, s.Epoch.Index, s.Epoch.SelectionHeight, when, address)
+			}
 		case s.ActiveValidator:
 			f["message"] = fmt.Sprintf("%s has no mining work in epoch %d. It leaves the validator set at height %d, in %s, unless its miner lands a share before then.",
 				address, s.Epoch.Index, s.Epoch.SelectionHeight, when)
@@ -209,6 +214,9 @@ func step(cfg config, address string, st *addrState, snap snapshot) []Event {
 		s.Epoch.BlocksUntilSelection <= cfg.atRiskBlocks && st.AtRiskEpoch != s.Epoch.Index {
 		deterministic := s.SelectionRule == wallet.SelectionTopKByWork || s.SelectionRule == wallet.SelectionSeatRule
 		atRisk := !s.Eligible || (deterministic && !s.OnTrack)
+		if s.SetUnchanged && s.ActiveValidator {
+			atRisk = false // nobody qualifies: the set stays as it is
+		}
 		if atRisk {
 			f := map[string]any{
 				"epoch":                    s.Epoch.Index,

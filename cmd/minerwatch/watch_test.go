@@ -463,3 +463,32 @@ func TestNoWorkUnderTheSeatRule(t *testing.T) {
 		t.Fatalf("fields = %v", evs[0].Fields)
 	}
 }
+
+// Nobody qualifies for a seat: the set stays as it is, so an active
+// validator with no work isn't at risk, and its no-work alert says why.
+func TestSetUnchangedIsNotAtRisk(t *testing.T) {
+	idle := func(h int64) *wallet.MinerStatus {
+		s := status(h)
+		s.ActiveValidator, s.SelectionRule, s.SetUnchanged = true, wallet.SelectionSeatRule, true
+		s.WorkThisEpoch, s.Eligible, s.Rank = 0, false, 0
+		s.NotEligibleBecause = []string{wallet.IneligibleNoSeatWork}
+		s.SeatWork, s.SeatWorkThisEpoch, s.SeatWorkTotal = "0", "0", "0"
+		return s
+	}
+	var st addrState
+	step(config{lowBalance: math.ZeroInt(), atRiskBlocks: 5}, addr, &st, snap(idle(20)))
+	requireEvents(t, step(config{lowBalance: math.ZeroInt(), atRiskBlocks: 5}, addr, &st, snap(idle(36))))
+	// The same validator once a miner qualifies: at risk.
+	changed := idle(37)
+	changed.SetUnchanged, changed.OnTrack = false, false
+	st = addrState{}
+	step(config{lowBalance: math.ZeroInt(), atRiskBlocks: 5}, addr, &st, snap(idle(20)))
+	requireEvents(t, step(config{lowBalance: math.ZeroInt(), atRiskBlocks: 5}, addr, &st, snap(changed)), EventSelectionAtRisk)
+
+	st = addrState{}
+	evs := step(config{lowBalance: math.ZeroInt(), noWorkAt: 0.5}, addr, &st, snap(idle(25)))
+	requireEvents(t, evs, EventNoWorkThisEpoch)
+	if msg, _ := evs[0].Fields["message"].(string); !strings.Contains(msg, "stays as it is") {
+		t.Fatalf("message = %q", msg)
+	}
+}

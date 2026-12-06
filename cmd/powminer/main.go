@@ -31,6 +31,8 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"flag"
@@ -44,6 +46,7 @@ import (
 
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
+	"github.com/whoyoujoshin/aether/miner"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x/pow"
 )
@@ -154,7 +157,7 @@ const refreshEvery = 100_000
 // header's. Mining is memoryless, so a fresh header loses nothing; at a
 // high difficulty, mining one header for the whole round would mostly
 // produce shares the chain refuses as stale.
-func mineOne(rpcAddr, grpcAddr, minerStr string, minerAddr sdk.AccAddress, maxAttempts uint64) (header, int64, error) {
+func mineOne(rpcAddr, grpcAddr, minerStr string, minerAddr sdk.AccAddress, maxAttempts uint64, threads int) (header, int64, error) {
 	rpcClient, err := cometrpchttp.New(rpcAddr, "/websocket")
 	if err != nil {
 		return header{}, 0, fmt.Errorf("creating RPC client: %w", err)
@@ -186,35 +189,86 @@ func mineOne(rpcAddr, grpcAddr, minerStr string, minerAddr sdk.AccAddress, maxAt
 	fmt.Printf("Real chain state: height=%d difficulty=%d (expected ~%d hashes on average)\n\n", t.height, t.difficulty, t.difficulty)
 	start := time.Now()
 
-	for attempts := uint64(1); attempts <= maxAttempts; attempts++ {
-		if verify(h) {
-			fmt.Printf("\nFound valid nonce: %d for height %d (%d attempts this round, %s)\n\n", h.Nonce, h.Height, attempts, time.Since(start).Round(time.Millisecond))
-			return h, int64(h.Height), nil
+	if threads < 1 {
+		threads = 1
+	}
+	// Each batch is refreshEvery nonces shared by the threads (thread i
+	// takes base+i, base+i+threads, ...), then a look at the tip.
+	per := uint64(refreshEvery) / uint64(threads)
+	if per == 0 {
+		per = 1
+	}
+	var hashes atomic.Uint64
+	base := uint64(0)
+	for attempts := uint64(0); attempts < maxAttempts; {
+		tries := per
+		if left := (maxAttempts - attempts + uint64(threads) - 1) / uint64(threads); left < tries {
+			tries = left
 		}
-		h.Nonce++
-		if attempts%refreshEvery != 0 {
-			continue
+		found, ok := searchBatch(h, base, tries, threads, &hashes)
+		attempts += tries * uint64(threads)
+		base += tries * uint64(threads)
+		if ok {
+			h.Nonce = found
+			if !verify(h) { // the shared search and this header's bytes must agree
+				return header{}, 0, fmt.Errorf("nonce %d found by the search doesn't verify against height %d", found, h.Height)
+			}
+			fmt.Printf("\nFound valid nonce: %d for height %d (%d attempts this round on %d threads, %s)\n\n", h.Nonce, h.Height, attempts, threads, time.Since(start).Round(time.Millisecond))
+			return h, int64(h.Height), nil
 		}
 		next, err := readTip(rpcClient, queryClient)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "  ...%d attempts; can't read the chain (%v), still mining height %d\n", attempts, err, h.Height)
 			continue
 		}
+		rate := float64(hashes.Load()) / time.Since(start).Seconds()
 		switch {
 		case next.height-int64(h.Height) >= next.recency/2:
-			fmt.Printf("  ...%d attempts; height %d is %d blocks old, fresh header at %d (difficulty %d)\n", attempts, h.Height, next.height-int64(h.Height), next.height, next.difficulty)
+			fmt.Printf("  ...%d attempts (%.0f H/s); height %d is %d blocks old, fresh header at %d (difficulty %d)\n", attempts, rate, h.Height, next.height-int64(h.Height), next.height, next.difficulty)
 			h = newHeader(next)
+			base = 0
 		case next.difficulty < h.Difficulty:
-			fmt.Printf("  ...%d attempts; difficulty fell to %d, fresh header at %d\n", attempts, next.difficulty, next.height)
+			fmt.Printf("  ...%d attempts (%.0f H/s); difficulty fell to %d, fresh header at %d\n", attempts, rate, next.difficulty, next.height)
 			h = newHeader(next)
+			base = 0
 		default:
-			fmt.Printf("  ...%d attempts (%s elapsed)\n", attempts, time.Since(start).Round(time.Millisecond))
+			fmt.Printf("  ...%d attempts (%.0f H/s, %s elapsed)\n", attempts, rate, time.Since(start).Round(time.Millisecond))
 		}
 	}
 	return header{}, 0, fmt.Errorf("%w within %d attempts", errNoNonce, maxAttempts)
 }
 
 var errNoNonce = errors.New("no valid nonce found")
+
+// searchBatch has threads goroutines try h's nonces from base, thread i
+// taking base+i, base+i+threads, ..., tries each, and returns the first
+// nonce found (the others stop).
+func searchBatch(h header, base, tries uint64, threads int, hashes *atomic.Uint64) (uint64, bool) {
+	mh := miner.Header{
+		Height: h.Height, Timestamp: h.Timestamp, PrevHash: h.PrevHash, MerkleRoot: h.MerkleRoot,
+		Nonce: h.Nonce, Difficulty: h.Difficulty, Miner: h.MinerAddress.Bytes(),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	results := make(chan uint64, threads)
+	var wg sync.WaitGroup
+	for i := 0; i < threads; i++ {
+		wg.Add(1)
+		go func(start uint64) {
+			defer wg.Done()
+			if f, ok := miner.Search(ctx, mh, start, uint64(threads), tries, hashes); ok {
+				results <- f.Nonce
+				cancel()
+			}
+		}(base + uint64(i))
+	}
+	wg.Wait()
+	close(results)
+	for n := range results {
+		return n, true
+	}
+	return 0, false
+}
 
 // ML-DSA-44 signatures need more than the SDK's 200,000 default.
 const submitGas = 400_000
@@ -305,6 +359,7 @@ func main() {
 	fromKey := flag.String("from", "", "keyring name of the miner account (required with --auto-submit)")
 	keyringBackend := flag.String("keyring-backend", "test", "keyring backend the miner account is stored in")
 	loop := flag.Bool("loop", false, "keep mining and submitting continuously (requires --auto-submit); runs until interrupted")
+	threads := flag.Int("threads", 1, "CPU threads to hash on. On a machine that also runs a validator, leave cores for it (on a 4-vCPU validator, at most 2) and run the miner at low priority (nice, or systemd Nice=19)")
 	duty := flag.Float64("duty", 1, "with --loop: the fraction of the time to spend hashing, above 0 and at most 1. After each round it rests for the hashing time x (1-duty)/duty, so it mines at about duty of its full rate. Seat work, and so voting power, follows its share of all the work: 0.6 takes a miner doing 42% of the work to about 30%")
 	feesStr := flag.String("fees", "0uaeth", "fee per submission; leave it at 0uaeth: a lone native submission needs no fee in any node's mempool (app/mining_fee.go), and any fee is taken from the miner's balance, which a new miner doesn't have")
 	flag.Parse()
@@ -369,7 +424,7 @@ func main() {
 		}
 
 		started := time.Now()
-		h, _, err := mineOne(*rpcAddr, *grpcAddr, *minerStr, minerAddr, *maxAttempts)
+		h, _, err := mineOne(*rpcAddr, *grpcAddr, *minerStr, minerAddr, *maxAttempts, *threads)
 		hashing := time.Since(started)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
