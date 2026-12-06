@@ -48,9 +48,9 @@ var (
 		ChainID: "aether-1",
 		// Served from Tokyo by a non-validating node whose only peer is
 		// Tokyo's own (docs/SOLO-LAUNCH.md, "Public endpoints").
-		RPC:    "https://rpc.104-105-139-18.sslip.io",
-		GRPC:   "grpc.104-105-139-18.sslip.io:443",
-		Opener: "https://open.104-105-139-18.sslip.io/request",
+		RPC:    "https://rpc.aethchain.org",
+		GRPC:   "grpc.aethchain.org:443",
+		Opener: "https://open.aethchain.org/request",
 		USDC:   USDCSetting{BaseDenom: InjectiveMainnetUSDCBaseDenom, Issuer: "Injective"},
 		Real:   true,
 	}

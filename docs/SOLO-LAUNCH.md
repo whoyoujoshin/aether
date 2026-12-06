@@ -270,10 +270,18 @@ from Tokyo.
 
 | What | Where |
 |---|---|
-| RPC | `https://rpc.104-105-139-18.sslip.io` |
-| gRPC | `grpc.104-105-139-18.sslip.io:443` (TLS) |
-| Account opener | `https://open.104-105-139-18.sslip.io/request` |
-| Explorer | `https://explorer.104-105-139-18.sslip.io` (mainnet wording, PR #262; the old `:8081` is closed) |
+| RPC | `https://rpc.aethchain.org` |
+| gRPC | `grpc.aethchain.org:443` (TLS) |
+| Account opener | `https://open.aethchain.org/request` |
+| Explorer | `https://explorer.aethchain.org` (mainnet wording, PR #262; the old `:8081` is closed) |
+
+The names are on `aethchain.org` (Cloudflare DNS only, no proxy; Let's
+Encrypt certificates on Tokyo; Gitty, 2026-12-05, the opener's name at
+about 7 PM CST). The launch-day names under `104-105-139-18.sslip.io`
+serve the same and keep working: the launch post and the `v1.0.0` to
+`v1.0.2` clients name them. A domain we hold can't be lost the way the
+retired testnet's sslip.io names were, when their IP went back to the
+provider.
 
 `wallet.MainnetNetwork` and `clients/testdata/networks.json` name the
 RPC, gRPC and opener, so `--network mainnet` (agentmcp, walletapi) and
@@ -305,7 +313,7 @@ RPC, gRPC and opener, so `--network mainnet` (agentmcp, walletapi) and
 
 Anyone can mine; a miner's account needs only the opener's 0.001 AETH,
 since a lone native proof pays no fee (`app/mining_fee.go`). In a browser,
-the explorer's Mine page (`https://explorer.104-105-139-18.sslip.io/mine`)
+the explorer's Mine page (`https://explorer.aethchain.org/mine`)
 makes the key, opens the account and mines, with no node. From the
 command line:
 
@@ -320,7 +328,7 @@ command line:
 3. Open its account (once; `account_exists` means it is open already):
 
    ```
-   curl -s -X POST https://open.104-105-139-18.sslip.io/request \
+   curl -s -X POST https://open.aethchain.org/request \
      -H 'Content-Type: application/json' -d '{"address":"aether1..."}'
    ```
 4. Mine, with the keyring's passphrase in a file only you can read
@@ -328,7 +336,7 @@ command line:
 
    ```
    powminer --miner aether1... --from miner --keyring-backend file --chain-id aether-1 \
-     --rpc https://rpc.104-105-139-18.sslip.io --grpc grpc.104-105-139-18.sslip.io:443 \
+     --rpc https://rpc.aethchain.org --grpc grpc.aethchain.org:443 \
      --auto-submit --loop
    ```
 
@@ -353,8 +361,9 @@ command line:
       the explorer restarted, the previous build kept for rollback).
 - [x] `minerwatch` alerts (Gitty, 2026-12-05): instant, through a
       forwarder on Tokyo, with a check every 30 minutes as a backstop.
-      The deployed minerwatch has no alert for the opener's balance, so
-      Gitty watches that separately.
+      A second instance alerts when the opener falls under 1 AETH (test
+      alert 7:02 PM CST); the 30-minute watch checks it's running and
+      watches London's signing and new registrations.
 - [x] The announcement: an X thread (2026-12-05); its third post, on
       seats, went out after the signing proof was live.
 

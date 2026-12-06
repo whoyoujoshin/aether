@@ -40,7 +40,7 @@ changes.
 ```bash
 paywall --upstream http://localhost:8000 --listen :8402 \
   --pay-to aether1... --price "0.001 AETH" \
-  --grpc grpc.104-105-139-18.sslip.io:443 --chain-id aether-1 \
+  --grpc grpc.aethchain.org:443 --chain-id aether-1 \
   --name "Weather now" --description "Current weather for a city. GET ?city=Paris" \
   --free /help --public-url https://api.example.com/weather
 ```

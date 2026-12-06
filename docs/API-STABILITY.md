@@ -30,7 +30,7 @@ transactions are final and AETH is real. The public testnet
 
 ## The stable set
 
-### Explorer (`https://explorer.104-105-139-18.sslip.io`)
+### Explorer (`https://explorer.aethchain.org`)
 
 | Path | What's stable |
 |--|--|
@@ -43,7 +43,7 @@ transactions are final and AETH is real. The public testnet
 
 Errors from `/api/*` are JSON `{"error": "..."}` with a 4xx or 5xx status.
 
-### Faucet and account opener (`https://open.104-105-139-18.sslip.io`)
+### Faucet and account opener (`https://open.aethchain.org`)
 
 aether-1 runs the faucet program as an account opener (`faucet --opener`):
 the same paths and fields, 0.001 AETH once to an address with no account

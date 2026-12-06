@@ -113,7 +113,7 @@ test("balance: an empty address means the agent's own", async () => {
 test("settings build the toolkit: read-only without a mnemonic, limits and USDC from settings", () => {
   const ro = toolkitFromSettings(fakeRuntime({}, []).runtime);
   assert.equal(ro.key, undefined);
-  assert.equal(ro.client.opts.rpc, "https://rpc.104-105-139-18.sslip.io");
+  assert.equal(ro.client.opts.rpc, "https://rpc.aethchain.org");
   assert.equal(ro.client.chainId, "aether-1");
   const { mnemonic } = Key.generate();
   const kit = toolkitFromSettings(fakeRuntime({

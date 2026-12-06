@@ -15,7 +15,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 
 const PORT = 8090;
-const EXPLORER_URL = "https://explorer.104-105-139-18.sslip.io"; // aether-1's public explorer
+const EXPLORER_URL = "https://explorer.aethchain.org"; // aether-1's public explorer
 const RELEASES_URL = "https://github.com/whoyoujoshin/aether/releases";
 const HEALTH_URL = `http://localhost:${PORT}/api/accounts`;
 const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000;

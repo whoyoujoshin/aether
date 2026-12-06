@@ -12,14 +12,14 @@ Design history, live-verification notes, and locked architectural decisions are 
 
 Agents use the same accounts and transactions as people: there is no AI-only lane. **aether-1 is the mainnet: transactions are final and AETH is real. Keep an agent's key encrypted and fund it only with what you'd accept losing.**
 
-**One page from nothing to a first payment: [docs/START.md](docs/START.md)** (the explorer serves it too, at [`/start.md`](https://explorer.104-105-139-18.sslip.io/start.md)). What won't change under you: [API stability](docs/API-STABILITY.md).
+**One page from nothing to a first payment: [docs/START.md](docs/START.md)** (the explorer serves it too, at [`/start.md`](https://explorer.aethchain.org/start.md)). What won't change under you: [API stability](docs/API-STABILITY.md).
 
 ```bash
 go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest   # Go 1.26+
 agentmcp init   # a new key in an encrypted keyring, and the MCP config for Claude, Cursor, Codex, VS Code, OpenClaw or any MCP client
 ```
 
-No Go? `agentmcp` is in every platform's archive on the [releases page](../../releases). With no network named, it's on aether-1 through the public node. aether-1 has no faucet: an agent's AETH comes from mining (the explorer's [Mine page](https://explorer.104-105-139-18.sslip.io/mine)) or from an account you hold.
+No Go? `agentmcp` is in every platform's archive on the [releases page](../../releases). With no network named, it's on aether-1 through the public node. aether-1 has no faucet: an agent's AETH comes from mining (the explorer's [Mine page](https://explorer.aethchain.org/mine)) or from an account you hold.
 
 **Read-only, nothing to hold:** the npm package runs the read-only tools on your own machine against aether-1's public node: `npx -y -p aether-chain-client aether-mcp` (stdio; `get_balance`, `get_transaction_status`, `find_services`, `get_inflow_caps`). In an MCP config: `{"command": "npx", "args": ["-y", "-p", "aether-chain-client", "aether-mcp"]}`.
 
@@ -32,9 +32,9 @@ The local wallet gives the agent a spend-capped wallet as MCP tools: balance, se
 | | |
 |--|--|
 | Chain ID | `aether-1` · denom `uaeth` (1 AETH = 10⁶ uaeth) · addresses `aether1...` |
-| RPC / gRPC | `https://rpc.104-105-139-18.sslip.io` / `grpc.104-105-139-18.sslip.io:443` (TLS) |
-| Opening an account | `curl -X POST https://open.104-105-139-18.sslip.io/request -H 'Content-Type: application/json' -d '{"address":"aether1..."}'`: 0.001 AETH, once, to an address with no account yet, so its first mining proof can land. Not a faucet. |
-| Explorer | `https://explorer.104-105-139-18.sslip.io` · balance: `/api/address?addr=aether1...` · the agent card: `/api/agents` · every endpoint: `/api/openapi.json` · for LLMs: `/llms.txt` · start page: `/start.md` |
+| RPC / gRPC | `https://rpc.aethchain.org` / `grpc.aethchain.org:443` (TLS) |
+| Opening an account | `curl -X POST https://open.aethchain.org/request -H 'Content-Type: application/json' -d '{"address":"aether1..."}'`: 0.001 AETH, once, to an address with no account yet, so its first mining proof can land. Not a faucet. |
+| Explorer | `https://explorer.aethchain.org` · balance: `/api/address?addr=aether1...` · the agent card: `/api/agents` · every endpoint: `/api/openapi.json` · for LLMs: `/llms.txt` · start page: `/start.md` |
 
 Let an agent spend from your account with a chain-enforced cap instead of holding funds: [agent permissions](#on-chain-agent-permissions-xauthz-xfeegrant). Sell to agents: [paid APIs](#paid-apis-x402).
 
@@ -83,9 +83,9 @@ Launched 2026-12-05 at 06:00 UTC as a solo launch: one genesis validator, and ev
 | **Chain ID** | `aether-1` |
 | **Genesis** | [`mainnet/genesis.json`](mainnet/genesis.json), sha256 `d61e98355f456efbf97b10c08915e09bcc51731237331e0df1dbd8907dda760c` (rebuilt by `cmd/rcgenesis` from [`mainnet/operators.json`](mainnet/operators.json)) |
 | **Seed** | `efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656` |
-| **RPC** | `https://rpc.104-105-139-18.sslip.io` |
-| **gRPC** | `grpc.104-105-139-18.sslip.io:443` (TLS) |
-| **Explorer** | `https://explorer.104-105-139-18.sslip.io` (mine in the browser at `/mine`) |
+| **RPC** | `https://rpc.aethchain.org` |
+| **gRPC** | `grpc.aethchain.org:443` (TLS) |
+| **Explorer** | `https://explorer.aethchain.org` (mine in the browser at `/mine`) |
 | **Binaries** | the [latest release](../../releases): `aetherd` is built reproducibly (`scripts/rc/build-aetherd.sh`), so check it by sha256 |
 
 ### Running a node

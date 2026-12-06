@@ -21,7 +21,7 @@ var network string
 
 // mainnetExplorer is aether-1's public explorer (no wallet.Network field:
 // only the wallet links to it), whose /api/mine/work the Mine tab reads.
-const mainnetExplorer = "https://explorer.104-105-139-18.sslip.io"
+const mainnetExplorer = "https://explorer.aethchain.org"
 
 func applyNetwork(fs *flag.FlagSet, name string, usdc *wallet.USDCSetting) error {
 	if name == "" {

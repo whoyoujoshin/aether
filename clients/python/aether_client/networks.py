@@ -29,10 +29,10 @@ class Network:
 MAINNET = Network(
     name="mainnet",
     chain_id="aether-1",
-    rpc="https://rpc.104-105-139-18.sslip.io",
-    grpc="grpc.104-105-139-18.sslip.io:443",
+    rpc="https://rpc.aethchain.org",
+    grpc="grpc.aethchain.org:443",
     faucet="",
-    opener="https://open.104-105-139-18.sslip.io/request",
+    opener="https://open.aethchain.org/request",
     job_board="",
     usdc=NetworkUSDC("", "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a", "Injective"),
     real=True,

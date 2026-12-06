@@ -79,7 +79,7 @@
       },
       "AETHER_RPC_URL": {
         "type": "string",
-        "description": "Node RPC (default aether-1's public node, https://rpc.104-105-139-18.sslip.io).",
+        "description": "Node RPC (default aether-1's public node, https://rpc.aethchain.org).",
         "required": false
       },
       "AETHER_CHAIN_ID": {

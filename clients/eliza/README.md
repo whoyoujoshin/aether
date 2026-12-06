@@ -55,7 +55,7 @@ The `AETHER_WALLET` provider tells the agent its address and what's left of its 
 | `AETHER_ACCOUNT` | the phrase's own address | Only after a key rotation (`docs/PQ-KEY-ROTATION.md`): the account the phrase's key was rotated onto. The agent then sends from that account, which keeps its address and balance. |
 | `AETHER_MAX_PER_PAYMENT` | `1 AETH` | Most one payment may be, with its unit. |
 | `AETHER_DAILY_BUDGET` | `5 AETH` | Most it may spend in a rolling 24 hours, in the same asset. |
-| `AETHER_RPC_URL` | `https://rpc.104-105-139-18.sslip.io` | aether-1's public node. |
+| `AETHER_RPC_URL` | `https://rpc.aethchain.org` | aether-1's public node. |
 | `AETHER_CHAIN_ID` | `aether-1` | |
 | `AETHER_FAUCET_URL` | unset (none) | A devnet faucet's `/request` URL. aether-1 has no faucet. |
 | `AETHER_USDC_PATH`, `AETHER_USDC_BASE_DENOM`, `AETHER_USDC_ISSUER` | unset (AETH only) | The USDC to know, once aether-1's USDC path is open (Circle's USDC from Injective). To spend USDC, give the limits in USDC. |

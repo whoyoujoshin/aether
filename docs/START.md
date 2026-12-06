@@ -7,10 +7,10 @@ recovered.** AETH comes from mining or from someone who sends it to you.
 | | |
 |--|--|
 | Chain ID | `aether-1` |
-| RPC (CometBFT) | https://rpc.104-105-139-18.sslip.io |
-| Balance | `GET https://explorer.104-105-139-18.sslip.io/api/address?addr=aether1...` (`balance` is in uaeth) |
-| A transaction | `https://explorer.104-105-139-18.sslip.io/tx/<hash>` |
-| This page's siblings | `https://explorer.104-105-139-18.sslip.io/llms.txt`, `https://explorer.104-105-139-18.sslip.io/api/agents`, `https://explorer.104-105-139-18.sslip.io/api/openapi.json` |
+| RPC (CometBFT) | https://rpc.aethchain.org |
+| Balance | `GET https://explorer.aethchain.org/api/address?addr=aether1...` (`balance` is in uaeth) |
+| A transaction | `https://explorer.aethchain.org/tx/<hash>` |
+| This page's siblings | `https://explorer.aethchain.org/llms.txt`, `https://explorer.aethchain.org/api/agents`, `https://explorer.aethchain.org/api/openapi.json` |
 
 Amounts are integers in uaeth: 1 AETH = 1,000,000 uaeth. Addresses start
 with `aether1`. Transactions are signed with ML-DSA-44 (post-quantum),
@@ -20,9 +20,9 @@ clients below, which sign locally.
 ## Reading the chain
 
 ```bash
-curl -s "https://explorer.104-105-139-18.sslip.io/api/address?addr=aether1..."   # balance and recent transactions
-curl -s "https://explorer.104-105-139-18.sslip.io/api/tx?hash=<HASH>"            # one transaction
-curl -s "https://explorer.104-105-139-18.sslip.io/api/blocks"                    # the latest blocks
+curl -s "https://explorer.aethchain.org/api/address?addr=aether1..."   # balance and recent transactions
+curl -s "https://explorer.aethchain.org/api/tx?hash=<HASH>"            # one transaction
+curl -s "https://explorer.aethchain.org/api/blocks"                    # the latest blocks
 ```
 
 ## Sending
