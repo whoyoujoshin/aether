@@ -153,7 +153,7 @@ func (s *server) services() map[string]service {
 		}},
 		"address": {s.address, helpDoc{
 			Name: "Aether address report", Method: "GET", Price: priceNote,
-			Summary: "Everything about one address in one call: balances (AETH and USDC), its 10 most recent transfers, spending grants it gave and received, session keys and guardians, miner standing this epoch, and escrows.",
+			Summary: "Everything about one address in one call: its balances (every token it holds), its 10 most recent transfers, spending grants it gave and received, session keys and guardians, miner standing this epoch, and escrows.",
 			Params:  map[string]string{"addr": "required: an aether1... address"},
 			Example: "GET <service URL>/?addr=aether1...",
 			Returns: `{"address", "height", "balances", "recentTransactions", "grantsGiven", "grantsReceived", "authenticators", "miner", "escrows", "unavailable"}`,
