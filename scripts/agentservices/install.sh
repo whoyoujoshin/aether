@@ -88,7 +88,7 @@ Description=Aether x402 facilitator (exact on cosmos:$CHAIN_ID; holds no key)
 After=network-online.target
 
 [Service]
-ExecStart=/root/facilitator --listen 127.0.0.1:8403 --grpc $GRPC --chain-id $CHAIN_ID
+ExecStart=/root/facilitator --listen 127.0.0.1:8403 --grpc $GRPC --chain-id $CHAIN_ID --claims-dir /root/aether-x402-claims
 Environment=HOME=/root
 Restart=always
 RestartSec=2
@@ -128,7 +128,7 @@ Description=Aether paywall: $title
 After=network-online.target aether-agentservices.service
 
 [Service]
-ExecStart=/root/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:8500/$name --pay-to $payee --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name $USDC
+ExecStart=/root/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:8500/$name --pay-to $payee --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --settlement-claims /root/aether-x402-claims $USDC
 Environment=HOME=/root
 Restart=always
 RestartSec=2

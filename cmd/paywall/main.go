@@ -54,6 +54,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -97,6 +98,7 @@ func main() {
 	receiptKey := flag.String("receipt-key", "", "keyring account that signs a receipt for every paid response: --pay-to's own key, or one it delegated receipts to (--receipt-delegation)")
 	receiptDelegation := flag.String("receipt-delegation", "", "file from `paywall delegate-receipts`, letting --receipt-key sign for --pay-to so its key can stay offline")
 	exact := flag.Bool("exact", true, "also accept the standard x402 v2 exact scheme (network cosmos:<chain-id>), from any x402 v2 client, settled through this node")
+	settlementClaims := flag.String("settlement-claims", "", "directory of exact settlement claims (docs/x402/scheme_exact_cosmos.md, Settlement), shared by every paywall on this host paid to the same address: a payment settles for one of them only, and a retry after a restart reconciles instead of re-broadcasting. Empty keeps claims in memory, which is safe only for a lone paywall")
 	keyringDir := flag.String("keyring-dir", "", "keyring directory holding --payout-key and --receipt-key")
 	keyringBackend := flag.String("keyring-backend", "test", "keyring backend holding --payout-key and --receipt-key")
 	if len(os.Args) > 1 && os.Args[1] == "list" {
@@ -152,7 +154,31 @@ func main() {
 		AccountKeys: wallet.NewCachedAccountKeys(client, wallet.DefaultAccountKeyTTL),
 	}
 	if *exact {
-		cfg.Exact = &paywall.ExactConfig{Settler: x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})}
+		fac := x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})
+		var redeemed paywall.RedeemedStore
+		if *settlementClaims != "" {
+			claims, err := x402.OpenFileClaims(*settlementClaims)
+			if err != nil {
+				log.Fatal(err)
+			}
+			fac.Claims = claims
+			// Which payments were served lives beside the claims: a retry
+			// after a restart finds its payment settled, and must not be
+			// served a second time.
+			if redeemed, err = paywall.OpenFileRedeemed(filepath.Join(*settlementClaims, "served")); err != nil {
+				log.Fatal(err)
+			}
+		} else {
+			log.Printf("paywall: exact settlement claims are in memory (no --settlement-claims): another paywall paid to %s could settle the same payment, and a restart forgets them", *payTo)
+		}
+		// The service names this paywall's settlements, so a retry here
+		// reconciles and another paywall's settlement of the same payment
+		// is refused. Without --name, the upstream stands in.
+		service := paywall.ServiceSlug(*name)
+		if service == "" {
+			service = *upstream
+		}
+		cfg.Exact = &paywall.ExactConfig{Settler: fac, Service: service, Redeemed: redeemed}
 	}
 	var prepaidFile *paywall.FileLedger
 	if *prepaidLedger != "" {

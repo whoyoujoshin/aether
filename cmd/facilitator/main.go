@@ -34,6 +34,7 @@ func main() {
 	chainID := flag.String("chain-id", "aether-1", "chain payments are on")
 	maxConcurrent := flag.Int("max-concurrent", 32, "most /verify and /settle requests handled at once (each simulates on the node); more get 503")
 	settleTimeout := flag.Duration("settle-timeout", 80*time.Second, "how long /settle waits for the transaction to land in a block (a requirement's maxTimeoutSeconds, when larger, wins); the default answers before @x402/core's 90s facilitator timeout")
+	claimsDir := flag.String("claims-dir", "", "directory of settlement claims (docs/x402/scheme_exact_cosmos.md, Settlement), shared by every facilitator instance on this host: a payment settles once, under one settlementId, and a retry after a restart reconciles instead of re-broadcasting. Empty keeps claims in memory, which forgets them on restart")
 	flag.Parse()
 
 	client, err := wallet.NewClient(*grpcEndpoint)
@@ -42,6 +43,15 @@ func main() {
 	}
 	f := x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})
 	f.SettleTimeout = *settleTimeout
+	if *claimsDir != "" {
+		claims, err := x402.OpenFileClaims(*claimsDir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		f.Claims = claims
+	} else {
+		log.Printf("facilitator: settlement claims are in memory (no --claims-dir): a restart forgets them")
+	}
 
 	srv := &http.Server{
 		Addr:              *listen,

@@ -71,6 +71,14 @@ func TestVerifyAndSettleAnswerWithReasons(t *testing.T) {
 	require.Equal(t, x402.ReasonVersion, out["errorReason"])
 	require.Equal(t, "cosmos:aether-testnet-1", out["network"])
 
+	// A settle request names its settlement (the spec's claim): without
+	// extra.settlementId it is refused before anything is broadcast.
+	noID := `{"x402Version":2,"paymentPayload":{"x402Version":2,"accepted":{},"payload":{}},"paymentRequirements":{"scheme":"exact"}}`
+	code, out = do(t, h, "POST", "/settle", noID)
+	require.Equal(t, 200, code)
+	require.Equal(t, false, out["success"])
+	require.Equal(t, x402.ReasonRequirements, out["errorReason"])
+
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/verify", nil))
 	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)

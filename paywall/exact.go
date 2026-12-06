@@ -2,7 +2,9 @@ package paywall
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +40,25 @@ type ExactConfig struct {
 	Settler Settler
 	// MaxTimeoutSeconds is what the requirement states (default 60).
 	MaxTimeoutSeconds int
+	// Service names this paywall in its settlement ids (ExactSettlementID):
+	// a buyer's retry here settles under the same id and gets its claim's
+	// outcome, while another paywall paid to the same address, under its
+	// own Service, is refused the same payment. Paywalls sharing a payee
+	// must share the Settler's claim store and have distinct Services.
+	Service string
+	// Redeemed, if set, records which exact payments have been served
+	// instead of the paywall's Store: with durable settlements it must be
+	// durable too (FileRedeemed), or a retry after a restart is served
+	// again.
+	Redeemed RedeemedStore
+}
+
+// ExactSettlementID is the settlement id a paywall settles a payment
+// under: one per (service, transaction), at most 64 bytes, so every retry
+// of a request with that payment reuses it.
+func ExactSettlementID(service, txHash string) string {
+	sum := sha256.Sum256([]byte("aether-paywall-exact\x00" + service + "\x00" + txHash))
+	return hex.EncodeToString(sum[:])
 }
 
 // exactState is the exact payments this paywall broadcast: only those may
@@ -81,7 +102,11 @@ func (p *Paywall) serveExact(w http.ResponseWriter, r *http.Request, header stri
 		p.paymentRequired(w, r, ErrInvalidPayment, "PAYMENT-SIGNATURE must be base64-encoded JSON", "")
 		return
 	}
-	s := p.cfg.Exact.Settler.Settle(r.Context(), pay, p.exactRequirement())
+	req := p.exactRequirement()
+	if hash := exactTxHash(pay); hash != "" {
+		req = x402.WithSettlementID(req, ExactSettlementID(p.cfg.Exact.Service, hash))
+	}
+	s := p.cfg.Exact.Settler.Settle(r.Context(), pay, req)
 	if broadcastHere(s) {
 		p.noteExact(s.Transaction) // broadcast: from now on it may be redeemed here
 	}
@@ -121,8 +146,12 @@ func (p *Paywall) serveExact(w http.ResponseWriter, r *http.Request, header stri
 }
 
 func (p *Paywall) serveExactPaid(w http.ResponseWriter, r *http.Request, next http.Handler, hash, payer string) {
-	key := "exact:" + hash
-	if !p.store.Redeem(key, p.cfg.Now().Add(p.cfg.InvoiceTTL)) {
+	key := "exact:" + p.cfg.Exact.Service + ":" + hash
+	store := p.store
+	if p.cfg.Exact.Redeemed != nil {
+		store = p.cfg.Exact.Redeemed
+	}
+	if !store.Redeem(key, p.cfg.Now().Add(p.cfg.InvoiceTTL)) {
 		p.paymentRequired(w, r, ErrAlreadyRedeemed, "this payment has already been used for a response", "")
 		return
 	}
@@ -133,7 +162,7 @@ func (p *Paywall) serveExactPaid(w http.ResponseWriter, r *http.Request, next ht
 		bought.body = readForReceipt(r)
 	}
 	if status := p.serveReceipted(w, r, next, bought); status >= 500 {
-		p.store.Release(key) // the server failed: the same payment may be used again
+		store.Release(key) // the server failed: the same payment may be used again
 	}
 }
 
