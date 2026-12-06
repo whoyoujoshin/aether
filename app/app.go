@@ -65,7 +65,6 @@ import (
 	icacontroller "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/controller"
 	icacontrollerkeeper "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/controller/keeper"
 	icacontrollertypes "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/controller/types"
-	icahost "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/host"
 	icahostkeeper "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/host/keeper"
 	icahosttypes "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/host/types"
 	icatypes "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/types"
@@ -554,7 +553,9 @@ func New(
 		// control its own interchain account directly through the
 		// controller's own Msg service, with no auth-module gatekeeping.
 		ibcRouter.AddRoute(icacontrollertypes.SubModuleName, icacontroller.NewIBCMiddleware(nil, app.ICAControllerKeeper))
-		ibcRouter.AddRoute(icahosttypes.SubModuleName, icahost.NewIBCModule(app.ICAHostKeeper))
+		// The host sits behind a gate that turns it off on aether-1 from
+		// ICAHostOffHeight (app/ica_host_gate.go).
+		ibcRouter.AddRoute(icahosttypes.SubModuleName, newICAHostGate(app.ICAHostKeeper))
 		app.IBCKeeper.SetRouter(ibcRouter)
 	}
 
