@@ -62,7 +62,10 @@ windows `aabdf2211e934be6e27202adc22a5376deeed311bf7c482bc61c3f2df2b71791`
    app hash as London.
 3. **Swap London last.** It holds all the power, so blocks pause while
    it restarts (seconds); stop it fully before starting the new binary,
-   never both. The founder's miner keeps running.
+   never both, and check it's running again (`systemctl is-active`).
+   The founder's miner keeps running. A lone validator needs
+   `double_sign_check_height = 0` to start (see SOLO-LAUNCH.md, "London's
+   restarts and the double-sign check").
 4. **Check** each node's running binary by sha256, before H.
 
 **Abort line: 42,600** (H − 600). If London isn't swapped by then, move

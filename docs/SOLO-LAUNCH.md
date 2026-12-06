@@ -405,6 +405,26 @@ nodes, sync4) swapped one at a time, London last.
 - GPU (Gitty's `gpubench`): an Intel UHD 730 does about 2.1 kH/s of
   native scrypt against 8.7 kH/s on the same machine's CPU.
 
+### London's restarts and the double-sign check
+
+CometBFT's `double_sign_check_height` (10 by default, in London's
+`config.toml`) makes a validator refuse to start if its key signed any
+of the last N blocks. A lone validator always has: it signed every
+block, and no block is made while it's down. So every London restart
+since launch (`v1.0.1`, `v1.0.2`, `v1.0.4`) needed it set to 0 for the
+start and put back afterwards: a hand edit at the moment the chain is
+stopped. The `v1.0.4` swap on 2026-12-06 also stopped the chain for
+about 2 minutes (12:53:53 to 12:55:56 PM CST), when a swap script
+stopped `aetherd` without starting it again.
+
+While London is the only validator the check protects nothing: it can
+never pass, and what it guards against (the same key signing in two
+places) is prevented only by running one London process, stopping it
+fully before starting it again. So it stays **0 on London while London
+is alone**, with no edit at each restart. **When a second validator is
+active, set it back to 10** at London's next planned restart: from then
+on blocks continue while London is down, and the check means something.
+
 ## The testnet is retired (2026-12-05)
 
 `aether-testnet-1` was halted at 1,069,889 and its servers destroyed

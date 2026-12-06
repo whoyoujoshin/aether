@@ -154,7 +154,10 @@ client-id = "07-tendermint-<Aether's client of Osmosis>"
 
 It takes effect at the next restart. London is the only validator, so
 blocks pause while it restarts (seconds). Stop it fully before starting
-it again; the founder's miner keeps running. Afterwards the log shows
+it again, and check it's running (`systemctl is-active`); the founder's
+miner keeps running. While London is alone its `double_sign_check_height`
+is 0 ([SOLO-LAUNCH.md](SOLO-LAUNCH.md), "London's restarts and the
+double-sign check"), or it won't start. Afterwards the log shows
 `helicase started`, with no repeated `helicase cycle failed`.
 
 ### 5. Watch both clients (Gitty, Tokyo)
