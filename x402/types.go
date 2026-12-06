@@ -136,4 +136,8 @@ const (
 	ReasonGas                = "invalid_exact_cosmos_payload_gas"
 	ReasonAlreadySettled     = "invalid_exact_cosmos_payload_already_settled"
 	ReasonSettlementRejected = "invalid_exact_cosmos_settlement_rejected"
+	// Another settlement holds the claim on this payment (the spec's
+	// Settlement section): it names no transaction, whatever the claim's
+	// state.
+	ReasonSettlementClaimed = "invalid_exact_cosmos_settlement_claimed"
 )

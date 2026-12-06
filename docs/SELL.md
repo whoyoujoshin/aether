@@ -11,11 +11,13 @@ standard x402 or Aether's own schemes, and get your response. aether-1 is
 the mainnet: payments are real AETH and final. USDC joins once aether-1's
 Injective path is open.
 
-**One paywall per payee, for now.** The x402 `exact` spec requires a shared,
+**Settlement claims.** The x402 `exact` spec requires a shared,
 restart-durable claim on each payment across every instance that can settle
 for the same payee ([scheme_exact_cosmos.md](x402/scheme_exact_cosmos.md),
-Settlement). `paywall` keeps that record in process only, so run a single
-paywall process for each `--pay-to` until it has a shared claim store.
+Settlement). Give `paywall` a directory for them with
+`--settlement-claims`: every paywall on the host paid to the same address
+uses the same one, each with its own `--name`. Without it the claims are
+kept in memory, which is safe only for a lone paywall per payee.
 
 ## 1. A payee key
 
@@ -42,7 +44,8 @@ paywall --upstream http://localhost:8000 --listen :8402 \
   --pay-to aether1... --price "0.001 AETH" \
   --grpc grpc.aethchain.org:443 --chain-id aether-1 \
   --name "Weather now" --description "Current weather for a city. GET ?city=Paris" \
-  --free /help --public-url https://api.example.com/weather
+  --free /help --public-url https://api.example.com/weather \
+  --settlement-claims ./x402-claims
 ```
 
 - `--name` and `--description` are what agents read in the directory:
@@ -54,6 +57,11 @@ paywall --upstream http://localhost:8000 --listen :8402 \
   HTTPS: put the paywall behind Caddy, nginx or a Cloudflare tunnel. Keep
   your API itself reachable only through the paywall, or callers can skip
   paying.
+- `--settlement-claims` keeps each x402 `exact` payment's claim on disk:
+  a buyer's retry after a restart gets the payment's outcome instead of a
+  second broadcast, no other paywall in that directory can serve the same
+  payment, and which payments were served (`served/` inside it) survives a
+  restart too.
 - Each paid request reaches your API with `X-Aether-Payer` (who paid) and
   `X-Aether-Payment-Tx` (the payment).
 

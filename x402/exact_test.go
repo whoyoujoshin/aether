@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -272,6 +273,8 @@ func TestVerifyChecksTheSignatureSequenceAndChain(t *testing.T) {
 	require.True(t, f.Verify(ctx, payloadFor(req, ahead), req).IsValid)
 }
 
+func settling(req PaymentRequirements, id string) PaymentRequirements { return WithSettlementID(req, id) }
+
 func TestSettleBroadcastsOnceAndWaitsForTheBlock(t *testing.T) {
 	s := newSigner(t)
 	chain := &fakeChain{number: 7, sequence: 3, height: 100}
@@ -281,7 +284,7 @@ func TestSettleBroadcastsOnceAndWaitsForTheBlock(t *testing.T) {
 	ctx := context.Background()
 	tx := s.sign(t, []sdk.Msg{send(s.addr, payTo, sdk.NewCoins(sdk.NewInt64Coin("uaeth", 500)))}, 7, 3, 0)
 
-	got := f.Settle(ctx, payloadFor(req, tx), req)
+	got := f.Settle(ctx, payloadFor(req, tx), settling(req, "request-1"))
 	require.True(t, got.Success, got.ErrorReason)
 	require.Equal(t, TxHash(tx), got.Transaction)
 	require.Equal(t, s.addr, got.Payer)
@@ -289,10 +292,31 @@ func TestSettleBroadcastsOnceAndWaitsForTheBlock(t *testing.T) {
 	require.Equal(t, "cosmos:aether-testnet-1", got.Network)
 	require.Len(t, chain.sent, 1)
 
-	again := f.Settle(ctx, payloadFor(req, tx), req)
-	require.False(t, again.Success)
-	require.Equal(t, ReasonAlreadySettled, again.ErrorReason, "one payment buys one request")
+	// The same settlement again (its resource server retrying) gets the
+	// claim's outcome, without a second broadcast.
+	again := f.Settle(ctx, payloadFor(req, tx), settling(req, "request-1"))
+	require.True(t, again.Success, again.ErrorReason)
+	require.Equal(t, TxHash(tx), again.Transaction)
 	require.Len(t, chain.sent, 1)
+
+	// Any other settlement of the same payment is refused and names no
+	// transaction: one payment buys one request.
+	other := f.Settle(ctx, payloadFor(req, tx), settling(req, "request-2"))
+	require.False(t, other.Success)
+	require.Equal(t, ReasonSettlementClaimed, other.ErrorReason)
+	require.Empty(t, other.Transaction)
+	require.Len(t, chain.sent, 1)
+}
+
+func TestSettleNeedsASettlementID(t *testing.T) {
+	s := newSigner(t)
+	f := NewFacilitator(testChain, &fakeChain{number: 7, sequence: 3, height: 100})
+	req := requirement()
+	tx := s.sign(t, []sdk.Msg{send(s.addr, payTo, sdk.NewCoins(sdk.NewInt64Coin("uaeth", 500)))}, 7, 3, 0)
+	for _, r := range []PaymentRequirements{req, settling(req, ""), settling(req, strings.Repeat("x", MaxSettlementID+1))} {
+		got := f.Settle(context.Background(), payloadFor(req, tx), r)
+		require.Equal(t, ReasonRequirements, got.ErrorReason)
+	}
 }
 
 func TestSettleReportsARefusal(t *testing.T) {
@@ -304,45 +328,52 @@ func TestSettleReportsARefusal(t *testing.T) {
 	ctx := context.Background()
 	tx := s.sign(t, []sdk.Msg{send(s.addr, payTo, sdk.NewCoins(sdk.NewInt64Coin("uaeth", 500)))}, 7, 3, 0)
 
-	got := f.Settle(ctx, payloadFor(req, tx), req)
+	got := f.Settle(ctx, payloadFor(req, tx), settling(req, "r"))
 	require.False(t, got.Success)
 	require.Equal(t, ReasonInsufficientFunds, got.ErrorReason)
 	require.Empty(t, got.Transaction, "a refusal at CheckTx put nothing on chain, so it names no transaction")
 
-	// Refused at CheckTx moves nothing, so the same payment may be tried again.
+	// The claim failed: its outcome is final for this settlement, and no
+	// other settlement may take the payment either.
 	chain.checkCode, chain.checkLog = 0, ""
-	require.True(t, f.Settle(ctx, payloadFor(req, tx), req).Success)
+	again := f.Settle(ctx, payloadFor(req, tx), settling(req, "r"))
+	require.Equal(t, ReasonInsufficientFunds, again.ErrorReason)
+	require.Equal(t, ReasonSettlementClaimed, f.Settle(ctx, payloadFor(req, tx), settling(req, "other")).ErrorReason)
 
 	// Failing in its block is reported, not success.
 	chain2 := &fakeChain{number: 7, sequence: 3, height: 100, deliver: 5}
 	f2 := NewFacilitator(testChain, chain2)
 	f2.PollInterval = time.Millisecond
-	got = f2.Settle(ctx, payloadFor(req, tx), req)
+	got = f2.Settle(ctx, payloadFor(req, tx), settling(req, "r"))
 	require.False(t, got.Success)
 	require.Equal(t, ReasonSettlementRejected, got.ErrorReason)
 }
 
 // Two paywalls with the same payee and price each settle the same signed
-// payment through their own facilitator. The second broadcast is refused
-// because the first is in the mempool (code 19): it must not report the
-// transaction as its own, or that paywall would serve it once it lands
-// (GHSA-vwgw-c458-cm74).
+// payment. With one claim store between them, the second is refused and
+// names no transaction, so it can never serve the first one's payment
+// (GHSA-vwgw-c458-cm74). A payment whose sequence is already used is
+// refused at CheckTx and names no transaction either.
 func TestSettleDoesNotClaimSomeoneElsesBroadcast(t *testing.T) {
 	s := newSigner(t)
 	req := requirement()
 	ctx := context.Background()
 	tx := s.sign(t, []sdk.Msg{send(s.addr, payTo, sdk.NewCoins(sdk.NewInt64Coin("uaeth", 500)))}, 7, 3, 0)
 
-	second := &fakeChain{number: 7, sequence: 3, height: 100, checkCode: 19, checkLog: "tx already in mempool"}
-	f := NewFacilitator(testChain, second)
-	f.PollInterval = time.Millisecond
-	got := f.Settle(ctx, payloadFor(req, tx), req)
+	claims := NewMemoryClaims()
+	first := NewFacilitator(testChain, &fakeChain{number: 7, sequence: 3, height: 100})
+	first.Claims, first.PollInterval = claims, time.Millisecond
+	second := NewFacilitator(testChain, &fakeChain{number: 7, sequence: 3, height: 100, checkCode: 19, checkLog: "tx already in mempool"})
+	second.Claims, second.PollInterval = claims, time.Millisecond
+	require.True(t, first.Settle(ctx, payloadFor(req, tx), settling(req, "pulse-request")).Success)
+	got := second.Settle(ctx, payloadFor(req, tx), settling(req, "miners-request"))
 	require.False(t, got.Success)
+	require.Equal(t, ReasonSettlementClaimed, got.ErrorReason)
 	require.Empty(t, got.Transaction)
 
 	used := &fakeChain{number: 7, sequence: 3, height: 100, checkCode: 32, checkLog: "account sequence mismatch, expected 4, got 3: incorrect account sequence"}
-	f = NewFacilitator(testChain, used)
-	got = f.Settle(ctx, payloadFor(req, tx), req)
+	f := NewFacilitator(testChain, used)
+	got = f.Settle(ctx, payloadFor(req, tx), settling(req, "r"))
 	require.Equal(t, ReasonSequence, got.ErrorReason)
 	require.Empty(t, got.Transaction)
 }

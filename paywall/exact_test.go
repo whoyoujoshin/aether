@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -50,13 +51,19 @@ type exactHarness struct {
 }
 
 func newExactHarness(t *testing.T, exact bool) *exactHarness {
+	return newExactHarnessRedeemed(t, exact, nil)
+}
+
+// newExactHarnessRedeemed is newExactHarness recording served exact
+// payments in redeemed (nil: the paywall's own store).
+func newExactHarnessRedeemed(t *testing.T, exact bool, redeemed RedeemedStore) *exactHarness {
 	h := &exactHarness{ledger: &fakeLedger{txs: map[string]*wallet.TransactionDetail{}}, settler: &fakeSettler{}, now: time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC)}
 	cfg := Config{
 		PayTo: seller(), Price: math.NewInt(10_000), Network: "aether-testnet-1",
 		Description: "weather", Lookup: h.ledger.lookup, Now: func() time.Time { return h.now },
 	}
 	if exact {
-		cfg.Exact = &ExactConfig{Settler: h.settler}
+		cfg.Exact = &ExactConfig{Settler: h.settler, Service: "weather", Redeemed: redeemed}
 	}
 	p, err := New(cfg)
 	require.NoError(t, err)
@@ -214,4 +221,99 @@ func TestExactNeverAcceptsATransferItDidntBroadcast(t *testing.T) {
 	require.Equal(t, 402, resp.StatusCode)
 	require.Equal(t, x402.ReasonSequence, paymentRequiredV2(t, resp).Error)
 	require.Zero(t, h.served)
+}
+
+// Every settle carries a settlement id: the same for every retry of a
+// payment at this paywall, different at a paywall with another Service,
+// and never in the 402 a buyer sees.
+func TestExactSettlesUnderAStableSettlementID(t *testing.T) {
+	h := newExactHarness(t, true)
+	sig, hash := exactPayment("tx-id")
+	h.settler.set(x402.SettleResponse{ErrorReason: x402.ReasonTransactionState, Transaction: hash})
+	resp := h.get(t, sig)
+	require.Equal(t, 402, resp.StatusCode)
+	first := h.settler.got.Extra[x402.SettlementIDKey]
+	require.Equal(t, ExactSettlementID("weather", hash), first)
+	require.Len(t, first, 64)
+	_, inOffer := paymentRequiredV2(t, resp).Accepts[0].Extra[x402.SettlementIDKey]
+	require.False(t, inOffer, "the settlement id is for the settle request only")
+
+	h.get(t, sig)
+	require.Equal(t, first, h.settler.got.Extra[x402.SettlementIDKey], "a retry settles under the same id")
+
+	require.NotEqual(t, ExactSettlementID("aether-pulse", hash), ExactSettlementID("aether-miners", hash))
+	require.NotEqual(t, ExactSettlementID("aether-pulse", hash), ExactSettlementID("aether-pulse", strings.Repeat("A", 64)))
+}
+
+// A settlement refused because another paywall's settlement holds the
+// claim names no transaction, so this paywall never treats the payment as
+// one it broadcast (the facilitator's conformance tests cover the claim).
+func TestExactClaimedRefusalIsNeverServedHere(t *testing.T) {
+	require.False(t, broadcastHere(x402.SettleResponse{ErrorReason: x402.ReasonSettlementClaimed}))
+	h := newExactHarness(t, true)
+	sig, _ := exactPayment("tx-claimed-elsewhere")
+	h.settler.set(x402.SettleResponse{ErrorReason: x402.ReasonSettlementClaimed, Payer: buyer()})
+	resp := h.get(t, sig)
+	require.Equal(t, 402, resp.StatusCode)
+	require.Equal(t, x402.ReasonSettlementClaimed, paymentRequiredV2(t, resp).Error)
+	require.Zero(t, h.served)
+}
+
+// With durable settlements a paywall restarted after serving a payment
+// finds it settled when the buyer retries: what it served must be durable
+// too, or the payment buys a second response.
+func TestExactServedPaymentStaysServedAcrossARestart(t *testing.T) {
+	dir := t.TempDir()
+	open := func() RedeemedStore {
+		r, err := OpenFileRedeemed(dir)
+		require.NoError(t, err)
+		return r
+	}
+	sig, hash := exactPayment("tx-served-before-restart")
+	settled := x402.SettleResponse{Success: true, Payer: buyer(), Transaction: hash, Network: "cosmos:aether-testnet-1"}
+
+	before := newExactHarnessRedeemed(t, true, open())
+	before.settler.set(settled)
+	require.Equal(t, 200, before.get(t, sig).StatusCode)
+	require.Equal(t, 1, before.served)
+
+	after := newExactHarnessRedeemed(t, true, open()) // the same directory, a new process
+	after.settler.set(settled)                        // the claim reconciles to settled
+	resp := after.get(t, sig)
+	require.Equal(t, 402, resp.StatusCode)
+	require.Equal(t, ErrAlreadyRedeemed, paymentRequiredV2(t, resp).Error)
+	require.Zero(t, after.served)
+}
+
+// An upstream failure releases the payment, durably: the retry is served.
+func TestExactUpstreamFailureReleasesADurableRedemption(t *testing.T) {
+	r, err := OpenFileRedeemed(t.TempDir())
+	require.NoError(t, err)
+	h := newExactHarnessRedeemed(t, true, r)
+	sig, hash := exactPayment("tx-upstream-broke")
+	h.settler.set(x402.SettleResponse{Success: true, Payer: buyer(), Transaction: hash})
+	h.fail = true
+	require.Equal(t, 502, h.get(t, sig).StatusCode)
+	h.fail = false
+	require.Equal(t, 200, h.get(t, sig).StatusCode)
+	require.Equal(t, 1, h.served)
+	require.Equal(t, 402, h.get(t, sig).StatusCode, "and only once")
+}
+
+func TestFileRedeemed(t *testing.T) {
+	dir := t.TempDir()
+	a, err := OpenFileRedeemed(dir)
+	require.NoError(t, err)
+	b, err := OpenFileRedeemed(dir)
+	require.NoError(t, err)
+	until := time.Now().Add(-time.Hour) // already past: a file key is never forgotten
+	require.True(t, a.Redeem("exact:svc:AA", until))
+	require.False(t, a.Redeem("exact:svc:AA", until))
+	require.False(t, b.Redeem("exact:svc:AA", until), "shared by every handle on the directory")
+	require.True(t, b.Redeem("exact:other:AA", until))
+	b.Release("exact:svc:AA")
+	require.True(t, a.Redeem("exact:svc:AA", until))
+	a.Release("never-redeemed") // harmless
+	_, err = OpenFileRedeemed("")
+	require.Error(t, err)
 }

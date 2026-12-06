@@ -75,6 +75,15 @@ hosted MCP. They read from **Tokyo's public RPC node's gRPC**, never the
 main node that is London's only peer, so service load can't slow block
 relay (Gitty to confirm the port).
 
+**Settlement claims:** every paywall runs with `--settlement-claims
+/var/lib/aether-svc/claims` (the units' shared state directory). The five
+share one payee, so an x402 `exact` payment settles for one of them only,
+and a buyer's retry after a restart gets its outcome instead of a second
+broadcast ([the spec's Settlement](x402/scheme_exact_cosmos.md)). Which
+payments were served is kept beside them (`claims/served/`), so a restart
+can't serve one twice. One small file per payment in each; nothing removes
+them yet.
+
 Memory: on Tokyo each service process uses about 17 MB (Gitty,
 2026-12-06), about 100 MB for agentservices and five paywalls.
 

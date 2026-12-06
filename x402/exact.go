@@ -70,20 +70,25 @@ func (f *Facilitator) signsFor(ctx context.Context, account string, pub cryptoty
 type Facilitator struct {
 	ChainID string
 	Chain   Chain
+	// Claims is the settlement claim store (claims.go), shared by every
+	// instance that settles payments to the same payTo. NewFacilitator
+	// starts with an in-memory one, which is neither shared nor durable:
+	// a deployment sets a FileClaims (or another shared store).
+	Claims ClaimStore
 	// PollInterval and SettleTimeout bound the wait for a settled
 	// transaction to land in a block (defaults 2s and 90s; a requirement's
-	// maxTimeoutSeconds, when larger, wins). Aether's blocks are about a
-	// minute apart.
+	// maxTimeoutSeconds, when larger, wins).
 	PollInterval  time.Duration
 	SettleTimeout time.Duration
-
-	mu      sync.Mutex
-	settled map[string]bool // tx hashes settled or being settled
+	// RebroadcastEvery is how often a claimed transaction that isn't in a
+	// block yet, and still can be, is broadcast again (default 10s).
+	RebroadcastEvery time.Duration
 }
 
-// NewFacilitator is a Facilitator for chainID.
+// NewFacilitator is a Facilitator for chainID, with an in-memory claim
+// store.
 func NewFacilitator(chainID string, chain Chain) *Facilitator {
-	return &Facilitator{ChainID: chainID, Chain: chain}
+	return &Facilitator{ChainID: chainID, Chain: chain, Claims: NewMemoryClaims()}
 }
 
 // Supported is the facilitator's GET /supported answer.
@@ -114,47 +119,157 @@ func (f *Facilitator) Verify(ctx context.Context, p PaymentPayload, req PaymentR
 	return VerifyResponse{IsValid: true, Payer: c.payer}
 }
 
-// Settle verifies a payment again and, if it holds, broadcasts it and
-// waits for it to land in a block. A transaction is settled at most once
-// by this facilitator: a second Settle with the same bytes fails, so one
-// payment can't buy two requests.
+// SettlementIDKey is the requirements' extra field carrying the settlement
+// id: chosen by the resource server for one paid request, reused on every
+// retry of it, at most MaxSettlementID bytes.
+const (
+	SettlementIDKey = "settlementId"
+	MaxSettlementID = 64
+)
+
+// WithSettlementID is req with extra.settlementId set to id, for a settle
+// request (never for a PaymentRequired response).
+func WithSettlementID(req PaymentRequirements, id string) PaymentRequirements {
+	extra := make(map[string]any, len(req.Extra)+1)
+	for k, v := range req.Extra {
+		extra[k] = v
+	}
+	extra[SettlementIDKey] = id
+	req.Extra = extra
+	return req
+}
+
+func settlementID(req PaymentRequirements) (string, bool) {
+	id, ok := req.Extra[SettlementIDKey].(string)
+	return id, ok && id != "" && len(id) <= MaxSettlementID
+}
+
+// payloadTx is the transaction a payload carries and its hash.
+func payloadTx(p PaymentPayload) ([]byte, string, bool) {
+	var ep ExactPayload
+	if err := json.Unmarshal(p.Payload, &ep); err != nil || ep.Transaction == "" {
+		return nil, "", false
+	}
+	bz, err := base64.StdEncoding.DecodeString(ep.Transaction)
+	if err != nil || len(bz) == 0 || len(bz) > maxTxBytes {
+		return nil, "", false
+	}
+	return bz, TxHash(bz), true
+}
+
+// Settle settles a payment under the claim protocol (the spec's
+// Settlement section). The first settlement of a transaction verifies it,
+// claims it and broadcasts it; a retry of that same settlement (the same
+// settlement id and requirements) reconciles the claim with the chain and
+// returns its outcome; any other settlement of the transaction is refused
+// with ReasonSettlementClaimed and names no transaction. Success names the
+// transaction only to its own settlement.
 func (f *Facilitator) Settle(ctx context.Context, p PaymentPayload, req PaymentRequirements) SettleResponse {
 	network := Network(f.ChainID)
 	fail := func(payer, reason, hash string) SettleResponse {
 		return SettleResponse{ErrorReason: reason, Payer: payer, Transaction: hash, Network: network}
 	}
-	c, reason := f.check(ctx, p, req)
-	if reason != "" {
-		return fail(c.payer, reason, "")
+	if p.X402Version != Version {
+		return fail("", ReasonVersion, "")
 	}
-	f.mu.Lock()
-	if f.settled == nil {
-		f.settled = map[string]bool{}
+	id, ok := settlementID(req)
+	if !ok {
+		return fail("", ReasonRequirements, "")
 	}
-	if f.settled[c.hash] {
-		f.mu.Unlock()
-		return fail(c.payer, ReasonAlreadySettled, c.hash)
+	txBytes, hash, ok := payloadTx(p)
+	if !ok {
+		return fail("", ReasonPayload, "")
 	}
-	f.settled[c.hash] = true
-	f.mu.Unlock()
-
-	hash, code, log, err := f.Chain.Broadcast(ctx, c.txBytes)
+	intent, err := Intent(req)
 	if err != nil {
-		// Unknown whether it reached the mempool: keep the hash marked, so
-		// the same bytes aren't accepted again here.
-		return fail(c.payer, ReasonUnexpectedSettle, c.hash)
+		return fail("", ReasonRequirements, "")
 	}
-	if hash == "" {
-		hash = c.hash
+	claims := f.Claims
+	if claims == nil {
+		return fail("", ReasonUnexpectedSettle, "")
 	}
-	if code != 0 {
-		// Refused at CheckTx: this call put nothing on chain, so it names
-		// no transaction. The same bytes may still be in the mempool or a
-		// block from someone else's broadcast (code 19, or a used
-		// sequence): that payment isn't this facilitator's to report
-		// (GHSA-vwgw-c458-cm74).
-		f.unmark(c.hash)
-		return fail(c.payer, rejectReason(log), "")
+	for attempt := 0; attempt < 3; attempt++ {
+		c, found, err := claims.Get(ctx, network, hash)
+		if err != nil {
+			return fail("", ReasonUnexpectedSettle, "")
+		}
+		if found {
+			if c.SettlementID != id || c.Intent != intent {
+				return fail(c.Payer, ReasonSettlementClaimed, "")
+			}
+			// The same settlement again: not verified again (once the
+			// transaction is in a block, verification refuses it); the
+			// claim's outcome is what counts.
+			return f.reconcile(ctx, c, txBytes, req, time.Time{})
+		}
+		chk, reason := f.check(ctx, p, req)
+		if reason != "" {
+			return fail(chk.payer, reason, "")
+		}
+		created, ok, err := claims.Create(ctx, Claim{
+			Network: network, TxHash: hash, SettlementID: id, Intent: intent, State: ClaimPending, Payer: chk.payer,
+		})
+		if err != nil {
+			return fail(chk.payer, ReasonUnexpectedSettle, "")
+		}
+		if !ok {
+			continue // another settlement claimed it first: look again
+		}
+		_, code, log, err := f.Chain.Broadcast(ctx, txBytes)
+		if err == nil && code != 0 && !alreadyKnown(code, log) {
+			// Refused at CheckTx: it can't be included as it stands.
+			reason := rejectReason(log)
+			if serr := claims.SetState(ctx, network, hash, ClaimFailed, reason); serr != nil {
+				return fail(chk.payer, ReasonUnexpectedSettle, "")
+			}
+			return fail(chk.payer, reason, "")
+		}
+		// Accepted, already known (this claim's own transaction), or no
+		// answer: whether it lands is the chain's to say.
+		return f.reconcile(ctx, created, txBytes, req, time.Now())
+	}
+	return fail("", ReasonUnexpectedSettle, "")
+}
+
+// alreadyKnown is CheckTx saying the node already has these bytes, in its
+// mempool or its cache: with the claim held, that is this claim's own
+// earlier broadcast (or the payer's), not a refusal.
+func alreadyKnown(code uint32, log string) bool {
+	return code == 19 || strings.Contains(log, "already exists in cache") || strings.Contains(log, "already in mempool")
+}
+
+// cannotBeIncludedAfter is how many polls in a row must find the
+// transaction neither in a block nor includable before the claim fails:
+// a node may index a block's transactions a moment after its account
+// state moves.
+const cannotBeIncludedAfter = 3
+
+// reconcile follows a claim to its outcome (the spec's step 4) and
+// responds (step 5). lastSent is when this call broadcast the transaction
+// (zero: not yet, so it may rebroadcast at once).
+func (f *Facilitator) reconcile(ctx context.Context, c Claim, txBytes []byte, req PaymentRequirements, lastSent time.Time) SettleResponse {
+	network := Network(f.ChainID)
+	fail := func(reason, hash string) SettleResponse {
+		return SettleResponse{ErrorReason: reason, Payer: c.Payer, Transaction: hash, Network: network}
+	}
+	success := func() SettleResponse {
+		return SettleResponse{Success: true, Payer: c.Payer, Transaction: c.TxHash, Network: network, Amount: req.Amount}
+	}
+	setFailed := func(reason string) SettleResponse {
+		if err := f.Claims.SetState(ctx, network, c.TxHash, ClaimFailed, reason); err != nil {
+			return fail(ReasonUnexpectedSettle, c.TxHash)
+		}
+		return fail(reason, c.TxHash)
+	}
+	switch c.State {
+	case ClaimSettled:
+		return success()
+	case ClaimFailed:
+		reason := c.Reason
+		if reason == "" {
+			reason = ReasonSettlementRejected
+		}
+		return fail(reason, c.TxHash)
 	}
 
 	timeout := f.SettleTimeout
@@ -168,30 +283,92 @@ func (f *Facilitator) Settle(ctx context.Context, p PaymentPayload, req PaymentR
 	if poll <= 0 {
 		poll = 2 * time.Second
 	}
+	every := f.RebroadcastEvery
+	if every <= 0 {
+		every = 10 * time.Second
+	}
+	payer, seq, timeoutHeight, factsErr := txFacts(txBytes)
 	deadline := time.Now().Add(timeout)
+	stuck := 0
 	for {
-		found, code, log, err := f.Chain.TxResult(ctx, hash)
-		if err == nil && found {
-			if code != 0 {
-				return fail(c.payer, rejectReason(log), hash)
+		found, code, log, err := f.Chain.TxResult(ctx, c.TxHash)
+		switch {
+		case err == nil && found && code == 0:
+			if err := f.Claims.SetState(ctx, network, c.TxHash, ClaimSettled, ""); err != nil {
+				return fail(ReasonUnexpectedSettle, c.TxHash)
 			}
-			return SettleResponse{Success: true, Payer: c.payer, Transaction: hash, Network: network, Amount: req.Amount}
+			return success()
+		case err == nil && found:
+			return setFailed(rejectReason(log))
+		case err == nil && factsErr == nil:
+			// Not in a block. It can still be, while the payer's sequence
+			// hasn't passed it and its timeout height isn't reached.
+			if reason := f.excluded(ctx, payer, seq, timeoutHeight); reason != "" {
+				if stuck++; stuck >= cannotBeIncludedAfter {
+					return setFailed(reason)
+				}
+			} else {
+				stuck = 0
+				if time.Since(lastSent) >= every {
+					_, _, _, _ = f.Chain.Broadcast(ctx, txBytes)
+					lastSent = time.Now()
+				}
+			}
 		}
 		if time.Now().After(deadline) {
-			return fail(c.payer, ReasonTransactionState, hash)
+			// The claim stays pending: a retry of this settlement
+			// reconciles it again; no other settlement ever can.
+			return fail(ReasonTransactionState, c.TxHash)
 		}
 		select {
 		case <-ctx.Done():
-			return fail(c.payer, ReasonUnexpectedSettle, hash)
+			return fail(ReasonUnexpectedSettle, c.TxHash)
 		case <-time.After(poll):
 		}
 	}
 }
 
-func (f *Facilitator) unmark(hash string) {
-	f.mu.Lock()
-	delete(f.settled, hash)
-	f.mu.Unlock()
+// excluded is why a transaction not in a block never can be, or "" while
+// it still can (or the node can't say).
+func (f *Facilitator) excluded(ctx context.Context, payer string, seq, timeoutHeight uint64) string {
+	if _, next, err := f.Chain.Account(ctx, payer); err == nil && next > seq {
+		return ReasonSequence // the payer's sequence moved past it
+	}
+	if timeoutHeight != 0 {
+		if h, err := f.Chain.LatestHeight(ctx); err == nil && uint64(h) >= timeoutHeight {
+			return ReasonExpired
+		}
+	}
+	return ""
+}
+
+// txFacts reads what reconciling needs from a transaction: the payer (the
+// send's sender), the signer's sequence and the timeout height.
+func txFacts(txBytes []byte) (payer string, seq, timeoutHeight uint64, err error) {
+	var raw txtypes.TxRaw
+	var body txtypes.TxBody
+	var auth txtypes.AuthInfo
+	if err = raw.Unmarshal(txBytes); err != nil {
+		return
+	}
+	if err = body.Unmarshal(raw.BodyBytes); err != nil {
+		return
+	}
+	if err = auth.Unmarshal(raw.AuthInfoBytes); err != nil {
+		return
+	}
+	if len(body.Messages) != 1 || len(auth.SignerInfos) != 1 {
+		return "", 0, 0, fmt.Errorf("x402: not a one-message, one-signer transaction")
+	}
+	var msg sdk.Msg
+	if err = encoding().InterfaceRegistry.UnpackAny(body.Messages[0], &msg); err != nil {
+		return
+	}
+	send, ok := msg.(*banktypes.MsgSend)
+	if !ok {
+		return "", 0, 0, fmt.Errorf("x402: not a send")
+	}
+	return send.FromAddress, auth.SignerInfos[0].Sequence, body.TimeoutHeight, nil
 }
 
 func rejectReason(log string) string {
