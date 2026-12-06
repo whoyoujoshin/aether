@@ -59,6 +59,16 @@ the proposal is submitted (refused with governance code 13,
 during the vote (the proposal lands `EXECUTION_FAILED`, deposits
 refunded).
 
+**Where to watch it.** The explorer's Validators page has a Spread lock
+panel, from `/api/spread`: validators seated against the 4 needed, the
+largest validator's share against a third, and each miner in the seat
+window with whether it is seated, clears the 1% bar, or has no consensus
+key registered (work that earns rewards but holds no seat). It applies
+this rule to what the node reports (the count from x/pow's active set,
+powers from CometBFT's validator set), so for a block or two after a
+boundary its share can trail the keeper's; `cmd/explorer/spread_test.go`
+holds it to governance's cases.
+
 **Every route is checked (Gitty's review, 2026-12-03).** The first
 version checked only the message a proposal carried, and Gitty found two
 routes past it, both through a key holding governance's authority: an
