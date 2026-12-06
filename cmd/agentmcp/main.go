@@ -480,6 +480,9 @@ func main() {
 	flag.StringVar(&sandboxBenchKey, "sandbox-bench-key-file", "", "file holding a key (16+ characters) that, sent as X-Aether-Bench-Key, draws new test wallets from the payments benchmark's own allowance (--sandbox-bench-per-day) instead of the per-caller one; empty: off")
 	flag.IntVar(&sandboxBenchDay, "sandbox-bench-per-day", 60, "new test wallets a day for callers with the bench key")
 	flag.StringVar(&sandboxBenchListings, "sandbox-bench-listings", "", "file of extra services, one \"<name> <url>\" per line, that callers with the bench key see and pay when they name them in X-Aether-Bench-Listings: the payments benchmark's decoys, never listed on chain; empty: off")
+	flag.IntVar(&publicRatePerMin, "http-rate-per-min", publicRatePerMin, "--http: requests a minute per caller (by X-Forwarded-For), 0 for no limit")
+	flag.IntVar(&publicBurst, "http-burst", publicBurst, "--http: requests a caller may make at once before --http-rate-per-min applies")
+	flag.IntVar(&publicMaxInFlight, "http-max-inflight", publicMaxInFlight, "--http: requests served at once in all, 0 for no cap")
 	httpListen := flag.String("http", "", `listen address for a public read-only Streamable HTTP server at /mcp (for example 127.0.0.1:8090). Empty (default): stdio, with the full wallet. Public mode never opens the keyring`)
 	usdc := wallet.USDCFlags(flag.CommandLine, wallet.USDCSetting{})
 	fees := wallet.FeeFlags(flag.CommandLine)
@@ -743,7 +746,7 @@ func newServer() *mcp.Server {
 		Name: "get_miner_status",
 		Description: "Check whether an address will become a validator when this epoch ends: its registered consensus key, work this epoch, rank among eligible miners, " +
 			"blocks (and estimated seconds) until the validator set is picked, whether it's a validator now and with what voting power, and its escrowed mining rewards. " +
-			"From block 396,000 seats follow seat work (selectionRule seat_work_power): the difficulty met over the last 3 epochs, native and merged-mined. " +
+			"Seats follow seat work (selectionRule seat_work_power): the difficulty met over the last 3 epochs; on aether-1 only native work counts, and power rises only for a validator that signs. " +
 			"Defaults to this agent's own account. Read-only; every field is as of one block height.",
 	}), coded(toolGetMinerStatus))
 

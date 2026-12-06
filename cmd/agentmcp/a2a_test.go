@@ -115,7 +115,8 @@ func TestA2A_JSONRPC(t *testing.T) {
 	var resp a2a.SendMessageResponse
 	require.NoError(t, json.Unmarshal(r.Result, &resp))
 	require.Nil(t, resp.Task)
-	require.Contains(t, *resp.Message.Parts[0].Text, "quote_swap")
+	require.Contains(t, *resp.Message.Parts[0].Text, "get_inflow_caps")
+	require.NotContains(t, *resp.Message.Parts[0].Text, "quote_swap", "no swap skill on the hosted server")
 
 	// The methods it doesn't offer, a version it doesn't speak, and
 	// JSON-RPC mistakes, each with the spec's code.
@@ -152,8 +153,6 @@ func TestA2A_SkillFromText(t *testing.T) {
 		"is " + addr + " a validator?":        `get_miner_status {"address":"` + addr + `"}`,
 		"session keys of " + addr:             `get_account_authenticators {"address":"` + addr + `"}`,
 		"status of tx " + hash:                `get_transaction_status {"hash":"` + hash + `"}`,
-		"quote swapping 2.5 AETH to OSMO":     `quote_swap {"amount":"2.5 AETH"}`,
-		"swap 1000000uaeth":                   `quote_swap {"amount":"1000000 uaeth"}`,
 		"find paid services for block pulse?": `find_services {"query":"block pulse"}`,
 		"how much USDC can come onto Aether?": `get_inflow_caps {}`,
 		"what are the inflow caps?":           `get_inflow_caps {}`,
@@ -162,7 +161,7 @@ func TestA2A_SkillFromText(t *testing.T) {
 		require.True(t, ok, in)
 		require.Equal(t, want, skill+" "+string(input), in)
 	}
-	for _, in := range []string{"hello", "quote me something", "what is aether?"} {
+	for _, in := range []string{"hello", "quote me something", "what is aether?", "quote swapping 2.5 AETH to OSMO", "swap 1000000uaeth"} {
 		_, _, ok := skillFromText(in)
 		require.False(t, ok, in)
 	}

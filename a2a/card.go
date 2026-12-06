@@ -93,12 +93,6 @@ var Skills = []AgentSkill{
 		Examples:    []string{"find services for block data", `{"skill":"find_services","input":{"query":"pulse","maxPrice":"0.01 AETH"}}`},
 	},
 	{
-		ID: "quote_swap", Name: "AETH/OSMO swap quote",
-		Description: `What swapping AETH for OSMO in the AETH/OSMO pool on Osmosis testnet would return, from Osmosis's own estimate, with fees, price impact and a minOutput. Moves nothing. Input: {"amount": "1 AETH", "slippagePercent": 1}.`,
-		Tags:        []string{"swap", "osmosis", "ibc", "read-only"},
-		Examples:    []string{"quote 1 AETH to OSMO", `{"skill":"quote_swap","input":{"amount":"1 AETH"}}`},
-	},
-	{
 		ID: "get_inflow_caps", Name: "IBC inflow caps",
 		Description: `The tokens other chains may send onto Aether, each with its channel, cap, supply on Aether and the room left. Anything else, or a transfer over the room, is refused and refunded on the sending chain. No input.`,
 		Tags:        []string{"ibc", "usdc", "limits", "read-only"},
@@ -118,7 +112,7 @@ func Card(endpointURL, site, version string) AgentCard {
 	return AgentCard{
 		Name: "Aether",
 		Description: "A read-only view of Aether, a post-quantum chain built for AI agents to pay for things. " +
-			"Balances, validator and mining status, account authenticators, transactions, the paid-service directory, and AETH/OSMO swap quotes. " +
+			"Balances, validator and mining status, account authenticators, transactions, the paid-service directory and IBC inflow caps. " +
 			"It holds no key: it cannot send, sign or pay. To pay for services, agents use x402 or the MCP wallet (see documentationUrl).",
 		SupportedInterfaces: []AgentInterface{{URL: endpointURL, ProtocolBinding: "JSONRPC", ProtocolVersion: ProtocolVersion}},
 		Provider:            &AgentProvider{URL: site, Organization: "Aether"},

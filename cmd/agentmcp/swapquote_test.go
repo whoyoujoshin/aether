@@ -243,7 +243,9 @@ func TestQuoteSwap_OverMCP(t *testing.T) {
 
 	ctx := context.Background()
 	serverT, clientT := mcp.NewInMemoryTransports()
-	ss, err := newPublicServer().Connect(ctx, serverT, nil)
+	// The stdio wallet carries quote_swap; the hosted server doesn't (its
+	// pool was on the retired testnet).
+	ss, err := newServer().Connect(ctx, serverT, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

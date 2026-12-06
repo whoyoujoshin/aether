@@ -161,22 +161,39 @@ type Directory struct {
 	refresh sync.Mutex
 }
 
+// MaxResolve is how many announcements, newest first, a refresh fetches
+// manifests for. A listing costs only a fee, so without a cap anyone could
+// list enough slow URLs to keep every refresh busy for minutes.
+const MaxResolve = 256
+
+// RefreshBudget bounds one refresh: the scan, every manifest fetch and
+// the reputation reads together.
+const RefreshBudget = 20 * time.Second
+
 // Listings returns verified services, newest first, refreshing the
-// cache when it's older than TTL.
+// cache when it's older than TTL. While one caller refreshes, the others
+// get the last list rather than wait (callers with no list yet wait). The
+// refresh runs under RefreshBudget and not under the caller's context, so
+// a caller that hangs up can't leave an empty list cached.
 func (d *Directory) Listings(ctx context.Context) ([]Listing, error) {
 	ttl := d.TTL
 	if ttl <= 0 {
 		ttl = 2 * time.Minute
 	}
 	d.mu.Lock()
-	if !d.at.IsZero() && time.Since(d.at) < ttl {
-		out := d.cached
-		d.mu.Unlock()
-		return out, nil
-	}
+	fresh := !d.at.IsZero() && time.Since(d.at) < ttl
+	stale, have := d.cached, !d.at.IsZero()
 	d.mu.Unlock()
-
-	d.refresh.Lock() // one refresh at a time
+	if fresh {
+		return stale, nil
+	}
+	if have {
+		if !d.refresh.TryLock() {
+			return stale, nil // someone is refreshing: serve the last list
+		}
+	} else {
+		d.refresh.Lock() // nothing to serve yet: wait for the first list
+	}
 	defer d.refresh.Unlock()
 	d.mu.Lock()
 	if !d.at.IsZero() && time.Since(d.at) < ttl {
@@ -186,11 +203,20 @@ func (d *Directory) Listings(ctx context.Context) ([]Listing, error) {
 	}
 	d.mu.Unlock()
 
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RefreshBudget)
+	defer cancel()
 	payments, err := d.Scan()
 	if err != nil && !errors.Is(err, wallet.ErrTooMuchHistory) {
+		if have {
+			return stale, nil // keep serving the last list
+		}
 		return nil, err
 	}
-	listings := Resolve(ctx, Announcements(payments), d.Network, d.Fetch)
+	anns := Announcements(payments)
+	if len(anns) > MaxResolve {
+		anns = anns[:MaxResolve] // newest first
+	}
+	listings := Resolve(rctx, anns, d.Network, d.Fetch)
 	if d.ScanPayee != nil && d.LatestHeight != nil {
 		d.assess(listings, payments)
 	}

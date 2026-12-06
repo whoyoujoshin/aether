@@ -37,7 +37,6 @@ var a2aSkills = map[string]func(context.Context, json.RawMessage) (any, error){
 	"get_account_authenticators": a2aRun(coded(toolGetAccountAuthenticatorsPublic)),
 	"get_transaction_status":     a2aRun(coded(toolGetTransactionStatus)),
 	"find_services":              a2aRun(coded(toolFindServicesPublic)),
-	"quote_swap":                 a2aRun(coded(toolQuoteSwap)),
 	"get_inflow_caps":            a2aRun(coded(toolGetInflowCaps)),
 }
 
@@ -313,7 +312,6 @@ func skillFromMessage(m a2a.Message) (string, json.RawMessage, bool) {
 var (
 	textAddress = regexp.MustCompile(`aether1[02-9ac-hj-np-z]{38,90}`)
 	textHash    = regexp.MustCompile(`\b[0-9A-Fa-f]{64}\b`)
-	textAmount  = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(u?aeth)\b`)
 	// The words a directory request is made of, dropped to leave its query.
 	textServiceWords = regexp.MustCompile(`\b(find|search|list|services|service|directory|apis|api|paid|for|the|me|show|any)\b`)
 )
@@ -338,13 +336,8 @@ func skillFromText(s string) (string, json.RawMessage, bool) {
 		return "get_inflow_caps", input(map[string]string{}), true
 	}
 	if has("quote", "swap", "osmo") {
-		if m := textAmount.FindStringSubmatch(s); m != nil {
-			unit := "AETH"
-			if strings.EqualFold(m[2], "uaeth") {
-				unit = "uaeth"
-			}
-			return "quote_swap", input(map[string]string{"amount": m[1] + " " + unit}), true
-		}
+		// No swap skill here: the only AETH/OSMO pool was on the retired
+		// testnet. The caller gets the list of skills instead.
 		return "", nil, false
 	}
 	if a := textAddress.FindString(s); a != "" {
