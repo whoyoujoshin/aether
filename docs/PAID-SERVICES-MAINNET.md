@@ -1,8 +1,9 @@
 # Paid services on aether-1 (plan)
 
-> **Status: decided 2026-12-06, not deployed yet.** Joshua chose the four
-> services below, `explorer.aethchain.org/svc/<name>`, and a new mainnet
-> payee key. The testnet's services are described in
+> **Status: live since 2026-12-06** (hello, verify, pulse, miners; the
+> first real purchase was hello at block 23,810). The address service is
+> added second, below. Joshua chose the services,
+> `explorer.aethchain.org/svc/<name>`, and a new mainnet payee key. The testnet's services are described in
 > [PAID-SERVICES.md](PAID-SERVICES.md), which is history.
 
 ## Why
@@ -34,13 +35,20 @@ Proposed first set (decision 1):
 | pulse | 0.0005 AETH | height, block time, difficulty, reward, epoch, blocks until the next seat update, validators, treasury | cheap, always useful, light on the node |
 | miners | 0.0005 AETH | the epoch's leaderboard by seat work, who validates, voting power | the chain's own story (seats follow work); light on the node |
 | verify | 0.0005 AETH | whether an ML-DSA-44 signature is valid, and its key's aether1 address | the post-quantum claim, as a service; no chain read at all |
+| address | 0.001 AETH | one address in one call: balances, its 10 latest transfers, grants, session keys, miner standing, escrows | added second, once Tokyo's memory was known (below) |
 
 Left out at first:
 
-- **address** (0.001 AETH): the full report searches transactions, the
-  load that took the testnet seed's memory (CLAUDE.md, "Chain halt at
-  395,890"). Add it once the others have run a while and Tokyo's memory is
-  known.
+- **address** (0.001 AETH), at first: its report searches transactions,
+  the load that took the testnet seed's memory (CLAUDE.md, "Chain halt at
+  395,890"). Added once Tokyo's memory was known: on 2026-12-06 Tokyo had
+  5.7 GB of 7.9 GB available with almost no swap, each service process
+  about 17 MB, the two aetherd nodes about 870 MB and 710 MB (Gitty). Its
+  reads are bounded (two transaction searches of at most 10 each, plus
+  balance, grants, authenticators, miner status and escrows), every call
+  is paid, and they go to the public RPC node, not the validator-facing
+  one. Watch that node's memory after it goes live: a search's cost grows
+  with how many transactions the address has.
 - **hello-usdc** and **inference**: they're priced in USDC, and aether-1 has
   no USDC until the Injective path is listed, which the spread lock holds.
 - **the facilitator, the job board, the decoys**: not needed for buying.
@@ -67,8 +75,8 @@ hosted MCP. They read from **Tokyo's public RPC node's gRPC**, never the
 main node that is London's only peer, so service load can't slow block
 relay (Gitty to confirm the port).
 
-Memory: the four paywalls and agentservices used about 20–40 MB each on the
-testnet seed; about 200 MB in all.
+Memory: on Tokyo each service process uses about 17 MB (Gitty,
+2026-12-06), about 100 MB for agentservices and five paywalls.
 
 ## The payee
 
@@ -161,6 +169,11 @@ know). Back up the Caddyfile first, then `caddy validate` and reload:
 	handle @svc_hello {
 		uri strip_prefix /svc/hello
 		reverse_proxy 127.0.0.1:8411
+	}
+	@svc_address path /svc/address /svc/address/*
+	handle @svc_address {
+		uri strip_prefix /svc/address
+		reverse_proxy 127.0.0.1:8412
 	}
 	@svc_verify path /svc/verify /svc/verify/*
 	handle @svc_verify {
