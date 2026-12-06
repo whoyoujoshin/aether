@@ -47,10 +47,10 @@ Left out at first:
   The paywalls settle x402 payments themselves; the public facilitator is
   for third-party sellers and can come later.
 
-**What a buyer pays:** the price plus the network fee. At the minimum gas
-price (0.0001 uaeth per gas) a payment send costs about 20 uaeth
-(0.00002 AETH), so hello costs about 21 uaeth all in and pulse about
-520 uaeth.
+**What a buyer pays:** the price plus the network fee. Wallets pay the
+minimum gas price (0.0001 uaeth per gas) on their 400,000 gas limit, so a
+payment's fee is 40 uaeth (0.00004 AETH): hello costs 41 uaeth all in and
+pulse 540 (measured on the devnet run below).
 
 ## Where
 
@@ -82,8 +82,8 @@ would work but ties the two together for no gain (decision 3).
    words offline.
 2. Open the account: `curl -X POST https://open.aethchain.org/request -H
    'Content-Type: application/json' -d '{"address":"<payee address>"}'`
-   (0.001 AETH, enough for about forty listings), or send it a little from
-   the founder's mined AETH.
+   (0.001 AETH, enough for about 24 listings at 41 uaeth each), or send it
+   a little from the founder's mined AETH.
 3. Gitty gets only the address, for `--pay-to`.
 
 What the services earn collects in the payee account. Nothing holds funds
@@ -108,9 +108,17 @@ for anyone else ([MAINNET.md](MAINNET.md) §7, "no custody").
 5. **Docs:** this page becomes the runbook; the README's aether-1 section
    lists the services once they're live.
 
-Checked on a local `aether-rc-dev` devnet before the PR: install from a
-prebuild, buy each service with `agentmcp`'s `fetch_paid` and with the
-x402 client, list them, and see `find_services` return them.
+**Checked on a local devnet (2026-12-06):** a one-node `aether-rc-svc`
+chain (fresh-chain rules) at the mainnet minimum gas price. The four
+services ran with the install script's flags; each answered `/help` 200,
+an unpaid request 402 with the x402 v2 header, and a manifest naming the
+payee. A payee opened with 1,000 uaeth listed all four with `paywall list`
+(41 uaeth each, 836 left). An agent (`agentmcp` over MCP stdio) found all
+four with `find_services` and bought each with `fetch_paid` (aether-memo):
+hello, pulse, miners and verify all `paid`, HTTP 200, with the expected
+bodies, and the payee's balance rose by exactly 1,501 uaeth. The systemd
+units themselves weren't run there (no systemd); the install script's own
+checks cover them on Tokyo.
 
 ## Deploy (Gitty, then Joshua)
 
@@ -124,7 +132,7 @@ x402 client, list them, and see `find_services` return them.
    --keyring-backend file --keyring-dir C:\aether-keys\payee-mainnet` (it
    talks to the public node, `grpc.aethchain.org:443`, by default). It
    checks the manifest names that key's account as payee, then sends a
-   1 uaeth listing (about 21 uaeth with the fee).
+   1 uaeth listing (41 uaeth with the fee).
 5. Check `find_services` on `mcp.aethchain.org/mcp` returns them, and buy
    `hello` once from a fresh account (opened by the opener) to see a
    payment land.
