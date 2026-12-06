@@ -361,6 +361,8 @@ Neither upgrade interrupted block production. As of this writing the founder's v
 
 **Bridges inherit their counterparties' trust.** IBC light clients verify the other chain's validator signatures, which are classical. The inflow cap bounds the damage a compromised counterparty can do to supply on Aether, not the loss of the bridged asset itself. The interchain-accounts host still allows every message type, a setting to narrow in the next consensus release.
 
+**The ticker is not unique.** Other tokens already trade under the symbol AETH or near variants of it, and tickers are not registered anywhere. A wallet, exchange or IBC counterparty that lists Aether's coin must identify it by chain and denomination (`uaeth` on `aether-1`, or its IBC voucher's denomination hash on another chain), never by symbol alone, or users may be shown, or sent, the wrong asset.
+
 **Review in place of an audit.** Fuzzing, invariants, simulation and a public bug hunt found real defects, two of them rated critical, but they are not a substitute for a formal audit or a proof of the seat rule's properties. A machine-checked model of the rule, particularly of the interaction between the movement limit, the removal cap, the reserve and signing proof, would be the most valuable next step.
 
 **Mining hardware.** An OpenCL implementation of the native scrypt exists and matches the CPU implementation, but an integrated GPU measured at 2.1 kH/s against 8.7 kH/s on the same machine's CPU, and discrete GPUs have not been measured. A public GPU miner would add security only if honest miners adopted it before an adversary did, so none is distributed.

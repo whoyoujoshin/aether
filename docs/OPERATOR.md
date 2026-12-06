@@ -1,10 +1,58 @@
 # Running an Aether validator
 
-This guide takes an operator from nothing to a validator seat on a fresh
-Aether chain: the `aether-rc-1` rehearsal first, then `aether-1`. It is
-what to read before agreeing to run one, and what to follow on launch day.
-The `aether-rc-1` invitation, timeline and genesis-day checklist are in
-[RC-1.md](RC-1.md).
+This guide takes an operator from nothing to a validator seat. `aether-1`
+has been live since 2026-12-05, so **start with "Joining aether-1" just
+below**: it is the whole path for a new operator today. Sections 1 to 7
+are the reference it points into; they were written for operators named
+in a genesis file (the `aether-rc-1` rehearsal, which drew no operators),
+so read their `aether-rc-1` as `aether-1` and skip what concerns genesis.
+
+## Joining aether-1
+
+1. **Get `aetherd` v1.0.2 or later**, from the
+   [latest release](https://github.com/whoyoujoshin/aether/releases/latest)
+   or built with `scripts/rc/build-aetherd.sh` (section 1), and check its
+   sha256 against the release. One binary replays the chain from block 1:
+   every rule change since launch is gated by height inside it.
+2. **Make the node and the miner key** (section 2), with
+   `--chain-id aether-1`.
+3. **Use the published genesis:** copy
+   [`mainnet/genesis.json`](../mainnet/genesis.json) to
+   `~/.aether/config/genesis.json` and check
+   `sha256sum` prints
+   `d61e98355f456efbf97b10c08915e09bcc51731237331e0df1dbd8907dda760c`.
+4. **Configure and sync** (section 4): `seeds =
+   "efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656"`,
+   `minimum-gas-prices = "0.0001uaeth"`, `timeout_commit = "5s"`, then
+   `aetherd start` and wait until `aetherd status` shows
+   `catching_up: false`.
+5. **Open the miner's account.** A new address has no account, and a
+   proof can only land for an account that exists. The account opener
+   sends 0.001 AETH, once, to an address the chain has never seen:
+
+   ```bash
+   curl -X POST https://open.aethchain.org/request \
+     -H 'Content-Type: application/json' -d '{"address":"<your miner address>"}'
+   ```
+
+6. **Mine** with `powminer` against your own node (section 5, with
+   `--chain-id aether-1`; a native proof needs no fee). Each accepted
+   proof pays 85% of the block reward to the miner.
+7. **Register your consensus key to your miner** (section 6, with
+   `--chain-id aether-1`) once the miner holds its first reward: the
+   200 uaeth fee comes from it. Stop the miner while you send the
+   registration, since both sign from the same account, then restart it.
+8. **Take the seat.** At the next epoch boundary (every 1,440 blocks,
+   about 2.3 hours) your miner is seated if its window work is at least 1%
+   of all eligible work. It enters at up to 10% of the power and moves
+   toward its share of the work by at most 10 points of the total each
+   boundary, **only while the node signs**: a validator that signed under
+   90% of an epoch's blocks can't gain share at that boundary
+   (`docs/UPGRADE-SIGNING-PROOF.md`). Section 7 covers staying in.
+
+Until four validators are active and none holds over a third, governance
+can't spend the treasury or change parameters (the spread lock,
+`docs/SOLO-LAUNCH.md`): each new operator brings that closer.
 
 Seats on Aether aren't handed out. A validator holds voting power only
 while the miner account bound to it proves work: power is in proportion
