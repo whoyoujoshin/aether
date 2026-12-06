@@ -48,6 +48,11 @@ exists, but every node still swaps before H.
 
 Builds run on a workstation, never on a node.
 
+`v1.0.4` (`2065df5`) carries H: linux `aetherd`
+`c39c98e282e2003019efb7d9c0868f59d65152880e48e877586731931d62dd08`,
+windows `aabdf2211e934be6e27202adc22a5376deeed311bf7c482bc61c3f2df2b71791`
+(the release and a clean `build-aetherd.sh` build match).
+
 1. **Build** the release tag (it carries H) with
    `scripts/rc/build-aetherd.sh`, linux and windows; compare sha256 with
    the release's `aetherd`.
