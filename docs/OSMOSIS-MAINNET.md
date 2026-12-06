@@ -4,8 +4,12 @@
 > (2026-12-06): a 50/50 AETH/USDC pool on Osmosis, 1,000 AETH beside
 > 500 USDC (opening at 0.50 USDC per AETH), paired with
 > **Injective-issued USDC**, not Noble's: Circle pauses USDC on Noble
-> for good on 2027-01-12. The testnet's path to Osmosis, which this
-> follows, is in [OSMOSIS-TESTNET.md](OSMOSIS-TESTNET.md) (history).
+> for good on 2027-01-12. Also decided: Joshua funds Tokyo's Osmosis
+> relayer key with ~5 OSMO; one London restart for Helicase is approved;
+> the pool is created with `osmosisd` (step 9), not the Osmosis website,
+> which may not offer an unlisted AETH and would keep the pool key in a
+> browser. The testnet's path to Osmosis, which this follows, is in
+> [OSMOSIS-TESTNET.md](OSMOSIS-TESTNET.md) (history).
 
 ## Before anything opens
 
@@ -96,7 +100,7 @@ Use comfortably more than it for `-cparty-gas-prices` (the testnet took
   from London.
 - **Osmosis relayer key** (Tokyo): `osmosisd keys add relayer
   --keyring-backend file --home /var/lib/aether/.osmosisd-relayer`;
-  Joshua funds it with ~5 OSMO.
+  Joshua funds it with ~5 OSMO (agreed 2026-12-06).
 - **Pool key** (Joshua's PC, in WSL):
   1. Install WSL with Ubuntu (`wsl --install -d Ubuntu` in an
      administrator PowerShell, then restart), and open Ubuntu.
@@ -164,7 +168,7 @@ running it again: a second run opens a second set of clients.
 endpoints, `--client-id <Osmosis's client of Aether>`, `--refresh-after
 1h` and its own user. Check `curl -s 127.0.0.1:8095/healthz`.
 
-### 4. Relay onto Aether (Gitty, London: one restart)
+### 4. Relay onto Aether (Gitty, London: one restart, approved by Joshua 2026-12-06)
 
 London's `config/app.toml`:
 
@@ -179,7 +183,8 @@ blocks pause while it restarts (seconds). Stop it fully before starting
 it again, and check it's running (`systemctl is-active`); the founder's
 miner keeps running. While London is alone its `double_sign_check_height`
 is 0 ([SOLO-LAUNCH.md](SOLO-LAUNCH.md), "London's restarts and the
-double-sign check"), or it won't start. Afterwards the log shows
+double-sign check"), or it won't start: check `config.toml` says 0
+before stopping it. Afterwards the log shows
 `helicase started`, with no repeated `helicase cycle failed`.
 
 ### 5. Watch both clients (Gitty, Tokyo)

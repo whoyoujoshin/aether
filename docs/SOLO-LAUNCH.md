@@ -421,7 +421,8 @@ While London is the only validator the check protects nothing: it can
 never pass, and what it guards against (the same key signing in two
 places) is prevented only by running one London process, stopping it
 fully before starting it again. So it stays **0 on London while London
-is alone**, with no edit at each restart. **When a second validator is
+is alone** (Joshua, 2026-12-06; Gitty had London at 0), with no edit at
+each restart. **When a second validator is
 active, set it back to 10** at London's next planned restart: from then
 on blocks continue while London is down, and the check means something.
 
