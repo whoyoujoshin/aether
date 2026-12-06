@@ -244,6 +244,7 @@ input::placeholder {
 .footer-links {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
 }
 .footer-links a {
