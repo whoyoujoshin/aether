@@ -492,7 +492,7 @@ aetherd query governance proposal <proposal-id>
 ## Multi-node and further docs
 
 - [Ops runbook](docs/OPS-RUNBOOK.md) — chainwatch height and halt alerts, safe-to-stop, and the dry-run cutover / rollback scripts
-- [Technical Whitepaper](docs/WHITEPAPER.md) — system design, economics, crypto, security limitations (incl. BFT/Top-K and height gates)
+- [Technical Whitepaper](docs/WHITEPAPER.md) — the seat rule and its security analysis, accounts, monetary policy, governance, launch and open problems
 - [Agent & Bot Integration](docs/AGENT_INTEGRATION.md) — participating as software agents (current surface + proposed APIs/policy)
 - [Agent-to-agent payment demo](docs/AGENT_DEMO.md) — a real spend-capped grant and payment, reproducible against any network
 - [TLS for the seed](docs/TLS.md) — HTTPS for RPC/gRPC/faucet/explorer with no domain purchase
