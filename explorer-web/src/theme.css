@@ -2359,3 +2359,139 @@ input::placeholder {
   color: var(--danger);
   border: 1px solid currentColor;
 }
+
+/* --- spread lock panel (components/SpreadLock.tsx) --- */
+
+.warn {
+  color: var(--warn);
+}
+.spread-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.spread-pill {
+  font: 600 11px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+.spread-pill.locked {
+  color: var(--warn);
+  background: color-mix(in oklch, var(--warn) 14%, transparent);
+}
+.spread-pill.lifted {
+  color: var(--green);
+  background: var(--green-10);
+}
+.spread-at {
+  margin-left: auto;
+  font-size: 11px;
+}
+.spread-lede {
+  margin: 12px 0 18px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+  max-width: 62ch;
+}
+.spread-conds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.spread-cond-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.spread-seats {
+  display: flex;
+  gap: 6px;
+}
+.spread-seats span {
+  flex: 1;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--cell);
+}
+.spread-seats span.on {
+  background: var(--green);
+}
+.spread-share {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--cell);
+}
+.spread-share > div {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--warn);
+}
+.spread-share > div.ok {
+  background: var(--green);
+}
+.spread-limit {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text-2);
+  border-radius: 1px;
+}
+.spread-miners {
+  margin-top: 22px;
+}
+.spread-miner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 150px;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.spread-addr {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spread-pct {
+  text-align: right;
+}
+.spread-standing {
+  text-align: right;
+  font-size: 12px;
+}
+.spread-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.spread-next {
+  margin-top: 16px;
+  font-size: 11px;
+}
+@media (max-width: 640px) {
+  .spread-conds {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .spread-miner {
+    grid-template-columns: minmax(0, 1fr) 56px;
+  }
+  .spread-standing {
+    grid-column: 1 / -1;
+    text-align: left;
+    margin-top: -4px;
+  }
+}

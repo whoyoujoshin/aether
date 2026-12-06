@@ -246,6 +246,49 @@ export interface MinerStatus {
   powerShare?: string;
 }
 
+/** /api/spread: the spread lock on a fresh chain and the miners who
+ *  could lift it. Work amounts are decimal strings (they pass 2^53). */
+export interface SpreadValidator {
+  account: string;
+  votingPower: number;
+}
+
+export interface SpreadMiner {
+  address: string;
+  windowWork: string;
+  eligible: boolean; // registered consensus key, not banned
+  meetsBar: boolean; // eligible and at least the bar's share of eligible work
+  seated: boolean;
+}
+
+export interface SpreadSeatWork {
+  epoch: number;
+  firstEpoch: number;
+  selectionHeight: number;
+  windowTotal: string;
+  barTotal: string;
+  minShareBps: number;
+  topK: number;
+  unregisteredWork: string;
+  miners: SpreadMiner[];
+  moreMiners: number;
+}
+
+export interface Spread {
+  chainId: string;
+  height: number;
+  applies: boolean;
+  locked: boolean;
+  reason?: string;
+  minValidators: number;
+  maxShareDenom: number;
+  activeValidators: number;
+  totalPower: number;
+  topPower: number;
+  validators: SpreadValidator[];
+  seatWork?: SpreadSeatWork;
+}
+
 export interface GovernanceParams {
   minDeposit: number; // uaeth
   depositPeriod: number; // seconds
@@ -649,6 +692,7 @@ export const api = {
   stats: () => getJSON<Stats>("/api/stats"),
   validators: () => getJSON<ValidatorInfo[]>("/api/validators"),
   validatorSet: () => getJSON<ValidatorSet>("/api/validator-set"),
+  spread: () => getJSON<Spread>("/api/spread"),
   miner: (addr: string) => getJSON<MinerStatus>(`/api/miner?addr=${encodeURIComponent(addr)}`),
   governanceParams: () => getJSON<GovernanceParams>("/api/governance/params"),
   leaderboard: (epoch?: number) =>

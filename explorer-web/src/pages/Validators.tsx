@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, MinerStatus, NodeLocation, ValidatorSetEntry } from "../api";
 import { Globe, GlobePin } from "../components/Globe";
+import { SpreadLock } from "../components/SpreadLock";
 import { useApi } from "../hooks";
 import { AddressLink } from "../components/Hash";
 import { ErrorBanner, HeadStat, Legend, StackBar, Tabs, pct } from "../components/ui";
@@ -85,6 +86,7 @@ export default function Validators() {
   }, [accountsKey]);
   const leaderboard = useApi(() => api.leaderboard(), [], 10000);
   const located = useApi(api.locations, [], 60000);
+  const spread = useApi(api.spread, [], 30000);
   const [tab, setTab] = useState<(typeof TABS)[number]>("Signers");
   const [hover, setHover] = useState<string | null>(null);
   const where = new Map((located.data?.locations ?? []).map((l) => [l.address, l]));
@@ -155,6 +157,7 @@ export default function Validators() {
               <span className="green">{slots ? pct(signedCount, slots, 2) : "—"}</span>
             </HeadStat>
           </div>
+          {spread.data && <SpreadLock spread={spread.data} />}
           {where.size > 0 && regionTotal > 0 && (
             <div className="card card-pad" style={{ marginTop: 22 }}>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 14, gap: 12 }}>
