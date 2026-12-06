@@ -93,6 +93,13 @@ function Shell() {
           <a href="https://github.com/whoyoujoshin/aether" target="_blank" rel="noopener noreferrer">
             GitHub
           </a>
+          <a
+            href="https://glama.ai/mcp/connectors/io.github.whoyoujoshin/aether-wallet"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Listed on Glama
+          </a>
         </nav>
       </div>
     </div>
