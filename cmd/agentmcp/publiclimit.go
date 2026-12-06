@@ -81,18 +81,24 @@ func (l *publicLimiter) allow(ip string) bool {
 }
 
 // httpClientIP is the caller as the reverse proxy reports it: the last
-// X-Forwarded-For entry, which the proxy itself appended. Without one (a
-// direct call on loopback) it is the connection's address.
+// X-Forwarded-For entry, which the proxy itself appended. The header is
+// believed only from a loopback connection, the proxy on the same host:
+// anyone reaching the port directly could otherwise name any address and
+// get a fresh bucket each time. Otherwise, and without the header, the
+// caller is the connection's own address.
 func httpClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return host
+	}
 	if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
 		parts := strings.Split(xff[len(xff)-1], ",")
 		if ip := strings.TrimSpace(parts[len(parts)-1]); ip != "" {
 			return ip
 		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
 	}
 	return host
 }

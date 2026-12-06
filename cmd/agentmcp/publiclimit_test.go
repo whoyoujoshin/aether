@@ -44,6 +44,7 @@ func TestPublicLimitHandler(t *testing.T) {
 	}))
 	do := func(path, xff string, body string) int {
 		r := httptest.NewRequest("POST", path, strings.NewReader(body))
+		r.RemoteAddr = "127.0.0.1:40000" // the proxy, on the same host
 		if xff != "" {
 			r.Header.Set("X-Forwarded-For", xff)
 		}
@@ -74,4 +75,23 @@ func TestPublicLimiterInFlight(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("POST", "/mcp", nil))
 	require.Equal(t, 503, w.Code)
 	close(release)
+}
+
+// X-Forwarded-For is believed only from the proxy on loopback: a caller
+// reaching the port directly can't name a fresh address per request.
+func TestHTTPClientIP_TrustsForwardedOnlyFromLoopback(t *testing.T) {
+	r := httptest.NewRequest("POST", "/mcp", nil)
+	r.RemoteAddr = "127.0.0.1:40000"
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, 9.9.9.9")
+	require.Equal(t, "9.9.9.9", httpClientIP(r))
+
+	r.RemoteAddr = "[::1]:40000"
+	require.Equal(t, "9.9.9.9", httpClientIP(r))
+
+	r.RemoteAddr = "203.0.113.7:5555"
+	require.Equal(t, "203.0.113.7", httpClientIP(r), "a direct caller is keyed by its own address")
+
+	r = httptest.NewRequest("POST", "/mcp", nil)
+	r.RemoteAddr = "127.0.0.1:40000"
+	require.Equal(t, "127.0.0.1", httpClientIP(r), "no header: the connection")
 }
