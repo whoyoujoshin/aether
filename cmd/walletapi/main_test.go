@@ -123,3 +123,9 @@ func TestBalanceAndSendKnowOnlyTheirAssets(t *testing.T) {
 	require.Equal(t, "5000000", known[1].Amount)
 	require.Equal(t, sdk.NewCoins(sdk.NewInt64Coin(lookalike.Denom, 1)), v["others"])
 }
+
+// A 20-byte address (a secp256k1 key's) is refused before signing.
+func TestSignableRecipient(t *testing.T) {
+	require.ErrorContains(t, signableRecipient(sdk.AccAddress(make([]byte, 20))), "20-byte address")
+	require.NoError(t, signableRecipient(sdk.AccAddress(make([]byte, 32))))
+}

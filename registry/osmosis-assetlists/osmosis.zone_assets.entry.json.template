@@ -1,0 +1,7 @@
+{
+  "chain_name": "aether",
+  "base_denom": "uaeth",
+  "path": "transfer/channel-<OSMOSIS_CHANNEL>/uaeth",
+  "osmosis_verified": false,
+  "_comment": "Aether $AETH"
+}

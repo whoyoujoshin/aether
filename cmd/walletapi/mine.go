@@ -353,7 +353,7 @@ func (s *mineSession) submit(wal *wallet.Wallet, h miner.Header, sub *mineSubmis
 	for attempt := 0; attempt < 2; attempt++ {
 		num, seq, err := client.GetAccountInfo(s.address)
 		if err != nil {
-			set("refused", "this account doesn't exist on chain yet: get testnet AETH from the Faucet first")
+			set("refused", "this account doesn't exist on chain yet: open it first (Mine → Open the account), or have someone send it AETH")
 			return
 		}
 		s.mu.Lock()

@@ -1,0 +1,33 @@
+{
+  "$schema": "../ibc_data.schema.json",
+  "chain_1": {
+    "chain_name": "aether",
+    "chain_id": "aether-1",
+    "client_id": "07-tendermint-<AETHER_CLIENT>",
+    "connection_id": "connection-<AETHER_CONNECTION>"
+  },
+  "chain_2": {
+    "chain_name": "osmosis",
+    "chain_id": "osmosis-1",
+    "client_id": "07-tendermint-<OSMOSIS_CLIENT>",
+    "connection_id": "connection-<OSMOSIS_CONNECTION>"
+  },
+  "channels": [
+    {
+      "chain_1": {
+        "channel_id": "channel-<AETHER_CHANNEL>",
+        "port_id": "transfer"
+      },
+      "chain_2": {
+        "channel_id": "channel-<OSMOSIS_CHANNEL>",
+        "port_id": "transfer"
+      },
+      "ordering": "unordered",
+      "version": "ics20-1",
+      "tags": {
+        "status": "ACTIVE",
+        "preferred": true
+      }
+    }
+  ]
+}

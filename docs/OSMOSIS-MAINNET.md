@@ -120,6 +120,9 @@ Use comfortably more than it for `-cparty-gas-prices` (the testnet took
      It asks for a keyring password (keep it in your password manager)
      and prints the recovery words once: write them down offline, as
      for the mainnet payee. Note the `osmo1…` address.
+     **Done 2026-12-07:** Joshua made `aeth-pool` with `osmosisd`
+     32.0.1 (linux-amd64, sha256 `31e32c18…ee33a95` in the release's
+     `sha256sum.txt`): `osmo19kkjgt…4j538f`.
 
 Both stay in `file` keyrings. The Aether key is used only by the
 handshake in step 2, which asks for its passphrase. The Osmosis key is
@@ -271,16 +274,22 @@ top of the 0.3%.
 
 ### 10. Make it findable (Claude drafts, Joshua submits)
 
-- A `cosmos/chain-registry` entry for aether-1 and the AETH asset, then
-  an `osmosis-labs/assetlists` entry. The Osmosis app shows an
-  unlisted token only by its `ibc/…` denom. The ticker clash with
-  another "AETH" is settled here (a distinct symbol or display name).
+- The registry listings, drafted in [registry/](../registry/README.md)
+  (2026-12-07): the SLIP-0173 prefix, `mldsa44` in the chain registry's
+  `key_algos` (first, so no wallet makes secp256k1 keys for Aether),
+  `aether/` with the chain and AETH, `_IBC/aether-osmosis.json` with
+  this path's IDs, then the `osmosis-labs/assetlists` entry. The Osmosis
+  app shows an unlisted token only by its `ibc/…` denom. No other asset
+  on Osmosis's list is called AETH (checked 2026-12-07).
+- Aether Pay's `mainnetOsmosisChannel` (`cmd/walletapi/ibc.go`) set to
+  this path's channel, so Send → Osmosis appears; a release follows.
 - `wallet.MainnetNetwork`: the Osmosis channel, so `quote_swap` and the
   explorer's IBC page know the path; a client release follows.
 - The explorer's `--ibc-rpc` gains Osmosis's RPC (the helix's second
   strand).
-- A "bring AETH home" page: Osmosis to Aether with Keplr (any
-  `aether1…` address), Aether to Osmosis with `wallet` or Aether Pay.
+- [BRING-AETH-HOME.md](BRING-AETH-HOME.md) (drafted 2026-12-07): fill in
+  the channel IDs and the AETH denom on Osmosis, and drop its "not open
+  yet" banner.
 
 ## After it's open
 

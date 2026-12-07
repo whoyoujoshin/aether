@@ -52,6 +52,12 @@ func applyNetwork(fs *flag.FlagSet, name string, usdc *wallet.USDCSetting) error
 		}
 		*e.into = e.public
 	}
+	if !set["opener"] {
+		openerURL = n.Opener
+	}
+	if !set["osmosis-channel"] && n.Name == wallet.MainnetNetwork.Name {
+		osmosisChannel = mainnetOsmosisChannel
+	}
 	if !set["explorer"] {
 		explorerURL = ""
 		if n.Name == wallet.MainnetNetwork.Name {
@@ -69,9 +75,10 @@ func applyNetwork(fs *flag.FlagSet, name string, usdc *wallet.USDCSetting) error
 
 // GET /api/network -> the network this wallet is on, for the window: its
 // name, chain, whether funds are real, its explorer and faucet ("" where
-// there is none).
+// there is none), whether an account opener runs, and the Osmosis path
+// (null until there is one).
 func handleNetwork(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"name": network, "chainId": chainID, "real": false, "explorer": explorerURL, "faucet": ""}
+	out := map[string]any{"name": network, "chainId": chainID, "real": false, "explorer": explorerURL, "faucet": "", "opener": openerURL != "", "osmosis": osmosisInfo()}
 	if n, ok := wallet.NetworkForChain(chainID); ok {
 		out["real"], out["faucet"] = n.Real, n.Faucet
 	}

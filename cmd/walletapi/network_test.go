@@ -12,9 +12,9 @@ import (
 
 func walletFlags(t *testing.T, args ...string) (*flag.FlagSet, *wallet.USDCSetting) {
 	t.Helper()
-	orig := []string{chainID, grpcEndpoint, rpcEndpoint, explorerURL, keyringBackend, network}
+	orig := []string{chainID, grpcEndpoint, rpcEndpoint, explorerURL, keyringBackend, network, openerURL, osmosisChannel}
 	t.Cleanup(func() {
-		chainID, grpcEndpoint, rpcEndpoint, explorerURL, keyringBackend, network = orig[0], orig[1], orig[2], orig[3], orig[4], orig[5]
+		chainID, grpcEndpoint, rpcEndpoint, explorerURL, keyringBackend, network, openerURL, osmosisChannel = orig[0], orig[1], orig[2], orig[3], orig[4], orig[5], orig[6], orig[7]
 	})
 	fs := flag.NewFlagSet("t", flag.ContinueOnError)
 	fs.StringVar(&chainID, "chain-id", wallet.DefaultNetwork.ChainID, "")
@@ -22,6 +22,8 @@ func walletFlags(t *testing.T, args ...string) (*flag.FlagSet, *wallet.USDCSetti
 	fs.StringVar(&rpcEndpoint, "rpc", wallet.DefaultNetwork.RPC, "")
 	fs.StringVar(&explorerURL, "explorer", mainnetExplorer, "")
 	fs.StringVar(&keyringBackend, "keyring-backend", "file", "")
+	fs.StringVar(&openerURL, "opener", "", "")
+	fs.StringVar(&osmosisChannel, "osmosis-channel", "", "")
 	usdc := wallet.USDCFlags(fs, wallet.USDCSetting{})
 	require.NoError(t, fs.Parse(args))
 	return fs, usdc
@@ -43,6 +45,18 @@ func TestNetwork_Mainnet(t *testing.T) {
 	code, out := call(t, handleNetwork, "GET", "/api/network", "")
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, "mainnet", out["name"])
+	require.Equal(t, wallet.MainnetNetwork.Opener, openerURL, "mainnet's account opener unless given")
+	require.Equal(t, true, out["opener"])
+	require.Equal(t, mainnetOsmosisChannel, osmosisChannel)
+	if mainnetOsmosisChannel == "" {
+		require.Nil(t, out["osmosis"], "no Osmosis send until the path is opened")
+	}
+	fs, usdc = walletFlags(t, "--opener", "http://localhost:8080/request", "--osmosis-channel", "channel-9")
+	require.NoError(t, applyNetwork(fs, "mainnet", usdc))
+	require.Equal(t, "http://localhost:8080/request", openerURL)
+	require.Equal(t, "channel-9", osmosisChannel)
+	_, out = call(t, handleNetwork, "GET", "/api/network", "")
+	require.Equal(t, map[string]any{"channel": "channel-9", "chainId": "osmosis-1", "prefix": "osmo"}, out["osmosis"])
 	fs, usdc = walletFlags(t, "--grpc", "localhost:9090", "--rpc", "http://localhost:26657", "--keyring-backend", "test")
 	require.ErrorContains(t, applyNetwork(fs, "mainnet", usdc), "encrypted keyring")
 	fs, usdc = walletFlags(t, "--grpc", "localhost:9090", "--rpc", "http://localhost:26657", "--explorer", "", "--usdc-path", "transfer/channel-7")

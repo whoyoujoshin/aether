@@ -6,7 +6,7 @@
 // multiple untrusted users -- it holds a real local keyring and signs
 // on the caller's behalf, which is only appropriate because the
 // server and the person using it are the same, trusted machine.
-// Defaults to the public testnet for chain queries/broadcasts, while
+// Defaults to aether-1's public node for chain queries/broadcasts, while
 // signing always happens with keys that never leave this machine.
 package main
 
@@ -236,8 +236,13 @@ func handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 	amount := sdk.NewCoins(sdk.NewCoin(denom, amountInt))
 	// BuildAndSignSendTx panics on a malformed address.
-	if _, err := sdk.AccAddressFromBech32(req.To); err != nil {
+	to, err := sdk.AccAddressFromBech32(req.To)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid recipient address %q: %w", req.To, err))
+		return
+	}
+	if err := signableRecipient(to); err != nil {
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
@@ -296,6 +301,18 @@ func handleSend(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// signableRecipient refuses a 20-byte address: the kind a secp256k1 key
+// (Keplr, Leap) makes, which no Aether key can sign for, so what's sent
+// there could never move. From app.RecipientGuardHeight the chain
+// refuses it in the block, after the fee is paid; this refuses it before
+// signing. Every Aether account's address is 32 bytes (ML-DSA-44).
+func signableRecipient(to sdk.AccAddress) error {
+	if len(to) == 20 {
+		return fmt.Errorf("%s is a 20-byte address, the kind a Keplr or Leap (secp256k1) key makes: no Aether key can sign for it, so anything sent there could never be moved. Aether accounts' addresses are longer (32 bytes); ask the recipient for the address from Aether Pay or aetherd", to)
+	}
+	return nil
+}
+
 // GET /api/history?address=aether1...&limit=20
 func handleHistory(w http.ResponseWriter, r *http.Request) {
 	address := r.URL.Query().Get("address")
@@ -327,6 +344,9 @@ func main() {
 	flag.StringVar(&rpcEndpoint, "rpc", wallet.DefaultNetwork.RPC, "node RPC endpoint (defaults to aether-1's public node, over TLS)")
 	flag.StringVar(&chainID, "chain-id", wallet.DefaultNetwork.ChainID, "chain ID (given alone, a devnet's: then nothing else is filled in)")
 	flag.StringVar(&explorerURL, "explorer", mainnetExplorer, "explorer whose /api/mine/work the Mine tab mines on (one cached read for every miner); empty: read the work from --grpc")
+	flag.StringVar(&openerURL, "opener", "", "the account opener's /request URL (cmd/faucet --opener), which opens a new account so its first mining find can land; defaults to the network's; empty with --chain-id: none")
+	flag.StringVar(&osmosisChannel, "osmosis-channel", "", "this chain's transfer channel to Osmosis, for Send → Osmosis; defaults to mainnet's (none until the path is opened)")
+	flag.StringVar(&osmosisPrefix, "osmosis-prefix", "osmo", "the bech32 prefix an Osmosis send's recipient must have (another only for a devnet's counterparty chain)")
 	flag.StringVar(&port, "port", "8090", "local HTTP port to listen on")
 	flag.StringVar(&legacyKeyringDir, "legacy-keyring-dir", "", "another test keyring (e.g. the CLI's ~/.aether) whose keys can be brought over one at a time; empty: none")
 	// Shows and sends that USDC. The desktop app can set it through the
@@ -368,12 +388,15 @@ func main() {
 	http.HandleFunc("/api/accounts/create", withCORS(handleCreateAccount))
 	http.HandleFunc("/api/accounts/recover", withCORS(handleRecoverAccount))
 	http.HandleFunc("/api/accounts/bring-over", withCORS(handleBringOverAccount))
+	http.HandleFunc("/api/accounts/open", withCORS(handleOpenAccount))
 	http.HandleFunc("/api/legacy-accounts", withCORS(handleLegacyAccounts))
 	http.HandleFunc("/api/balance", withCORS(handleBalance))
 	http.HandleFunc("/api/chain", withCORS(handleChain))
 	http.HandleFunc("/api/version", withCORS(handleVersion))
 	http.HandleFunc("/api/send", withCORS(handleSend))
 	http.HandleFunc("/api/history", withCORS(handleHistory))
+	http.HandleFunc("/api/ibc/send", withCORS(handleIBCSend))
+	http.HandleFunc("/api/ibc/status", withCORS(handleIBCStatus))
 	http.HandleFunc("/api/grants", withCORS(handleGrants))
 	http.HandleFunc("/api/grants/revoke", withCORS(handleRevokeGrant))
 	http.HandleFunc("/api/accountauth", withCORS(handleAccountAuth))

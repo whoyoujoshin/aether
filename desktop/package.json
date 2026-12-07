@@ -26,7 +26,7 @@
         "provider": "github",
         "owner": "whoyoujoshin",
         "repo": "aether",
-        "releaseType": "prerelease"
+        "releaseType": "release"
       }
     ],
     "extraResources": [

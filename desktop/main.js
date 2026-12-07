@@ -177,8 +177,9 @@ function waitForBackend(timeoutMs = 10000, intervalMs = 200) {
 // From this repo's GitHub releases (package.json build.publish), which
 // carry the installer, its .blockmap and the update-info .yml: an
 // update downloads only the blocks that changed when it can, not the
-// whole installer again. Every release is a "-testnet" prerelease, so
-// prereleases are allowed. Nothing downloads or installs until the
+// whole installer again. Mainnet releases (v1.x) are full releases and
+// the app takes only those; a -testnet build (retired 2026-12-05) still
+// looked at prereleases. Nothing downloads or installs until the
 // user asks; only the packaged Windows app updates (the only platform
 // whose installer the releases carry).
 const updatable = app.isPackaged && process.platform === "win32";
@@ -231,7 +232,7 @@ function setupUpdates() {
   if (!updatable) return;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
-  autoUpdater.allowPrerelease = true;
+  autoUpdater.allowPrerelease = app.getVersion().includes("-");
   autoUpdater.on("checking-for-update", () => setUpdateState({ state: "checking" }));
   autoUpdater.on("update-not-available", () => setUpdateState({ state: "current", checkedAt: Date.now() }));
   autoUpdater.on("update-available", (info) => setUpdateState({
