@@ -120,6 +120,9 @@ Use comfortably more than it for `-cparty-gas-prices` (the testnet took
      It asks for a keyring password (keep it in your password manager)
      and prints the recovery words once: write them down offline, as
      for the mainnet payee. Note the `osmo1…` address.
+     **Done 2026-12-07:** Joshua made `aeth-pool` with `osmosisd`
+     32.0.1 (linux-amd64, sha256 `31e32c18…ee33a95` in the release's
+     `sha256sum.txt`): `osmo19kkjgt…4j538f`.
 
 Both stay in `file` keyrings. The Aether key is used only by the
 handshake in step 2, which asks for its passphrase. The Osmosis key is
