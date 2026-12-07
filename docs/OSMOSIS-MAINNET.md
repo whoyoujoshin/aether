@@ -173,6 +173,11 @@ endpoints, `--client-id <Osmosis's client of Aether>`, `--refresh-after
 
 ### 4. Relay onto Aether (Gitty, London: one restart, approved by Joshua 2026-12-06)
 
+If this comes before the recipient guard's height (63,360), the same
+restart also swaps London to `v1.0.5`
+([UPGRADE-RECIPIENT-GUARD.md](UPGRADE-RECIPIENT-GUARD.md), step 4), so
+blocks pause once.
+
 London's `config/app.toml`:
 
 ```toml
