@@ -23,10 +23,22 @@ type Keeper struct {
 	storeKey storetypes.StoreKey
 	bank     BankKeeper
 	logger   log.Logger
+	// payeeCheck, when set, refuses an escrow whose payee bank couldn't
+	// pay (the app's recipient guard): such an escrow could never be
+	// released, and at its deadline it would sit at the front of the
+	// expiry queue, retried every block.
+	payeeCheck func(sdk.Context, sdk.AccAddress) error
 }
 
 func NewKeeper(cdc codec.BinaryCodec, storeKey storetypes.StoreKey, bank BankKeeper, logger log.Logger) Keeper {
 	return Keeper{cdc: cdc, storeKey: storeKey, bank: bank, logger: logger.With("module", "x/"+ModuleName)}
+}
+
+// WithPayeeCheck is k refusing, at creation, an escrow whose payee check
+// refuses.
+func (k Keeper) WithPayeeCheck(check func(sdk.Context, sdk.AccAddress) error) Keeper {
+	k.payeeCheck = check
+	return k
 }
 
 func (k Keeper) nextID(ctx sdk.Context) uint64 {
@@ -96,6 +108,11 @@ func (k Keeper) deleteEscrow(ctx sdk.Context, e Escrow) {
 // create locks e.Amount from the payer and stores e under a new id.
 func (k Keeper) create(ctx sdk.Context, e Escrow) (uint64, error) {
 	payer := sdk.MustAccAddressFromBech32(e.Payer)
+	if k.payeeCheck != nil {
+		if err := k.payeeCheck(ctx, sdk.MustAccAddressFromBech32(e.Payee)); err != nil {
+			return 0, err
+		}
+	}
 	if k.OpenCount(ctx, payer) >= MaxOpenPerPayer {
 		return 0, ErrTooManyOpen.Wrapf("%s has %d open escrows; settle some first", e.Payer, MaxOpenPerPayer)
 	}

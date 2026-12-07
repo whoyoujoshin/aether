@@ -31,7 +31,7 @@ func TestInvariants_EachCatchesItsBreak(t *testing.T) {
 		require.NoError(t, app.CheckInvariants(ctx))
 		return app, ctx
 	}
-	someone := sdk.AccAddress("invariant_test_party")
+	someone := sdk.AccAddress("invariant_test_party____________")
 	payOut := func(t *testing.T, app *App, ctx sdk.Context, module string, coins sdk.Coins) {
 		require.NoError(t, app.BankKeeper.SendCoinsFromModuleToAccount(ctx, module, someone, coins))
 	}
@@ -48,7 +48,7 @@ func TestInvariants_EachCatchesItsBreak(t *testing.T) {
 			require.NoError(t, app.BankKeeper.MintCoins(ctx, pow.ModuleName, uaeth(1_000)))
 			require.NoError(t, app.BankKeeper.SendCoinsFromModuleToAccount(ctx, pow.ModuleName, someone, uaeth(1_000)))
 			_, err := escrow.NewMsgServerImpl(app.EscrowKeeper).CreateEscrow(ctx, &escrow.MsgCreateEscrow{
-				Payer: someone.String(), Payee: sdk.AccAddress("invariant_test_payee").String(),
+				Payer: someone.String(), Payee: sdk.AccAddress("invariant_test_payee____________").String(),
 				Amount: uaeth(500), ExpiresAt: ctx.BlockTime().Add(escrow.MinDuration + time.Hour).Unix(), OnExpiry: escrow.ON_EXPIRY_REFUND,
 			})
 			require.NoError(t, err)

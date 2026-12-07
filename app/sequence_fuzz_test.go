@@ -109,7 +109,7 @@ func newMoneyWorld(tb testing.TB) *moneyWorld {
 
 	w := &moneyWorld{app: app}
 	for i := 0; i < seqPeople; i++ {
-		addr := sdk.AccAddress(fmt.Sprintf("seqfuzz_person_%05d", i))
+		addr := sdk.AccAddress(fmt.Sprintf("seqfuzz_person_%05d____________", i))
 		w.people = append(w.people, addr)
 		coins := sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1_000_000_000_000), sdk.NewInt64Coin(seqDenom2, 1_000_000_000))
 		if err := app.BankKeeper.MintCoins(ctx, pow.ModuleName, coins); err != nil {

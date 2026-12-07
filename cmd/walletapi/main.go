@@ -236,8 +236,13 @@ func handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 	amount := sdk.NewCoins(sdk.NewCoin(denom, amountInt))
 	// BuildAndSignSendTx panics on a malformed address.
-	if _, err := sdk.AccAddressFromBech32(req.To); err != nil {
+	to, err := sdk.AccAddressFromBech32(req.To)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid recipient address %q: %w", req.To, err))
+		return
+	}
+	if err := signableRecipient(to); err != nil {
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
@@ -294,6 +299,18 @@ func handleSend(w http.ResponseWriter, r *http.Request) {
 		"success": true,
 		"tx_hash": result.TxHash,
 	})
+}
+
+// signableRecipient refuses a 20-byte address: the kind a secp256k1 key
+// (Keplr, Leap) makes, which no Aether key can sign for, so what's sent
+// there could never move. From app.RecipientGuardHeight the chain
+// refuses it in the block, after the fee is paid; this refuses it before
+// signing. Every Aether account's address is 32 bytes (ML-DSA-44).
+func signableRecipient(to sdk.AccAddress) error {
+	if len(to) == 20 {
+		return fmt.Errorf("%s is a 20-byte address, the kind a Keplr or Leap (secp256k1) key makes: no Aether key can sign for it, so anything sent there could never be moved. Aether accounts' addresses are longer (32 bytes); ask the recipient for the address from Aether Pay or aetherd", to)
+	}
+	return nil
 }
 
 // GET /api/history?address=aether1...&limit=20

@@ -9,7 +9,7 @@ each draft is checked against that repository's schema first (below).
 |---|---|---|---|
 | 1 | [satoshilabs/slips](https://github.com/satoshilabs/slips) `slip-0173.md` | register the bech32 prefix `aether` for Aether mainnet | nothing |
 | 2 | [cosmos/chain-registry](https://github.com/cosmos/chain-registry) `chain.schema.json` | add `mldsa44` to `key_algos` | nothing |
-| 3 | cosmos/chain-registry | `aether/` (`chain.json`, `assetlist.json`, `images/`) | step 2 merged; step 1 opened |
+| 3 | cosmos/chain-registry | `aether/` (`chain.json`, `assetlist.json`, `images/`) | step 2 merged; step 1 opened; the recipient guard live on aether-1 |
 | 4 | cosmos/chain-registry | `_IBC/aether-osmosis.json` | the channel open and tested ([OSMOSIS-MAINNET.md](../docs/OSMOSIS-MAINNET.md)) |
 | 5 | [osmosis-labs/assetlists](https://github.com/osmosis-labs/assetlists) `osmosis-1/osmosis.zone_assets.json` | AETH as an Osmosis asset, `osmosis_verified: false` | step 4 merged |
 
@@ -33,6 +33,12 @@ nothing until a safe way is agreed with the registry's maintainers.
 
 Sending *to* an `aether1…` address is safe from any wallet: it's an
 ordinary IBC transfer signed on the sending chain.
+
+`key_algos` only helps wallets that read it, so the chain refuses too:
+the recipient guard ([UPGRADE-RECIPIENT-GUARD.md](../docs/UPGRADE-RECIPIENT-GUARD.md))
+refuses any credit to a 20-byte address no Aether key can sign for. An
+IBC transfer to one gets an error acknowledgement and is refunded on the
+sending chain. Step 3 waits until it is live on aether-1.
 
 ## The drafts
 

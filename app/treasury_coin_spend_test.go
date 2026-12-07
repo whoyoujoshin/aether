@@ -45,7 +45,7 @@ func TestTreasuryCoinSpend_GovernancePaysUSDC(t *testing.T) {
 	f.coord.CommitBlock(f.a)
 	srv := governance.NewMsgServerImpl(gov)
 
-	recipient := sdk.AccAddress("usdc_spend_recipient")
+	recipient := sdk.AccAddress("usdc_spend_recipient____________")
 	// Two validators: the spread lock holds the spend back until four
 	// share the power (docs/SOLO-LAUNCH.md).
 	_, err := srv.SubmitProposal(f.a.GetContext(), &governance.MsgSubmitProposal{

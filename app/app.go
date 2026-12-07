@@ -426,6 +426,9 @@ func New(
 		authtypes.NewModuleAddress("gov").String(),
 		logger,
 	)
+	// From RecipientGuardHeight, nothing credits an address no Aether key
+	// can sign for (app/recipient_guard.go).
+	app.BankKeeper.AppendSendRestriction(app.recipientGuardRestriction)
 	// Initialize keepers
 	app.TreasuryKeeper = treasury.NewKeeper(appCodec, app.keys[treasury.StoreKey], app.BankKeeper)
 	app.PowKeeper = pow.NewKeeper(appCodec, app.keys[pow.StoreKey], logger, app.BankKeeper, app.TreasuryKeeper, authtypes.NewModuleAddress(governance.ModuleName).String())
@@ -566,7 +569,7 @@ func New(
 		app.AccountAuthKeeper = accountauth.NewKeeper(appCodec, app.keys[accountauth.StoreKey], rotationFilteredRouter{app.MsgServiceRouter()}).WithAccountKeeper(app.AccountKeeper).WithBankKeeper(app.BankKeeper)
 	}
 	if escrowCutover.wire {
-		app.EscrowKeeper = escrow.NewKeeper(appCodec, app.keys[escrow.StoreKey], app.BankKeeper, logger)
+		app.EscrowKeeper = escrow.NewKeeper(appCodec, app.keys[escrow.StoreKey], app.BankKeeper, logger).WithPayeeCheck(app.checkRecipient)
 	}
 	if inflowCapCutover.wire {
 		app.InflowCapKeeper = inflowcap.NewKeeper(appCodec, app.keys[inflowcap.StoreKey], app.BankKeeper, authtypes.NewModuleAddress(governance.ModuleName).String()).WithSpreadLock(app.GovernanceKeeper.CheckSpreadInflowCap)
