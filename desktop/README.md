@@ -18,9 +18,21 @@ allowance: a spend limit, an expiry, optionally only certain recipients,
 and optionally its transaction fees paid. It lists what each agent may
 still spend, and revokes with one click.
 
-The **Mine** tab mines the testnet with this computer's CPU for one of
+The **Mine** tab mines `aether-1` with this computer's CPU for one of
 the wallet's accounts: `walletapi` hashes native scrypt, signs each find
 and sends it, and the block reward goes to that account (`docs/MINE.md`).
+A new account must exist on chain before its first find, so the tab
+offers to open it: `walletapi` solves the account opener's small proof
+of work and asks it for the one-time 0.001 AETH (`cmd/walletapi/opener.go`,
+`docs/MAINNET.md` "Opening a new miner's account").
+
+**Send → Osmosis** moves AETH over IBC to an `osmo1…` address, where any
+Osmosis wallet holds and trades it (`cmd/walletapi/ibc.go`): Keplr and
+Leap can't sign for Aether accounts (ML-DSA-44), so this direction needs
+this wallet or the CLI. It shows only once `aether-1` has a transfer
+channel to Osmosis (`mainnetOsmosisChannel`, `--osmosis-channel`), and
+follows the packet until Osmosis acknowledges it, or it times out after
+30 minutes and the AETH comes back.
 
 ## Install on Windows
 
@@ -38,8 +50,9 @@ Start menu entry. It isn't code-signed yet, so SmartScreen shows
 "Windows protected your PC" the first time: choose **More info**, then
 **Run anyway**.
 
-The app talks to the public testnet (`aether-testnet-1`) over TLS, so no
-local node is needed. It keeps its own keys in `%APPDATA%\Aether Pay\keyring`
+The app talks to `aether-1`, Aether's mainnet, through its public node
+over TLS, so no local node is needed (Settings → Network takes your own
+node instead). Balances are real money. It keeps its own keys in `%APPDATA%\Aether Pay\keyring`
 (macOS: `~/Library/Application Support/Aether Pay/keyring`), so it lists
 only the accounts you set up in it, never every key the command-line
 tools made in `~/.aether`. The first launch offers to create an account
@@ -58,13 +71,16 @@ whole installer), and **Restart to update** installs it and reopens the
 app. Nothing downloads or installs until you click, and your keys, in
 the keyring folder, aren't touched.
 
-It reads this repo's releases (`electron-updater`, GitHub provider,
-prereleases allowed since every release is `-testnet`), which carry the
+It reads this repo's releases (`electron-updater`, GitHub provider; a
+`1.x` app takes only full releases, the `v1.x` mainnet tags, while the
+retired testnet's `-testnet` builds read prereleases), which carry the
 installer, its `.blockmap` and the update-info `.yml` (see
 `.github/workflows/desktop.yml`). Only the Windows app updates itself;
 the releases carry no macOS or Linux build. Versions before
 0.2.3-testnet don't include the updater, so moving to it is one last
-manual install. The installer isn't code-signed, so updates aren't
+manual install, and so is the move from a testnet build (`0.2.x-testnet`,
+which pointed at the retired testnet) to a `1.x` one. The installer isn't
+code-signed, so updates aren't
 signature-checked beyond the SHA-512 in the update-info file.
 
 ## Run in dev mode
@@ -115,8 +131,7 @@ this since it only needs to run once per logo change.
 
 - Not code-signed. Unsigned installers will trigger OS security
   warnings (Windows SmartScreen, macOS Gatekeeper) on first run --
-  expected for a devnet-stage app, but something to revisit before
-  wider distribution.
+  something to revisit for wider distribution.
 - Keys are encrypted on disk (since 2026-11-04): the app runs walletapi
   with `--keyring-backend file`, and the window asks for a password
   (chosen on first launch, asked at each launch after). walletapi keeps
@@ -130,11 +145,10 @@ this since it only needs to run once per logo change.
   replaced), locks now, and locks after 5 min, 15 min (the default), an
   hour or never unused; a running miner counts as use, and locking stops
   it.
-- Settings → Network picks testnet or mainnet. The choice lives in
-  `settings.json` beside the keyring and walletapi restarts on it
-  (`--network`); on mainnet it uses aether-1's public node unless given
-  a node's gRPC and RPC, and walletapi refuses the unencrypted keyring there. The
-  window labels the network and hides the faucet where there is none.
-  The switch itself (the shell writing the setting and restarting
-  walletapi) is untested in Electron so far; walletapi's side and the
-  window are checked in a browser.
+- Settings → Network picks aether-1's public node or one of your own
+  (the public testnet was retired on 2026-12-05, so there is no network
+  to choose). The choice lives in `settings.json` beside the keyring and
+  walletapi restarts on it; walletapi refuses the unencrypted keyring on
+  aether-1. The switch itself (the shell writing the setting and
+  restarting walletapi) is untested in Electron so far; walletapi's side
+  and the window are checked in a browser.

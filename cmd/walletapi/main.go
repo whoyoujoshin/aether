@@ -6,7 +6,7 @@
 // multiple untrusted users -- it holds a real local keyring and signs
 // on the caller's behalf, which is only appropriate because the
 // server and the person using it are the same, trusted machine.
-// Defaults to the public testnet for chain queries/broadcasts, while
+// Defaults to aether-1's public node for chain queries/broadcasts, while
 // signing always happens with keys that never leave this machine.
 package main
 
@@ -327,6 +327,9 @@ func main() {
 	flag.StringVar(&rpcEndpoint, "rpc", wallet.DefaultNetwork.RPC, "node RPC endpoint (defaults to aether-1's public node, over TLS)")
 	flag.StringVar(&chainID, "chain-id", wallet.DefaultNetwork.ChainID, "chain ID (given alone, a devnet's: then nothing else is filled in)")
 	flag.StringVar(&explorerURL, "explorer", mainnetExplorer, "explorer whose /api/mine/work the Mine tab mines on (one cached read for every miner); empty: read the work from --grpc")
+	flag.StringVar(&openerURL, "opener", "", "the account opener's /request URL (cmd/faucet --opener), which opens a new account so its first mining find can land; defaults to the network's; empty with --chain-id: none")
+	flag.StringVar(&osmosisChannel, "osmosis-channel", "", "this chain's transfer channel to Osmosis, for Send → Osmosis; defaults to mainnet's (none until the path is opened)")
+	flag.StringVar(&osmosisPrefix, "osmosis-prefix", "osmo", "the bech32 prefix an Osmosis send's recipient must have (another only for a devnet's counterparty chain)")
 	flag.StringVar(&port, "port", "8090", "local HTTP port to listen on")
 	flag.StringVar(&legacyKeyringDir, "legacy-keyring-dir", "", "another test keyring (e.g. the CLI's ~/.aether) whose keys can be brought over one at a time; empty: none")
 	// Shows and sends that USDC. The desktop app can set it through the
@@ -368,12 +371,15 @@ func main() {
 	http.HandleFunc("/api/accounts/create", withCORS(handleCreateAccount))
 	http.HandleFunc("/api/accounts/recover", withCORS(handleRecoverAccount))
 	http.HandleFunc("/api/accounts/bring-over", withCORS(handleBringOverAccount))
+	http.HandleFunc("/api/accounts/open", withCORS(handleOpenAccount))
 	http.HandleFunc("/api/legacy-accounts", withCORS(handleLegacyAccounts))
 	http.HandleFunc("/api/balance", withCORS(handleBalance))
 	http.HandleFunc("/api/chain", withCORS(handleChain))
 	http.HandleFunc("/api/version", withCORS(handleVersion))
 	http.HandleFunc("/api/send", withCORS(handleSend))
 	http.HandleFunc("/api/history", withCORS(handleHistory))
+	http.HandleFunc("/api/ibc/send", withCORS(handleIBCSend))
+	http.HandleFunc("/api/ibc/status", withCORS(handleIBCStatus))
 	http.HandleFunc("/api/grants", withCORS(handleGrants))
 	http.HandleFunc("/api/grants/revoke", withCORS(handleRevokeGrant))
 	http.HandleFunc("/api/accountauth", withCORS(handleAccountAuth))

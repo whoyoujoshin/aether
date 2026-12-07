@@ -72,11 +72,12 @@ jobs:
           name: aether-${{ matrix.suffix }}
           path: aether-${{ matrix.suffix }}.tar.gz
 
-  # The MCP bundle, the desktop installer and the MCP Registry entry ship
-  # only with -testnet tags, and the public testnet was retired on
-  # 2026-12-05, so for now they don't ship: an aether-1 bundle and
-  # installer hold real funds and wait for their own release decision.
-  # A plain tag publishes the binaries here (and the clients, from
+  # The MCP bundle and the MCP Registry entry ship only with -testnet
+  # tags, and the public testnet was retired on 2026-12-05, so for now
+  # they don't ship: an aether-1 bundle holds real funds and waits for its
+  # own release decision. The Aether Pay desktop installer ships with every
+  # tag (on aether-1 since the first plain tag that carries it). A plain
+  # tag publishes the binaries here (and the clients, from
   # publish-clients.yml).
   mcpb:
     name: Build agentmcp MCPB bundle
@@ -101,13 +102,12 @@ jobs:
 
   desktop:
     name: Build desktop installer
-    if: endsWith(github.ref_name, '-testnet')
     uses: ./.github/workflows/desktop.yml
 
   release:
     name: Publish release
     needs: [build, mcpb, desktop]
-    # mcpb and desktop are skipped on a mainnet tag; run unless one failed.
+    # mcpb is skipped on a mainnet tag; run unless a job failed.
     if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
     steps:
@@ -158,7 +158,9 @@ jobs:
 
           Includes: `aetherd` (the node), `powminer` (native PoW miner), `wallet` (CLI wallet), `validatorkeygen` (registers a node's consensus key to a miner), `minerwatch` (alerts for a miner or validator), `chainwatch` (height, halt and safe-to-stop alerts), and the service programs (`faucet`, `explorer`, `agentmcp`, `paywall`).
 
-          The TypeScript and Python clients (`aether-chain-client` on npm and PyPI) and the ElizaOS plugin are published from this tag too; they default to `aether-1`. No desktop wallet or MCP bundle ships yet. The public testnet (`aether-testnet-1`) was retired on 2026-12-05.
+          `Aether-Pay-Setup-*.exe` is Aether Pay, the desktop wallet for Windows, on `aether-1`. It keeps its keys on your computer in `%APPDATA%\Aether Pay\keyring`, encrypted with a password you choose on first launch, and signs with ML-DSA-44 there; it reads and sends through Aether's public node unless you give it your own (Settings → Network). It isn't code-signed yet, so Windows SmartScreen warns on first run: choose "More info", then "Run anyway". It updates itself from these releases. A version from the retired testnet (`0.2.x-testnet`) doesn't update to it: install this one by hand. Its Mine tab opens a new account through the account opener, and once Aether's channel to Osmosis is open, Send moves AETH to an Osmosis address.
+
+          The TypeScript and Python clients (`aether-chain-client` on npm and PyPI) and the ElizaOS plugin are published from this tag too; they default to `aether-1`. No MCP bundle ships yet. The public testnet (`aether-testnet-1`) was retired on 2026-12-05.
           EOF
           fi
           cat notes.md
