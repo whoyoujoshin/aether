@@ -128,6 +128,17 @@ binary agrees on every block until the first credit the guard refuses at
 or after H, where it splits. If London isn't swapped by the abort line,
 move H later in a new release.
 
+**Done 2026-12-07 (Gitty), 7:10–7:14 AM CST:** Tokyo's RPC node, Tokyo's
+main node, sync4, then London, one at a time, each with a
+`.pre-recipientguard` backup. Gitty's clean build matched the release's
+linux and windows `aetherd`, its tarballs and `SHA256SUMS`; every running
+binary is `084c945c…`. All four had the same app hash at 39,428. London
+paused blocks about 9 s and has signed every block since; its miner was
+left alone. `[helicase]` waits for a later restart: aether-1 has no IBC
+channels yet. At the block rate then, the abort line falls about 4:00 PM
+CST and H about 4:50 PM CST on 12-08, about 25 minutes after the estimate
+above.
+
 ## After H
 
 - Every node followed 63,350–63,370 with matching app hashes.
