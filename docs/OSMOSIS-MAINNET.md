@@ -15,7 +15,8 @@
 
 1. **The ICA host is off** ([UPGRADE-ICA-HOST.md](UPGRADE-ICA-HOST.md)):
    every node on `v1.0.4`, block 43,200 passed, and every node agreed on
-   43,190–43,210. No connection opens before that.
+   43,190–43,210. No connection opens before that. **Done 2026-12-07**
+   (Gitty: all four on `v1.0.5`, matching app hashes 43,190–43,210).
 2. **Nothing is needed from governance.** Aether's transfer module is on
    both ways, and native AETH leaving Aether isn't capped. AETH coming
    home always passes the inflow cap (`ReceiverChainIsSource`). The cap
