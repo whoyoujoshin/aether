@@ -1,9 +1,10 @@
 # Upgrade: the recipient guard (aether-1)
 
-A consensus change after launch. From **H** (`RecipientGuardHeight`,
-`app/recipient_guard.go`; not chosen yet, so the code carries "never"
-and changes no block until a release sets it) bank refuses to credit a
-20-byte address that no Aether key can sign for.
+A consensus change after launch. From **H = 63,360**
+(`RecipientGuardHeight`, `app/recipient_guard.go`; chosen by Joshua on
+2026-12-07 at tip 33,130: about 4:25 PM CST on Tuesday 2026-12-08 at
+5.05 s blocks) bank refuses to credit a 20-byte address that no Aether
+key can sign for. **Abort line: 62,760.**
 
 ## Why
 
@@ -66,7 +67,7 @@ testnet and other devnets never do (`gates.AfterLaunch`).
   `aetherd tx bank send` to it failed in its block (code 4); Aether
   Pay's `/api/send` refused it before signing.
 
-## Before choosing H (Gitty, on Tokyo)
+## Before choosing H (Gitty, on Tokyo): done 2026-12-07
 
 What already sits at 20-byte addresses on aether-1 keeps sitting there
 (the guard refuses new credits only), but list it, so nothing legitimate
@@ -86,6 +87,14 @@ holds; it exits 1 if any account would be refused. On the two-chain
 devnet it listed the seven module accounts and `transfer/channel-0`'s
 escrow, none refused.
 
+**Result (Gitty, 2026-12-07, against Tokyo's main node, exit 0):** 24
+accounts, 8 with 20-byte addresses: the seven module accounts
+(transfer, treasury, interchainaccounts, pow, escrow, governance,
+fee_collector) and the service directory's address (5 uaeth); none
+refused; x/escrow holds nothing. The job board's and the quest's
+addresses don't exist on aether-1 yet, and there are no transfer
+channels, so no escrow addresses.
+
 Anything REFUSED: stop and look at it before choosing H (whatever it
 holds stays, the guard only refuses new credits). x/escrow should hold
 nothing (no open escrows), or each open escrow's payee is checked with
@@ -93,26 +102,35 @@ nothing (no open escrows), or each open escrow's payee is checked with
 
 ## Steps
 
-As for every aether-1 consensus change ([UPGRADE-ICA-HOST.md](UPGRADE-ICA-HOST.md)):
+As for every aether-1 consensus change ([UPGRADE-ICA-HOST.md](UPGRADE-ICA-HOST.md)).
+Builds run on a workstation, never on a node.
 
-1. **Choose H** (Joshua), far enough out for a release and the swaps,
-   and set `RecipientGuardHeight` to it; release.
-2. **Build** the tag with `scripts/rc/build-aetherd.sh` on a workstation,
-   never on a node; compare sha256 with the release's.
+1. **Release.** Joshua tags the merge that sets H (`v1.0.5`). The same
+   tag ships the Aether Pay installer for aether-1.
+2. **Build** the tag with `scripts/rc/build-aetherd.sh`, linux and
+   windows; compare sha256 with the release's `aetherd`.
 3. **Swap the non-validators first, one at a time:** Tokyo's RPC node,
    Tokyo's main node, sync4. Each: stop, replace (backup
    `.pre-recipientguard`), start, check it follows London's app hash.
-4. **Swap London last**, stopped fully before the new binary starts,
-   `systemctl is-active` after (`double_sign_check_height` stays 0 while
-   London is alone).
+4. **Swap London last, in the same restart as Helicase.** The Osmosis
+   plan ([OSMOSIS-MAINNET.md](OSMOSIS-MAINNET.md), step 4) needs one
+   London restart for `[helicase]`; when its channel is open before H,
+   make that one restart do both: stop London fully, replace the binary
+   (backup `.pre-recipientguard`), add `[helicase]` to `app.toml`, start
+   it, `systemctl is-active`, and check `helicase started` in its log.
+   Blocks pause once, for seconds. `double_sign_check_height` stays 0
+   while London is alone. If the channel isn't ready yet, swap the
+   binary alone now and add `[helicase]` at a later restart.
 5. **Check** each node's running binary by sha256 before H.
 
-**Abort line: H − 600.** An old binary agrees on every block until the
-first credit the guard refuses at or after H, where it splits. If London
-isn't swapped by the abort line, move H later in a new release.
+**Abort line: 62,760** (H − 600, about 3:35 PM CST on 12-08). An old
+binary agrees on every block until the first credit the guard refuses at
+or after H, where it splits. If London isn't swapped by the abort line,
+move H later in a new release.
 
 ## After H
 
-- Every node followed H − 10 to H + 10 with matching app hashes.
+- Every node followed 63,350–63,370 with matching app hashes.
+- `scripts/recipientguard` against Tokyo still exits 0.
 - Then the chain-registry listing (`registry/README.md`, step 3) can go
   in.

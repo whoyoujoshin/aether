@@ -44,10 +44,11 @@ import (
 // splits. Rehearsal chains (aether-rc-*) have it from block 1; the
 // retired testnet and other devnets never do.
 
-// RecipientGuardHeight is the aether-1 height the guard is on from. It
-// is never until a height is chosen and every node runs a binary with it
-// (the runbook): until then this change alters no aether-1 block.
-const RecipientGuardHeight int64 = 1<<63 - 1
+// RecipientGuardHeight is the aether-1 height the guard is on from
+// (chosen 2026-12-07 at tip 33,130: 44 epochs of 1,440, about 4:25 PM
+// CST on Tue 2026-12-08 at 5.05 s blocks; abort line 62,760). Every node
+// runs a binary with it before then (the runbook).
+const RecipientGuardHeight int64 = 63_360
 
 var recipientGuardHeight = RecipientGuardHeight
 

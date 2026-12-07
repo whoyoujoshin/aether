@@ -34,8 +34,11 @@ func TestRecipientGuard_Heights(t *testing.T) {
 	require.False(t, recipientGuardOn(at("aether-testnet-1", 10_000_000)))
 	require.False(t, recipientGuardOn(at("", 10_000_000)))
 
-	// Until a height is chosen, it changes no aether-1 block.
-	require.Equal(t, int64(1<<63-1), RecipientGuardHeight)
+	// aether-1's height, chosen 2026-12-07.
+	require.Equal(t, int64(63_360), RecipientGuardHeight)
+	recipientGuardHeight = RecipientGuardHeight
+	require.False(t, recipientGuardOn(at(gates.MainnetChainID, 63_359)))
+	require.True(t, recipientGuardOn(at(gates.MainnetChainID, 63_360)))
 }
 
 // secpAddress is the address a secp256k1 wallet (Keplr, Leap) would show
