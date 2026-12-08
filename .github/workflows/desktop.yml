@@ -1,9 +1,12 @@
 name: Desktop installer
 
-# Builds the Aether Pay Windows installer on a real Windows runner:
-# electron-builder's NSIS step needs Wine anywhere else. Runs on its own
+# Builds Aether Pay for Windows (NSIS installer, on a Windows runner:
+# electron-builder's NSIS step needs Wine anywhere else), macOS (a .dmg
+# each for Apple silicon and Intel, on a macOS runner, signed ad hoc:
+# Apple silicon refuses to run unsigned code, and there's no Developer
+# ID yet) and Linux (an AppImage and a .deb, on Ubuntu). Runs on its own
 # when the wallet changes (or by hand from the Actions tab), and is
-# called by release.yml so every v* release carries the installer.
+# called by release.yml so every v* release carries all three.
 on:
   workflow_dispatch:
   workflow_call:
@@ -75,4 +78,133 @@ jobs:
             desktop/dist/Aether-Pay-Setup-*.exe.blockmap
             desktop/dist/latest.yml
             desktop/dist/testnet.yml
+          if-no-files-found: error
+
+  mac:
+    name: Build macOS apps
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop
+        run: npm version --no-git-tag-version "${GITHUB_REF_NAME#v}"
+
+      - name: Build walletapi
+        working-directory: desktop
+        run: node scripts/build-backend.js mac-arm64 mac-x64
+
+      # identity "-" in package.json: an ad-hoc signature, which Apple
+      # silicon needs to run the app at all. Not a Developer ID, so
+      # Gatekeeper still asks on first open (desktop/README.md).
+      - name: Package apps
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --mac dmg --arm64 --x64 --publish never
+
+      - name: Check the apps
+        working-directory: desktop/dist
+        run: |
+          ls -la
+          for app in mac-arm64/*.app mac/*.app; do
+            echo "== $app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            file "$app/Contents/Resources/backend/walletapi"
+            lipo -archs "$app/Contents/MacOS/Aether Pay"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aether-pay-mac
+          path: desktop/dist/Aether-Pay-*-mac-*.dmg
+          if-no-files-found: error
+
+  linux:
+    name: Build Linux packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop
+        run: npm version --no-git-tag-version "${GITHUB_REF_NAME#v}"
+
+      - name: Build walletapi
+        working-directory: desktop
+        run: node scripts/build-backend.js linux-x64
+
+      - name: Package AppImage and .deb
+        working-directory: desktop
+        run: npx electron-builder --linux AppImage deb --x64 --publish never
+
+      # latest-linux.yml is what the AppImage's updater reads.
+      - name: Check the packages
+        working-directory: desktop/dist
+        run: |
+          ls -la
+          dpkg-deb --info Aether-Pay-*-linux-amd64.deb
+          dpkg-deb --contents Aether-Pay-*-linux-amd64.deb | grep -E 'backend/walletapi|chrome-sandbox|apparmor'
+          cat latest-linux.yml
+
+      # Starts the packaged app under a virtual display and waits for its
+      # walletapi to answer: the AppImage's own runtime, the bundled
+      # backend and the window, without touching any network but the
+      # public node's.
+      - name: Smoke test the AppImage
+        working-directory: desktop/dist
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libfuse2t64
+          chmod +x Aether-Pay-*-linux-x86_64.AppImage
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
+          xvfb-run -a ./Aether-Pay-*-linux-x86_64.AppImage --no-sandbox > app.log 2>&1 &
+          code=000
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8090/api/accounts || true)
+            [ "$code" != 000 ] && break
+            sleep 1
+          done
+          cat app.log
+          echo "walletapi answered $code without the token"
+          test "$code" = 401
+          pkill -f 'Aether-Pay' || true
+          rm -f app.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aether-pay-linux
+          path: |
+            desktop/dist/Aether-Pay-*-linux-x86_64.AppImage
+            desktop/dist/Aether-Pay-*-linux-amd64.deb
+            desktop/dist/latest-linux.yml
           if-no-files-found: error

@@ -34,54 +34,113 @@ channel to Osmosis (`mainnetOsmosisChannel`, `--osmosis-channel`), and
 follows the packet until Osmosis acknowledges it, or it times out after
 30 minutes and the AETH comes back.
 
-## Install on Windows
+## Install
 
-Download `Aether-Pay-Setup-<version>.exe` from either:
+Every `v*` [GitHub release](https://github.com/whoyoujoshin/aether/releases)
+carries all of these (`.github/workflows/release.yml`). The **Desktop
+installer** workflow in the repo's Actions tab also builds them whenever
+the wallet changes, and "Run workflow" builds them on demand: they're in
+the run's `aether-pay-windows`, `aether-pay-mac` and `aether-pay-linux`
+artifacts (zips; need a GitHub login, kept 90 days).
 
-- a [GitHub release](https://github.com/whoyoujoshin/aether/releases): every
-  `v*` tag attaches the installer (`.github/workflows/release.yml`), or
-- the **Desktop installer** workflow in the repo's Actions tab: it runs
-  whenever the wallet changes, and "Run workflow" builds one on demand.
-  The installer is inside the run's `aether-pay-windows` artifact (a zip;
-  needs a GitHub login, kept 90 days).
+| Computer | Download |
+|---|---|
+| Windows | `Aether-Pay-Setup-<version>.exe` |
+| Mac with Apple silicon (M1 and later) | `Aether-Pay-<version>-mac-arm64.dmg` |
+| Intel Mac | `Aether-Pay-<version>-mac-x64.dmg` |
+| Debian, Ubuntu and their relatives | `Aether-Pay-<version>-linux-amd64.deb` |
+| Any other 64-bit Linux | `Aether-Pay-<version>-linux-x86_64.AppImage` |
 
-Run it. It installs for your user only (no admin prompt) and adds a
-Start menu entry. It isn't code-signed yet, so SmartScreen shows
+### Windows
+
+Run the installer. It installs for your user only (no admin prompt) and
+adds a Start menu entry. It isn't code-signed yet, so SmartScreen shows
 "Windows protected your PC" the first time: choose **More info**, then
 **Run anyway**.
 
+### macOS
+
+Open the `.dmg` and drag **Aether Pay** into **Applications**. The app is
+signed ad hoc, not with an Apple Developer ID, so the first time you open
+it macOS says it can't check it and offers only **Done** (or **Move to
+Trash**). Choose **Done**, then open **System Settings → Privacy &
+Security**, scroll to "Aether Pay was blocked…", choose **Open Anyway**
+and confirm with your password. After that it opens normally. (On macOS
+14 and older, right-click the app → **Open** → **Open** does the same.)
+If macOS instead says the app "is damaged", the download lost its
+signature on the way; in Terminal:
+
+```
+xattr -dr com.apple.quarantine "/Applications/Aether Pay.app"
+```
+
+### Linux
+
+The `.deb`, on Debian, Ubuntu, Mint, Pop!_OS and the like:
+
+```
+sudo apt install ./Aether-Pay-<version>-linux-amd64.deb
+```
+
+It adds **Aether Pay** to the applications menu (`aether-pay-desktop`
+from a terminal) and, on Ubuntu 24.04 and later, the AppArmor profile
+Electron apps need there. Remove it with `sudo apt remove aether-pay-desktop`.
+
+The AppImage, anywhere else: `chmod +x Aether-Pay-*.AppImage`, then run
+it. It needs FUSE 2 (`libfuse2`; on Ubuntu 24.04 `libfuse2t64`). On
+Ubuntu 24.04 and later an AppImage can't use Electron's sandbox, so it
+stops at start unless run with `--no-sandbox`; use the `.deb` there.
+
+### On every computer
+
 The app talks to `aether-1`, Aether's mainnet, through its public node
 over TLS, so no local node is needed (Settings → Network takes your own
-node instead). Balances are real money. It keeps its own keys in `%APPDATA%\Aether Pay\keyring`
-(macOS: `~/Library/Application Support/Aether Pay/keyring`), so it lists
-only the accounts you set up in it, never every key the command-line
-tools made in `~/.aether`. The first launch offers to create an account
-(with a 24-word recovery phrase), recover one from its phrase, or bring
-over one key from `~/.aether`; the CLI keeps its copy. The account menu
-also lists the agents you've given an allowance to, read-only. It listens
-on `localhost:8090`: quit any `walletapi` you started by hand first.
+node instead). Balances are real money. It keeps its own keys, encrypted
+with the password you choose at first launch, in a folder named after
+the app's package:
+
+| | Keyring |
+|---|---|
+| Windows | `%APPDATA%\aether-pay-desktop\keyring` |
+| macOS | `~/Library/Application Support/aether-pay-desktop/keyring` |
+| Linux | `~/.config/aether-pay-desktop/keyring` |
+
+So it lists only the accounts you set up in it, never every key the
+command-line tools made in `~/.aether`. The first launch offers to create
+an account (with a 24-word recovery phrase), recover one from its phrase,
+or bring over one key from `~/.aether`; the CLI keeps its copy. To move
+to another computer, recover each account from its phrase there. The
+account menu also lists the agents you've given an allowance to,
+read-only. It listens on `localhost:8090`: quit any `walletapi` you
+started by hand first.
 
 ## Updates
 
-**Settings** shows the app's version and whether a newer release exists;
-the app also checks on launch and every 6 hours, and puts a dot on
-Settings when one does. **Update** downloads it (with the previous
-release's `.blockmap` on GitHub, only the blocks that changed, not the
-whole installer), and **Restart to update** installs it and reopens the
-app. Nothing downloads or installs until you click, and your keys, in
-the keyring folder, aren't touched.
+The Windows app and the Linux AppImage update themselves. **Settings**
+shows the app's version and whether a newer release exists; the app also
+checks on launch and every 6 hours, and puts a dot on Settings when one
+does. **Update** downloads it (with the previous release's `.blockmap`
+on GitHub, only the blocks that changed, not the whole file), and
+**Restart to update** installs it and reopens the app. Nothing downloads
+or installs until you click, and your keys, in the keyring folder,
+aren't touched.
+
+The Mac app and the `.deb` don't: download the new `.dmg` and drag it
+over the old app, or `sudo apt install` the new `.deb`. Settings says so.
+macOS's updater (Squirrel.Mac) installs only apps signed with an Apple
+Developer ID, which these aren't yet.
 
 It reads this repo's releases (`electron-updater`, GitHub provider; a
 `1.x` app takes only full releases, the `v1.x` mainnet tags, while the
 retired testnet's `-testnet` builds read prereleases), which carry the
-installer, its `.blockmap` and the update-info `.yml` (see
-`.github/workflows/desktop.yml`). Only the Windows app updates itself;
-the releases carry no macOS or Linux build. Versions before
-0.2.3-testnet don't include the updater, so moving to it is one last
-manual install, and so is the move from a testnet build (`0.2.x-testnet`,
-which pointed at the retired testnet) to a `1.x` one. The installer isn't
-code-signed, so updates aren't
-signature-checked beyond the SHA-512 in the update-info file.
+installers, the `.blockmap`s and the update-info files (`latest.yml` for
+Windows, `latest-linux.yml` for the AppImage; see
+`.github/workflows/desktop.yml`). Versions before 0.2.3-testnet don't
+include the updater, so moving to it is one last manual install, and so
+is the move from a testnet build (`0.2.x-testnet`, which pointed at the
+retired testnet) to a `1.x` one. Nothing is code-signed with a
+publisher's certificate, so updates aren't signature-checked beyond the
+SHA-512 in the update-info file.
 
 ## Run in dev mode
 
@@ -129,9 +188,16 @@ this since it only needs to run once per logo change.
 
 ## Known gaps / next steps
 
-- Not code-signed. Unsigned installers will trigger OS security
-  warnings (Windows SmartScreen, macOS Gatekeeper) on first run --
-  something to revisit for wider distribution.
+- Not code-signed with a publisher's certificate (the Mac app is signed
+  ad hoc, which Apple silicon needs to run it at all). Windows
+  SmartScreen and macOS Gatekeeper warn on first run, and the Mac app
+  can't update itself until it has an Apple Developer ID ($99 a year)
+  and is notarized -- something to revisit for wider distribution.
+- The Mac and Linux builds are built and checked in CI (the Mac apps'
+  signatures with `codesign --verify`, the AppImage started under a
+  virtual display until its walletapi answers); the Linux app was also
+  run through first launch by hand. Nobody has run the Mac app on a Mac
+  yet.
 - Keys are encrypted on disk (since 2026-11-04): the app runs walletapi
   with `--keyring-backend file`, and the window asks for a password
   (chosen on first launch, asked at each launch after). walletapi keeps

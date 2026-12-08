@@ -1184,7 +1184,10 @@
       const releases = (info && info.releasesUrl) || "https://github.com/whoyoujoshin/aether/releases";
       let status;
       if (!shellApp) status = <p className="note">This page is running outside the desktop app, so it can't update itself.</p>;
-      else if (u.state === "unsupported") status = <p className="note">Updates install from inside the app only in the Windows app. On this computer, download new versions from the releases page.</p>;
+      else if (u.state === "unsupported") status = <p className="note">{
+        info && info.platform === "darwin" ? "The Mac app doesn't update itself yet: download the new .dmg from the releases page and drag it over the old app. Your accounts stay as they are." :
+        info && info.platform === "linux" ? "This copy doesn't update itself: install the new .deb from the releases page (the AppImage updates from here). Your accounts stay as they are." :
+        "This copy doesn't update itself: download new versions from the releases page."}</p>;
       else if (u.state === "idle" || u.state === "checking") status = <p className="note">{u.state === "checking" ? "Checking for updates…" : "Not checked yet."}</p>;
       else if (u.state === "current") status = <p className="note"><span className="tag ok" style={{ marginLeft: 0, marginRight: 8 }}>UP TO DATE</span>checked {new Date(u.checkedAt).toLocaleTimeString()}</p>;
       else if (u.state === "available") status = (
