@@ -97,6 +97,25 @@ counts its votes. Its operator can keep any settings.
 **Abort line: 65,640** (H − 600, about 7:15 PM CST on 12-08). If London
 isn't swapped by then, move H later in a new release.
 
+## Done so far
+
+- **Release:** `v1.0.6`, tagged by Joshua at `49590ae`, published 13:49 UTC
+  on 2026-12-08. `aetherd` linux
+  `ddc30f96bb2c493a580ffbb474f738c1167d276b2d057a9bb67399f02e7f4a53`,
+  windows `9776d99aa6ade9bad61cf791194b5700226de0fc3d592aa5b08ea862161b8cfe`:
+  the release archives, Gitty's clean build and Claude's clean build
+  match byte for byte.
+- **Swapped (Gitty, 2026-12-08, CST):** Tokyo's RPC node 8:00:37 AM,
+  Tokyo main 8:01:19, sync4 8:01:56, London 8:02:39; backups
+  `.pre-nilsigned`. Each matched London's app hash after its swap, and
+  all four agreed at 57,510. London's restart added about a second to
+  one block; the founder signed every block around it.
+  `double_sign_check_height` is still 0; the powminer was untouched.
+  Every running binary is `ddc30f96…`, checked afterwards.
+- **Scheduled checks (Gitty):** 66,230–66,250 and London's signatures at
+  8:40 PM CST; the newcomer after the 67,679 boundary at 10:45 PM CST;
+  the 50% pool trigger is in the 30-minute watch.
+
 ## After H
 
 - Every node followed 66,230–66,250 with matching app hashes.
