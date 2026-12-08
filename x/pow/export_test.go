@@ -26,3 +26,11 @@ func (k Keeper) UnprovenSignersForTest(ctx sdk.Context, epoch int64, addrs ...sd
 	}
 	return k.unprovenSigners(ctx, epoch, prev)
 }
+
+// SetNilSignedHeightForTest moves NilSignedHeight for one test and puts
+// it back when the test ends.
+func SetNilSignedHeightForTest(t interface{ Cleanup(func()) }, h int64) {
+	old := nilSignedHeight
+	nilSignedHeight = h
+	t.Cleanup(func() { nilSignedHeight = old })
+}

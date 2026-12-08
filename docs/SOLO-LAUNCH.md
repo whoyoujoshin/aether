@@ -391,6 +391,7 @@ nodes, sync4) swapped one at a time, London last.
 | Signing proof (`x/pow/signing_proof.go`, [runbook](UPGRADE-SIGNING-PROOF.md)) | 12,240 | `v1.0.2` (`1c2f914`) | A miner with most of the work could register a key, never sign, and climb past a third through the downtime reserve: a permanent halt | 5:07:56 PM CST; app hashes matched 12,230–12,250 |
 | ICA host off (`app/ica_host_gate.go`, [runbook](UPGRADE-ICA-HOST.md)) | 43,200 | `v1.0.4` (`2065df5`) | Genesis allows any message for interchain accounts other chains control; anyone can connect over IBC, and params can't change while the spread lock holds | all four nodes on it by 2026-12-06 ~1 PM CST; live at 43,200 (12:31:47 PM CST 12-07): all four agreed on 43,190–43,210, on `v1.0.5` by then |
 | Recipient guard (`app/recipient_guard.go`, [runbook](UPGRADE-RECIPIENT-GUARD.md)) | 63,360 | `v1.0.5` | A wallet that makes secp256k1 keys shows 20-byte `aether1…` addresses no Aether key can sign for; anything sent there is stuck for good. Needed before the chain-registry listing | not yet |
+| Nil precommits count as signed (`x/pow/nil_signed.go`, [runbook](UPGRADE-NIL-SIGNED.md)) | 66,240 | `v1.0.6` | While one validator holds over two-thirds, CometBFT makes every other validator's precommit nil; the signing proof and downtime check counted only commit votes, so no one could ever join that validator's set | not yet |
 
 - `v1.0.1`: linux `aetherd` `6f9a5d88…cea7`, windows `d03f08c2…82c9`.
 - `v1.0.2`: linux `aetherd`
@@ -458,6 +459,12 @@ and `timeout_propose = "5s"` under `[consensus]`, `flush_throttle_timeout
 = "10ms"` under `[p2p]`, all local settings. Until it signs at least 90%
 of an epoch, the signing proof holds its share where it is. London's
 address stays private: Tokyo is the only public peer for everyone.
+
+**Correction (2026-12-08):** those settings couldn't help, and didn't
+(Gitty's tally: 92.6% nil over 3,318 blocks, also on blocks it proposed).
+The cause is CometBFT's ordering while one validator holds over
+two-thirds, and the fix is on the chain's side: from 66,240 a nil
+precommit counts as signed ([UPGRADE-NIL-SIGNED.md](UPGRADE-NIL-SIGNED.md)).
 
 ## The testnet is retired (2026-12-05)
 

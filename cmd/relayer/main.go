@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/whoyoujoshin/aether/crypto/ethsecp256k1"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/relayer"
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 func main() {
@@ -47,6 +49,8 @@ func main() {
 		cpartyGasPrice = flag.String("cparty-gas-prices", "", "Counterparty gas prices, empty if none required")
 		cpartyBech32   = flag.String("cparty-bech32-prefix", counterparty.Bech32Prefix, "Counterparty chain's bech32 address prefix (e.g. \"osmo\" for Osmosis) -- counterparty's own encoding config is entirely standard Cosmos SDK + ibc-go otherwise, so any standard external chain works by just changing this and the endpoints/chain-id above")
 
+		aetherPassFile = flag.String("aether-keyring-passphrase-file", "", "file holding the Aether file keyring's passphrase (0600, one line); empty: "+wallet.KeyringPassphraseFileEnv+" if set, else typed")
+		cpartyPassFile = flag.String("cparty-keyring-passphrase-file", "", "file holding the counterparty file keyring's passphrase (0600, one line); empty: "+wallet.KeyringPassphraseFileEnv+" if set, else typed")
 		keyringBackend = flag.String("keyring-backend", "file", "keyring backend for both chains: file (encrypted, the default), os, or test (unencrypted; throwaway keys only)")
 		showAddresses  = flag.Bool("show-addresses", false, "print the relayer's address on each chain, to fund them, and exit without connecting")
 		send           = flag.String("send", "", "instead of opening a path: send this amount (e.g. 1000000erc20:0x0C38...) from the counterparty key over -send-channel and exit; relaying it is left to Helicase")
@@ -59,7 +63,11 @@ func main() {
 	flag.Parse()
 
 	aetherEnc := app.MakeEncodingConfig()
-	aetherKr, err := keyring.New("aetherd", *keyringBackend, *aetherHome, os.Stdin, aetherEnc.Codec, func(o *keyring.Options) {
+	aetherIn, err := keyringInput(*keyringBackend, *aetherPassFile)
+	if err != nil {
+		log.Fatalf("aether keyring: %v", err)
+	}
+	aetherKr, err := wallet.NewKeyring("aetherd", *keyringBackend, *aetherHome, aetherIn, aetherEnc.Codec, func(o *keyring.Options) {
 		o.SupportedAlgos = append(o.SupportedAlgos, mldsa.Algo)
 	})
 	if err != nil {
@@ -72,7 +80,11 @@ func main() {
 			*cpartyRPC, *cpartyChainID, *updateClient, *updateSteps)
 		return
 	}
-	cpartyKr, err := relayer.OpenCounterpartyKeyring(*keyringBackend, *cpartyHome, os.Stdin, cpartyEnc.Codec)
+	cpartyIn, err := keyringInput(*keyringBackend, *cpartyPassFile)
+	if err != nil {
+		log.Fatalf("counterparty keyring: %v", err)
+	}
+	cpartyKr, err := relayer.OpenCounterpartyKeyring(*keyringBackend, *cpartyHome, cpartyIn, cpartyEnc.Codec)
 	if err != nil {
 		log.Fatalf("opening counterparty keyring: %v", err)
 	}
@@ -275,4 +287,14 @@ func updateClientOnAether(aetherKr keyring.Keyring, aetherEnc app.EncodingConfig
 		log.Fatalf("update-client: %v", err)
 	}
 	fmt.Printf("%s is at the counterparty's tip\n", clientID)
+}
+
+// keyringInput is where a keyring's passphrase comes from: the file given,
+// else the file AETHER_KEYRING_PASSPHRASE_FILE names, else the console.
+// The two keyrings can have different passphrases, so each has its flag.
+func keyringInput(backend, passFile string) (io.Reader, error) {
+	if passFile != "" {
+		return wallet.KeyringInputFile(backend, passFile)
+	}
+	return wallet.KeyringInput(backend)
 }

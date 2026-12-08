@@ -64,11 +64,18 @@ func At(ctx sdk.Context, testnetHeight int64) bool {
 // chain (the retired testnet, other devnets, unit tests with an empty
 // chain ID), whose history it isn't part of.
 func AfterLaunch(ctx sdk.Context, mainnetHeight int64) bool {
-	switch id := ctx.ChainID(); {
-	case id == MainnetChainID:
-		return ctx.BlockHeight() >= mainnetHeight
-	case strings.HasPrefix(id, RehearsalPrefix):
-		return ctx.BlockHeight() >= FreshFrom
+	return AfterLaunchAt(ctx.ChainID(), ctx.BlockHeight(), mainnetHeight)
+}
+
+// AfterLaunchAt is AfterLaunch for a block named by chain ID and height,
+// for code outside the state machine (clients, watchers) that must apply
+// the chain's rule as the chain did.
+func AfterLaunchAt(chainID string, height, mainnetHeight int64) bool {
+	switch {
+	case chainID == MainnetChainID:
+		return height >= mainnetHeight
+	case strings.HasPrefix(chainID, RehearsalPrefix):
+		return height >= FreshFrom
 	}
 	return false
 }

@@ -6,7 +6,6 @@ import (
 	"sort"
 	"time"
 
-	"cosmossdk.io/core/comet"
 	"cosmossdk.io/log"
 	"cosmossdk.io/math"
 	storetypes "cosmossdk.io/store/types"
@@ -1187,7 +1186,7 @@ func (k Keeper) CheckValidatorLiveness(ctx sdk.Context) {
 		if !found {
 			continue
 		}
-		signed := vote.GetBlockIDFlag() == comet.BlockIDFlagCommit
+		signed := countsAsSigned(ctx, vote.GetBlockIDFlag())
 		if signed {
 			k.recordProofSignature(ctx, minerAddr)
 		}

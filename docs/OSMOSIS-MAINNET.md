@@ -61,7 +61,7 @@
 |---|---|---|
 | Open the path (`cmd/relayer`, once) | Tokyo | Aether: a new `relayer` key with ~1 AETH, from the founder. Osmosis: a new relayer key with a few OSMO |
 | Relay onto Osmosis (`cmd/outbound`) | Tokyo, as a service | the same Osmosis relayer key |
-| Relay onto Aether (Helicase) | London's `aetherd` (only proposers relay; London is the only one) | none |
+| Relay onto Aether (Helicase) | London's `aetherd` (only a block's proposer relays, so packets onto Aether wait for London's turns; while London holds nearly all the power that's every block) | none |
 | Watch both clients (`cmd/ibcwatch`) | Tokyo | none |
 | Send 1,000 AETH to Osmosis | London (the founder's key lives there) | founder |
 | Bring 500 USDC to Osmosis, create the pool | Joshua | the pool key (below) |
@@ -87,12 +87,16 @@ endpoint if one fails:
 
 ```bash
 curl -s https://rpc.osmosis.zone/status | jq -r .result.node_info.network   # osmosis-1
-curl -s 'https://rpc.osmosis.zone/tx_search?query="tx.height>1"&per_page=1' | jq -r .result.total_count
+H=$(( $(curl -s https://rpc.osmosis.zone/status | jq -r .result.sync_info.latest_block_height) - 20 ))
+curl -s "https://rpc.osmosis.zone/tx_search?query=\"tx.height=$H\"&per_page=1" | jq -r .result.total_count
 ```
 
 The second must print a number: Helicase and `cmd/outbound` find packets
-with `tx_search`. Helicase reads Osmosis from London too, so check the
-same from London.
+with `tx_search`, always by exact event values (one channel, one
+sequence), which the index answers quickly. A range such as
+`tx.height>1` times out on every public Osmosis endpoint (Gitty,
+2026-12-08), so don't use one as the check. Helicase reads Osmosis from
+London too, so check the same from London.
 
 Then read what to pay, since Osmosis charges a base fee that moves:
 
@@ -101,7 +105,20 @@ curl -s https://lcd.osmosis.zone/osmosis/txfees/v1beta1/cur_eip_base_fee | jq
 ```
 
 Use comfortably more than it for `-cparty-gas-prices` (the testnet took
-`0.05uosmo` after refusing `0.025`).
+`0.05uosmo` after refusing `0.025`). On 2026-12-08 it was 0.03 uosmo per
+gas (Gitty), so `0.05uosmo`.
+
+**Done 2026-12-08 (Gitty):** the endpoints answer from Tokyo; both
+relayer keys are made on Tokyo in `file` keyrings, passphrases and
+recovery words in private files there, nothing printed:
+
+- Aether relayer: `aether1pq8cf9je3fzwj6u0kc8ews2zt2j8gmktdz79h2quw642qvwwlvusmlusxp`
+  (1 AETH from the founder);
+- Osmosis relayer: `osmo1anmvzy82tmdwda5m39dpajrcf3nl5hxd5uw0lh`
+  (~5 OSMO from Joshua).
+
+`relayer`, `outbound` and `ibcwatch` are built on Gitty's workstation
+from `48cc62e` and staged on Tokyo, not yet installed.
 
 ### 1. Keys (Gitty and Joshua)
 
@@ -136,7 +153,11 @@ Use comfortably more than it for `-cparty-gas-prices` (the testnet took
      `sha256sum.txt`): `osmo19kkjgt…4j538f`.
 
 Both stay in `file` keyrings. The Aether key is used only by the
-handshake in step 2, which asks for its passphrase. The Osmosis key is
+handshake in step 2, which asks for its passphrase (or reads it from
+`-aether-keyring-passphrase-file`, and the Osmosis one from
+`-cparty-keyring-passphrase-file`: the two keyrings have different
+passphrases, so `AETHER_KEYRING_PASSPHRASE_FILE`, one file, can't serve
+both; builds before these flags ignored the variable entirely). The Osmosis key is
 also used by `cmd/outbound`, which runs unattended and opens it from a
 passphrase file (`-keyring-passphrase-file`, as on DardenPC) or a
 systemd credential ([SERVICE-KEYS.md](SERVICE-KEYS.md)).
@@ -197,11 +218,12 @@ counterparty-rpc = "https://rpc.osmosis.zone"
 client-id = "07-tendermint-<Aether's client of Osmosis>"
 ```
 
-It takes effect at the next restart. London is the only validator, so
-blocks pause while it restarts (seconds). Stop it fully before starting
+It takes effect at the next restart. While London holds over a third of
+the power (all of it, at the time of writing), blocks pause while it
+restarts (seconds). Stop it fully before starting
 it again, and check it's running (`systemctl is-active`); the founder's
-miner keeps running. While London is alone its `double_sign_check_height`
-is 0 ([SOLO-LAUNCH.md](SOLO-LAUNCH.md), "London's restarts and the
+miner keeps running. While London holds over a third its `double_sign_check_height`
+stays 0 ([SOLO-LAUNCH.md](SOLO-LAUNCH.md), "London's restarts and the
 double-sign check"), or it won't start: check `config.toml` says 0
 before stopping it. Afterwards the log shows
 `helicase started`, with no repeated `helicase cycle failed`.
@@ -227,7 +249,8 @@ should land within a minute or two. The AETH denom on Osmosis is
 1. **Find the Injective-issued USDC on Osmosis.** It's an `ibc/…` denom
    over Osmosis's channel to Injective. Take it from Osmosis's asset
    list (`osmosis-labs/assetlists`, entry for USDC from Injective), and
-   check the trace: `curl -s https://lcd.osmosis.zone/ibc/apps/transfer/v1/denom_traces/<hash>`
+   check the trace (Gitty, 2026-12-08: `USDC.inj` is `ibc/794C7D7F…6138`;
+   check the full hash): `curl -s https://lcd.osmosis.zone/ibc/apps/transfer/v1/denom_traces/<hash>`
    must name Injective's channel and Circle's USDC base denom
    (`erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a`). Not Noble's.
 2. **Check it trades on Osmosis** (the app's asset page, or a quote into
@@ -278,9 +301,14 @@ osmosisd tx gamm create-pool --pool-file pool.json --from aeth-pool \
 ```
 
 Leave off `-y` so it shows the transaction before asking to sign; check
-the two denoms and amounts, then confirm. The pool key needs a little
-OSMO for the fee and the pool-creation fee on top: send it that with the
-USDC. Record the pool ID (`osmosisd q tx <hash>` shows it in the
+the two denoms and amounts, then confirm. The pool key needs, besides
+the two deposits: a little OSMO for gas, and the **pool-creation fee: 20
+USDC, charged in Osmosis's alloyed USDC** (`factory/…/alloyed/allUSDC`;
+Gitty read it from `poolmanager` Params on 2026-12-08). That is a
+different token from the `USDC.inj` that goes into the pool
+(`ibc/794C7D7F…6138`), so the pool key holds both: 20 alloyed USDC for
+the fee and the pool's amount in `USDC.inj`. Read the fee again just
+before creating the pool. Record the pool ID (`osmosisd q tx <hash>` shows it in the
 `pool_created` event).
 
 Osmosis also takes its taker fee on each swap, on top of the 0.3%.

@@ -28,7 +28,13 @@ const KeyringPassphraseFileEnv = "AETHER_KEYRING_PASSPHRASE_FILE"
 // as often as the keyring asks (it asks twice when it creates the
 // keyring); otherwise stdin.
 func KeyringInput(backend string) (io.Reader, error) {
-	path := os.Getenv(KeyringPassphraseFileEnv)
+	return KeyringInputFile(backend, os.Getenv(KeyringPassphraseFileEnv))
+}
+
+// KeyringInputFile is KeyringInput with the passphrase file given
+// directly, for a program that opens two file keyrings with different
+// passphrases (cmd/relayer); path "" means stdin.
+func KeyringInputFile(backend, path string) (io.Reader, error) {
 	if backend != keyring.BackendFile || path == "" {
 		return os.Stdin, nil
 	}

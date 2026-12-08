@@ -10,6 +10,8 @@ import (
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	"github.com/cosmos/cosmos-sdk/client/grpc/cmtservice"
 	"github.com/cosmos/cosmos-sdk/types/bech32"
+
+	"github.com/whoyoujoshin/aether/x/pow"
 )
 
 // Consensus addresses here are upper-case hex, as CometBFT's RPC and logs
@@ -25,20 +27,25 @@ func ConsensusAddressHex(pubkey []byte) string {
 }
 
 // CommitSigners reports, for each validator in the set that committed
-// height-1, whether its precommit for the block made it into the commit
-// the block at height carries. A validator outside that set isn't listed.
+// height-1, whether the chain counts it as having signed the commit the
+// block at height carries: a precommit for the block, or, from
+// pow.NilSignedHeight on aether-1, a nil precommit (x/pow nil_signed.go).
+// An absent vote is never signed. A validator outside that set isn't
+// listed.
 func (c *Client) CommitSigners(ctx context.Context, height int64) (map[string]bool, error) {
 	res, err := cmtservice.NewServiceClient(c.conn).GetBlockByHeight(ctx, &cmtservice.GetBlockByHeightRequest{Height: height})
 	if err != nil {
 		return nil, fmt.Errorf("block %d: %w", height, err)
 	}
 	var commit *cmtproto.Commit
+	chainID := ""
 	switch {
 	case res.SdkBlock != nil:
-		commit = res.SdkBlock.LastCommit
+		commit, chainID = res.SdkBlock.LastCommit, res.SdkBlock.Header.ChainID
 	case res.Block != nil:
-		commit = res.Block.LastCommit
+		commit, chainID = res.Block.LastCommit, res.Block.Header.ChainID
 	}
+	nilSigned := pow.NilCountsAsSignedAt(chainID, height)
 	if commit == nil {
 		return nil, fmt.Errorf("block %d has no last commit", height)
 	}
@@ -47,7 +54,8 @@ func (c *Client) CommitSigners(ctx context.Context, height int64) (map[string]bo
 		if len(sig.ValidatorAddress) == 0 {
 			continue
 		}
-		out[strings.ToUpper(hex.EncodeToString(sig.ValidatorAddress))] = sig.BlockIdFlag == cmtproto.BlockIDFlagCommit
+		out[strings.ToUpper(hex.EncodeToString(sig.ValidatorAddress))] = sig.BlockIdFlag == cmtproto.BlockIDFlagCommit ||
+			(nilSigned && sig.BlockIdFlag == cmtproto.BlockIDFlagNil)
 	}
 	return out, nil
 }
