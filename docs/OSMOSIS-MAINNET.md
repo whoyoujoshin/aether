@@ -36,7 +36,7 @@
   founder and signs at least 90% of blocks: past 2/3 seven boundaries
   after entry. **Decided 2026-12-08 (Joshua): open the pool anyway**,
   sized for the risk (500 USDC).
-- **Withdraw trigger (recommended):** if any one party other than the
+- **Withdraw trigger (decided 2026-12-08, Joshua):** if any one party other than the
   founder reaches **50%** of Aether's power, the pool key exits the pool
   (`osmosisd tx gamm exit-pool`) before that party can reach 2/3: two
   more boundaries, about 4 hours. minerwatch's `power_concentrated`
@@ -283,10 +283,27 @@ OSMO for the fee and the pool-creation fee on top: send it that with the
 USDC. Record the pool ID (`osmosisd q tx <hash>` shows it in the
 `pool_created` event).
 
-Later, to take liquidity out: `osmosisd tx gamm exit-pool --pool-id <id>
---share-amount-in <shares> --min-amounts-out <...> --from aeth-pool
---keyring-backend file --home ~/.osmosisd-pool …`. Osmosis also takes its taker fee on each swap, on
-top of the 0.3%.
+Osmosis also takes its taker fee on each swap, on top of the 0.3%.
+
+**Pulling the liquidity (the 50% trigger).** When Gitty's watch reports
+a party other than the founder at 50% of Aether's power, exit at once,
+whole: read the pool key's shares, then exit with them all. No minimum
+out is needed for a full exit by the only provider.
+
+```bash
+osmosisd q bank balances <pool key address> --node https://rpc.osmosis.zone:443 \
+  | grep -A1 gamm/pool/<id>          # the share amount
+osmosisd tx gamm exit-pool --pool-id <id> --share-amount-in <shares> \
+  --min-amounts-out 1ibc/<AETH hash>,1ibc/<USDC hash> \
+  --from aeth-pool --keyring-backend file --home ~/.osmosisd-pool \
+  --chain-id osmosis-1 --node https://rpc.osmosis.zone:443 \
+  --gas auto --gas-adjustment 1.4 --gas-prices <from step 0>
+```
+
+The USDC and the AETH vouchers land on the pool key. Send the AETH home
+too (Aether Pay or `wallet`): a party that could forge transfers could
+also mint vouchers indistinguishable from it on Osmosis, so AETH held
+there is only worth what Aether's validators make it.
 
 ### 10. Make it findable (Claude drafts, Joshua submits)
 
