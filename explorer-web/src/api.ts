@@ -216,7 +216,8 @@ export interface ValidatorSetEntry {
   votingPower: number;
   tenureRatio: string;
   enteredAtUnix: number;
-  signed: boolean[]; // oldest first
+  signed: boolean[]; // oldest first; counts nil votes once the chain does (aether-1 from 66,240)
+  nil?: boolean[]; // oldest first: voted nil (online, not for the block)
   missed: number;
   banned: boolean;
   status: "active" | "missing" | "pending" | "banned";

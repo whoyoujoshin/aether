@@ -421,9 +421,14 @@ type validatorSetEntryDTO struct {
 	TenureRatio      string `json:"tenureRatio"`
 	EnteredAtUnix    int64  `json:"enteredAtUnix"`
 	Signed           []bool `json:"signed"` // oldest first; empty if not in the CometBFT set
-	Missed           int    `json:"missed"`
-	Banned           bool   `json:"banned"`
-	Status           string `json:"status"` // "active", "missing", "pending" or "banned"
+	// Nil marks the blocks it voted nil on (oldest first): online and
+	// voting, but not for the block. From pow.NilSignedHeight on aether-1
+	// the chain counts these as signed (x/pow/nil_signed.go), and Signed
+	// follows; before it they are missed.
+	Nil    []bool `json:"nil"`
+	Missed int    `json:"missed"`
+	Banned bool   `json:"banned"`
+	Status string `json:"status"` // "active", "missing", "pending" or "banned"
 }
 
 type validatorSetDTO struct {
@@ -505,6 +510,27 @@ func effectiveEpochLength(n int64) int64 {
 	return n
 }
 
+// commitVotes reads block h's commit: who signed it as the chain counts
+// signing, and who voted nil. The chain reads block h's commit as block
+// h+1's LastCommit, so whether a nil vote counts as signed is decided at
+// h+1 (pow.NilCountsAsSignedAt: aether-1 from pow.NilSignedHeight).
+func commitVotes(chainID string, h int64, sigs []cmttypes.CommitSig) (signed, voted map[string]bool) {
+	signed, voted = map[string]bool{}, map[string]bool{}
+	nilCounts := pow.NilCountsAsSignedAt(chainID, h+1)
+	for _, s := range sigs {
+		switch s.BlockIDFlag {
+		case cmttypes.BlockIDFlagCommit:
+			signed[s.ValidatorAddress.String()] = true
+		case cmttypes.BlockIDFlagNil:
+			voted[s.ValidatorAddress.String()] = true
+			if nilCounts {
+				signed[s.ValidatorAddress.String()] = true
+			}
+		}
+	}
+	return signed, voted
+}
+
 func handleValidatorSet(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rpc, err := newRPC()
@@ -535,22 +561,21 @@ func handleValidatorSet(w http.ResponseWriter, r *http.Request) {
 	for h := first; h <= latest; h++ {
 		heights = append(heights, h)
 	}
+	chainID := st.NodeInfo.Network
 	signedAt := make([]map[string]bool, len(heights))
+	nilAt := make([]map[string]bool, len(heights))
 	var wg sync.WaitGroup
 	for i, h := range heights {
 		wg.Add(1)
 		go func(i int, h int64) {
 			defer wg.Done()
 			c, err := rpc.Commit(ctx, &h)
-			m := map[string]bool{}
+			var sigs []cmttypes.CommitSig
 			if err == nil && c.Commit != nil {
-				for _, s := range c.Commit.Signatures {
-					if s.BlockIDFlag == cmttypes.BlockIDFlagCommit {
-						m[s.ValidatorAddress.String()] = true
-					}
-				}
+				sigs = c.Commit.Signatures
 			}
-			signedAt[i] = m
+			signed, voted := commitVotes(chainID, h, sigs)
+			signedAt[i], nilAt[i] = signed, voted
 		}(i, h)
 	}
 	wg.Wait()
@@ -561,10 +586,11 @@ func handleValidatorSet(w http.ResponseWriter, r *http.Request) {
 	byAccount := map[string]int{}
 	for _, v := range vals.Validators {
 		addr := v.Address.String()
-		e := validatorSetEntryDTO{ConsensusAddress: addr, VotingPower: v.VotingPower, Signed: make([]bool, len(heights))}
+		e := validatorSetEntryDTO{ConsensusAddress: addr, VotingPower: v.VotingPower, Signed: make([]bool, len(heights)), Nil: make([]bool, len(heights))}
 		e.Account, e.Bootstrap = minerFor(miners, addr)
 		for i := range heights {
 			e.Signed[i] = signedAt[i][addr]
+			e.Nil[i] = nilAt[i][addr]
 			if !e.Signed[i] {
 				e.Missed++
 			}
@@ -592,7 +618,7 @@ func handleValidatorSet(w http.ResponseWriter, r *http.Request) {
 				if !ok {
 					// In x/pow's active set, but CometBFT hasn't applied
 					// the update yet (it takes effect at an epoch edge).
-					out.Validators = append(out.Validators, validatorSetEntryDTO{Account: vi.Address, Signed: []bool{}, Status: "pending"})
+					out.Validators = append(out.Validators, validatorSetEntryDTO{Account: vi.Address, Signed: []bool{}, Nil: []bool{}, Status: "pending"})
 					i = len(out.Validators) - 1
 				}
 				out.Validators[i].TenureRatio = vi.TenureRatio

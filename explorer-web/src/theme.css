@@ -1140,6 +1140,14 @@ input::placeholder {
 .uptime div.miss {
   background: #3a2a24;
 }
+/* Voted nil: online and signing, not for the block. Counted as signed
+   (lighter green) once the chain counts it, missed (striped) before. */
+.uptime div.nil {
+  background: rgba(22, 199, 132, 0.25);
+}
+.uptime div.nil.miss {
+  background: repeating-linear-gradient(135deg, #3a2a24 0 3px, rgba(22, 199, 132, 0.25) 3px 5px);
+}
 .power-bar {
   height: 4px;
   border-radius: 2px;

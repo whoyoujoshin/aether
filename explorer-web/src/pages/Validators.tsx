@@ -43,6 +43,17 @@ const statusColor: Record<ValidatorSetEntry["status"], string> = {
   banned: "var(--danger)",
 };
 
+// A nil vote is a signed vote that wasn't for the block: the node was
+// online. On aether-1 the chain counts it as signed from 66,240
+// (x/pow/nil_signed.go), and the API's `signed` follows.
+function uptimeTitle(v: { signed: boolean[]; nil?: boolean[]; missed: number }): string {
+  const n = v.signed.length;
+  const nils = (v.nil ?? []).filter(Boolean).length;
+  let t = `${n - v.missed} of ${n} signed`;
+  if (nils > 0) t += ` · ${nils} voted nil (lighter: online, voted, not for the block)`;
+  return t;
+}
+
 const SIGNER_COLS = "40px minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 90px 150px 90px";
 const MINER_COLS = "40px minmax(0,1fr) 220px 90px";
 const shareColors = ["#c0503a", "#d8d1c5", "#9a9186", "#6b645b", "#3a342e"];
@@ -271,9 +282,9 @@ export default function Validators() {
                       {formatTenure(v.tenureRatio)}
                     </span>
                     {v.signed.length > 0 ? (
-                      <div className="uptime" style={{ gridTemplateColumns: `repeat(${v.signed.length},1fr)` }} title={`${v.signed.length - v.missed} of ${v.signed.length} signed`}>
+                      <div className="uptime" style={{ gridTemplateColumns: `repeat(${v.signed.length},1fr)` }} title={uptimeTitle(v)}>
                         {v.signed.map((s, k) => (
-                          <div key={k} className={s ? "" : "miss"} />
+                          <div key={k} className={v.nil?.[k] ? (s ? "nil" : "nil miss") : s ? "" : "miss"} />
                         ))}
                       </div>
                     ) : (
