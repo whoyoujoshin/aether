@@ -389,7 +389,7 @@ nodes, sync4) swapped one at a time, London last.
 |---|---|---|---|---|
 | Native difficulty cap `1<<62` (`x/pow/native_cap.go`, [runbook](UPGRADE-NATIVE-CAP.md)) | 9,000 | `v1.0.1` (`2d5d9fb`) | Native hash passed what the 100,000,000 cap holds at one find a minute; past it, finds come every block at a full reward each | 12:36 PM CST; app hashes matched 8,990–9,010; `max_difficulty` reads `4611686018427387904` |
 | Signing proof (`x/pow/signing_proof.go`, [runbook](UPGRADE-SIGNING-PROOF.md)) | 12,240 | `v1.0.2` (`1c2f914`) | A miner with most of the work could register a key, never sign, and climb past a third through the downtime reserve: a permanent halt | 5:07:56 PM CST; app hashes matched 12,230–12,250 |
-| ICA host off (`app/ica_host_gate.go`, [runbook](UPGRADE-ICA-HOST.md)) | 43,200 | `v1.0.4` (`2065df5`) | Genesis allows any message for interchain accounts other chains control; anyone can connect over IBC, and params can't change while the spread lock holds | all four nodes on it by 2026-12-06 ~1 PM CST; Gitty checks 43,190–43,210 at 12:30 PM CST 12-07 |
+| ICA host off (`app/ica_host_gate.go`, [runbook](UPGRADE-ICA-HOST.md)) | 43,200 | `v1.0.4` (`2065df5`) | Genesis allows any message for interchain accounts other chains control; anyone can connect over IBC, and params can't change while the spread lock holds | all four nodes on it by 2026-12-06 ~1 PM CST; live at 43,200 (12:31:47 PM CST 12-07): all four agreed on 43,190–43,210, on `v1.0.5` by then |
 | Recipient guard (`app/recipient_guard.go`, [runbook](UPGRADE-RECIPIENT-GUARD.md)) | 63,360 | `v1.0.5` | A wallet that makes secp256k1 keys shows 20-byte `aether1…` addresses no Aether key can sign for; anything sent there is stuck for good. Needed before the chain-registry listing | not yet |
 
 - `v1.0.1`: linux `aetherd` `6f9a5d88…cea7`, windows `d03f08c2…82c9`.
@@ -423,9 +423,41 @@ never pass, and what it guards against (the same key signing in two
 places) is prevented only by running one London process, stopping it
 fully before starting it again. So it stays **0 on London while London
 is alone** (Joshua, 2026-12-06; Gitty had London at 0), with no edit at
-each restart. **When a second validator is
-active, set it back to 10** at London's next planned restart: from then
-on blocks continue while London is down, and the check means something.
+each restart. **Set it back to 10 once London holds under a third of
+the power**, at its next planned restart: only then do blocks continue
+while London is down, so the check can pass. A second validator alone
+isn't enough: while London holds over 2/3 (or over 1/3), no block is
+made while it's down, its own recent signatures are always there, and
+with 10 it would refuse to start. (Corrected 2026-12-08; the earlier
+wording said "once a second validator is active".)
+
+## The first outside validator (2026-12-07)
+
+An outside miner, `aether12kucq8…dsvsrn` (validator `32487CC2`),
+registered a consensus key at 43,843 (tx `B1CBF4C7…C2193`, code 0). At
+the 44,639 selection (epoch 30) it held 38.36% of the window's work
+(13.44B) and qualified; the founder held 0.21% (74.8M) with no work that
+epoch, under the 1% bar, which is measured on eligible work only (Gitty).
+Under the rule it enters at 10% at 44,641 and gains up to 10 points a
+boundary (about 2 h) while it keeps the work and signs at least 90% of
+an epoch's blocks; the founder falls by the same. Past 1/3 (it can halt
+blocks by going offline) four boundaries after entry, past 2/3 (it makes
+blocks alone) seven after. The founder's 2.5 kH/s on London can't hold a
+share against it.
+
+**Decided 2026-12-08 (Joshua): the seat rule runs.** Seats go to whoever
+mines, as launched; no rule change aimed at it. The answer is more
+independent miners registering (which also lifts the spread lock) and
+asking the operator to run the node properly.
+
+**Its first epochs:** it signed few blocks. Over a single peer (Tokyo),
+its node entered each height after London had already committed it,
+because London (over 2/3) commits on its own vote at once: its
+precommits arrived nil (`flag3`). Advice sent: `timeout_commit = "1s"`
+and `timeout_propose = "5s"` under `[consensus]`, `flush_throttle_timeout
+= "10ms"` under `[p2p]`, all local settings. Until it signs at least 90%
+of an epoch, the signing proof holds its share where it is. London's
+address stays private: Tokyo is the only public peer for everyone.
 
 ## The testnet is retired (2026-12-05)
 

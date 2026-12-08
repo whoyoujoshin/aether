@@ -15,7 +15,8 @@
 
 1. **The ICA host is off** ([UPGRADE-ICA-HOST.md](UPGRADE-ICA-HOST.md)):
    every node on `v1.0.4`, block 43,200 passed, and every node agreed on
-   43,190–43,210. No connection opens before that.
+   43,190–43,210. No connection opens before that. **Done 2026-12-07**
+   (Gitty: all four on `v1.0.5`, matching app hashes 43,190–43,210).
 2. **Nothing is needed from governance.** Aether's transfer module is on
    both ways, and native AETH leaving Aether isn't capped. AETH coming
    home always passes the inflow cap (`ReceiverChainIsSource`). The cap
@@ -25,12 +26,22 @@
 
 ## What it costs and what it risks
 
-- **London guards the pool.** Osmosis's light client of Aether trusts
-  Aether's validator set, which is London alone. Anyone with London's
-  consensus key could prove made-up transfers to Osmosis, mint AETH
-  there that doesn't exist on Aether, and sell it into the pool for its
-  USDC. The pool is sized for that (500 USDC) until there are more
-  validators.
+- **Aether's validators guard the pool.** Osmosis's light client of
+  Aether trusts Aether's validator set. Whoever controls more than 2/3 of
+  its power could prove made-up transfers to Osmosis, mint AETH there
+  that doesn't exist on Aether, and sell it into the pool for its USDC.
+  At launch that was London alone. Since 2026-12-07 an outside miner
+  (`aether12kucq8…dsvsrn`) holds a seat, and under the seat rule its
+  power rises 10 points a boundary (about 2 h) while it out-mines the
+  founder and signs at least 90% of blocks: past 2/3 seven boundaries
+  after entry. **Decided 2026-12-08 (Joshua): open the pool anyway**,
+  sized for the risk (500 USDC).
+- **Withdraw trigger (recommended):** if any one party other than the
+  founder reaches **50%** of Aether's power, the pool key exits the pool
+  (`osmosisd tx gamm exit-pool`) before that party can reach 2/3: two
+  more boundaries, about 4 hours. minerwatch's `power_concentrated`
+  alert and the explorer's validator page show it; Gitty's 30-minute
+  watch passes it on.
 - **Issuance against the pool.** Miners earn about 6,000 AETH a day.
   With 1,000 AETH in a constant-product pool, one day's issuance sold
   into it would take about 86% of the USDC. The price is public from the

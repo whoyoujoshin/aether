@@ -76,3 +76,8 @@ run it.
 
 - Every node followed H − 10 to H + 10 with matching app hashes.
 - Only then open the Aether ↔ Osmosis connection and channel.
+
+**Done (Gitty, 2026-12-07):** block 43,200 at 12:31:47 PM CST. All four
+nodes, by then on `v1.0.5` (`084c945c…9f40`), agreed on 43,190–43,210:
+at 43,200 block hash `8D662593…15B5`, app hash `937C5EFE…F7A5`. The
+founder signed every block in the range; tip 43,250 at 12:35:59 PM CST.
