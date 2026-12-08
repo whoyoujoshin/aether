@@ -300,10 +300,10 @@ osmosisd tx gamm exit-pool --pool-id <id> --share-amount-in <shares> \
   --gas auto --gas-adjustment 1.4 --gas-prices <from step 0>
 ```
 
-The USDC and the AETH vouchers land on the pool key; move the USDC on
-as you like, and the AETH home when the party's power is known to be
-honest (or leave it on Osmosis: vouchers can't be forged after the
-fact, only minted while a forged header is accepted).
+The USDC and the AETH vouchers land on the pool key. Send the AETH home
+too (Aether Pay or `wallet`): a party that could forge transfers could
+also mint vouchers indistinguishable from it on Osmosis, so AETH held
+there is only worth what Aether's validators make it.
 
 ### 10. Make it findable (Claude drafts, Joshua submits)
 
