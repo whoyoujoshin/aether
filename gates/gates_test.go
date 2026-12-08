@@ -50,3 +50,16 @@ func TestAfterLaunch(t *testing.T) {
 		require.False(t, gates.AfterLaunch(ctxAt(id, 50_000_000), 20_880), id)
 	}
 }
+
+// AfterLaunchAt answers as AfterLaunch does for the same chain and height.
+func TestAfterLaunchAt(t *testing.T) {
+	for _, c := range []struct {
+		id string
+		h  int64
+	}{
+		{gates.MainnetChainID, 20_879}, {gates.MainnetChainID, 20_880}, {"aether-rc-1", 1},
+		{gates.TestnetChainID, 50_000_000}, {"", 50_000_000}, {"aether-devnet-1", 50_000_000},
+	} {
+		require.Equal(t, gates.AfterLaunch(ctxAt(c.id, c.h), 20_880), gates.AfterLaunchAt(c.id, c.h, 20_880), "%s %d", c.id, c.h)
+	}
+}
