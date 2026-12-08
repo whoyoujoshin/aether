@@ -7,7 +7,7 @@ each draft is checked against that repository's schema first (below).
 
 | Step | Where | What | Waits on |
 |---|---|---|---|
-| 1 | [satoshilabs/slips](https://github.com/satoshilabs/slips) `slip-0173.md` | register the bech32 prefix `aether` for Aether mainnet ([draft](pr/01-slip-0173.md)) | nothing |
+| 1 | [satoshilabs/slips](https://github.com/satoshilabs/slips) `slip-0173.md` | register the bech32 prefix `aether` for Aether mainnet ([draft](pr/01-slip-0173.md)); **opened 2026-12-08 as [satoshilabs/slips#2118](https://github.com/satoshilabs/slips/pull/2118)** | nothing |
 | 2 | [cosmos/chain-registry](https://github.com/cosmos/chain-registry) `chain.schema.json` | add `mldsa44` to `key_algos` ([draft](pr/02-chain-registry-schema.md)) | nothing |
 | 3 | cosmos/chain-registry | `aether/` (`chain.json`, `assetlist.json`, `images/`) | step 2 merged; step 1 opened; the recipient guard live on aether-1 |
 | 4 | cosmos/chain-registry | `_IBC/aether-osmosis.json` | the channel open and tested ([OSMOSIS-MAINNET.md](../docs/OSMOSIS-MAINNET.md)) |
