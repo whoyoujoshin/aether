@@ -46,8 +46,8 @@ artifacts (zips; need a GitHub login, kept 90 days).
 | Computer | Download |
 |---|---|
 | Windows | `Aether-Pay-Setup-<version>.exe` |
-| Mac with Apple silicon (M1 and later) | `Aether-Pay-<version>-mac-arm64.dmg` |
-| Intel Mac | `Aether-Pay-<version>-mac-x64.dmg` |
+| Mac with Apple silicon (M1 and later), macOS 13 or later | `Aether-Pay-<version>-mac-arm64.dmg` |
+| Intel Mac, macOS 13 or later | `Aether-Pay-<version>-mac-x64.dmg` |
 | Debian, Ubuntu and their relatives | `Aether-Pay-<version>-linux-amd64.deb` |
 | Any other 64-bit Linux | `Aether-Pay-<version>-linux-x86_64.AppImage` |
 
@@ -59,6 +59,11 @@ adds a Start menu entry. It isn't code-signed yet, so SmartScreen shows
 **Run anyway**.
 
 ### macOS
+
+Needs **macOS 13 (Ventura) or later**: the app is built on Electron 44,
+which doesn't run on older macOS (macOS 11 says the app requires 13 or
+later), and its wallet backend on Go 1.26, which needs macOS 12. Apple
+menu → **About This Mac** shows your version and chip.
 
 Open the `.dmg` and drag **Aether Pay** into **Applications**. The app is
 signed ad hoc, not with an Apple Developer ID, so the first time you open
