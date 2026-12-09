@@ -113,11 +113,11 @@ relayer keys are made on Tokyo in `file` keyrings, passphrases and
 recovery words in private files there, nothing printed:
 
 - Aether relayer: `aether1pq8cf9je3fzwj6u0kc8ews2zt2j8gmktdz79h2quw642qvwwlvusmlusxp`
-  (1 AETH from the founder: not sent yet, 0 at 12-08 evening);
+  (1 AETH from the founder, sent 12-08 evening from Joshua's Aether Pay);
 - Osmosis relayer: `osmo1anmvzy82tmdwda5m39dpajrcf3nl5hxd5uw0lh`
-  (~5 OSMO from Joshua: not sent yet, 0 at 12-08 evening). The
-  handshake waits until both are funded: every step pays a fee, and a run
-  that runs dry partway leaves stray clients behind.
+  (10 OSMO from Joshua, 12-08 evening). Gitty confirmed both balances
+  before the handshake: every step pays a fee, and a run that runs dry
+  partway leaves stray clients behind.
 
 `relayer`, `outbound` and `ibcwatch` are built on Gitty's workstation
 from `48cc62e` and staged on Tokyo, not yet installed.
