@@ -827,6 +827,17 @@ input::placeholder {
   flex-wrap: wrap;
   justify-content: center;
 }
+.pool-price {
+  margin-bottom: 20px;
+}
+.pool-price-value {
+  font: 500 30px var(--font-mono);
+  color: var(--bone);
+  margin: 12px 0 2px;
+}
+.pool-price-value .muted {
+  font-size: 15px;
+}
 .hero-stats b {
   color: var(--bone);
   font-weight: 400;
@@ -1139,6 +1150,14 @@ input::placeholder {
 }
 .uptime div.miss {
   background: #3a2a24;
+}
+/* Voted nil: online and signing, not for the block. Counted as signed
+   (lighter green) once the chain counts it, missed (striped) before. */
+.uptime div.nil {
+  background: rgba(22, 199, 132, 0.25);
+}
+.uptime div.nil.miss {
+  background: repeating-linear-gradient(135deg, #3a2a24 0 3px, rgba(22, 199, 132, 0.25) 3px 5px);
 }
 .power-bar {
   height: 4px;

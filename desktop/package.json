@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Aether Pay Desktop -- installable wrapper around the existing walletapi backend and web UI",
+  "license": "MIT",
   "main": "main.js",
   "scripts": {
     "build-backend": "node scripts/build-backend.js",
@@ -58,12 +59,48 @@
       "artifactName": "Aether-Pay-Setup-${version}.${ext}"
     },
     "mac": {
-      "target": "dmg",
-      "icon": "build/icon.icns"
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.icns",
+      "category": "public.app-category.finance",
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "linux": {
-      "target": "AppImage",
-      "icon": "build/icon.png"
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Finance",
+      "synopsis": "Wallet and miner for Aether (aether-1)",
+      "maintainer": "whoyoujoshin <whoyoujoshin@users.noreply.github.com>"
+    },
+    "dmg": {
+      "artifactName": "Aether-Pay-${version}-mac-${arch}.${ext}"
+    },
+    "appImage": {
+      "artifactName": "Aether-Pay-${version}-linux-x86_64.${ext}"
+    },
+    "deb": {
+      "artifactName": "Aether-Pay-${version}-linux-amd64.${ext}"
     }
   },
   "dependencies": {
@@ -77,5 +114,6 @@
     "@electron/universal": {
       "minimatch": "^11.0.10"
     }
-  }
+  },
+  "homepage": "https://github.com/whoyoujoshin/aether"
 }

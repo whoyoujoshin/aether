@@ -216,7 +216,8 @@ export interface ValidatorSetEntry {
   votingPower: number;
   tenureRatio: string;
   enteredAtUnix: number;
-  signed: boolean[]; // oldest first
+  signed: boolean[]; // oldest first; counts nil votes once the chain does (aether-1 from 66,240)
+  nil?: boolean[]; // oldest first: voted nil (online, not for the block)
   missed: number;
   banned: boolean;
   status: "active" | "missing" | "pending" | "banned";
@@ -244,6 +245,26 @@ export interface MinerStatus {
   onTrack?: boolean;
   votingPower: number;
   powerShare?: string;
+}
+
+/** /api/price: AETH's spot price in its pool on Osmosis. enabled is false
+ *  until the explorer is told the pool; stale marks the last good read
+ *  when Osmosis didn't answer the latest one. */
+export interface Price {
+  enabled: boolean;
+  chain?: string;
+  pool?: number;
+  pair?: string;
+  price?: string; // quote per AETH
+  reserves?: { aeth: string; quote: string };
+  liquidity?: string; // in the quote token
+  swapFeePercent?: string;
+  poolUrl?: string;
+  poolExplorerUrl?: string;
+  updatedAt?: string;
+  stale?: boolean;
+  error?: string;
+  note?: string;
 }
 
 /** /api/spread: the spread lock on a fresh chain and the miners who
@@ -693,6 +714,7 @@ export const api = {
   validators: () => getJSON<ValidatorInfo[]>("/api/validators"),
   validatorSet: () => getJSON<ValidatorSet>("/api/validator-set"),
   spread: () => getJSON<Spread>("/api/spread"),
+  price: () => getJSON<Price>("/api/price"),
   miner: (addr: string) => getJSON<MinerStatus>(`/api/miner?addr=${encodeURIComponent(addr)}`),
   governanceParams: () => getJSON<GovernanceParams>("/api/governance/params"),
   leaderboard: (epoch?: number) =>

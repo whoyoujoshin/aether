@@ -48,9 +48,8 @@ func TestNetwork_Mainnet(t *testing.T) {
 	require.Equal(t, wallet.MainnetNetwork.Opener, openerURL, "mainnet's account opener unless given")
 	require.Equal(t, true, out["opener"])
 	require.Equal(t, mainnetOsmosisChannel, osmosisChannel)
-	if mainnetOsmosisChannel == "" {
-		require.Nil(t, out["osmosis"], "no Osmosis send until the path is opened")
-	}
+	require.Equal(t, "channel-0", mainnetOsmosisChannel, "aether-1's channel to osmosis-1, opened 2026-12-08")
+	require.Equal(t, map[string]any{"channel": "channel-0", "chainId": "osmosis-1", "prefix": "osmo"}, out["osmosis"])
 	fs, usdc = walletFlags(t, "--opener", "http://localhost:8080/request", "--osmosis-channel", "channel-9")
 	require.NoError(t, applyNetwork(fs, "mainnet", usdc))
 	require.Equal(t, "http://localhost:8080/request", openerURL)

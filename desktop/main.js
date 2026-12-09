@@ -66,7 +66,7 @@ function backendBinaryPath() {
   return path.join(__dirname, "resources", `${osKey}-${archKey}`, binName);
 }
 
-// The wallet keeps its own keyring (e.g. %APPDATA%\Aether Pay\keyring),
+// The wallet keeps its own keyring (Electron's userData, named after the package: %APPDATA%\aether-pay-desktop\keyring, ~/.config/aether-pay-desktop/keyring, ~/Library/Application Support/aether-pay-desktop/keyring),
 // so it lists only accounts its user created or chose to bring over,
 // never every key the CLI tools ever made in ~/.aether.
 // The keys are encrypted (--keyring-backend file): walletapi asks the
@@ -180,9 +180,14 @@ function waitForBackend(timeoutMs = 10000, intervalMs = 200) {
 // whole installer again. Mainnet releases (v1.x) are full releases and
 // the app takes only those; a -testnet build (retired 2026-12-05) still
 // looked at prereleases. Nothing downloads or installs until the
-// user asks; only the packaged Windows app updates (the only platform
-// whose installer the releases carry).
-const updatable = app.isPackaged && process.platform === "win32";
+// user asks. The Windows installer and the Linux AppImage update
+// themselves (electron-updater replaces the AppImage file in place;
+// APPIMAGE is set only when running from one). The .deb is updated by
+// installing the new one, and the Mac app by downloading the new .dmg:
+// macOS's updater (Squirrel.Mac) accepts only an app signed with an
+// Apple Developer ID, and these builds are signed ad hoc.
+const updatable = app.isPackaged && (process.platform === "win32" ||
+  (process.platform === "linux" && !!process.env.APPIMAGE));
 let updateState = { state: updatable ? "idle" : "unsupported" };
 
 function setUpdateState(s) {

@@ -113,9 +113,11 @@ relayer keys are made on Tokyo in `file` keyrings, passphrases and
 recovery words in private files there, nothing printed:
 
 - Aether relayer: `aether1pq8cf9je3fzwj6u0kc8ews2zt2j8gmktdz79h2quw642qvwwlvusmlusxp`
-  (1 AETH from the founder);
+  (1 AETH from the founder, sent 12-08 evening from Joshua's Aether Pay);
 - Osmosis relayer: `osmo1anmvzy82tmdwda5m39dpajrcf3nl5hxd5uw0lh`
-  (~5 OSMO from Joshua).
+  (10 OSMO from Joshua, 12-08 evening). Gitty confirmed both balances
+  before the handshake: every step pays a fee, and a run that runs dry
+  partway leaves stray clients behind.
 
 `relayer`, `outbound` and `ibcwatch` are built on Gitty's workstation
 from `48cc62e` and staged on Tokyo, not yet installed.
@@ -164,7 +166,10 @@ systemd credential ([SERVICE-KEYS.md](SERVICE-KEYS.md)).
 
 ### 2. Open the path (Gitty, Tokyo, after 43,200)
 
-From a prebuild of `cmd/relayer` (never built on Tokyo), against
+From `cmd/relayer` built at `v1.0.6` (`49590ae`) or later on a
+workstation (never on Tokyo): earlier builds read the keyrings'
+passphrases only from a prompt. Each keyring's passphrase goes in its own
+0600 file, outside the keyring folders, shredded after the run. Against
 Tokyo's main node:
 
 ```bash
@@ -176,7 +181,9 @@ aether-relayer \
   -cparty-rpc https://rpc.osmosis.zone -cparty-grpc grpc.osmosis.zone:443 \
   -cparty-chain-id osmosis-1 -cparty-bech32-prefix osmo \
   -cparty-key relayer -cparty-home /var/lib/aether/.osmosisd-relayer \
-  -cparty-gas-prices <from step 0> \
+  -cparty-gas-prices 0.05uosmo \
+  -aether-keyring-passphrase-file <aether passphrase file> \
+  -cparty-keyring-passphrase-file <osmosis passphrase file> \
   -keyring-backend file 2>&1 | tee ~/osmosis-mainnet-handshake.log
 ```
 
@@ -196,6 +203,27 @@ Osmosis's client of Aether gets a trusting period of two thirds of
 at 5 s blocks. If the run fails partway, send Claude the log before
 running it again: a second run opens a second set of clients.
 
+**Done 2026-12-08 (Gitty, Tokyo; relayer built from `v1.0.6`):** one
+run, `round trip complete`, at Aether tip 67,092 (Osmosis 77,411,979).
+A first detached start at 9:16 PM CST died at load (`$HOME is not
+defined`: the launcher set no `HOME`) before opening a keyring or
+connecting, so it made nothing; the rerun with `HOME` set is the only
+run that did.
+
+| | Aether (`aether-1`) | Osmosis (`osmosis-1`) |
+|---|---|---|
+| Client of the other chain | `07-tendermint-0` (Helicase keeps it fresh) | `07-tendermint-3780` (`outbound` keeps it fresh) |
+| Connection | `connection-0` | `connection-11111` |
+| Transfer channel | `transfer/channel-0` | `transfer/channel-111112` |
+
+AETH on Osmosis is
+`ibc/62C9E4AC40315320C5A0FA458DD40855F0980CA8D11B03BC790C6260FBD88E87`
+(the sha256 of `transfer/channel-111112/uaeth`; checked). Aether's
+unbonding period came out at 64 h 27 min (bond cooldown × measured block
+time), so Osmosis's client of Aether trusts for about 43 h: it would have
+expired 2026-12-10 4:16 PM CST had `outbound` not refreshed it. The
+relayer keys held 0.9984 AETH and 9.2 OSMO after the run.
+
 ### 3. Relay onto Osmosis (Gitty, Tokyo)
 
 `cmd/outbound` as a service, as on the testnet
@@ -210,13 +238,21 @@ restart also swaps London to `v1.0.5`
 ([UPGRADE-RECIPIENT-GUARD.md](UPGRADE-RECIPIENT-GUARD.md), step 4), so
 blocks pause once.
 
-London's `config/app.toml`:
+London's `config/app.toml` has no `[helicase]` section yet; append:
 
 ```toml
 [helicase]
-counterparty-rpc = "https://rpc.osmosis.zone"
-client-id = "07-tendermint-<Aether's client of Osmosis>"
+counterparty-rpc = "https://rpc.osmosis.zone:443"
+client-id = "07-tendermint-0"
+interval = "10s"
 ```
+
+`interval` is how often it asks Osmosis for packets. The default, 2 s,
+got the testnet seed refused by Osmosis's public RPCs in October; 10 s
+relays onto Aether within about 10 s and polls a fifth as often. Until
+Helicase runs nothing updates `07-tendermint-0` (it expires about 9 days
+after the handshake), and acknowledgements of transfers sent from Aether
+aren't relayed back, so Aether Pay's Send → Osmosis waits on them.
 
 It takes effect at the next restart. While London holds over a third of
 the power (all of it, at the time of writing), blocks pause while it
@@ -228,6 +264,16 @@ double-sign check"), or it won't start: check `config.toml` says 0
 before stopping it. Afterwards the log shows
 `helicase started`, with no repeated `helicase cycle failed`.
 
+**Running 2026-12-08 (Gitty):** `outbound` on Tokyo as a service,
+healthy, refreshing `07-tendermint-3780` hourly.
+
+**Done 2026-12-08 (Gitty):** London stopped and started at 9:31:57 PM
+CST with the `[helicase]` block above (backup `app.toml.pre-helicase`;
+`double_sign_check_height` still 0; the founder's miner untouched). The
+gap between 67,271 and 67,272 was 9.68 s, about 4.6 s longer than usual.
+The log shows `helicase started`, and `helicase cycle failed` once, while
+the node's RPC was still coming up. Helicase updates `07-tendermint-0`.
+
 ### 5. Watch both clients (Gitty, Tokyo)
 
 An `ibcwatch` for both clients, posting to the existing alert channel:
@@ -237,12 +283,25 @@ trusting period, `cmd/outbound` stopping for a day and a half would
 expire Osmosis's client of Aether. Reviving it would take Osmosis
 governance, as on the testnet in October.
 
+**Running 2026-12-08 (Gitty):** ibcwatch on Tokyo watching both clients
+and posting to a new Discord webhook from Joshua (the old channel's lived
+on the retired seed and sync3); the URL is in a root-only env file, never
+in a unit file or a chat.
+
 ### 6. Check end to end (Gitty)
 
 1 AETH from the Aether relayer key to an Osmosis address over the new
 channel and back, relayed by the services (not `cmd/relayer`). Both legs
 should land within a minute or two. The AETH denom on Osmosis is
 `ibc/<hash>`, the hash of `transfer/channel-<o>/uaeth`; write it down.
+
+**Done 2026-12-08 (Gitty), relayed only by `outbound` and Helicase:**
+0.1 AETH out from the Aether relayer key in `85E88F9D…A7043E` (block
+67,298, 9:34 PM CST; into channel-0's escrow `aether1a53udazy…jm3gwx`),
+the voucher on Osmosis about 20 s later; back from Osmosis in
+`0D55A252…858ACB31`, landing on Aether about 7 s later in Helicase's
+`8CD85D2D…B680C99B` (block 67,316). Both Aether transactions code 0
+(Claude re-checked them through the hosted MCP).
 
 ### 7. The USDC (Joshua)
 

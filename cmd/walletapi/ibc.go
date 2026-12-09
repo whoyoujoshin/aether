@@ -22,10 +22,11 @@ import (
 // so this direction needs a wallet like this one; the way back is an
 // ordinary Osmosis transaction to an aether1… address.
 
-// mainnetOsmosisChannel is aether-1's transfer channel to osmosis-1, ""
-// until the path is opened (docs/OSMOSIS-MAINNET.md): then the window
-// shows no Osmosis send at all.
-const mainnetOsmosisChannel = ""
+// mainnetOsmosisChannel is aether-1's transfer channel to osmosis-1,
+// opened 2026-12-08 (docs/OSMOSIS-MAINNET.md): transfer/channel-0 on
+// Aether, channel-111112 on Osmosis, where AETH is
+// ibc/62C9E4AC…88E87. "" would hide the Osmosis send.
+const mainnetOsmosisChannel = "channel-0"
 
 // osmosisChannel is the channel in use: mainnet's unless
 // --osmosis-channel gives one; "" means no Osmosis send.

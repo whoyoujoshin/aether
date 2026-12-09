@@ -119,7 +119,7 @@ jobs:
       - name: Checksums
         run: |
           cd artifacts
-          for f in *.tar.gz aether-wallet.mcpb server.json Aether-Pay-Setup-*.exe; do
+          for f in *.tar.gz aether-wallet.mcpb server.json Aether-Pay-Setup-*.exe Aether-Pay-*-mac-*.dmg Aether-Pay-*-linux-*.AppImage Aether-Pay-*-linux-*.deb; do
             [ -f "$f" ] && echo "$f"
           done | xargs -r sha256sum > SHA256SUMS
           cat SHA256SUMS
@@ -140,7 +140,7 @@ jobs:
 
           Includes: `aetherd` (the node), `wallet` (CLI wallet), `faucet` (testnet faucet service), `explorer` (block explorer dashboard), `agentmcp` (MCP wallet for AI agents: run `agentmcp init`), `paywall` (charge per request for an HTTP API), `powminer` (native PoW miner), `validatorkeygen` (registers a node's consensus key to a miner; see docs/JOIN-AS-VALIDATOR.md), `minerwatch` (webhook alerts for a miner or validator) and `chainwatch` (height, halt and safe-to-stop alerts).
 
-          `Aether-Pay-Setup-*.exe` is the Aether Pay desktop wallet for Windows. It isn't code-signed yet, so Windows SmartScreen will warn on first run: choose "More info", then "Run anyway". It connects to the public testnet and keeps its own keys in `%APPDATA%\Aether Pay\keyring`, encrypted with a password you choose on first launch. From 0.2.4-testnet on it updates itself from these releases: Settings shows when a new one is out.
+          `Aether-Pay-Setup-*.exe` is the Aether Pay desktop wallet for Windows. It isn't code-signed yet, so Windows SmartScreen will warn on first run: choose "More info", then "Run anyway". It connects to the public testnet and keeps its own keys in `%APPDATA%\aether-pay-desktop\keyring`, encrypted with a password you choose on first launch. From 0.2.4-testnet on it updates itself from these releases: Settings shows when a new one is out.
 
           `aether-wallet.mcpb` is agentmcp as an MCP bundle for Windows, macOS and Linux: open it in Claude Desktop (or any client that installs MCPB bundles) to add the wallet. `server.json` is its MCP Registry entry.
 
@@ -158,7 +158,9 @@ jobs:
 
           Includes: `aetherd` (the node), `powminer` (native PoW miner), `wallet` (CLI wallet), `validatorkeygen` (registers a node's consensus key to a miner), `minerwatch` (alerts for a miner or validator), `chainwatch` (height, halt and safe-to-stop alerts), and the service programs (`faucet`, `explorer`, `agentmcp`, `paywall`).
 
-          `Aether-Pay-Setup-*.exe` is Aether Pay, the desktop wallet for Windows, on `aether-1`. It keeps its keys on your computer in `%APPDATA%\Aether Pay\keyring`, encrypted with a password you choose on first launch, and signs with ML-DSA-44 there; it reads and sends through Aether's public node unless you give it your own (Settings → Network). It isn't code-signed yet, so Windows SmartScreen warns on first run: choose "More info", then "Run anyway". It updates itself from these releases. A version from the retired testnet (`0.2.x-testnet`) doesn't update to it: install this one by hand. Its Mine tab opens a new account through the account opener, and once Aether's channel to Osmosis is open, Send moves AETH to an Osmosis address.
+          `Aether-Pay-Setup-*.exe` is Aether Pay, the desktop wallet for Windows, on `aether-1`. It keeps its keys on your computer in `%APPDATA%\aether-pay-desktop\keyring`, encrypted with a password you choose on first launch, and signs with ML-DSA-44 there; it reads and sends through Aether's public node unless you give it your own (Settings → Network). It isn't code-signed yet, so Windows SmartScreen warns on first run: choose "More info", then "Run anyway". It updates itself from these releases. A version from the retired testnet (`0.2.x-testnet`) doesn't update to it: install this one by hand. Its Mine tab opens a new account through the account opener, and once Aether's channel to Osmosis is open, Send moves AETH to an Osmosis address.
+
+          Aether Pay for macOS and Linux, the same app: `Aether-Pay-*-mac-arm64.dmg` (Apple silicon) and `Aether-Pay-*-mac-x64.dmg` (Intel Macs), both macOS 13 or later, `Aether-Pay-*-linux-amd64.deb` (Debian, Ubuntu) and `Aether-Pay-*-linux-x86_64.AppImage` (other distributions). The Mac app is signed ad hoc, not with an Apple Developer ID, so macOS blocks its first open: open it once, then System Settings → Privacy & Security → "Open Anyway". Install the `.deb` with `sudo apt install ./Aether-Pay-*-linux-amd64.deb`. Keys stay on your computer (macOS `~/Library/Application Support/aether-pay-desktop/keyring`, Linux `~/.config/aether-pay-desktop/keyring`), encrypted with your password. The AppImage updates itself like the Windows app; the `.dmg` and `.deb` update by installing the new one. Instructions: [desktop/README.md](https://github.com/whoyoujoshin/aether/blob/main/desktop/README.md).
 
           The TypeScript and Python clients (`aether-chain-client` on npm and PyPI) and the ElizaOS plugin are published from this tag too; they default to `aether-1`. No MCP bundle ships yet. The public testnet (`aether-testnet-1`) was retired on 2026-12-05.
           EOF
@@ -175,7 +177,11 @@ jobs:
             artifacts/server.json
             artifacts/Aether-Pay-Setup-*.exe
             artifacts/Aether-Pay-Setup-*.exe.blockmap
+            artifacts/Aether-Pay-*-mac-*.dmg
+            artifacts/Aether-Pay-*-linux-*.AppImage
+            artifacts/Aether-Pay-*-linux-*.deb
             artifacts/latest.yml
+            artifacts/latest-linux.yml
             artifacts/testnet.yml
           body_path: notes.md
           draft: false
