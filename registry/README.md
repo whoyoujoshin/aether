@@ -9,7 +9,7 @@ each draft is checked against that repository's schema first (below).
 |---|---|---|---|
 | 1 | [satoshilabs/slips](https://github.com/satoshilabs/slips) `slip-0173.md` | register the bech32 prefix `aether` for Aether mainnet ([draft](pr/01-slip-0173.md)); **merged as [satoshilabs/slips#2118](https://github.com/satoshilabs/slips/pull/2118)** | done |
 | 2 | [cosmos/chain-registry](https://github.com/cosmos/chain-registry) `chain.schema.json` | add `mldsa44` to `key_algos` ([draft](pr/02-chain-registry-schema.md)); **merged as [cosmos/chain-registry#8192](https://github.com/cosmos/chain-registry/pull/8192)** (2026-12-09) | done |
-| 3 | cosmos/chain-registry | `aether/` (`chain.json`, `assetlist.json`, `images/`) and `_IBC/aether-osmosis.json` in one PR ([draft](pr/03-chain-registry-aether.md)) | ready; Tokyo's node ID for `peers` (optional) |
+| 3 | cosmos/chain-registry | `aether/` (`chain.json`, `assetlist.json`, `images/`) and `_IBC/aether-osmosis.json` in one PR ([draft](pr/03-chain-registry-aether.md)) | ready |
 | 4 | [osmosis-labs/assetlists](https://github.com/osmosis-labs/assetlists) `osmosis-1/osmosis.zone_assets.json` | AETH as an Osmosis asset, `osmosis_verified: false` | step 3 merged; best once the pool exists |
 
 ## Why step 2 comes first: key_algos
@@ -48,8 +48,8 @@ sending chain. It is live on aether-1 since 63,360.
   archives' sha256, CometBFT 0.38.26, SDK 0.50.14, ibc-go 8.8.0, the
   genesis URL, the public RPC and gRPC. No REST endpoint: the public
   nodes don't serve one yet, and Keplr-style wallets need it, which is
-  one more reason they can't use Aether directly. No `peers`: Tokyo's
-  node ID goes in before submitting (London, the validator, is never
+  one more reason they can't use Aether directly. One peer, Tokyo's main node
+  (`efdb9767…86c8@104.105.139.18:26656`; London, the validator, is never
   listed). No `staking`: seats are mined, there's no staking token.
 - `chain-registry/aether/assetlist.json`: AETH, `uaeth` with 6 decimals.
 - `chain-registry/aether/images/`: the Æ mark (PNG 1024×1024, SVG with

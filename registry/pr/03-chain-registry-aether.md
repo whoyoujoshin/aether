@@ -35,34 +35,19 @@ Drafted 2026-12-09 against `master` at `995591f`.
   at m/44'/118' would get a 20-byte address the chain refuses to credit.
 - AETH on Osmosis, `ibc/62C9E4AC40315320C5A0FA458DD40855F0980CA8D11B03BC790C6260FBD88E87`,
   is the sha256 of `transfer/channel-111112/uaeth` (checked).
+- Re-checked with the peer added: schema valid, data check unchanged.
 - `codebase` is `v1.0.7` (compatible `v1.0.6`, `v1.0.7`: the same
   `aetherd`), with the release tarballs' sha256 from its `SHA256SUMS`.
 
-## Before opening: Tokyo's node ID (Gitty)
+## Peer: Tokyo's main node
 
-`chain.json` lists no peers yet, so someone starting a node from the
-registry has nothing to dial. Tokyo's main node is the one to list (it
-is the public peer; London is never listed). Gitty runs, on Tokyo:
-
-```
-sudo -u aether /opt/aether/bin/aetherd comet show-node-id --home /var/lib/aether/.aether
-```
-
-and sends the 40-hex-character ID. Claude adds it to `chain.json`:
-
-```json
-  "peers": {
-    "persistent_peers": [
-      {
-        "id": "<node id>",
-        "address": "104.105.139.18:26656",
-        "provider": "Aether"
-      }
-    ]
-  },
-```
-
-The PR can also go without it, and the peer added in a later PR.
+`chain.json` lists one persistent peer, Tokyo's main node:
+`efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656` (Gitty,
+2026-12-09, from `aetherd-v1.0.6 comet show-node-id --home /var/lib/aether/.aether`;
+the process listening on 26656, `external_address` `104.105.139.18:26656`).
+Tokyo's second node (`/var/lib/aether/.aether-public`,
+`c16e4f46…dbb`, behind the public RPC) listens only on localhost and
+is not listed. London is never listed.
 
 ## How to open it (GitHub website)
 
