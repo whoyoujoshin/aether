@@ -351,9 +351,9 @@ func (s *mineSession) submit(wal *wallet.Wallet, h miner.Header, sub *mineSubmis
 
 	var res wallet.BroadcastResult
 	for attempt := 0; attempt < 2; attempt++ {
-		num, seq, err := client.GetAccountInfo(s.address)
-		if err != nil {
-			set("refused", "this account doesn't exist on chain yet: open it first (Mine → Open the account), or have someone send it AETH")
+		num, seq, reason := accountForFind(client.GetAccountInfo, s.address, findLookupWaits)
+		if reason != "" {
+			set("refused", reason)
 			return
 		}
 		s.mu.Lock()
@@ -411,6 +411,32 @@ func (s *mineSession) submit(wal *wallet.Wallet, h miner.Header, sub *mineSubmis
 		return
 	}
 	set("refused", "not in a block after a minute and a half")
+}
+
+// findLookupWaits are the pauses before asking the node again for the
+// account a find is signed from. A find is hours of hashing on a home
+// computer and stays valid for a few blocks, so a node that drops one
+// request (a lost connection, a slow answer) is worth asking again.
+var findLookupWaits = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second}
+
+// accountForFind reads the account number and sequence a find is signed
+// with. reason is "" on success; otherwise it says why the find can't be
+// sent: the chain has no such account, or the node never answered. Only
+// the node's own "not found" says the account doesn't exist.
+func accountForFind(get func(string) (uint64, uint64, error), address string, waits []time.Duration) (num, seq uint64, reason string) {
+	for i := 0; ; i++ {
+		num, seq, err := get(address)
+		if err == nil {
+			return num, seq, ""
+		}
+		if isNotFound(err) {
+			return 0, 0, "this account doesn't exist on chain yet: open it first (Mine → Open the account), or have someone send it AETH"
+		}
+		if i == len(waits) {
+			return 0, 0, "couldn't read this account from the node, so the find wasn't sent: " + nodeError(err).Error()
+		}
+		time.Sleep(waits[i])
+	}
 }
 
 // refusalReason says in a few words why the chain refused a submission.

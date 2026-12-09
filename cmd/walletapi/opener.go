@@ -39,10 +39,16 @@ func accountExists(client *wallet.Client, address string) (bool, error) {
 	if err == nil {
 		return true, nil
 	}
-	if status.Code(err) == codes.NotFound || strings.Contains(err.Error(), "not found") {
+	if isNotFound(err) {
 		return false, nil
 	}
 	return false, nodeError(err)
+}
+
+// isNotFound reports whether a node's answer means it has no account at
+// the address, as opposed to the node not answering.
+func isNotFound(err error) bool {
+	return status.Code(err) == codes.NotFound || strings.Contains(err.Error(), "not found")
 }
 
 // GET  /api/accounts/open?name= -> {"exists": bool, "opener": bool}
