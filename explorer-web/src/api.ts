@@ -247,6 +247,26 @@ export interface MinerStatus {
   powerShare?: string;
 }
 
+/** /api/price: AETH's spot price in its pool on Osmosis. enabled is false
+ *  until the explorer is told the pool; stale marks the last good read
+ *  when Osmosis didn't answer the latest one. */
+export interface Price {
+  enabled: boolean;
+  chain?: string;
+  pool?: number;
+  pair?: string;
+  price?: string; // quote per AETH
+  reserves?: { aeth: string; quote: string };
+  liquidity?: string; // in the quote token
+  swapFeePercent?: string;
+  poolUrl?: string;
+  poolExplorerUrl?: string;
+  updatedAt?: string;
+  stale?: boolean;
+  error?: string;
+  note?: string;
+}
+
 /** /api/spread: the spread lock on a fresh chain and the miners who
  *  could lift it. Work amounts are decimal strings (they pass 2^53). */
 export interface SpreadValidator {
@@ -694,6 +714,7 @@ export const api = {
   validators: () => getJSON<ValidatorInfo[]>("/api/validators"),
   validatorSet: () => getJSON<ValidatorSet>("/api/validator-set"),
   spread: () => getJSON<Spread>("/api/spread"),
+  price: () => getJSON<Price>("/api/price"),
   miner: (addr: string) => getJSON<MinerStatus>(`/api/miner?addr=${encodeURIComponent(addr)}`),
   governanceParams: () => getJSON<GovernanceParams>("/api/governance/params"),
   leaderboard: (epoch?: number) =>

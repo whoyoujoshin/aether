@@ -827,6 +827,17 @@ input::placeholder {
   flex-wrap: wrap;
   justify-content: center;
 }
+.pool-price {
+  margin-bottom: 20px;
+}
+.pool-price-value {
+  font: 500 30px var(--font-mono);
+  color: var(--bone);
+  margin: 12px 0 2px;
+}
+.pool-price-value .muted {
+  font-size: 15px;
+}
 .hero-stats b {
   color: var(--bone);
   font-weight: 400;

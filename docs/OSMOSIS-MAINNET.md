@@ -203,6 +203,27 @@ Osmosis's client of Aether gets a trusting period of two thirds of
 at 5 s blocks. If the run fails partway, send Claude the log before
 running it again: a second run opens a second set of clients.
 
+**Done 2026-12-08 (Gitty, Tokyo; relayer built from `v1.0.6`):** one
+run, `round trip complete`, at Aether tip 67,092 (Osmosis 77,411,979).
+A first detached start at 9:16 PM CST died at load (`$HOME is not
+defined`: the launcher set no `HOME`) before opening a keyring or
+connecting, so it made nothing; the rerun with `HOME` set is the only
+run that did.
+
+| | Aether (`aether-1`) | Osmosis (`osmosis-1`) |
+|---|---|---|
+| Client of the other chain | `07-tendermint-0` (Helicase keeps it fresh) | `07-tendermint-3780` (`outbound` keeps it fresh) |
+| Connection | `connection-0` | `connection-11111` |
+| Transfer channel | `transfer/channel-0` | `transfer/channel-111112` |
+
+AETH on Osmosis is
+`ibc/62C9E4AC40315320C5A0FA458DD40855F0980CA8D11B03BC790C6260FBD88E87`
+(the sha256 of `transfer/channel-111112/uaeth`; checked). Aether's
+unbonding period came out at 64 h 27 min (bond cooldown × measured block
+time), so Osmosis's client of Aether trusts for about 43 h: it would have
+expired 2026-12-10 4:16 PM CST had `outbound` not refreshed it. The
+relayer keys held 0.9984 AETH and 9.2 OSMO after the run.
+
 ### 3. Relay onto Osmosis (Gitty, Tokyo)
 
 `cmd/outbound` as a service, as on the testnet
@@ -217,13 +238,21 @@ restart also swaps London to `v1.0.5`
 ([UPGRADE-RECIPIENT-GUARD.md](UPGRADE-RECIPIENT-GUARD.md), step 4), so
 blocks pause once.
 
-London's `config/app.toml`:
+London's `config/app.toml` has no `[helicase]` section yet; append:
 
 ```toml
 [helicase]
-counterparty-rpc = "https://rpc.osmosis.zone"
-client-id = "07-tendermint-<Aether's client of Osmosis>"
+counterparty-rpc = "https://rpc.osmosis.zone:443"
+client-id = "07-tendermint-0"
+interval = "10s"
 ```
+
+`interval` is how often it asks Osmosis for packets. The default, 2 s,
+got the testnet seed refused by Osmosis's public RPCs in October; 10 s
+relays onto Aether within about 10 s and polls a fifth as often. Until
+Helicase runs nothing updates `07-tendermint-0` (it expires about 9 days
+after the handshake), and acknowledgements of transfers sent from Aether
+aren't relayed back, so Aether Pay's Send → Osmosis waits on them.
 
 It takes effect at the next restart. While London holds over a third of
 the power (all of it, at the time of writing), blocks pause while it
@@ -235,6 +264,9 @@ double-sign check"), or it won't start: check `config.toml` says 0
 before stopping it. Afterwards the log shows
 `helicase started`, with no repeated `helicase cycle failed`.
 
+**Running 2026-12-08 (Gitty):** `outbound` on Tokyo as a service,
+healthy, refreshing `07-tendermint-3780` hourly.
+
 ### 5. Watch both clients (Gitty, Tokyo)
 
 An `ibcwatch` for both clients, posting to the existing alert channel:
@@ -243,6 +275,12 @@ of Aether (read from Osmosis). It warns under 24 h left. With a 40-hour
 trusting period, `cmd/outbound` stopping for a day and a half would
 expire Osmosis's client of Aether. Reviving it would take Osmosis
 governance, as on the testnet in October.
+
+**Running 2026-12-08 (Gitty):** ibcwatch on Tokyo watching both clients,
+writing only to its own log: the old alert channel's webhook lived on the
+retired seed and sync3. It posts once Joshua makes a Discord webhook and
+hands the URL to Gitty outside any chat; it goes in a root-only env file,
+never in a unit file.
 
 ### 6. Check end to end (Gitty)
 

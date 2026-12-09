@@ -3,6 +3,7 @@ import { api, type Helix, type Stats } from "../api";
 import { useApi } from "../hooks";
 import { AETHER_COLOR, IBC_COLOR, useChain, type ChainView } from "../chain";
 import { TopBar } from "../components/TopBar";
+import { PoolPrice } from "../components/PoolPrice";
 import { TxHash } from "../components/Hash";
 import { ErrorBanner, MsgTag, NoticeBanner } from "../components/ui";
 import {
@@ -93,6 +94,7 @@ export default function HelixOverview() {
   const helix = useApi(() => api.helix(WINDOW, 8, peer), [peer], 4000);
   const stats = useApi(api.stats, [], 6000);
   const recent = useApi(() => api.recentTransactions(20), [], 6000);
+  const price = useApi(api.price, [], 30000);
   const now = useChainClock(helix.data);
   const narrow = useNarrow();
   const h = helix.data;
@@ -181,6 +183,8 @@ export default function HelixOverview() {
             ))}
           </div>
         )}
+
+        <PoolPrice price={price.data} />
 
         <div className="helix-feeds">
           <div className="card">

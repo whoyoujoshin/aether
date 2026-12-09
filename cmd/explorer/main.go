@@ -516,7 +516,11 @@ func main() {
 	flag.StringVar(&publicTestWallet, "public-test-wallet", "", "hosted test wallet MCP endpoint (agentmcp --sandbox-http behind the proxy, e.g. https://explorer.example/sandbox/mcp) to advertise in /api/agents; empty: none")
 	flag.Int64Var(&questStart, "quest-start", 0, "height the agent quest counts from (joins and steps before it don't count)")
 	usdc := wallet.USDCFlags(flag.CommandLine, wallet.USDCSetting{}) // labels that USDC; other tokens show by denom
+	registerPriceFlags(flag.CommandLine)
 	flag.Parse()
+	if err := checkPriceFlags(); err != nil {
+		log.Fatal(err)
+	}
 	var err error
 	if assets, err = wallet.NewAssetsFor(*usdc); err != nil {
 		log.Fatal(err)
