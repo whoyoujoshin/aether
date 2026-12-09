@@ -267,6 +267,13 @@ before stopping it. Afterwards the log shows
 **Running 2026-12-08 (Gitty):** `outbound` on Tokyo as a service,
 healthy, refreshing `07-tendermint-3780` hourly.
 
+**Done 2026-12-08 (Gitty):** London stopped and started at 9:31:57 PM
+CST with the `[helicase]` block above (backup `app.toml.pre-helicase`;
+`double_sign_check_height` still 0; the founder's miner untouched). The
+gap between 67,271 and 67,272 was 9.68 s, about 4.6 s longer than usual.
+The log shows `helicase started`, and `helicase cycle failed` once, while
+the node's RPC was still coming up. Helicase updates `07-tendermint-0`.
+
 ### 5. Watch both clients (Gitty, Tokyo)
 
 An `ibcwatch` for both clients, posting to the existing alert channel:
@@ -276,11 +283,10 @@ trusting period, `cmd/outbound` stopping for a day and a half would
 expire Osmosis's client of Aether. Reviving it would take Osmosis
 governance, as on the testnet in October.
 
-**Running 2026-12-08 (Gitty):** ibcwatch on Tokyo watching both clients,
-writing only to its own log: the old alert channel's webhook lived on the
-retired seed and sync3. It posts once Joshua makes a Discord webhook and
-hands the URL to Gitty outside any chat; it goes in a root-only env file,
-never in a unit file.
+**Running 2026-12-08 (Gitty):** ibcwatch on Tokyo watching both clients
+and posting to a new Discord webhook from Joshua (the old channel's lived
+on the retired seed and sync3); the URL is in a root-only env file, never
+in a unit file or a chat.
 
 ### 6. Check end to end (Gitty)
 
@@ -288,6 +294,14 @@ never in a unit file.
 channel and back, relayed by the services (not `cmd/relayer`). Both legs
 should land within a minute or two. The AETH denom on Osmosis is
 `ibc/<hash>`, the hash of `transfer/channel-<o>/uaeth`; write it down.
+
+**Done 2026-12-08 (Gitty), relayed only by `outbound` and Helicase:**
+0.1 AETH out from the Aether relayer key in `85E88F9D…A7043E` (block
+67,298, 9:34 PM CST; into channel-0's escrow `aether1a53udazy…jm3gwx`),
+the voucher on Osmosis about 20 s later; back from Osmosis in
+`0D55A252…858ACB31`, landing on Aether about 7 s later in Helicase's
+`8CD85D2D…B680C99B` (block 67,316). Both Aether transactions code 0
+(Claude re-checked them through the hosted MCP).
 
 ### 7. The USDC (Joshua)
 
