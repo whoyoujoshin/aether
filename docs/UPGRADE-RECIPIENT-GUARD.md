@@ -145,3 +145,31 @@ above.
 - `scripts/recipientguard` against Tokyo still exits 0.
 - Then the chain-registry listing (`registry/README.md`, step 3) can go
   in.
+
+**Checked 2026-12-08, 5:15 PM CST (Gitty):** live. All four nodes agreed
+on 63,350–63,370, all four run `v1.0.6` (`ddc30f96…`), and the founder
+signed the last 20 commits (it was the only validator in the set then, at
+90,000,000: the newcomer was out for downtime, the nil-vote problem that
+66,240 fixes).
+
+`scripts/recipientguard` exited 1 this time, on one account the 12-07 run
+didn't have: `aether1nfut6h3w969dtsm64qvfa4j5hmjpgwhq4fp3p9`, 20 bytes,
+no public key, 31.85 AETH. It is the founder's genesis identity, the
+miner address `BootstrapValidator` makes from London's consensus address
+(`9A78BD5E…143AE0`). From block 1 until the founder's own miner
+registered London's key (4,790) and took the seat over at the next
+boundary (5,759), that identity was an active validator, so it was
+credited every reward's validator share (0.65 AETH; 49 of them) into its
+escrow. Its last credit was at 5,758, and the escrow unlocked 43,200
+blocks later (`bond_cooldown`): `ReleaseMaturedEscrows` paid the 31.85
+AETH to it at 48,958 (8:28 PM CST 12-07), before H. No key can sign for
+that address, so the AETH can't move; the guard changed nothing for it
+(it only refuses new credits, and nothing credits that address again).
+
+So the 12-07 inventory was right when it ran, and this account is the
+one expected exception. It is the founder's, lost by a gap in the code: a
+genesis identity taken over by a miner (`keyHeir`) hands on its seat and
+power, but not its escrow. aether-1 had one genesis validator, so it
+can't happen again here; on a new chain, the heir should inherit the
+escrow. Getting the 31.85 AETH back would need a height-gated move (to the
+founder's miner or the treasury) in some later release.
