@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	abci "github.com/cometbft/cometbft/abci/types"
 	txtypes "github.com/cosmos/cosmos-sdk/types/tx"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
@@ -155,6 +156,75 @@ func moduleAccountName(address string) string {
 	return ""
 }
 
+// historyLine reads a transaction's transfer events from
+// address's side: what it received, or else what it sent, and from or to
+// whom. queryDirection is the history query that found the transaction.
+//
+// A transaction can move money to address more than once. A miner's own
+// MsgSubmitPoW pays it the miner's reward and, while it is a validator,
+// its validator share too, both from pow: those are added up, so the find
+// shows as 4.575 AETH rather than whichever transfer came last (0.325).
+// Received money wins over the fee the same transaction paid: a miner
+// submitting a find is both its signer and a recipient of the reward, and
+// the reward is the useful line.
+//
+// Sent: the last transfer from address, as before (after the fee to the
+// fee collector, so an ordinary send shows its amount, not its fee). A
+// transaction address signed that moves none of its money (an x/authz
+// MsgExec spending a granter's balance) shows its first transfer.
+func historyLine(address, queryDirection string, events []abci.Event) (amount, direction, counterparty string) {
+	direction = queryDirection
+	var received sdk.Coins
+	var receivedFrom, sentAmount, sentTo, firstTransfer, firstRecipient string
+	unparsed := false
+	for _, event := range events {
+		if event.Type != "transfer" {
+			continue
+		}
+		var eventSender, eventRecipient, eventAmount string
+		for _, attr := range event.Attributes {
+			switch attr.Key {
+			case "sender":
+				eventSender = attr.Value
+			case "recipient":
+				eventRecipient = attr.Value
+			case "amount":
+				eventAmount = attr.Value
+			}
+		}
+		if firstTransfer == "" {
+			firstTransfer, firstRecipient = eventAmount, eventRecipient
+		}
+		switch address {
+		case eventRecipient:
+			if receivedFrom == "" {
+				receivedFrom = eventSender
+			}
+			coins, err := sdk.ParseCoinsNormalized(eventAmount)
+			if err != nil {
+				unparsed = true
+				amount = eventAmount // keep the raw last one, as before
+				continue
+			}
+			received = received.Add(coins...)
+		case eventSender:
+			sentAmount, sentTo = eventAmount, eventRecipient
+		}
+	}
+	switch {
+	case !received.IsZero() || unparsed:
+		if !unparsed {
+			amount = received.String()
+		}
+		return amount, "received", receivedFrom
+	case sentAmount != "":
+		return sentAmount, "sent", sentTo
+	case direction == "sent":
+		return firstTransfer, direction, firstRecipient
+	}
+	return "", direction, ""
+}
+
 // GetTransactionHistory returns real, on-chain transactions involving
 // the given address, most recent first. Queries both directions
 // (sender and recipient) separately -- CometBFT's tx-search query
@@ -182,61 +252,7 @@ func (c *Client) GetTransactionHistory(address string, limit uint64) ([]Transact
 		}
 
 		for i, txResp := range resp.TxResponses {
-			amount := ""
-			firstTransfer, firstRecipient := "", ""
-			counterparty := ""
-			direction := q.direction
-			for _, event := range txResp.Events {
-				if event.Type == "transfer" {
-					var eventSender, eventRecipient, eventAmount string
-					for _, attr := range event.Attributes {
-						switch attr.Key {
-						case "sender":
-							eventSender = attr.Value
-						case "recipient":
-							eventRecipient = attr.Value
-						case "amount":
-							eventAmount = attr.Value
-						}
-					}
-					if firstTransfer == "" {
-						firstTransfer, firstRecipient = eventAmount, eventRecipient
-					}
-					// A single transaction (like MsgSubmitPoW,
-					// which distributes a miner cut and a
-					// treasury cut as two separate real
-					// transfers) can contain more than one
-					// transfer event -- only use the one that
-					// actually involves this address, not
-					// whichever happens to be processed last.
-					// Direction is determined here too, from the
-					// real transfer's own sender/recipient
-					// fields, not from which query happened to
-					// find this transaction first -- a miner
-					// submitting MsgSubmitPoW is genuinely both
-					// the message's sender and a transfer
-					// recipient of their own reward, and
-					// "received" is the more honest, useful
-					// label for a real balance gain, regardless
-					// of which query matched it.
-					if eventRecipient == address {
-						amount = eventAmount
-						direction = "received"
-						counterparty = eventSender
-					} else if eventSender == address {
-						amount = eventAmount
-						direction = "sent"
-						counterparty = eventRecipient
-					}
-				}
-			}
-			// Signed it, but no transfer touches this address:
-			// it moved someone else's funds -- e.g. an x/authz
-			// MsgExec spending a granter's balance.
-			if amount == "" && direction == "sent" {
-				amount = firstTransfer
-				counterparty = firstRecipient
-			}
+			amount, direction, counterparty := historyLine(address, q.direction, txResp.Events)
 			all = append(all, Transaction{
 				Hash:               txResp.TxHash,
 				Height:             txResp.Height,
