@@ -164,7 +164,10 @@ systemd credential ([SERVICE-KEYS.md](SERVICE-KEYS.md)).
 
 ### 2. Open the path (Gitty, Tokyo, after 43,200)
 
-From a prebuild of `cmd/relayer` (never built on Tokyo), against
+From `cmd/relayer` built at `v1.0.6` (`49590ae`) or later on a
+workstation (never on Tokyo): earlier builds read the keyrings'
+passphrases only from a prompt. Each keyring's passphrase goes in its own
+0600 file, outside the keyring folders, shredded after the run. Against
 Tokyo's main node:
 
 ```bash
@@ -176,7 +179,9 @@ aether-relayer \
   -cparty-rpc https://rpc.osmosis.zone -cparty-grpc grpc.osmosis.zone:443 \
   -cparty-chain-id osmosis-1 -cparty-bech32-prefix osmo \
   -cparty-key relayer -cparty-home /var/lib/aether/.osmosisd-relayer \
-  -cparty-gas-prices <from step 0> \
+  -cparty-gas-prices 0.05uosmo \
+  -aether-keyring-passphrase-file <aether passphrase file> \
+  -cparty-keyring-passphrase-file <osmosis passphrase file> \
   -keyring-backend file 2>&1 | tee ~/osmosis-mainnet-handshake.log
 ```
 
