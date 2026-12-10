@@ -16,16 +16,28 @@ so read their `aether-rc-1` as `aether-1` and skip what concerns genesis.
    every rule change since launch is gated by height inside it.
 2. **Make the node and the miner key** (section 2), with
    `--chain-id aether-1`.
-3. **Use the published genesis:** copy
+3. **Use the published genesis:** from the release after `v1.0.9`,
+   `aetherd init <name> --chain-id aether-1` writes it for you (embedded
+   in the binary, `mainnet/`), with the two public seeds, `timeout_commit = "5s"`
+   and `minimum-gas-prices = "0.0001uaeth"`, and prints the genesis
+   sha256. With an older `aetherd`, copy
    [`mainnet/genesis.json`](../mainnet/genesis.json) to
-   `~/.aether/config/genesis.json` and check
+   `~/.aether/config/genesis.json` yourself. Either way, check
    `sha256sum` prints
    `d61e98355f456efbf97b10c08915e09bcc51731237331e0df1dbd8907dda760c`.
-4. **Configure and sync** (section 4): `seeds =
-   "efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656"`,
-   `minimum-gas-prices = "0.0001uaeth"`, `timeout_commit = "5s"`, then
-   `aetherd start` and wait until `aetherd status` shows
-   `catching_up: false`.
+4. **Configure and sync** (section 4): with an older `aetherd`, set `seeds =
+   "efdb976786d53f350f639e963faa9fc18d4086c8@seed1.aethchain.org:26656,5c9d635182242bee185bfb582892c29a68770d49@seed2.aethchain.org:26656"`,
+   `minimum-gas-prices = "0.0001uaeth"` (older releases wrote
+   `0.0001aeth`, a denom nobody pays in, so the node refused every fee) and
+   `timeout_commit = "5s"`. Then `aetherd start` and wait until
+   `aetherd status` shows `catching_up: false`.
+
+   **On Windows,** run the node (and its miner) in the background, started
+   at boot and restarted within a minute if it stops, with
+   [`scripts/windows/install-aether-node.ps1`](../scripts/windows/install-aether-node.ps1)
+   from PowerShell as Administrator (the comments at its top show the
+   options). It registers two scheduled tasks, "Aether Node" and "Aether
+   Miner", and never starts a second copy of either.
 5. **Open the miner's account.** A new address has no account, and a
    proof can only land for an account that exists. The account opener
    sends 0.001 AETH, once, to an address the chain has never seen:

@@ -9,7 +9,7 @@ each draft is checked against that repository's schema first (below).
 |---|---|---|---|
 | 1 | [satoshilabs/slips](https://github.com/satoshilabs/slips) `slip-0173.md` | register the bech32 prefix `aether` for Aether mainnet ([draft](pr/01-slip-0173.md)); **merged as [satoshilabs/slips#2118](https://github.com/satoshilabs/slips/pull/2118)** | done |
 | 2 | [cosmos/chain-registry](https://github.com/cosmos/chain-registry) `chain.schema.json` | add `mldsa44` to `key_algos` ([draft](pr/02-chain-registry-schema.md)); **merged as [cosmos/chain-registry#8192](https://github.com/cosmos/chain-registry/pull/8192)** (2026-12-09) | done |
-| 3 | cosmos/chain-registry | `aether/` (`chain.json`, `assetlist.json`, `images/`) and `_IBC/aether-osmosis.json` in one PR ([draft](pr/03-chain-registry-aether.md)) | ready |
+| 3 | cosmos/chain-registry | `aether/` (`chain.json`, `assetlist.json`, `images/`) and `_IBC/aether-osmosis.json` in one PR ([draft](pr/03-chain-registry-aether.md)) | **opened 2026-12-10 as [cosmos/chain-registry#8198](https://github.com/cosmos/chain-registry/pull/8198)** |
 | 4 | [osmosis-labs/assetlists](https://github.com/osmosis-labs/assetlists) `osmosis-1/osmosis.zone_assets.json` | AETH as an Osmosis asset, `osmosis_verified: false` | step 3 merged; best once the pool exists |
 
 ## Why step 2 comes first: key_algos

@@ -26,12 +26,12 @@ import (
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	authzcli "github.com/cosmos/cosmos-sdk/x/authz/client/cli"
 	bankcli "github.com/cosmos/cosmos-sdk/x/bank/client/cli"
-	genutilcli "github.com/cosmos/cosmos-sdk/x/genutil/client/cli"
 	icacli "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/client/cli"
 	ibctransfercli "github.com/cosmos/ibc-go/v8/modules/apps/transfer/client/cli"
 	ibccli "github.com/cosmos/ibc-go/v8/modules/core/client/cli"
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
+	"github.com/whoyoujoshin/aether/mainnet"
 	accountauthcli "github.com/whoyoujoshin/aether/x/accountauth/client/cli"
 	escrowcli "github.com/whoyoujoshin/aether/x/escrow/client/cli"
 	governancecli "github.com/whoyoujoshin/aether/x/governance/client/cli"
@@ -91,7 +91,7 @@ func main() {
 	keysCmd.AddCommand(NewAddMLDSAKeyCmd())
 
 	rootCmd.AddCommand(
-		genutilcli.InitCmd(app.ModuleBasics, app.DefaultNodeHome),
+		newInitCmd(),
 		keysCmd,
 	)
 	server.AddCommands(
@@ -180,7 +180,10 @@ func setDefaultGas(cmd *cobra.Command, gas string) {
 
 func initAppConfig() (string, interface{}) {
 	srvCfg := serverconfig.DefaultConfig()
-	srvCfg.MinGasPrices = "0.0001aeth"
+	// The chain's minimum (mainnet.MinGasPrices). It was "0.0001aeth", a
+	// denom nothing is paid in, so a node left on the default refused every
+	// fee in uaeth.
+	srvCfg.MinGasPrices = mainnet.MinGasPrices
 	return serverconfig.DefaultConfigTemplate, srvCfg
 }
 
