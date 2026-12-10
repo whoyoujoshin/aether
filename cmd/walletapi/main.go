@@ -415,6 +415,7 @@ func main() {
 	http.HandleFunc("/api/keyring/lock-after", withCORS(handleLockAfter))
 	http.HandleFunc("/api/keyring/change-password", withCORS(handleChangePassword))
 	http.HandleFunc("/api/network", withCORS(handleNetwork))
+	http.HandleFunc("/api/location", withCORS(handleLocation))
 
 	addr := "localhost:" + port
 	log.Printf("Aether wallet API listening on %s (chain %s via gRPC %s)", addr, chainID, grpcEndpoint)

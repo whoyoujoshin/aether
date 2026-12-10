@@ -12,6 +12,17 @@ async function getJSON<T>(path: string): Promise<T> {
   return res.json();
 }
 
+async function postJSON<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(data.error || `request failed: ${res.status}`);
+  return data as T;
+}
+
 export interface Stats {
   latestHeight: number;
   difficulty: string;
@@ -680,6 +691,19 @@ export interface NodeLocation {
   lat: number;
   lon: number;
   precision: "city" | "country";
+  /** True when the account published this pin itself. */
+  optIn?: boolean;
+}
+
+export interface LocationSelf {
+  address: string;
+  shared: boolean;
+  optIn: boolean;
+  operatorListed: boolean;
+  precision?: "city" | "country" | "";
+  country?: string;
+  region?: string;
+  city?: string;
 }
 
 export interface QuestStep {
@@ -738,6 +762,9 @@ export const api = {
   helix: (seconds = 96, min = 0, peer?: string | null) =>
     getJSON<Helix>(`/api/helix?seconds=${seconds}&min=${min}${peer ? `&peer=${encodeURIComponent(peer)}` : ""}`),
   locations: () => getJSON<{ locations: NodeLocation[] }>("/api/locations"),
+  locationSelf: (address: string) =>
+    getJSON<LocationSelf>(`/api/locations/self?address=${encodeURIComponent(address)}`),
+  shareLocation: (body: unknown) => postJSON<LocationSelf>("/api/locations", body),
   faucetStats: () => getJSON<FaucetStats>("/api/faucet/stats"),
   faucetDrips: (limit = 20) => getJSON<{ drips: Drip[] | null }>(`/api/faucet/drips?limit=${limit}`),
   faucetChallenge: (address: string) =>

@@ -135,16 +135,20 @@ export default function Validators() {
     .map(([label, value], i) => ({ label, value, color: label === NOT_SHARED ? "#3a342e" : shareColors[Math.min(i, shareColors.length - 2)] }));
   const largest = regions.length ? Math.max(...regions.filter((r) => r.label !== NOT_SHARED).map((r) => r.value), 0) : 0;
 
-  const pins: GlobePin[] =
+  // This tab's rows, plus every other account that shared a place, so an
+  // opted-in account is on the globe even when it isn't signing or mining
+  // this epoch. The Signers tab is the default, so those pins show there too.
+  const rows =
     tab === "Signers"
-      ? signing.flatMap((v) => {
-          const l = where.get(v.account);
-          return l ? [{ id: v.account, lat: l.lat, lon: l.lon, weight: v.votingPower / maxPower, hollow: v.status === "banned" }] : [];
-        })
-      : entries.flatMap((e) => {
-          const l = where.get(e.address);
-          return l ? [{ id: e.address, lat: l.lat, lon: l.lon, weight: e.work / maxWork }] : [];
-        });
+      ? signing.map((v) => ({ id: v.account, weight: v.votingPower / maxPower, hollow: v.status === "banned" }))
+      : entries.map((e) => ({ id: e.address, weight: e.work / maxWork, hollow: false }));
+  const rowIds = new Set(rows.map((r) => r.id));
+  const pins: GlobePin[] = rows.flatMap((r) => {
+    const l = where.get(r.id);
+    return l ? [{ id: r.id, lat: l.lat, lon: l.lon, weight: r.weight, hollow: r.hollow }] : [];
+  });
+  const extra = (located.data?.locations ?? []).filter((l) => l.address && !rowIds.has(l.address));
+  for (const l of extra) pins.push({ id: l.address, lat: l.lat, lon: l.lon, weight: 0.15, dim: true });
   const hovered = hover ? where.get(hover) : undefined;
   const rowProps = (id: string) => ({
     onMouseEnter: () => setHover(id),
@@ -206,8 +210,23 @@ export default function Validators() {
                 "No locations shared yet"
               )}
             </span>
-            <span>approx. · only where operators share it</span>
+            <span>approx. · only where an account shares it</span>
           </div>
+          {extra.length > 0 && (
+            <div className="globe-extra">
+              {extra.map((l) => (
+                <button
+                  key={l.address}
+                  type="button"
+                  className={hover === l.address ? "on" : undefined}
+                  onMouseEnter={() => setHover(l.address)}
+                  onMouseLeave={() => setHover((h) => (h === l.address ? null : h))}
+                >
+                  {l.label || truncate(l.address, 10, 5)} · {place(l)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

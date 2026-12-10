@@ -1,0 +1,26 @@
+{
+  "vectors": [
+    {
+      "name": "empty place",
+      "address": "aether1example",
+      "action": "set",
+      "precision": "country",
+      "country": "",
+      "city": "",
+      "timestamp": 1700000000,
+      "nonce": "0123456789abcdef0123456789abcdef",
+      "message": "aether-explorer-location/v1\naddress:aether1example\naction:set\nprecision:country\ncountry:-\ncity:-\ntimestamp:1700000000\nnonce:0123456789abcdef0123456789abcdef\n"
+    },
+    {
+      "name": "named place",
+      "address": "aether1example",
+      "action": "clear",
+      "precision": "city",
+      "country": "NL",
+      "city": "Amsterdam",
+      "timestamp": 1700000001,
+      "nonce": "abcdef0123456789abcdef0123456789",
+      "message": "aether-explorer-location/v1\naddress:aether1example\naction:clear\nprecision:city\ncountry:NL\ncity:Amsterdam\ntimestamp:1700000001\nnonce:abcdef0123456789abcdef0123456789\n"
+    }
+  ]
+}

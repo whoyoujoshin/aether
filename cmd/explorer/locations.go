@@ -29,6 +29,9 @@ type nodeLocationDTO struct {
 	Lat       float64 `json:"lat"`
 	Lon       float64 `json:"lon"`
 	Precision string  `json:"precision"` // "city" or "country"
+	// OptIn is set on the way out for a pin the account published itself.
+	// The operator file leaves it out.
+	OptIn bool `json:"optIn,omitempty"`
 }
 
 type nodeLocationsResponse struct {
@@ -108,9 +111,24 @@ func loadNodeLocations() ([]nodeLocationDTO, error) {
 	return locations.list, locations.err
 }
 
-// --- GET /api/locations ---
+// handleLocations serves GET /api/locations (the merged globe) and
+// POST /api/locations (an account opting in or out). The POST handler
+// lives in locations_optin.go.
 func handleLocations(w http.ResponseWriter, r *http.Request) {
-	list, err := loadNodeLocations()
+	switch r.Method {
+	case http.MethodGet:
+		handleLocationsGet(w, r)
+	case http.MethodPost:
+		handleLocationUpdate(w, r)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		writeError(w, http.StatusMethodNotAllowed, errors.New("GET the globe, or POST a signed opt-in"))
+	}
+}
+
+// --- GET /api/locations ---
+func handleLocationsGet(w http.ResponseWriter, r *http.Request) {
+	list, err := mergedLocations()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": errors.Join(errors.New("node locations"), err).Error()})
 		return

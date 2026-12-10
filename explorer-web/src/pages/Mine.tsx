@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
+import { api, type LocationSelf } from "../api";
 import { AddressLink, TxHash } from "../components/Hash";
 import { aeth, duration, int } from "../format";
 import { solveChallenge } from "../faucetwork";
 import { useNetwork } from "../network";
 import { fetchAccount, Miner, type MineAccount, type MinerState, type Submission } from "../mine/engine";
 import { forgetKey, loadKey, newKey, saveKey } from "../mine/keystore";
+import { publishLocation } from "../mine/location";
 import type { Key } from "../mine/chain";
 
 // Mining in the browser. The hashing runs on this computer; the explorer
@@ -224,6 +225,112 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub: string 
   );
 }
 
+/** Default off. Ticking publishes this connection's country (or city); unticking removes the pin. */
+function LocationOptIn({ keyObj }: { keyObj: Key }) {
+  const [status, setStatus] = useState<LocationSelf | null>(null);
+  const [on, setOn] = useState(false);
+  const [precision, setPrecision] = useState<"country" | "city">("country");
+  const [country, setCountry] = useState("");
+  const [city, setCity] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [note, setNote] = useState("");
+
+  const load = useMemo(() => {
+    return () => {
+      api.locationSelf(keyObj.address)
+        .then((s) => {
+          setStatus(s);
+          setOn(s.shared);
+          if (s.precision === "city" || s.precision === "country") setPrecision(s.precision);
+          setErr("");
+        })
+        .catch((e: Error) => setErr(e.message));
+    };
+  }, [keyObj.address]);
+  useEffect(() => { load(); }, [load]);
+
+  async function save(enabled: boolean, next: "country" | "city") {
+    setBusy(true);
+    setErr("");
+    setNote("");
+    const cc = country.trim().toUpperCase();
+    if (cc && !/^[A-Z]{2}$/.test(cc)) {
+      setErr("Country is a two-letter code, like US, or leave it blank.");
+      setBusy(false);
+      return;
+    }
+    try {
+      const s = await publishLocation(keyObj, { enabled, precision: next, country: cc, city: next === "city" ? city : "" });
+      setStatus(s);
+      setOn(s.shared);
+      if (s.precision === "city" || s.precision === "country") setPrecision(s.precision);
+      setNote(s.shared
+        ? s.city ? `Showing ${s.city}, ${s.country}.` : `Showing ${s.country} only.`
+        : "The pin is removed.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+      load();
+    }
+    setBusy(false);
+  }
+
+  const shown = status?.shared ? (status.city ? `${status.city}, ${status.country}` : status.country) : "";
+  return (
+    <div className="card card-pad">
+      <div className="eyebrow">Explorer map</div>
+      <p className="muted" style={{ marginTop: 8 }}>
+        Show where this account is on the <Link to="/validators">Validators</Link> map. Off until you tick it.
+        The explorer estimates the country, or the city if you pick that, from this connection and publishes the
+        place, never the IP address. Untick to remove the pin.
+      </p>
+      <label className="mine-check" style={{ marginTop: 12 }}>
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={busy || !status}
+          onChange={(e) => {
+            const v = e.target.checked;
+            setOn(v);
+            void save(v, precision);
+          }}
+        />
+        Show my approximate location on the explorer map
+      </label>
+      <div className="mine-row">
+        <button type="button" className={precision === "country" ? "btn-red" : "btn-outline"} disabled={busy} onClick={() => { setPrecision("country"); if (on) void save(true, "country"); }}>
+          Country only
+        </button>
+        <button type="button" className={precision === "city" ? "btn-red" : "btn-outline"} disabled={busy} onClick={() => { setPrecision("city"); if (on) void save(true, "city"); }}>
+          City
+        </button>
+      </div>
+      <p className="faint" style={{ fontSize: 13, marginTop: 8 }}>
+        Country only is the default. A city is the data centre or city this connection is in, not a street.
+      </p>
+      <label className="faint" style={{ display: "block", marginTop: 12, fontSize: 13 }}>Country, optional</label>
+      <input className="mine-input" value={country} maxLength={2} placeholder="from this connection" disabled={busy} onChange={(e) => setCountry(e.target.value.toUpperCase())} style={{ marginTop: 6 }} />
+      {precision === "city" && (
+        <>
+          <label className="faint" style={{ display: "block", marginTop: 12, fontSize: 13 }}>City, optional</label>
+          <input className="mine-input" value={city} maxLength={48} placeholder="from this connection" disabled={busy} onChange={(e) => setCity(e.target.value)} style={{ marginTop: 6 }} />
+        </>
+      )}
+      {on && (
+        <div className="mine-row">
+          <button type="button" className="btn-outline" disabled={busy} onClick={() => void save(true, precision)}>{busy ? "Saving…" : "Save place"}</button>
+        </div>
+      )}
+      {status?.operatorListed && !status.optIn && status.shared && (
+        <p className="faint" style={{ fontSize: 13, marginTop: 8 }}>An operator listing also places this account. Untick to remove the pin.</p>
+      )}
+      {shown && <p className="muted" style={{ marginTop: 8 }}>On the map: {shown}{status?.precision === "country" ? " · country only" : ""}.</p>}
+      {note && <p className="muted" style={{ marginTop: 8 }}>{note}</p>}
+      {err && <div className="error-banner" style={{ marginTop: 12 }}>{err}</div>}
+    </div>
+  );
+}
+
 function MinerPanel({ keyObj, account, onForget, onRefresh }: { keyObj: Key; account: MineAccount; onForget: () => void; onRefresh: () => void }) {
   const [state, setState] = useState<MinerState | null>(null);
   const [threads, setThreads] = useState(() => Math.max(1, Math.floor(cores() / 2)));
@@ -312,6 +419,7 @@ function MinerPanel({ keyObj, account, onForget, onRefresh }: { keyObj: Key; acc
           </div>
         )}
       </div>
+      <LocationOptIn keyObj={keyObj} />
     </div>
   );
 }
