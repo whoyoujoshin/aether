@@ -392,6 +392,21 @@ too (Aether Pay or `wallet`): a party that could forge transfers could
 also mint vouchers indistinguishable from it on Osmosis, so AETH held
 there is only worth what Aether's validators make it.
 
+**Done (2026-12-10): pool 3737** (`https://app.osmosis.zone/pool/3737`),
+created by Joshua from the pool key in tx
+`7E2015ECCF1FEE8818CA98BE60ACB5417A531FFADCA20A55E0B04A37CE559437`,
+confirmed at Osmosis height 77,518,921: a balancer pool, 1:1 weights,
+0.3% swap fee, with 200 AETH (`ibc/62C9E4AC…8E87`) and 100 USDC.inj
+(`ibc/794C7D7F3B857713878A3A1927251FA6AC1EEE520424C1F6FAFE9BA26D476138`),
+so AETH opened at 0.50 USDC. That is smaller than the planned 1,000 AETH and
+500 USDC on purpose: vencibo held 100% of Aether's power, past the 50%
+trigger, so Joshua opened it as a capped bet (at most the pool's 100 USDC and
+200 AETH, plus the 20 allUSDC fee). The pool key holds all the pool's
+shares and, outside the pool, 600 AETH, 300 USDC.inj, 1 allUSDC and about
+49.96 OSMO. The explorer on Tokyo shows it (`--osmosis-pool 3737`, the
+explorer alone restarted; `/api/price` reads 0.50). The trigger stays in
+force: exit with the command above when Joshua says.
+
 ### 10. Make it findable (Claude drafts, Joshua submits)
 
 - The registry listings, drafted in [registry/](../registry/README.md)
