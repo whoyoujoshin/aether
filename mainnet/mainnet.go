@@ -20,10 +20,13 @@ const GenesisSHA256 = "d61e98355f456efbf97b10c08915e09bcc51731237331e0df1dbd8907
 var Genesis []byte
 
 // Seeds are the public nodes a new node first dials, in CometBFT's
-// id@host:port form. Tokyo's main node only for now; the validator
-// (London) is never listed.
+// id@host:port form: seed1 is Tokyo's main node, seed2 is sync4 (Gitty,
+// 2026-12-10; DNS-only records under aethchain.org, so a server can move
+// without changing anyone's config, as long as its node ID stays). The
+// validators are never listed.
 var Seeds = []string{
-	"efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656",
+	"efdb976786d53f350f639e963faa9fc18d4086c8@seed1.aethchain.org:26656",
+	"5c9d635182242bee185bfb582892c29a68770d49@seed2.aethchain.org:26656",
 }
 
 // MinGasPrices is the chain's minimum gas price (decided 2026-11-03).

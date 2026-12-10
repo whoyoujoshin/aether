@@ -39,15 +39,28 @@ Drafted 2026-12-09 against `master` at `995591f`.
 - `codebase` is `v1.0.7` (compatible `v1.0.6`, `v1.0.7`: the same
   `aetherd`), with the release tarballs' sha256 from its `SHA256SUMS`.
 
-## Peer: Tokyo's main node
+## Peers: seed1 and seed2
 
-`chain.json` lists one persistent peer, Tokyo's main node:
-`efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656` (Gitty,
-2026-12-09, from `aetherd-v1.0.6 comet show-node-id --home /var/lib/aether/.aether`;
-the process listening on 26656, `external_address` `104.105.139.18:26656`).
-Tokyo's second node (`/var/lib/aether/.aether-public`,
-`c16e4f46…dbb`, behind the public RPC) listens only on localhost and
-is not listed. London is never listed.
+`chain.json` lists two persistent peers, by name so a server can move
+without changing the listing:
+
+- `efdb976786d53f350f639e963faa9fc18d4086c8@seed1.aethchain.org:26656`:
+  Tokyo's main node (its `/var/lib/aether/.aether`; Tokyo's second node,
+  `c16e4f46…dbb`, behind the public RPC, listens only on localhost and is
+  not listed).
+- `5c9d635182242bee185bfb582892c29a68770d49@seed2.aethchain.org:26656`:
+  sync4, public since 2026-12-10 (Gitty: port 26656 open, pex on,
+  `external_address` set).
+
+Both are DNS-only records in Cloudflare (Gitty, 2026-12-10). The
+validators are never listed.
+
+**#8198 was opened with Tokyo's IP as its one peer.** To bring it up to
+date: in your fork, branch `whoyoujoshin-patch-3`, open
+`aether/chain.json`, click the pencil, replace the whole file with
+`registry/chain-registry/aether/chain.json` from this repo, and commit to
+that branch (message `aether: list seed1 and seed2 as peers`). The PR
+picks the commit up.
 
 ## How to open it (GitHub website)
 
