@@ -62,7 +62,7 @@ func writeError(w http.ResponseWriter, status int, err error) {
 func withCORS(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -512,7 +512,10 @@ func main() {
 	flag.StringVar(&ibcRPCEndpoint, "ibc-rpc", "", "CometBFT RPC of an IBC chain drawn as the helix's second strand. Comma-separated for several chains; the first is drawn by default and the rest are picked with ?peer=. A chain may list fallback RPCs after pipes (primary|fallback), tried in order when the previous refuses or times out; the last good read is kept for six hours if every one fails (empty: Aether only)")
 	flag.StringVar(&ibcName, "ibc-name", "", "display name for each --ibc-rpc chain, comma-separated in the same order (default: its chain ID)")
 	flag.StringVar(&faucetAPI, "faucet-api", "", "faucet the Faucet page uses through /api/faucet/, e.g. http://127.0.0.1:8080 (it must trust this explorer in its --trusted-proxies); empty: shown as unavailable")
-	flag.StringVar(&nodeLocationsPath, "node-locations", "", "JSON file placing validators and miners on the Validators globe (see docs/EXPLORER-LOCATIONS.md); empty: no globe")
+	flag.StringVar(&nodeLocationsPath, "node-locations", "", "JSON file placing validators and miners on the Validators globe (see docs/EXPLORER-LOCATIONS.md); empty: no operator pins. Not written by the explorer")
+	flag.StringVar(&optInLocationsPath, "opt-in-locations", "", "JSON file of locations accounts opt into from Aether Pay or the web miner; merged with --node-locations. The explorer writes this file; a cron job must not")
+	flag.StringVar(&locationDenylistPath, "location-denylist", "", "addresses, one per line, that cannot opt a location in or out (# starts a comment). Ops puts the founder address here")
+	flag.StringVar(&geoDBPath, "geoip-db", "", "MaxMind GeoLite2-City or GeoLite2-Country .mmdb used to place an opted-in account; empty: opt-in is refused. The address is not stored")
 	flag.StringVar(&publicTestWallet, "public-test-wallet", "", "hosted test wallet MCP endpoint (agentmcp --sandbox-http behind the proxy, e.g. https://explorer.example/sandbox/mcp) to advertise in /api/agents; empty: none")
 	flag.Int64Var(&questStart, "quest-start", 0, "height the agent quest counts from (joins and steps before it don't count)")
 	usdc := wallet.USDCFlags(flag.CommandLine, wallet.USDCSetting{}) // labels that USDC; other tokens show by denom

@@ -198,7 +198,7 @@ Open `http://localhost:8081`.
 To redeploy the live explorer from `main`, run `bash scripts/deploy-explorer.sh` as root on the server that hosts it. It builds while the old version keeps serving, keeps backups, restarts `aether-explorer` and rolls back if the new one doesn't answer.
 
 
-The Faucet page talks to the faucet through the explorer: run it with `--faucet-api http://127.0.0.1:8080` (the faucet must trust the explorer's address in `--trusted-proxies`, localhost by default). The Validators globe shows what `--node-locations` publishes; see [docs/EXPLORER-LOCATIONS.md](docs/EXPLORER-LOCATIONS.md).
+The Faucet page talks to the faucet through the explorer: run it with `--faucet-api http://127.0.0.1:8080` (the faucet must trust the explorer's address in `--trusted-proxies`, localhost by default). The Validators globe shows what `--node-locations` publishes, merged with accounts that opt in from Aether Pay or the web miner; see [docs/EXPLORER-LOCATIONS.md](docs/EXPLORER-LOCATIONS.md).
 
 ## DEX
 

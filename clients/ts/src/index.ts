@@ -40,3 +40,4 @@ export { serveMcp, handleMcpMessage, mcpTools, MCP_PROTOCOL_VERSIONS } from "./m
 export { ExactAetherScheme, x402Network } from "./x402.js";
 export type { ExactAetherOptions, ExactAetherPayload, X402PaymentRequirements } from "./x402.js";
 export { NETWORKS, MAINNET, DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, networkByName, networkForChain, usdcWith, type Network } from "./networks.js";
+export { LOCATION_DOMAIN, locationMessage, type LocationClaim } from "./location.js";

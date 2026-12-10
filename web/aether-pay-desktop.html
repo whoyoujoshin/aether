@@ -538,7 +538,7 @@
               <div className="content single"><div className="col"><Mine owner={isAgent ? null : owner} onReward={() => setTimeout(refresh, 3000)} /></div></div>
             )}
             {screen === "settings" && (
-              <div className="content single"><Settings update={update} /></div>
+              <div className="content single"><Settings update={update} owner={isAgent ? null : owner} /></div>
             )}
             {(screen === "buy" || screen === "swap") && (
               <div className="content single">
@@ -861,6 +861,86 @@
       );
     }
 
+    // Opt in to the explorer globe. Off until ticked. walletapi signs; the
+    // explorer places this connection and does not keep the IP address.
+    function LocationShare({ name }) {
+      const [st, setSt] = useState(null);
+      const [on, setOn] = useState(false);
+      const [precision, setPrecision] = useState("country");
+      const [country, setCountry] = useState("");
+      const [city, setCity] = useState("");
+      const [busy, setBusy] = useState(false);
+      const [err, setErr] = useState("");
+      const [note, setNote] = useState("");
+      const load = useCallback(async () => {
+        if (!name) return;
+        try {
+          const s = await api("/api/location?name=" + encodeURIComponent(name));
+          setSt(s);
+          setOn(!!s.shared);
+          if (s.precision === "city" || s.precision === "country") setPrecision(s.precision);
+          setErr("");
+        } catch (e) { setErr(e.message); }
+      }, [name]);
+      useEffect(() => { setSt(null); load(); }, [load]);
+      async function save(nextOn, nextPrecision) {
+        setBusy(true); setErr(""); setNote("");
+        const cc = country.trim().toUpperCase();
+        if (cc && !/^[A-Z]{2}$/.test(cc)) {
+          setErr("Country is a two-letter code, like US, or leave it blank.");
+          setBusy(false);
+          return;
+        }
+        try {
+          const s = await api("/api/location", {
+            name, enabled: nextOn, precision: nextPrecision, country: cc,
+            city: nextPrecision === "city" ? city.trim() : "",
+          });
+          setSt(s);
+          setOn(!!s.shared);
+          if (s.precision === "city" || s.precision === "country") setPrecision(s.precision);
+          setNote(s.shared ? (s.city ? "Showing " + s.city + ", " + s.country + "." : "Showing " + s.country + " only.") : "The pin is removed.");
+        } catch (e) {
+          setErr(e.message);
+          await load();
+        }
+        setBusy(false);
+      }
+      if (!name) return null;
+      const shown = st && st.shared ? (st.city ? st.city + ", " + st.country : st.country) : "";
+      return (
+        <div className="card">
+          <h2>Explorer map</h2>
+          <p className="note">
+            Show where this account is on the explorer's Validators map. Off until you tick it. The explorer
+            estimates the country, or the city if you pick that, from this connection and publishes the place,
+            never the IP address. Untick to remove the pin.
+          </p>
+          <label className="check">
+            <input type="checkbox" checked={on} disabled={busy || !st} onChange={(e) => { const v = e.target.checked; setOn(v); save(v, precision); }} />
+            Show my approximate location on the explorer map
+          </label>
+          <div className="tabs">
+            <button type="button" className={precision === "country" ? "on" : ""} disabled={busy} onClick={() => { setPrecision("country"); if (on) save(true, "country"); }}>Country only</button>
+            <button type="button" className={precision === "city" ? "on" : ""} disabled={busy} onClick={() => { setPrecision("city"); if (on) save(true, "city"); }}>City</button>
+          </div>
+          <p className="note">Country only is the default. A city is the data centre or city this connection is in, not a street.</p>
+          <label className="f">Country, optional</label>
+          <input className="field" value={country} maxLength={2} placeholder="from this connection" disabled={busy} onChange={(e) => setCountry(e.target.value.toUpperCase())} />
+          {precision === "city" && <>
+            <label className="f">City, optional</label>
+            <input className="field" value={city} maxLength={48} placeholder="from this connection" disabled={busy} onChange={(e) => setCity(e.target.value)} />
+          </>}
+          {on && <div className="actions"><button className="btn" disabled={busy} onClick={() => save(true, precision)}>{busy ? "Saving…" : "Save place"}</button></div>}
+          {st && st.operatorListed && !st.optIn && st.shared && <p className="note">An operator listing also places this account. Untick to remove the pin.</p>}
+          {shown && <p className="note">On the map: {shown}{st.precision === "country" ? " · country only" : ""}.</p>}
+          {note && <p className="note">{note}</p>}
+          {err && <div className="warn" style={{ marginTop: 12 }}><span>⚠</span><div>{err}</div></div>}
+          {exLink("/validators") && <div className="actions"><a className="btn" style={{ textAlign: "center" }} href={exLink("/validators")} target="_blank" rel="noreferrer">View the map</a></div>}
+        </div>
+      );
+    }
+
     // Native scrypt on this computer, for one of this wallet's accounts:
     // walletapi hashes, signs each find and sends it (cmd/walletapi/mine.go).
     function Mine({ owner, onReward }) {
@@ -989,6 +1069,7 @@
               </div>
             ))}
           </div>
+          <LocationShare name={owner.name} />
         </>
       );
     }
@@ -1173,7 +1254,7 @@
       );
     }
 
-    function Settings({ update }) {
+    function Settings({ update, owner }) {
       const [info, setInfo] = useState(null);
       const [svc, setSvc] = useState(null);
       useEffect(() => {
@@ -1206,6 +1287,7 @@
       return (
         <div className="col">
           <Security />
+          {owner && <LocationShare name={owner.name} />}
           {shellApp && shellApp.network && <NetworkSetting />}
           <div className="card">
             <h2>Aether Pay</h2>

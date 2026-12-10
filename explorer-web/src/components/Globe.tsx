@@ -13,6 +13,7 @@ export interface GlobePin {
   lon: number;
   weight: number; // relative size, 0..1
   hollow?: boolean; // jailed / banned
+  dim?: boolean; // shared a place, but not in this tab's list
 }
 
 const landTopo = land110 as unknown as Topology;
@@ -113,6 +114,7 @@ export function Globe({
               fill={p.hollow ? "none" : color}
               stroke={color}
               strokeWidth={p.hollow ? 1.5 : 0}
+              opacity={p.dim ? 0.45 : 1}
               style={{ filter: `drop-shadow(0 0 ${on ? 8 : 4}px ${color})` }}
             />
           </g>

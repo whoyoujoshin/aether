@@ -26,6 +26,7 @@ require (
 	github.com/google/jsonschema-go v0.4.2
 	github.com/grpc-ecosystem/grpc-gateway v1.16.0
 	github.com/modelcontextprotocol/go-sdk v1.4.1
+	github.com/oschwald/maxminddb-golang v1.13.1
 	github.com/spf13/cast v1.7.1
 	github.com/spf13/cobra v1.9.1
 	github.com/stretchr/testify v1.12.1
