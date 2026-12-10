@@ -100,6 +100,9 @@ function Shell() {
           >
             Listed on Glama
           </a>
+          <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">
+            IP geolocation by DB-IP
+          </a>
         </nav>
       </div>
     </div>
