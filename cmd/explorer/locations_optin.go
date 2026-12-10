@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"net"
 	"net/http"
 	"os"
@@ -317,12 +316,9 @@ func mergeLocations(op []nodeLocationDTO, st optInFile) ([]nodeLocationDTO, erro
 	for _, h := range st.Hidden {
 		hidden[h] = true
 	}
-	// len(op)+len(st.Entries) is the allocation size. Two huge lists would
-	// wrap that sum and allocate the wrong amount.
-	if len(op) > math.MaxInt-len(st.Entries) {
-		return nil, errors.New("too many locations to merge")
-	}
-	out := make([]nodeLocationDTO, 0, len(op)+len(st.Entries))
+	// Sized by the operator list alone: adding the two lengths could wrap,
+	// and append grows the slice for the opt-in entries.
+	out := make([]nodeLocationDTO, 0, len(op))
 	index := map[string]int{}
 	for _, l := range op {
 		// A denylisted address stays where the operator file put it.
