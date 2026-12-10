@@ -255,6 +255,17 @@ func TestOptInFileRefusesAnAddressField(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "ip")
 }
 
+func TestOptInFileRefusesAnOversizedFile(t *testing.T) {
+	resetOptIn(t)
+	optInFileMax = 32
+	require.NoError(t, os.WriteFile(optInLocationsPath, bytes.Repeat([]byte("x"), 64), 0o644))
+	rec := httptest.NewRecorder()
+	handleLocations(rec, httptest.NewRequest(http.MethodGet, "/api/locations", nil))
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Contains(t, rec.Body.String(), "too large")
+	require.NotContains(t, rec.Body.String(), "xxxx")
+}
+
 func TestLookupGeoIPDoesNotEchoTheAddress(t *testing.T) {
 	orig := geoDBPath
 	geoDBPath = ""
@@ -282,14 +293,14 @@ func resetOptIn(t *testing.T) {
 	t.Helper()
 	origPath, origDeny, origOp, origGeo := optInLocationsPath, locationDenylistPath, nodeLocationsPath, geoDBPath
 	origLookup, origKey, origLim := geoLookup, accountKeyFn, locLimiter
-	origIP, origMax := locIPLimit, optInMax
+	origIP, origMax, origFileMax := locIPLimit, optInMax, optInFileMax
 	buf := &bytes.Buffer{}
 	optInLog = buf
 	log.SetOutput(buf)
 	t.Cleanup(func() {
 		optInLocationsPath, locationDenylistPath, nodeLocationsPath, geoDBPath = origPath, origDeny, origOp, origGeo
 		geoLookup, accountKeyFn, locLimiter = origLookup, origKey, origLim
-		locIPLimit, optInMax = origIP, origMax
+		locIPLimit, optInMax, optInFileMax = origIP, origMax, origFileMax
 		log.SetOutput(os.Stderr)
 		optInLog = nil
 		locations.Lock()
@@ -307,6 +318,7 @@ func resetOptIn(t *testing.T) {
 	locLimiter = &windowLimiter{seen: map[string]*window{}}
 	locIPLimit = 8
 	optInMax = 20_000
+	optInFileMax = 8 << 20
 	stubGeo()
 	locations.Lock()
 	locations.mod = time.Time{}

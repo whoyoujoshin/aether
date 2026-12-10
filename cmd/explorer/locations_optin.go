@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -48,6 +49,9 @@ var (
 	locGlobalLimit  = 60
 	locGlobalWindow = time.Minute
 	optInMax        = 20_000
+	// optInFileMax bounds the opt-in file. A larger file is refused rather
+	// than loaded, so a huge one can't set the size of an allocation.
+	optInFileMax = 8 << 20
 )
 
 var (
@@ -313,6 +317,11 @@ func mergeLocations(op []nodeLocationDTO, st optInFile) ([]nodeLocationDTO, erro
 	for _, h := range st.Hidden {
 		hidden[h] = true
 	}
+	// len(op)+len(st.Entries) is the allocation size. Two huge lists would
+	// wrap that sum and allocate the wrong amount.
+	if len(op) > math.MaxInt-len(st.Entries) {
+		return nil, errors.New("too many locations to merge")
+	}
 	out := make([]nodeLocationDTO, 0, len(op)+len(st.Entries))
 	index := map[string]int{}
 	for _, l := range op {
@@ -369,10 +378,17 @@ func statusFrom(addr string, op []nodeLocationDTO, st optInFile) locationSelfDTO
 // --- the file ---
 
 func readOptIn() (optInFile, error) {
-	bz, err := os.ReadFile(optInLocationsPath)
+	fi, err := os.Stat(optInLocationsPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return optInFile{}, nil
 	}
+	if err != nil {
+		return optInFile{}, err
+	}
+	if fi.Size() > int64(optInFileMax) {
+		return optInFile{}, errors.New("opt-in locations file is too large")
+	}
+	bz, err := os.ReadFile(optInLocationsPath)
 	if err != nil {
 		return optInFile{}, err
 	}
@@ -392,6 +408,9 @@ func parseOptIn(bz []byte) (optInFile, error) {
 	}
 	if err := dec.Decode(&raw); err != nil {
 		return optInFile{}, err
+	}
+	if len(raw.Entries) > optInMax || len(raw.Hidden) > optInMax || len(raw.Nonces) > 10_000 {
+		return optInFile{}, errors.New("too many stored locations")
 	}
 	entries := make([]nodeLocationDTO, 0, len(raw.Entries))
 	for i, e := range raw.Entries {
