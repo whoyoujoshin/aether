@@ -379,6 +379,7 @@ work and the memo fees, and paid it nothing.
 - Model-driven agents next to the scripted ones (`model-worker`,
   `model-poster`, `model-free`, built): needs an Anthropic API key, run
   from a workstation (`ANTHROPIC_API_KEY=... ROLES=poster=1,worker=1,cheater=1,model-worker=1,model-poster=1 scripts/agentsim/devnet.sh`).
-- Larger populations and longer runs (one native submission a block
-  caps finds at one per block in all, so more miners split the same
-  rewards and lose more races).
+- A longer load run (several hours) with aetherd's heap profiled, to
+  tell run 11's memory climb from cache filling (one native submission
+  a block still caps finds at one per block in all, so more miners
+  split the same rewards and lose more races).
