@@ -41,6 +41,15 @@ type Config struct {
 	LookupWaits []time.Duration // pauses before asking again for the account; LookupWaits by default
 	NoAccount   string          // why a find can't be sent from an account the chain doesn't have
 	NodeError   func(error) error
+	// Sequence, if set, picks each submission's sequence. It gets the
+	// chain's sequence and a send that signs and broadcasts at a given
+	// sequence and says whether the node took it; it calls send once,
+	// holding whatever keeps the account's other signers out meanwhile,
+	// and counts a taken sequence as used. Without it the session keeps
+	// its own count, which is right only while nothing else signs from
+	// the account: two signers counting apart reuse each other's
+	// sequences, and the node refuses the second (code 32).
+	Sequence func(chainSeq uint64, send func(seq uint64) (taken bool))
 }
 
 // Submission is one find and what became of it.
@@ -297,23 +306,42 @@ func (s *Session) submit(h miner.Header, sub *Submission) {
 			return
 		}
 		s.mu.Lock()
-		if s.haveSeq && s.nextSeq > seq {
-			seq = s.nextSeq
-		}
 		chain := s.work.ChainID
 		s.mu.Unlock()
 		if chain == "" {
 			chain = s.cfg.ChainID
 		}
-		signed, err := s.cfg.Wallet.BuildAndSignMsgTx(s.cfg.Name, msg, wallet.TxParams{ChainID: chain, AccountNumber: num, Sequence: seq, GasLimit: s.cfg.Gas,
-			Fees: sdk.NewCoins(sdk.NewCoin("uaeth", math.ZeroInt()))})
-		if err != nil {
-			set("refused", err.Error())
-			return
+		var sendErr error
+		send := func(seq uint64) bool {
+			signed, err := s.cfg.Wallet.BuildAndSignMsgTx(s.cfg.Name, msg, wallet.TxParams{ChainID: chain, AccountNumber: num, Sequence: seq, GasLimit: s.cfg.Gas,
+				Fees: sdk.NewCoins(sdk.NewCoin("uaeth", math.ZeroInt()))})
+			if err != nil {
+				sendErr = err
+				return false
+			}
+			res, err = client.BroadcastTx(signed)
+			if err != nil {
+				sendErr = s.cfg.NodeError(err)
+				return false
+			}
+			return res.Code == 0
 		}
-		res, err = client.BroadcastTx(signed)
-		if err != nil {
-			set("refused", s.cfg.NodeError(err).Error())
+		if s.cfg.Sequence != nil {
+			s.cfg.Sequence(seq, send)
+		} else {
+			s.mu.Lock()
+			if s.haveSeq && s.nextSeq > seq {
+				seq = s.nextSeq
+			}
+			s.mu.Unlock()
+			if send(seq) {
+				s.mu.Lock()
+				s.nextSeq, s.haveSeq = seq+1, true
+				s.mu.Unlock()
+			}
+		}
+		if sendErr != nil {
+			set("refused", sendErr.Error())
 			return
 		}
 		if res.Code == 32 && attempt == 0 { // account sequence mismatch: ask the chain again
@@ -321,11 +349,6 @@ func (s *Session) submit(h miner.Header, sub *Submission) {
 			s.haveSeq = false
 			s.mu.Unlock()
 			continue
-		}
-		if res.Code == 0 {
-			s.mu.Lock()
-			s.nextSeq, s.haveSeq = seq+1, true
-			s.mu.Unlock()
 		}
 		break
 	}

@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"flag"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -65,4 +67,37 @@ func TestBootstrap_MiningStatus(t *testing.T) {
 	require.False(t, idle.Running)
 	require.Equal(t, 3, idle.MaxThreads)
 	require.NotNil(t, idle.Submissions)
+}
+
+// The miner and the payment tools sign from one account: each picks the
+// sequence after the other's last, so neither reuses one the node has
+// already taken (the node refuses that with code 32, losing the find or
+// the payment).
+func TestBootstrap_MinerAndPaymentsShareTheSequence(t *testing.T) {
+	origFile := stateFile
+	t.Cleanup(func() { stateFile = origFile; minerNextSeq = map[string]uint64{} })
+	stateFile = filepath.Join(t.TempDir(), "state.json")
+	const addr = "aether1agent"
+
+	// A payment at 7 is in the mempool; the chain still says 5.
+	st, err := loadState()
+	require.NoError(t, err)
+	st.Sends["pay"] = &sendRecord{From: addr, Sequence: 7, Accepted: true, CreatedAt: time.Now()}
+	require.NoError(t, st.save())
+
+	var got []uint64
+	sequence := minerSequence(addr)
+	sequence(5, func(seq uint64) bool { got = append(got, seq); return true })
+	require.Equal(t, []uint64{8}, got, "the find goes after the payment")
+
+	// The next payment goes after the find.
+	require.Equal(t, uint64(9), st.nextSequence(addr, 5))
+
+	// A find the node refused uses no sequence.
+	sequence(5, func(seq uint64) bool { got = append(got, seq); return false })
+	sequence(5, func(seq uint64) bool { got = append(got, seq); return true })
+	require.Equal(t, []uint64{8, 9, 9}, got)
+
+	// Once the chain is past them all, its sequence wins.
+	require.Equal(t, uint64(20), st.nextSequence(addr, 20))
 }

@@ -207,7 +207,7 @@ func toolStartMining(ctx context.Context, _ *mcp.CallToolRequest, in startMining
 		agentMineCur.Stop()
 	}
 	s, err := session.Start(session.Config{Name: accountName, Address: acc.Address, Threads: threads, Wallet: w,
-		GRPC: grpcEndpoint, ChainID: chainID, ReadWork: agentReadWork,
+		GRPC: grpcEndpoint, ChainID: chainID, ReadWork: agentReadWork, Sequence: minerSequence(acc.Address),
 		NoAccount: "the chain has no account for this address yet: call open_account first"}, work)
 	if err != nil {
 		return nil, miningStatusOutput{}, err
