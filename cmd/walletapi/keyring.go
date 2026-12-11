@@ -65,7 +65,7 @@ func miningActive() bool {
 		return false
 	}
 	select {
-	case <-s.stopped:
+	case <-s.Done():
 		return false
 	default:
 		return true
@@ -75,7 +75,7 @@ func miningActive() bool {
 func stopMining() {
 	mineMu.Lock()
 	if mineCur != nil {
-		mineCur.cancel()
+		mineCur.Stop()
 	}
 	mineMu.Unlock()
 }

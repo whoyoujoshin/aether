@@ -114,7 +114,12 @@ print them again for the same key.
   It refuses to sign on aether-1 from the unencrypted test keyring.
 - `--grpc` and `--rpc` name a node of your own instead; a flag given wins.
 - `--chain-id` alone means a devnet of your own: nothing else is filled in,
-  and `--faucet <url>` names its faucet for `request_testnet_funds`.
+  and `--faucet <url>` names its faucet for `request_testnet_funds`
+  (`--opener <url>` its account opener).
+- An agent with an empty account can earn its own AETH: `open_account`
+  (the network's account opener opens it, once), then `start_mining`, on
+  at most `--mining-max-threads` threads of this computer's CPU (1 by
+  default; 0 turns mining off). Mining spends nothing.
 - USDC is Circle's USDC on Injective. Its channel isn't open on aether-1
   yet, so the tools know only AETH; once it is listed, give its path alone
   (`--usdc-path transfer/channel-N`) and the rest follows.

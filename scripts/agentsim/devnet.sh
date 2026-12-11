@@ -1,0 +1,91 @@
+#!/bin/bash
+# The agent economy on a devnet (docs/AGENT-ECONOMY.md): a one-validator
+# aether-rc chain, a funded account opener (cmd/faucet --opener), the five
+# paid services behind their paywalls and listed in the on-chain
+# directory, then cmd/agentsim: a population of agentmcp processes that
+# start from empty keyrings, open their accounts, mine, and spend.
+#
+#   scripts/agentsim/devnet.sh                       # defaults below
+#   ROLES=miner=2,buyer=3,payer=3 DURATION=20m scripts/agentsim/devnet.sh
+#
+# For speed: difficulty 20,000 and 20-block epochs (2 s blocks). Uses ports
+# 26656-26658, 9090, 1317, 18080 (opener), 18500 and 18411-18415 (services).
+# Stop leftovers with: pkill -f "$WORK/bin/"
+set -u
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+S=${WORK:-${TMPDIR:-/tmp}/aether-agentsim}
+ROLES=${ROLES:-miner=1,buyer=2,payer=2}
+DURATION=${DURATION:-10m}
+THREADS=${THREADS:-1}
+BUDGET=${BUDGET:-1000000}
+pkill -f "$S/bin/" 2>/dev/null; sleep 1
+rm -rf "${S:?}"; mkdir -p $S/bin
+cd "$REPO"
+for c in aetherd rcgenesis powminer faucet agentmcp agentservices paywall agentsim; do
+  go build -o $S/bin/$c ./cmd/$c || { echo "FAIL build $c"; exit 1; }
+done
+B=$S/bin/aetherd; CID=aether-rc-sim; PRICE=0.0001uaeth
+H=$S/a/.aether; KR="--keyring-backend test"
+HOME=$S/a $B init founder --chain-id $CID --home $H >/dev/null 2>&1
+HOME=$S/a $B keys add miner $KR --home $H >/dev/null 2>&1
+HOME=$S/a $B keys add services $KR --home $H >/dev/null 2>&1
+HOME=$S/a $B keys add opener $KR --home $H >/dev/null 2>&1
+addr() { HOME=$S/a $B keys show $1 -a $KR --home $H; }
+MA=$(addr miner); PAYEE=$(addr services); OPENER=$(addr opener)
+python3 - "$S" "$MA" <<'PYEOF'
+import json,subprocess,sys
+S,ma=sys.argv[1:]
+out=subprocess.run([S+"/bin/aetherd","comet","show-validator","--home",f"{S}/a/.aether"],capture_output=True,text=True,env={"HOME":f"{S}/a"})
+json.dump([{"name":"founder","consensus_pubkey":json.loads(out.stdout or out.stderr),"miner":ma}],open(S+"/operators.json","w"))
+PYEOF
+$S/bin/rcgenesis --base $H/config/genesis.json --operators $S/operators.json --chain-id $CID \
+  --genesis-time $(date -u +%Y-%m-%dT%H:%M:%SZ) --out $S/genesis.json >/dev/null || exit 1
+python3 - "$S/genesis.json" <<'PYEOF'
+import json,sys
+p=sys.argv[1]; g=json.load(open(p))
+g['app_state']['pow']['params'].update(initial_difficulty=20000,min_difficulty=1000,difficulty=20000,epoch_length=20,target_block_time=2)
+json.dump(g,open(p,'w'),indent=1)
+PYEOF
+cp $S/genesis.json $H/config/genesis.json
+sed -i -e 's/^timeout_commit = .*/timeout_commit = "2s"/' -e 's/^pprof_laddr = .*/pprof_laddr = ""/' $H/config/config.toml
+HOME=$S/a $B start --home $H --minimum-gas-prices $PRICE > $S/node.log 2>&1 &
+tip() { curl -s localhost:26657/status | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["sync_info"]["latest_block_height"])' 2>/dev/null || echo 0; }
+bal() { HOME=$S/a $B q bank balances $1 --node tcp://localhost:26657 -o json 2>/dev/null | python3 -c 'import json,sys;b=json.load(sys.stdin)["balances"];print(next((x["amount"] for x in b if x["denom"]=="uaeth"),"0"))'; }
+send() { HOME=$S/a $B tx bank send miner $1 $2 --chain-id $CID $KR --home $H --node tcp://localhost:26657 --gas-prices $PRICE --gas 400000 -y -o json >/dev/null 2>&1; sleep 5; }
+for i in $(seq 1 90); do [ "$(tip)" -ge 3 ] && break; sleep 1; done
+echo "== chain up at $(tip)"
+
+# The founder mines until it can fund the opener and the services' payee, then stops.
+HOME=$S/a nohup $S/bin/powminer --miner $MA --from miner $KR --chain-id $CID --rpc http://127.0.0.1:26657 --grpc localhost:9090 \
+  --auto-submit --loop --fees 0uaeth > $S/founder-miner.log 2>&1 &
+for i in $(seq 1 300); do [ "$(bal $MA)" -ge 15000000 ] && break; sleep 2; done
+pkill -f "powminer --miner $MA"; sleep 3
+echo "== founder holds $(bal $MA) uaeth"
+send $OPENER 10000000uaeth
+send $PAYEE 1000000uaeth
+echo "== opener $(bal $OPENER), payee $(bal $PAYEE)"
+
+# The opener, as on aether-1 except --caller-limit: every agent here calls from 127.0.0.1.
+$S/bin/faucet --opener --from opener $KR --keyring-dir $H --grpc localhost:9090 --chain-id $CID --port 18080 \
+  --caller-limit 0 --gas-price auto > $S/opener.log 2>&1 &
+# The five AETH services, as install-mainnet.sh runs them.
+$S/bin/agentservices --listen 127.0.0.1:18500 --grpc localhost:9090 > $S/agentservices.log 2>&1 &
+grep -v '^#' scripts/agentservices/services.txt | grep . | grep -v USDC | while IFS='|' read -r name port price title desc; do
+  p=$((port + 10000))
+  $S/bin/paywall --listen 127.0.0.1:$p --upstream http://127.0.0.1:18500/$name --pay-to $PAYEE --price "$price" \
+    --grpc localhost:9090 --chain-id $CID --name "$title" --description "$desc" --free /help --public-url http://127.0.0.1:$p > $S/paywall-$name.log 2>&1 &
+done
+for i in $(seq 1 30); do curl -s -o /dev/null -w '%{http_code}' localhost:18080/challenge?address=$MA | grep -q 200 && break; sleep 1; done
+sleep 3
+grep -v '^#' scripts/agentservices/services.txt | grep . | grep -v USDC | while IFS='|' read -r name port _; do
+  $S/bin/paywall list --url http://127.0.0.1:$((port + 10000)) --key services --keyring-dir $H --grpc localhost:9090 \
+    --chain-id $CID --allow-private >> $S/list.log 2>&1 && echo "   listed $name" || echo "   $name: see $S/list.log"
+  sleep 5
+done
+
+echo "== agents: $ROLES for $DURATION"
+$S/bin/agentsim --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \
+  --opener http://127.0.0.1:18080/request --work $S/agents --roles "$ROLES" --duration "$DURATION" \
+  --threads $THREADS --budget $BUDGET --out $S/results.json
+echo "== opener left $(bal $OPENER), payee holds $(bal $PAYEE)"
+pkill -f "$S/bin/"
