@@ -152,9 +152,16 @@ What that means on aether-1:
   `PrepareProposal`, so a fix needs no height, only a release that the
   proposers run (today vencibo's node proposes most blocks).
 
-A fair rule would order competing native finds by something the miner
-can't choose: the lowest scrypt hash (the luckiest work), or the order
-they reached the node. Not built yet.
+**Fixed (proposer-side, `app/fair_finds.go`):** when several lone native
+finds wait for one block, the proposer keeps only the one with the
+lowest scrypt hash, the luckiest work, which nobody can choose except by
+hashing more; the others stay in the mempool and can land in a later
+block while still recent. It changes which valid transactions a proposal
+carries, not how a block executes, so nodes with and without it agree on
+every block; it takes effect on the nodes that propose once they run a
+release with it. `TestFairFinds_TheLuckierFindGetsTheBlock` builds the
+case the old rule got wrong (the earlier address holds the luckier find)
+and fails without the fix.
 
 ### Next
 
