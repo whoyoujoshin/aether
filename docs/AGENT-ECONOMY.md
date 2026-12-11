@@ -86,4 +86,33 @@ tools each counted the account's sequences on their own, so whichever
 signed second reused one already taken. On aether-1 a lost find can be
 hours of an agent's CPU. Fixed by the shared sequence above.
 
-RUN2_PLACEHOLDER
+### Run 2: a buyer and a payer, 5 minutes, after the fix (2026-12-11)
+
+Both opened in 3 s and had a first accepted find at 13 s. Each mined
+throughout while it spent: the buyer bought 12 services at their listed
+prices (4,005 uaeth), the payer paid the buyer 12 times (51,386 uaeth),
+every one confirmed. 72 of 136 finds were accepted; none was refused for
+its sequence. The ones that weren't accepted lost the race for their
+block (17 × "another miner's find took this block": the chain takes one
+native submission a block, so two miners on the same tip compete), were
+already submitted (4), or were replaced by a newer find while another
+was on its way (2).
+
+| agent | opened (s) | first find (s) | finds | accepted | purchases | payments | spent (uaeth) | received (uaeth) |
+|---|---|---|---|---|---|---|---|---|
+| buyer-1 | 3 | 13 | 78 | 32 | 12 | 0 | 4,005 | 51,386 |
+| payer-1 | 3 | 13 | 58 | 40 | 0 | 12 | 51,386 | 0 |
+
+The opener spent 0.002 AETH on the two accounts; together they mined
+306 AETH. On a devnet at difficulty 20,000 that's what one thread earns
+in minutes; on aether-1 at ~100 million, a find takes a thread hours.
+
+### Next
+
+- Larger populations and longer runs (one native submission a block
+  caps finds at one per block in all, so more miners split the same
+  rewards and lose more races).
+- Agents that sell as well as buy: the job board (`post_job`,
+  `offer_on_job`, `hire_for_job`) between agents, with escrow.
+- Model-driven agents (a model choosing its own tool calls with a goal
+  and a budget) next to the scripted ones, to see where they differ.
