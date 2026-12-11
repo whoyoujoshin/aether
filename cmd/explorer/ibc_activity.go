@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math/big"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	cometrpchttp "github.com/cometbft/cometbft/rpc/client/http"
+	cmttypes "github.com/cometbft/cometbft/types"
 	query "github.com/cosmos/cosmos-sdk/types/query"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/cosmos/gogoproto/proto"
@@ -195,9 +199,13 @@ func readDenomHoldings(ctx context.Context, conn *grpc.ClientConn) ([]ibcDenomDT
 
 type relayHit struct {
 	address, action, channel string
+	sequence                 uint64
 	height                   int64
 	when                     time.Time
 	hash                     string
+	// ackError is set on an acknowledge_packet whose acknowledgement was
+	// an error: the transfer app refunded the sender, as for a timeout.
+	ackError bool
 }
 
 type ibcRelayerDTO struct {
@@ -220,7 +228,14 @@ type ibcTransferDTO struct {
 	Denom     string `json:"denom"`
 	Channel   string `json:"channel"` // Aether's channel
 	Sequence  uint64 `json:"sequence,omitempty"`
-	Status    string `json:"status"` // "sent", "received" or "failed"
+	// Status: "sent" (no acknowledgement or timeout seen yet),
+	// "delivered" (acknowledged), "refunded" (timed out, or acknowledged
+	// with an error: the sender got it back), "received" (in), "failed".
+	Status string `json:"status"`
+	// SettledHash and SettledHeight name the Aether transaction that
+	// delivered the acknowledgement or timeout of an outgoing transfer.
+	SettledHash   string `json:"settledHash,omitempty"`
+	SettledHeight int64  `json:"settledHeight,omitempty"`
 }
 
 // summarizeRelayers folds packet-relay hits into one row per signer.
@@ -285,9 +300,19 @@ func relaysOf(tx searchedTx) []relayHit {
 		return nil
 	}
 	var out []relayHit
+	last := -1 // the acknowledge_packet hit the next fungible_token_packet events belong to
 	for _, e := range tx.events {
 		switch e.Type {
 		case "recv_packet", "acknowledge_packet", "timeout_packet", "timeout_on_close_packet":
+		case transfertypes.EventTypePacket:
+			// The transfer app emits its acknowledgement events right
+			// after core's acknowledge_packet for the same packet.
+			if last >= 0 {
+				if _, bad := attrMap(e)[transfertypes.AttributeKeyAckError]; bad {
+					out[last].ackError = true
+				}
+			}
+			continue
 		default:
 			continue
 		}
@@ -296,13 +321,122 @@ func relaysOf(tx searchedTx) []relayHit {
 		if e.Type == "recv_packet" {
 			ch = a["packet_dst_channel"]
 		}
+		seq, _ := strconv.ParseUint(a["packet_sequence"], 10, 64)
 		out = append(out, relayHit{
-			address: sender, action: e.Type, channel: ch,
+			address: sender, action: e.Type, channel: ch, sequence: seq,
 			height: tx.height, when: tx.when, hash: tx.hash,
 		})
+		last = -1
+		if e.Type == "acknowledge_packet" {
+			last = len(out) - 1
+		}
 	}
 	return out
 }
+
+// dedupeHits drops repeats: a transaction carrying several kinds of relay
+// message (acknowledgements and timeouts together, as a manual relay
+// sends) is found by the search for each kind.
+func dedupeHits(in []relayHit) []relayHit {
+	type key struct {
+		hash, action, channel string
+		seq                   uint64
+	}
+	seen := map[key]bool{}
+	out := in[:0]
+	for _, h := range in {
+		k := key{h.hash, h.action, h.channel, h.sequence}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, h)
+	}
+	return out
+}
+
+// settleTransfers marks each outgoing transfer whose acknowledgement or
+// timeout Aether has processed: delivered, or refunded to the sender.
+// hits are the recent relay messages; lookup (may be nil) finds the
+// settlement of a transfer they don't cover, older ones mostly.
+func settleTransfers(transfers []ibcTransferDTO, hits []relayHit, lookup func(channel string, seq uint64) (relayHit, bool)) {
+	type key struct {
+		channel string
+		seq     uint64
+	}
+	settled := map[key]relayHit{}
+	for _, h := range hits {
+		if isSettlement(h.action) && h.sequence != 0 && h.channel != "" {
+			settled[key{h.channel, h.sequence}] = h
+		}
+	}
+	for i := range transfers {
+		t := &transfers[i]
+		if t.Direction != "out" || t.Status != "sent" || t.Sequence == 0 {
+			continue
+		}
+		h, ok := settled[key{t.Channel, t.Sequence}]
+		if !ok && lookup != nil {
+			h, ok = lookup(t.Channel, t.Sequence)
+		}
+		if !ok {
+			continue
+		}
+		t.Status = "delivered"
+		if h.action != "acknowledge_packet" || h.ackError {
+			t.Status = "refunded"
+		}
+		t.SettledHash, t.SettledHeight = h.hash, h.height
+	}
+}
+
+func isSettlement(action string) bool {
+	switch action {
+	case "acknowledge_packet", "timeout_packet", "timeout_on_close_packet":
+		return true
+	}
+	return false
+}
+
+// settlementCache keeps settlements found by lookup: a packet is settled
+// once, so a found one never changes. Not found isn't kept (it may be
+// still on its way).
+var settlementCache sync.Map // "channel/seq" -> relayHit
+
+// lookupSettlement searches the node's index for the transaction that
+// acknowledged or timed out the packet channel/seq sent from Aether.
+func lookupSettlement(ctx context.Context, rpc *cometrpchttp.HTTP, channel string, seq uint64) (relayHit, bool) {
+	ck := channel + "/" + strconv.FormatUint(seq, 10)
+	if v, ok := settlementCache.Load(ck); ok {
+		return v.(relayHit), true
+	}
+	if !channelIDPattern.MatchString(channel) {
+		return relayHit{}, false
+	}
+	for _, ev := range []string{"acknowledge_packet", "timeout_packet", "timeout_on_close_packet"} {
+		q := fmt.Sprintf("%s.packet_src_channel='%s' AND %s.packet_sequence='%d'", ev, channel, ev, seq)
+		page, per := 1, 5
+		res, err := rpc.TxSearch(ctx, q, false, &page, &per, "asc")
+		if err != nil {
+			return relayHit{}, false
+		}
+		for _, r := range res.Txs {
+			tx := searchedTx{
+				hash:   strings.ToUpper(hex.EncodeToString(cmttypes.Tx(r.Tx).Hash())),
+				height: r.Height, code: r.TxResult.Code, events: r.TxResult.Events,
+			}
+			for _, h := range relaysOf(tx) {
+				if h.action == ev && h.channel == channel && h.sequence == seq {
+					settlementCache.Store(ck, h)
+					return h, true
+				}
+			}
+		}
+	}
+	return relayHit{}, false
+}
+
+var channelIDPattern = regexp.MustCompile(`^channel-[0-9]{1,10}$`)
 
 func outboundTransfers(tx searchedTx) []ibcTransferDTO {
 	d := decodeTx(tx.raw)
@@ -453,11 +587,15 @@ func readIBCActivity(ctx context.Context) ([]ibcRelayerDTO, []ibcTransferDTO, st
 			transfers = append(transfers, outboundTransfers(tx)...)
 		}
 	}
+	hits = dedupeHits(hits)
+	transfers = sortTransfers(transfers)
+	settleTransfers(transfers, hits, func(channel string, seq uint64) (relayHit, bool) {
+		return lookupSettlement(ctx, rpc, channel, seq)
+	})
 	relayers := summarizeRelayers(hits)
 	if relayers == nil {
 		relayers = emptyR
 	}
-	transfers = sortTransfers(transfers)
 	if transfers == nil {
 		transfers = emptyT
 	}
