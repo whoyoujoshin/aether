@@ -1,4 +1,4 @@
-package main
+package opener
 
 import (
 	"context"
@@ -31,7 +31,7 @@ func fakeOpener(t *testing.T, bits int, answer func(w http.ResponseWriter)) *htt
 		require.Equal(t, "aether1new", req.Address)
 		require.Equal(t, challenge, req.Pow.Challenge)
 		sum := sha256.Sum256([]byte(req.Pow.Challenge + ":" + req.Pow.Nonce))
-		require.GreaterOrEqual(t, zeroBits(sum[:]), bits, "the nonce meets the challenge")
+		require.GreaterOrEqual(t, ZeroBits(sum[:]), bits, "the nonce meets the challenge")
 		answer(w)
 	})
 	srv := httptest.NewServer(mux)
@@ -45,7 +45,7 @@ func TestAskOpener(t *testing.T) {
 	srv := fakeOpener(t, 12, func(w http.ResponseWriter) {
 		json.NewEncoder(w).Encode(map[string]any{"success": true, "code": "sent", "tx_hash": "ABC"})
 	})
-	reply, err := askOpener(ctx, srv.Client(), srv.URL+"/request", "aether1new")
+	reply, err := Ask(ctx, srv.Client(), srv.URL+"/request", "aether1new")
 	require.NoError(t, err)
 	require.Equal(t, "ABC", reply.TxHash)
 
@@ -54,7 +54,7 @@ func TestAskOpener(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 		json.NewEncoder(w).Encode(map[string]any{"code": "pending", "tx_hash": "DEF"})
 	})
-	reply, err = askOpener(ctx, srv.Client(), srv.URL+"/request", "aether1new")
+	reply, err = Ask(ctx, srv.Client(), srv.URL+"/request", "aether1new")
 	require.NoError(t, err)
 	require.Equal(t, "DEF", reply.TxHash)
 
@@ -63,7 +63,7 @@ func TestAskOpener(t *testing.T) {
 		w.WriteHeader(http.StatusConflict)
 		json.NewEncoder(w).Encode(map[string]any{"code": "account_exists", "message": "this address already has an account"})
 	})
-	_, err = askOpener(ctx, srv.Client(), srv.URL+"/request", "aether1new")
+	_, err = Ask(ctx, srv.Client(), srv.URL+"/request", "aether1new")
 	require.NoError(t, err)
 
 	// A refusal says why, and when to try again.
@@ -71,22 +71,22 @@ func TestAskOpener(t *testing.T) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		json.NewEncoder(w).Encode(map[string]any{"code": "caller_limit", "message": "this caller may fund 0 more address(es)", "retry_after_seconds": 120})
 	})
-	_, err = askOpener(ctx, srv.Client(), srv.URL+"/request", "aether1new")
+	_, err = Ask(ctx, srv.Client(), srv.URL+"/request", "aether1new")
 	require.ErrorContains(t, err, "may fund 0 more")
 	require.ErrorContains(t, err, "2m0s")
 
-	_, err = askOpener(ctx, srv.Client(), srv.URL+"/open", "aether1new")
+	_, err = Ask(ctx, srv.Client(), srv.URL+"/open", "aether1new")
 	require.ErrorContains(t, err, "doesn't end in /request")
 }
 
 func TestSolveOpenerChallenge(t *testing.T) {
-	nonce, err := solveOpenerChallenge(context.Background(), "abc", 16)
+	nonce, err := Solve(context.Background(), "abc", 16)
 	require.NoError(t, err)
 	sum := sha256.Sum256([]byte("abc:" + nonce))
-	require.GreaterOrEqual(t, zeroBits(sum[:]), 16)
+	require.GreaterOrEqual(t, ZeroBits(sum[:]), 16)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = solveOpenerChallenge(ctx, "abc", 32)
+	_, err = Solve(ctx, "abc", 32)
 	require.Error(t, err, "a cancelled search gives up")
 }

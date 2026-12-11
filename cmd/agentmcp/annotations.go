@@ -53,8 +53,12 @@ var toolLabels = map[string]toolLabel{
 	"get_inflow_caps":            {title: "Get IBC inflow caps", effect: readOnly},
 	"find_jobs":                  {title: "Find jobs", effect: readOnly},
 	"get_job":                    {title: "Get job", effect: readOnly},
+	"get_mining_status":          {title: "Get mining status", effect: readOnly},
 
 	"request_testnet_funds":    {title: "Request testnet funds", effect: additive},
+	"open_account":             {title: "Open account", effect: additive, idempotent: true},
+	"start_mining":             {title: "Start mining", effect: additive, idempotent: true},
+	"stop_mining":              {title: "Stop mining", effect: additive, idempotent: true},
 	"create_invoice":           {title: "Create invoice", effect: additive},
 	"rate_service":             {title: "Rate service", effect: additive, idempotent: true},
 	"announce_service":         {title: "Announce service", effect: additive, idempotent: true},
@@ -67,7 +71,6 @@ var toolLabels = map[string]toolLabel{
 	"close_job":                {title: "Close job", effect: additive, idempotent: true},
 	"offer_from_test_wallet":   {title: "Offer on job from test wallet", effect: additive},
 	"deliver_from_test_wallet": {title: "Deliver job from test wallet", effect: additive},
-
 
 	"send_aeth":      {title: "Send AETH", effect: destructive, idempotent: true},
 	"fetch_paid":     {title: "Fetch paid API", effect: destructive, idempotent: true},

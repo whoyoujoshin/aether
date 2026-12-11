@@ -238,5 +238,35 @@ func (st *agentState) nextSequence(from string, chainSeq uint64) uint64 {
 			next = rec.Sequence + 1
 		}
 	}
+	// The miner (start_mining) signs from the same account; its
+	// submissions take sequences too.
+	if m := minerNextSeq[from]; m > next {
+		next = m
+	}
 	return next
+}
+
+// minerNextSeq is, by address, the sequence after the last submission
+// the agent's miner got into the node's mempool. Read and written only
+// under stateMu, so the miner and the payment tools count together.
+var minerNextSeq = map[string]uint64{}
+
+// minerSequence is the miner's session.Config.Sequence: each submission
+// is signed and broadcast under stateMu, at the sequence every other
+// signing path would pick next, and counts as used once the node takes
+// it.
+func minerSequence(address string) func(chainSeq uint64, send func(uint64) bool) {
+	return func(chainSeq uint64, send func(uint64) bool) {
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		next := chainSeq
+		if st, err := loadState(); err == nil {
+			next = st.nextSequence(address, chainSeq)
+		} else if m := minerNextSeq[address]; m > next {
+			next = m
+		}
+		if send(next) {
+			minerNextSeq[address] = next + 1
+		}
+	}
 }

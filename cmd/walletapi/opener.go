@@ -1,33 +1,23 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"math/bits"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/whoyoujoshin/aether/opener"
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
-// An account exists on chain only once it first receives funds, and a
-// miner's account must exist before its first find can be signed and
-// sent. On aether-1 nothing hands out free AETH, so the account opener
-// (cmd/faucet --opener, docs/MAINNET.md "Opening a new miner's account")
-// sends a new address 0.001 AETH once, only while the chain has no
-// account for it. Like the explorer's Mine page, walletapi solves the
-// opener's small proof of work first (cmd/faucet/pow.go), which marks the
-// request as a person's.
+// The Mine tab opens a new account through the account opener (package
+// opener): a new miner's account must exist before its first find can be
+// signed and sent, and on aether-1 nothing else hands out AETH.
 
 // openerURL is the opener's /request URL: the network's unless --opener
 // gives one; "" where none runs.
@@ -105,130 +95,10 @@ func handleOpenAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	reply, err := askOpener(ctx, http.DefaultClient, openerURL, acct.Address)
+	reply, err := opener.Ask(ctx, http.DefaultClient, openerURL, acct.Address)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"opened": true, "tx_hash": reply.TxHash, "pending": reply.Code == "pending"})
-}
-
-// openerReply is cmd/faucet's answer to /request.
-type openerReply struct {
-	Success           bool   `json:"success"`
-	Code              string `json:"code"`
-	Message           string `json:"message"`
-	TxHash            string `json:"tx_hash"`
-	RetryAfterSeconds int    `json:"retry_after_seconds"`
-}
-
-// askOpener fetches a challenge for address from the opener at
-// requestURL (its /request), solves it and asks for the opening.
-func askOpener(ctx context.Context, hc *http.Client, requestURL, address string) (openerReply, error) {
-	base, ok := strings.CutSuffix(requestURL, "/request")
-	if !ok {
-		return openerReply{}, fmt.Errorf("the opener's URL %q doesn't end in /request", requestURL)
-	}
-	var ch struct {
-		Challenge string `json:"challenge"`
-		Bits      int    `json:"bits"`
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/challenge?address="+address, nil)
-	if err != nil {
-		return openerReply{}, err
-	}
-	if err := doJSON(hc, req, &ch); err != nil {
-		return openerReply{}, fmt.Errorf("the account opener didn't give a challenge: %w", err)
-	}
-	if ch.Challenge == "" || ch.Bits < 0 || ch.Bits > 32 {
-		return openerReply{}, fmt.Errorf("the account opener gave an unusable challenge (%d bits)", ch.Bits)
-	}
-	nonce, err := solveOpenerChallenge(ctx, ch.Challenge, ch.Bits)
-	if err != nil {
-		return openerReply{}, err
-	}
-	body, _ := json.Marshal(map[string]any{"address": address, "pow": map[string]string{"challenge": ch.Challenge, "nonce": nonce}})
-	req, err = http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(body))
-	if err != nil {
-		return openerReply{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	var reply openerReply
-	err = doJSON(hc, req, &reply)
-	var se statusError
-	switch {
-	case err == nil && (reply.Success || reply.Code == "pending"):
-		return reply, nil
-	case err != nil && !errors.As(err, &se):
-		return openerReply{}, fmt.Errorf("couldn't reach the account opener: %w", err)
-	}
-	if reply.Code == "account_exists" {
-		return openerReply{Success: true, Code: reply.Code}, nil
-	}
-	msg := reply.Message
-	if msg == "" {
-		msg = "it refused"
-	}
-	if reply.RetryAfterSeconds > 0 {
-		msg += fmt.Sprintf(" (try again in %s)", (time.Duration(reply.RetryAfterSeconds) * time.Second).String())
-	}
-	return reply, fmt.Errorf("the account opener didn't open it: %s", msg)
-}
-
-// statusError is a non-2xx answer whose JSON body was still read.
-type statusError int
-
-func (e statusError) Error() string { return "HTTP " + strconv.Itoa(int(e)) }
-
-// doJSON sends req and reads its JSON answer into out, which is filled
-// even on an error status (the opener explains a refusal in its body).
-func doJSON(hc *http.Client, req *http.Request, out any) error {
-	res, err := hc.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	bz, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
-	if err != nil {
-		return err
-	}
-	if jerr := json.Unmarshal(bz, out); jerr != nil {
-		if res.StatusCode/100 != 2 {
-			return statusError(res.StatusCode)
-		}
-		return fmt.Errorf("unexpected answer: %w", jerr)
-	}
-	if res.StatusCode/100 != 2 {
-		return statusError(res.StatusCode)
-	}
-	return nil
-}
-
-// solveOpenerChallenge finds a decimal nonce where
-// sha256(challenge ":" nonce) starts with bits zero bits (18 by default:
-// a fraction of a second natively).
-func solveOpenerChallenge(ctx context.Context, challenge string, want int) (string, error) {
-	prefix := []byte(challenge + ":")
-	buf := make([]byte, 0, len(prefix)+20)
-	for n := uint64(0); ; n++ {
-		if n%65536 == 0 && ctx.Err() != nil {
-			return "", fmt.Errorf("gave up on the account opener's challenge: %w", ctx.Err())
-		}
-		buf = strconv.AppendUint(append(buf[:0], prefix...), n, 10)
-		sum := sha256.Sum256(buf)
-		if zeroBits(sum[:]) >= want {
-			return strconv.FormatUint(n, 10), nil
-		}
-	}
-}
-
-func zeroBits(b []byte) int {
-	n := 0
-	for _, x := range b {
-		if x != 0 {
-			return n + bits.LeadingZeros8(x)
-		}
-		n += 8
-	}
-	return n
 }

@@ -52,6 +52,9 @@ func applyNetwork(fs *flag.FlagSet, name string, usdc *wallet.USDCSetting) error
 	if !set["rpc"] && n.RPC != "" {
 		rpcEndpoint = n.RPC
 	}
+	if !set["opener"] && n.Opener != "" {
+		openerURL = n.Opener
+	}
 	if usdc != nil {
 		*usdc = n.USDCWith(*usdc)
 	}
