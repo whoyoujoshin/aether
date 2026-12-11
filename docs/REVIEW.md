@@ -239,6 +239,15 @@ paywall sharing a payee.
   9.7 million in 57 min; `FuzzMoneySequences` 303,000 sequences in 57 min
   (every invariant checked after each step). The last two stopped 3
   minutes short at the session's background-task limit.
+  Again on 2026-12-11 at `3334da4` (main after launch: the nil-signed,
+  signing-proof, recipient-guard and ICA-host gates), 55 min each, two
+  targets at a time with `-parallel 1` beside a load test, no failures:
+  `FuzzCheckAuxPow` 6.7 million inputs, `FuzzAuxPowCommitment` 6.7
+  million, `FuzzAetherMsgHandlers` 1.9 million, `FuzzMoneySequences`
+  214,000 sequences. Then `FuzzMoneySequences` with its new steps (blocks
+  whose last commit has commit, nil and absent votes; sends to 20-byte
+  addresses) at `12edeba`, 55 min with `-parallel 3`: 534,000 sequences,
+  no failures.
 - Run the replay against the testnet's history once.
 - A reviewer goes through §1's table, with these tools.
 - Open the testnet bug hunt ([BUG-HUNT.md](BUG-HUNT.md)) once the tiers and
