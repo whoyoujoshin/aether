@@ -274,6 +274,58 @@ gap between 67,271 and 67,272 was 9.68 s, about 4.6 s longer than usual.
 The log shows `helicase started`, and `helicase cycle failed` once, while
 the node's RPC was still coming up. Helicase updates `07-tendermint-0`.
 
+**Moved to publicnode (2026-12-11, Gitty, approved by Joshua; issue
+#300):** from 12-10 `rpc.osmosis.zone` answered Tokyo's outbound with
+403 and London's Helicase with 429, so nothing relayed either way.
+Osmosis's client of Aether went unrefreshed from 7:20 PM CST 12-10 and
+would have expired 2:17 PM CST 12-12; eight `channel-0` packets were
+stuck (acks for 4, 5, 7, 8, 9, 10; timeouts for 6 and 11).
+
+- `aether-outbound-osmosis` (Tokyo): `--cparty-rpc
+  https://osmosis-rpc.publicnode.com:443 --cparty-grpc
+  osmosis-grpc.publicnode.com:443` (unit backup `.bak-20261211`),
+  restarted 7:16:39 AM CST (13:16:39 UTC). `/healthz` `ok: true`, 245
+  cycles and none failed by 7:43:26 AM CST; `07-tendermint-3780` updated
+  to 1-125,256, expiring 2:14:39 AM CST 12-13 (2026-12-13T08:14:39Z).
+- London's `[helicase]`: `counterparty-rpc =
+  "https://osmosis-rpc.publicnode.com:443"`, `interval = "30s"`, and in
+  the same restart `double_sign_check_height = 10` (London held 1.34% of
+  the power, so blocks continued). Stopped 7:17:40 AM CST; the check
+  refused start until its own last signatures were more than 10 blocks
+  back, and it started cleanly at 7:18:49 AM CST; first signature after
+  it at 125,279 (7:18:50, a nil precommit, `block_id_flag` 3, which
+  counts as signed since 66,240). No 429s since. Backups `.bak-20261211`;
+  the founder's miner untouched.
+- The stuck packets: `relayer -relay-onto-aether 07-tendermint-0`
+  (below) from Tokyo with the Aether relayer key; one transaction,
+  `EB6836E1…7FEC` at 125,309, delivered the six acks and two timeouts.
+  `channel-0` has no commitments left (`commitments: []` at 125,562),
+  the #300 sender went from 2,084.428420 to 3,084.428420 AETH, and the
+  `channel-0` escrow (`aether1a53udazy8ayufvy0s434pfwjcedzqv34jm3gwx`)
+  holds 1,806.2 AETH, 1,001 less than before (both timeouts refunded).
+
+**If relaying onto Aether stops** (Helicase down, or the nodes that run
+it not proposing: Helicase's transactions go only into blocks its own
+node proposes), anyone with a funded Aether key can do Helicase's job by
+hand, built from `69fd2d7` or later on a workstation:
+
+```bash
+relayer \
+  -aether-rpc http://127.0.0.1:26657 -aether-grpc 127.0.0.1:9090 \
+  -aether-chain-id aether-1 \
+  -aether-key aether-relayer -aether-home /var/lib/aether/relayer-keys \
+  -aether-gas-prices 0.0001uaeth \
+  -aether-keyring-passphrase-file <aether passphrase file> \
+  -keyring-backend file \
+  -cparty-rpc https://osmosis-rpc.publicnode.com:443 \
+  -cparty-chain-id osmosis-1 -cparty-bech32-prefix osmo \
+  -relay-onto-aether 07-tendermint-0 -relay-dry-run
+```
+
+The dry run prints what is pending (packets, acknowledgements,
+timeouts) and sends nothing; drop `-relay-dry-run` to send it. It needs
+no Osmosis key and reads Osmosis over RPC only.
+
 ### 5. Watch both clients (Gitty, Tokyo)
 
 An `ibcwatch` for both clients, posting to the existing alert channel:

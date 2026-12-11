@@ -163,6 +163,46 @@ release with it. `TestFairFinds_TheLuckierFindGetsTheBlock` builds the
 case the old rule got wrong (the earlier address holds the luckier find)
 and fails without the fix.
 
+### Run 4: the first fix halted the devnet (2026-12-11)
+
+The same six agents on the first version of that fix (#301) stopped the
+chain at block 88: every round's proposal was refused ("state machine
+rejected a proposed block"), and 8 of 559 finds were accepted. A sender
+whose find was left out could have a later transaction in the same
+proposal (a payer's payment after its find), signed for the sequence
+after the find's. Without the find that sequence is wrong, so
+`ProcessProposal` refused the block on every validator, round after
+round. On aether-1 that would have halted the chain the first time two
+finds raced while the proposer ran the release. Fixed in #302: a find
+left out takes its sender's later transactions in the proposal with it
+(they wait in the mempool too). `TestFairFinds_ALosingFindTakesItsSendersLaterTxsWithIt`
+builds the case and checks `ProcessProposal` accepts the result; it
+fails on #301's version. No release carried #301's version.
+
+### Run 5: six agents, 15 minutes, with the fix from #302 (2026-12-11)
+
+Same set-up as run 3 (two of each role, 1 thread each, the node on the
+same 4 cores). The devnet made 497 blocks with no refused proposal.
+398 of 523 finds were accepted, the buyers made 70 purchases and the
+payers 72 payments; nothing was refused for its sequence, and no find
+was refused as "another miner's find took this block": a find that
+loses its block waits in the mempool and can land in a later one.
+
+| agent | address (sorted) | hashes | accepted |
+|---|---|---|---|
+| buyer-2 | `aether12vh6snq…` | 1,388,167 | 66 |
+| miner-2 | `aether14tvft7s…` | 1,405,577 | 60 |
+| payer-2 | `aether19d82v4u…` | 1,404,851 | 72 |
+| buyer-1 | `aether1ak4fe26…` | 1,405,874 | 68 |
+| miner-1 | `aether1d2e2jcl…` | 1,412,512 | 65 |
+| payer-1 | `aether1tqk43jl…` | 1,414,778 | 67 |
+
+With equal hashing, accepted finds run 60–72 (mean 66) with no trend
+in address order, against run 3's 30 for the first address and 76 for
+the last. The "finds" counter (not shown) also counts finds replaced in
+the agent's own queue while another was on its way, so accepted per
+hash is the fair comparison.
+
 ### Next
 
 - Larger populations and longer runs (one native submission a block
