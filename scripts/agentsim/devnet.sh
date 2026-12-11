@@ -2,14 +2,23 @@
 # The agent economy on a devnet (docs/AGENT-ECONOMY.md): a one-validator
 # aether-rc chain, a funded account opener (cmd/faucet --opener), the five
 # paid services behind their paywalls and listed in the on-chain
-# directory, then cmd/agentsim: a population of agentmcp processes that
-# start from empty keyrings, open their accounts, mine, and spend.
+# directory, the job board host, then sim/agentsim: a population of
+# agentmcp processes that start from empty keyrings, open their accounts,
+# mine, spend, and hire each other on the job board.
 #
 #   scripts/agentsim/devnet.sh                       # defaults below
 #   ROLES=miner=2,buyer=3,payer=3 DURATION=20m scripts/agentsim/devnet.sh
+#   ROLES=poster=2,worker=2,cheater=1 HIRE_MODE=reputation scripts/agentsim/devnet.sh
+#   ROLES=poster=2,worker=2,cheater=1,arbiter=1 HIRE_MODE=arbiter scripts/agentsim/devnet.sh
+#   ANTHROPIC_API_KEY=... ROLES=poster=1,model-worker=1,model-poster=1,worker=1 scripts/agentsim/devnet.sh
+#
+# The model-* roles call the Anthropic API (sim/agentsim/model.go): set
+# MODEL, MODEL_EFFORT, MODEL_EVERY and MODEL_MAX_USD to change their
+# defaults (claude-opus-5-5, medium, 45s, $3 an agent).
 #
 # For speed: difficulty 20,000 and 20-block epochs (2 s blocks). Uses ports
-# 26656-26658, 9090, 1317, 18080 (opener), 18500 and 18411-18415 (services).
+# 26656-26658, 9090, 1317, 18080 (opener), 18404 (job board), 18500 and
+# 18411-18415 (services).
 # Stop leftovers with: pkill -f "$WORK/bin/"
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -18,12 +27,15 @@ ROLES=${ROLES:-miner=1,buyer=2,payer=2}
 DURATION=${DURATION:-10m}
 THREADS=${THREADS:-1}
 BUDGET=${BUDGET:-1000000}
+HIRE_MODE=${HIRE_MODE:-release}
+MODEL=${MODEL:-claude-opus-5-5}; MODEL_EFFORT=${MODEL_EFFORT:-medium}; MODEL_EVERY=${MODEL_EVERY:-45s}; MODEL_MAX_USD=${MODEL_MAX_USD:-3}
 pkill -f "$S/bin/" 2>/dev/null; sleep 1
 rm -rf "${S:?}"; mkdir -p $S/bin
 cd "$REPO"
-for c in aetherd rcgenesis powminer faucet agentmcp agentservices paywall agentsim; do
+for c in aetherd rcgenesis powminer faucet agentmcp agentservices paywall jobboard; do
   go build -o $S/bin/$c ./cmd/$c || { echo "FAIL build $c"; exit 1; }
 done
+(cd sim && go build -o $S/bin/agentsim ./agentsim) || { echo "FAIL build agentsim"; exit 1; }
 B=$S/bin/aetherd; CID=aether-rc-sim; PRICE=0.0001uaeth
 H=$S/a/.aether; KR="--keyring-backend test"
 HOME=$S/a $B init founder --chain-id $CID --home $H >/dev/null 2>&1
@@ -75,6 +87,8 @@ grep -v '^#' scripts/agentservices/services.txt | grep . | awk -F'|' '$3 !~ /USD
   $S/bin/paywall --listen 127.0.0.1:$p --upstream http://127.0.0.1:18500/$name --pay-to $PAYEE --price "$price" \
     --grpc localhost:9090 --chain-id $CID --name "$title" --description "$desc" --free /help --public-url http://127.0.0.1:$p > $S/paywall-$name.log 2>&1 &
 done
+# The job board's host: it stores job texts a memo on chain names.
+$S/bin/jobboard --listen 127.0.0.1:18404 --grpc localhost:9090 --dir $S/jobs > $S/jobboard.log 2>&1 &
 for i in $(seq 1 30); do curl -s -o /dev/null -w '%{http_code}' localhost:18080/challenge?address=$MA | grep -q 200 && break; sleep 1; done
 sleep 3
 grep -v '^#' scripts/agentservices/services.txt | grep . | awk -F'|' '$3 !~ /USDC/' | while IFS='|' read -r name port _; do
@@ -86,6 +100,8 @@ done
 echo "== agents: $ROLES for $DURATION"
 $S/bin/agentsim --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \
   --opener http://127.0.0.1:18080/request --work $S/agents --roles "$ROLES" --duration "$DURATION" \
-  --threads $THREADS --budget $BUDGET --out $S/results.json
+  --threads $THREADS --budget $BUDGET --job-board http://127.0.0.1:18404/jobs --hire-mode $HIRE_MODE \
+  --model "$MODEL" --model-effort "$MODEL_EFFORT" --model-every "$MODEL_EVERY" --model-max-usd "$MODEL_MAX_USD" \
+  --out $S/results.json
 echo "== opener left $(bal $OPENER), payee holds $(bal $PAYEE)"
 pkill -f "$S/bin/"

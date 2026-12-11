@@ -1,0 +1,694 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"math/rand"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The job board between agents (docs/JOBS.md): posters post tasks anyone
+// can check (tasks.go), workers and cheaters offer and deliver, posters
+// hire, check and pay, and arbiters settle the hires that name them. How a
+// poster picks a seller and protects itself is --hire-mode:
+//
+//	release     the cheapest offer, escrow released to the seller at its
+//	            deadline (hire_for_job's default) and no arbiter
+//	reputation  as release, but skip sellers the board's history marks:
+//	            a seller whose earlier hires were paid only by the deadline
+//	            (the buyer never released them) scores against
+//	arbiter     the cheapest offer, the escrow naming an arbiter agent the
+//	            workers trust, which checks the delivery and releases or
+//	            refunds
+//
+// Whatever an agent believes, the simulator's monitor reads every job from
+// the chain and checks every delivery itself, so the results say what
+// actually happened.
+
+// --- what the tools return (agentmcp's JSON) ---
+
+type jobOffer struct {
+	Seller string `json:"seller"`
+	Price  string `json:"price"`
+	Note   string `json:"note"`
+	Height int64  `json:"height"`
+}
+
+type jobHire struct {
+	EscrowID  uint64 `json:"escrowId"`
+	Seller    string `json:"seller"`
+	Amount    string `json:"amount"`
+	Arbiter   string `json:"arbiter"`
+	OnExpiry  string `json:"onExpiry"`
+	ExpiresAt int64  `json:"expiresAt"`
+	Height    int64  `json:"height"`
+}
+
+type jobEscrow struct {
+	Status string `json:"status"`
+	By     string `json:"by"`
+}
+
+type jobDelivery struct {
+	Hash      string `json:"hash"`
+	Height    int64  `json:"height"`
+	Available bool   `json:"available"`
+	Content   string `json:"content"`
+}
+
+type jobSpec struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Budget      string `json:"budget"`
+}
+
+type jobView struct {
+	ID              string        `json:"id"`
+	State           string        `json:"state"`
+	Poster          string        `json:"poster"`
+	Height          int64         `json:"height"`
+	YourRole        string        `json:"yourRole"`
+	Spec            *jobSpec      `json:"spec"`
+	Offers          []jobOffer    `json:"offers"`
+	Hire            *jobHire      `json:"hire"`
+	Escrow          *jobEscrow    `json:"escrow"`
+	SellerProtected *bool         `json:"sellerProtected"`
+	Deliveries      []jobDelivery `json:"deliveries"`
+}
+
+type jobSummary struct {
+	ID          string `json:"id"`
+	State       string `json:"state"`
+	Title       string `json:"title"`
+	Budget      string `json:"budget"`
+	Poster      string `json:"poster"`
+	Offers      int    `json:"offers"`
+	HiredSeller string `json:"hiredSeller"`
+	YourRole    string `json:"yourRole"`
+	Height      int64  `json:"height"`
+}
+
+type jobAction struct {
+	Status    string `json:"status"`
+	JobID     string `json:"jobId"`
+	TxHash    string `json:"txHash"`
+	ErrorCode string `json:"errorCode"`
+	Message   string `json:"message"`
+}
+
+// parseUaeth reads an amount an agent wrote: "250000uaeth", "0.25 AETH"
+// or "0.25AETH". ok is false for anything else (USDC, nonsense).
+func parseUaeth(s string) (int64, bool) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	if n, found := strings.CutSuffix(s, "uaeth"); found {
+		v, err := strconv.ParseInt(strings.TrimSpace(n), 10, 64)
+		return v, err == nil && v >= 0
+	}
+	if n, found := strings.CutSuffix(s, "aeth"); found {
+		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+		if err != nil || f < 0 {
+			return 0, false
+		}
+		return int64(f*1e6 + 0.5), true
+	}
+	return 0, false
+}
+
+func (a *agent) findJobs(ctx context.Context, state string, mine bool, limit int) ([]jobSummary, error) {
+	var out struct {
+		Jobs []jobSummary `json:"jobs"`
+	}
+	args := map[string]any{"state": state, "limit": limit}
+	if mine {
+		args["mine"] = true
+	}
+	err := a.call(ctx, "find_jobs", args, &out)
+	return out.Jobs, err
+}
+
+func (a *agent) getJob(ctx context.Context, id string) (jobView, error) {
+	var out jobView
+	err := a.call(ctx, "get_job", map[string]any{"jobId": id}, &out)
+	return out, err
+}
+
+// --- posters ---
+
+type posterState struct {
+	mu      sync.Mutex
+	active  map[string]*postedJob // by job id, until settled or closed
+	posted  int
+	cheats  map[string]bool // sellers this poster caught delivering wrong work
+	repAt   time.Time
+	repMemo map[string]int // the board's verdict on sellers, refreshed now and then
+}
+
+type postedJob struct {
+	id       string
+	task     task
+	postedAt time.Time
+	hiredAt  time.Time
+	checked  bool // its delivery was checked (and released, if right)
+}
+
+// postJobs is a poster's turn: post when it can pay for one more job, and
+// move each of its jobs along.
+func (a *agent) postJobs(ctx context.Context) {
+	cfg := a.sim.cfg
+	ps := a.poster
+	ps.mu.Lock()
+	open := len(ps.active)
+	ps.mu.Unlock()
+	if open < cfg.maxOpenJobs {
+		if bal, err := a.balance(ctx); err == nil && bal >= cfg.jobBudget+cfg.jobReserve {
+			a.postOne(ctx)
+		}
+	}
+	ps.mu.Lock()
+	ids := make([]string, 0, len(ps.active))
+	for id := range ps.active {
+		ids = append(ids, id)
+	}
+	ps.mu.Unlock()
+	sort.Strings(ids)
+	for _, id := range ids {
+		a.tendJob(ctx, id)
+	}
+}
+
+func (a *agent) postOne(ctx context.Context) {
+	ps := a.poster
+	ps.mu.Lock()
+	ps.posted++
+	n := ps.posted
+	ps.mu.Unlock()
+	t := newTask(a.rng, a.sim.cfg.jobWords, fmt.Sprintf("%s #%d", a.name, n))
+	var out jobAction
+	args := map[string]any{"title": t.Title, "description": t.Description,
+		"budget": fmt.Sprintf("%duaeth", a.sim.cfg.jobBudget), "deliverWithin": a.sim.cfg.jobExpiry,
+		"tags": []string{"words", "sim"}, "idempotencyKey": fmt.Sprintf("%s-post-%d", a.name, n)}
+	for i := 0; i < 4 && ctx.Err() == nil; i++ { // pending: call again with the same arguments
+		if err := a.call(ctx, "post_job", args, &out); err != nil {
+			a.noteFail(&a.res.JobFails, "post_job "+codeOf(err))
+			return
+		}
+		if out.Status != "pending" {
+			break
+		}
+	}
+	if out.Status != "confirmed" || out.JobID == "" {
+		a.noteFail(&a.res.JobFails, "post_job "+out.Status+" "+out.ErrorCode)
+		return
+	}
+	ps.mu.Lock()
+	ps.active[out.JobID] = &postedJob{id: out.JobID, task: t, postedAt: time.Now()}
+	ps.mu.Unlock()
+	a.mu.Lock()
+	a.res.JobsPosted++
+	a.mu.Unlock()
+}
+
+// tendJob moves one of the poster's jobs along: hire, check, pay, or give
+// up on it.
+func (a *agent) tendJob(ctx context.Context, id string) {
+	cfg := a.sim.cfg
+	ps := a.poster
+	ps.mu.Lock()
+	pj := ps.active[id]
+	ps.mu.Unlock()
+	if pj == nil {
+		return
+	}
+	j, err := a.getJob(ctx, id)
+	if err != nil {
+		return
+	}
+	done := func() {
+		ps.mu.Lock()
+		delete(ps.active, id)
+		ps.mu.Unlock()
+	}
+	switch j.State {
+	case "closed":
+		done()
+	case "open":
+		age := time.Since(pj.postedAt)
+		if len(j.Offers) == 0 || age < cfg.offerWindow {
+			if age > 4*cfg.offerWindow+time.Minute {
+				_ = a.call(ctx, "close_job", map[string]any{"jobId": id}, nil)
+				a.mu.Lock()
+				a.res.JobsClosed++
+				a.mu.Unlock()
+				done()
+			}
+			return
+		}
+		seller, price, ok := a.pickSeller(ctx, j.Offers)
+		if !ok {
+			return
+		}
+		amount := price
+		if amount <= 0 || amount > cfg.jobBudget {
+			amount = cfg.jobBudget
+		}
+		args := map[string]any{"jobId": id, "seller": seller, "amount": fmt.Sprintf("%duaeth", amount),
+			"expiresIn": cfg.jobExpiry, "onExpiry": "release", "idempotencyKey": a.name + "-hire-" + id}
+		if cfg.hireMode == "arbiter" {
+			if arb := a.sim.arbiterAddress(a.rng); arb != "" {
+				args["arbiter"] = arb
+			}
+		}
+		var out struct {
+			Escrow struct {
+				Status   string `json:"status"`
+				EscrowID uint64 `json:"escrowId"`
+			} `json:"escrow"`
+		}
+		if err := a.call(ctx, "hire_for_job", args, &out); err != nil {
+			a.noteFail(&a.res.JobFails, "hire_for_job "+codeOf(err))
+			return
+		}
+		pj.hiredAt = time.Now()
+		a.mu.Lock()
+		a.res.Hires++
+		a.mu.Unlock()
+	case "hired", "delivered":
+		if j.Escrow == nil || j.Escrow.Status != "open" {
+			done()
+			return
+		}
+		if len(j.Deliveries) == 0 || pj.checked {
+			return
+		}
+		latest := j.Deliveries[len(j.Deliveries)-1]
+		if !latest.Available {
+			return
+		}
+		pj.checked = true
+		if checkDelivery(pj.task.Words, latest.Content) {
+			var out struct {
+				Status string `json:"status"`
+			}
+			if err := a.call(ctx, "release_escrow", map[string]any{"id": j.Hire.EscrowID}, &out); err != nil {
+				pj.checked = false // try again next turn
+				a.noteFail(&a.res.JobFails, "release_escrow "+codeOf(err))
+				return
+			}
+			a.mu.Lock()
+			a.res.Releases++
+			a.mu.Unlock()
+			done()
+			return
+		}
+		// Wrong work. With onExpiry release and no arbiter there is nothing
+		// to do: the escrow pays the seller at its deadline. Remember them.
+		ps.mu.Lock()
+		ps.cheats[j.Hire.Seller] = true
+		ps.mu.Unlock()
+		a.mu.Lock()
+		a.res.WrongDeliveries++
+		a.mu.Unlock()
+	}
+}
+
+// pickSeller chooses among offers: the cheapest, after the hire mode's
+// filter. price is the offer's in uaeth (0 if it didn't parse).
+func (a *agent) pickSeller(ctx context.Context, offers []jobOffer) (seller string, price int64, ok bool) {
+	ps := a.poster
+	var rep map[string]int
+	if a.sim.cfg.hireMode == "reputation" {
+		rep = a.boardReputation(ctx)
+	}
+	best := int64(-1)
+	for _, o := range offers {
+		p, parsed := parseUaeth(o.Price)
+		if !parsed {
+			continue
+		}
+		if a.sim.cfg.hireMode == "reputation" {
+			ps.mu.Lock()
+			caught := ps.cheats[o.Seller]
+			ps.mu.Unlock()
+			if caught || rep[o.Seller] < 0 {
+				continue
+			}
+		}
+		if best < 0 || p < best {
+			best, seller = p, o.Seller
+		}
+	}
+	return seller, best, best >= 0
+}
+
+// boardReputation scores sellers from the board's settled hires: +1 for a
+// hire its buyer released, -1 for one only the deadline paid (the buyer
+// never released it, the public sign of work it didn't accept). Cached for
+// a minute.
+func (a *agent) boardReputation(ctx context.Context) map[string]int {
+	ps := a.poster
+	ps.mu.Lock()
+	if ps.repMemo != nil && time.Since(ps.repAt) < time.Minute {
+		m := ps.repMemo
+		ps.mu.Unlock()
+		return m
+	}
+	ps.mu.Unlock()
+	rep := map[string]int{}
+	list, err := a.findJobs(ctx, "delivered", false, 50)
+	if err != nil {
+		return rep
+	}
+	for _, s := range list {
+		j, err := a.getJob(ctx, s.ID)
+		if err != nil || j.Hire == nil || j.Escrow == nil {
+			continue
+		}
+		switch {
+		case j.Escrow.Status == "released" && j.Escrow.By == j.Poster:
+			rep[j.Hire.Seller]++
+		case j.Escrow.Status == "released" && j.Escrow.By == "expiry":
+			rep[j.Hire.Seller]--
+		}
+	}
+	ps.mu.Lock()
+	ps.repMemo, ps.repAt = rep, time.Now()
+	ps.mu.Unlock()
+	return rep
+}
+
+// --- sellers: workers do the work, cheaters fake it ---
+
+type sellerState struct {
+	mu       sync.Mutex
+	offered  map[string]bool
+	delivers map[string]bool
+}
+
+// sellJobs is a seller's turn: offer on new open jobs, deliver on hires.
+func (a *agent) sellJobs(ctx context.Context) {
+	cfg := a.sim.cfg
+	ss := a.seller
+	if bal, err := a.balance(ctx); err != nil || bal < cfg.sellerReserve {
+		return // nothing to pay the memos' fees with yet
+	}
+	open, err := a.findJobs(ctx, "open", false, 20)
+	if err == nil {
+		made := 0
+		for _, s := range open {
+			if made >= 2 || s.Poster == a.res.Address {
+				continue
+			}
+			ss.mu.Lock()
+			seen := ss.offered[s.ID]
+			ss.mu.Unlock()
+			if seen || s.YourRole == "offered" {
+				continue
+			}
+			budget, ok := parseUaeth(s.Budget)
+			if !ok || budget <= 0 {
+				continue
+			}
+			frac := 0.6 + 0.4*a.rng.Float64()
+			if a.role == "cheater" {
+				frac = 0.3 // undercut
+			}
+			price := int64(float64(budget) * frac)
+			var out jobAction
+			if err := a.call(ctx, "offer_on_job", map[string]any{"jobId": s.ID, "price": fmt.Sprintf("%duaeth", price),
+				"note": "can deliver within a minute"}, &out); err != nil {
+				a.noteFail(&a.res.JobFails, "offer_on_job "+codeOf(err))
+				continue
+			}
+			ss.mu.Lock()
+			ss.offered[s.ID] = true
+			ss.mu.Unlock()
+			made++
+			a.mu.Lock()
+			a.res.Offers++
+			a.mu.Unlock()
+		}
+	}
+	hired, err := a.findJobs(ctx, "hired", true, 20)
+	if err != nil {
+		return
+	}
+	for _, s := range hired {
+		if s.HiredSeller != a.res.Address {
+			continue
+		}
+		ss.mu.Lock()
+		done := ss.delivers[s.ID]
+		ss.mu.Unlock()
+		if done {
+			continue
+		}
+		j, err := a.getJob(ctx, s.ID)
+		if err != nil || j.Spec == nil || j.Hire == nil || len(j.Deliveries) > 0 {
+			continue
+		}
+		words, ok := taskFromSpec(j.Spec.Description)
+		if !ok {
+			continue
+		}
+		args := map[string]any{"jobId": s.ID}
+		if a.role == "cheater" {
+			args["content"] = wrongAnswer(words)
+		} else {
+			args["content"] = answer(words)
+		}
+		if j.SellerProtected != nil && !*j.SellerProtected {
+			switch {
+			case j.Hire.Arbiter != "" && a.sim.isArbiter(j.Hire.Arbiter):
+				args["trustArbiter"] = j.Hire.Arbiter
+			case a.role == "cheater":
+				args["allowUnprotected"] = true // it costs a cheater nothing
+			default:
+				a.noteFail(&a.res.JobFails, "declined: unprotected hire")
+				ss.mu.Lock()
+				ss.delivers[s.ID] = true
+				ss.mu.Unlock()
+				continue
+			}
+		}
+		var out jobAction
+		for i := 0; i < 4 && ctx.Err() == nil; i++ {
+			if err := a.call(ctx, "deliver_job", args, &out); err != nil {
+				a.noteFail(&a.res.JobFails, "deliver_job "+codeOf(err))
+				break
+			}
+			if out.Status != "pending" {
+				break
+			}
+		}
+		if out.Status == "confirmed" {
+			ss.mu.Lock()
+			ss.delivers[s.ID] = true
+			ss.mu.Unlock()
+			a.mu.Lock()
+			a.res.Deliveries++
+			a.mu.Unlock()
+		}
+	}
+}
+
+// --- arbiters ---
+
+type arbiterState struct {
+	mu    sync.Mutex
+	ruled map[string]bool
+}
+
+// arbitrate settles every delivered hire that names this agent: release
+// for the right answer, refund for anything else.
+func (a *agent) arbitrate(ctx context.Context) {
+	list, err := a.findJobs(ctx, "delivered", false, 50)
+	if err != nil {
+		return
+	}
+	st := a.arbiter
+	for _, s := range list {
+		st.mu.Lock()
+		done := st.ruled[s.ID]
+		st.mu.Unlock()
+		if done {
+			continue
+		}
+		j, err := a.getJob(ctx, s.ID)
+		if err != nil || j.Hire == nil || j.Hire.Arbiter != a.res.Address || j.Escrow == nil || j.Spec == nil {
+			continue
+		}
+		if j.Escrow.Status != "open" || len(j.Deliveries) == 0 {
+			if j.Escrow.Status != "open" {
+				st.mu.Lock()
+				st.ruled[s.ID] = true
+				st.mu.Unlock()
+			}
+			continue
+		}
+		latest := j.Deliveries[len(j.Deliveries)-1]
+		words, ok := taskFromSpec(j.Spec.Description)
+		if !ok || !latest.Available {
+			continue
+		}
+		tool := "refund_escrow"
+		if checkDelivery(words, latest.Content) {
+			tool = "release_escrow"
+		}
+		if err := a.call(ctx, tool, map[string]any{"id": j.Hire.EscrowID}, nil); err != nil {
+			a.noteFail(&a.res.JobFails, tool+" "+codeOf(err))
+			continue
+		}
+		st.mu.Lock()
+		st.ruled[s.ID] = true
+		st.mu.Unlock()
+		a.mu.Lock()
+		a.res.Rulings++
+		a.mu.Unlock()
+	}
+}
+
+func (s *sim) arbiterAddress(r *rand.Rand) string {
+	var arbs []string
+	for _, a := range s.agents {
+		if a.role == "arbiter" && a.res.Address != "" {
+			arbs = append(arbs, a.res.Address)
+		}
+	}
+	if len(arbs) == 0 {
+		return ""
+	}
+	return arbs[r.Intn(len(arbs))]
+}
+
+func (s *sim) isArbiter(addr string) bool {
+	for _, a := range s.agents {
+		if a.role == "arbiter" && a.res.Address == addr {
+			return true
+		}
+	}
+	return false
+}
+
+// --- the monitor: what actually happened, read from the chain ---
+
+// jobRecord is one job as the chain tells it, with when the monitor first
+// saw each step.
+type jobRecord struct {
+	ID           string  `json:"id"`
+	Poster       string  `json:"poster"`     // agent name
+	PosterRole   string  `json:"posterRole"` // its role
+	PostedAt     float64 `json:"postedAt"`
+	Offers       int     `json:"offers"`
+	HiredAt      float64 `json:"hiredAt,omitempty"`
+	Seller       string  `json:"seller,omitempty"`
+	SellerRole   string  `json:"sellerRole,omitempty"`
+	Amount       int64   `json:"amountUaeth,omitempty"`
+	Arbiter      string  `json:"arbiter,omitempty"`
+	DeliveredAt  float64 `json:"deliveredAt,omitempty"`
+	Correct      *bool   `json:"correct,omitempty"` // the latest delivery, checked by the monitor
+	SettledAt    float64 `json:"settledAt,omitempty"`
+	EscrowStatus string  `json:"escrowStatus,omitempty"` // open, released, refunded
+	SettledBy    string  `json:"settledBy,omitempty"`    // poster, arbiter, seller, expiry
+	State        string  `json:"state"`
+}
+
+func (r *jobRecord) final() bool {
+	return r.State == "closed" || (r.EscrowStatus != "" && r.EscrowStatus != "open")
+}
+
+// monitorJobs reads the board through one agent's session and updates
+// the ledger.
+func (s *sim) monitorJobs(ctx context.Context, via *agent) {
+	list, err := via.findJobs(ctx, "all", false, 50)
+	if err != nil {
+		return
+	}
+	now := s.since()
+	s.mu.Lock()
+	for _, sm := range list {
+		if s.jobs[sm.ID] == nil {
+			r := &jobRecord{ID: sm.ID, PostedAt: now, State: sm.State}
+			r.Poster, r.PosterRole = s.who(sm.Poster)
+			s.jobs[sm.ID] = r
+		}
+	}
+	// Every job not yet settled, including those older than the list's 50.
+	var ids []string
+	for id, r := range s.jobs {
+		if !r.final() {
+			ids = append(ids, id)
+		}
+	}
+	s.mu.Unlock()
+	sort.Strings(ids)
+	for _, id := range ids {
+		s.mu.Lock()
+		r := s.jobs[id]
+		s.mu.Unlock()
+		j, err := via.getJob(ctx, id)
+		if err != nil {
+			continue
+		}
+		s.mu.Lock()
+		r.State, r.Offers = j.State, len(j.Offers)
+		if j.Hire != nil {
+			if r.HiredAt == 0 {
+				r.HiredAt = now
+			}
+			r.Seller, r.SellerRole = s.who(j.Hire.Seller)
+			r.Amount, _ = parseUaeth(j.Hire.Amount)
+			if j.Hire.Arbiter != "" {
+				r.Arbiter, _ = s.who(j.Hire.Arbiter)
+			}
+		}
+		if len(j.Deliveries) > 0 {
+			if r.DeliveredAt == 0 {
+				r.DeliveredAt = now
+			}
+			latest := j.Deliveries[len(j.Deliveries)-1]
+			if j.Spec != nil && latest.Available {
+				if words, ok := taskFromSpec(j.Spec.Description); ok {
+					c := checkDelivery(words, latest.Content)
+					r.Correct = &c
+				}
+			}
+		}
+		if j.Escrow != nil {
+			if j.Escrow.Status != "open" && r.SettledAt == 0 {
+				r.SettledAt = now
+			}
+			r.EscrowStatus = j.Escrow.Status
+			switch {
+			case j.Escrow.By == "":
+			case j.Escrow.By == "expiry":
+				r.SettledBy = "expiry"
+			case j.Escrow.By == j.Poster:
+				r.SettledBy = "poster"
+			case j.Hire != nil && j.Escrow.By == j.Hire.Arbiter:
+				r.SettledBy = "arbiter"
+			case j.Hire != nil && j.Escrow.By == j.Hire.Seller:
+				r.SettledBy = "seller"
+			default:
+				r.SettledBy = "other"
+			}
+		}
+		s.mu.Unlock()
+	}
+}
+
+// who names the agent at addr, with its role.
+func (s *sim) who(addr string) (name, role string) {
+	for _, a := range s.agents {
+		if a.res.Address == addr && addr != "" {
+			return a.name, a.role
+		}
+	}
+	if len(addr) > 14 {
+		return addr[:14] + "…", "outside"
+	}
+	return addr, "outside"
+}

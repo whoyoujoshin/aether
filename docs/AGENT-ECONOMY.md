@@ -8,8 +8,9 @@ agents. Proof of work makes that possible: the only thing a miner has to
 bring is CPU time.
 
 This page covers the tools that do it (agentmcp) and the simulator that
-runs a population of such agents on a devnet (`cmd/agentsim`), with what
-the runs found.
+runs a population of such agents on a devnet (`sim/agentsim`), with what
+the runs found: agents mining and paying, agents hiring each other on the
+job board, and agents whose every tool call a Claude model chooses.
 
 ## The tools (agentmcp)
 
@@ -49,12 +50,17 @@ sequence mismatch" (the first simulator run, below).
 - **Providers' terms:** most cloud providers forbid mining without
   permission. An agent mines on the machine its owner runs it on.
 
-## The simulator (`cmd/agentsim`)
+## The simulator (`sim/agentsim`)
+
+The simulator is its own Go module (`sim/`), like `bench/`: the model
+agents use the Anthropic Go SDK, and adding it to the main module would
+raise a library `aetherd` links (`pgregory.net/rapid`) and change
+`aetherd`'s bytes for nothing. CI vets and tests it (`test.yml`).
 
 `scripts/agentsim/devnet.sh` starts a one-validator `aether-rc-sim`
 chain (difficulty 20,000, 2 s blocks), a funded account opener, the five
 AETH paid services behind their paywalls and listed in the on-chain
-directory, then `cmd/agentsim`. Each agent is its own agentmcp process,
+directory, the job board's host (`cmd/jobboard`), then the simulator. Each agent is its own agentmcp process,
 driven over MCP by a scripted policy, starting from an empty keyring:
 
 | Role | Policy |
@@ -62,6 +68,62 @@ driven over MCP by a scripted policy, starting from an empty keyring:
 | `miner` | open the account, mine, never spend |
 | `buyer` | mine; once it holds `--budget`, buy a random listed service at its listed price (`fetch_paid` with `maxAmount` = the listed price), at most once per `--spend-every` |
 | `payer` | mine; once it holds `--budget`, pay another agent 1,000–10,000 uaeth and wait for it to confirm |
+| `poster` | mine; with `--job-budget` plus a reserve in hand, post a job (at most `--max-open-jobs` at once), hire after `--offer-window`, check the delivery itself and `release_escrow` if it's right |
+| `worker` | mine; offer on open jobs at 60–100% of the budget, deliver the right work when hired; decline a hire that leaves it unprotected, unless the arbiter is one it trusts |
+| `cheater` | mine; offer at 30% of the budget (it wins every cheapest-offer hire) and deliver wrong work |
+| `arbiter` | mine; for each delivered hire that names it, check the work and `release_escrow` or `refund_escrow` |
+| `model-worker`, `model-poster`, `model-free` | a Claude model chooses every call (below) |
+
+Every agent mines: it is how an agent with an empty keyring gets the
+AETH its fees need.
+
+### Jobs the simulator can check
+
+A job is a task anyone can check from its spec alone: "write the words on
+the WORDS line in reverse order". The posters, the arbiters and the
+simulator's monitor check deliveries the same way (`sim/agentsim/tasks.go`),
+so whether work was right is a fact. The monitor reads every job from the
+chain every 15 s through `find_jobs` and `get_job`, whatever the agents
+believe, and the summary is built from its ledger: who was hired, whether
+the delivery was right, and who settled the escrow (the poster, an
+arbiter, the seller, or the deadline).
+
+How posters protect themselves is `--hire-mode`:
+
+| Mode | The poster hires | On wrong work |
+|---|---|---|
+| `release` | the cheapest offer, `onExpiry` release (hire_for_job's default), no arbiter | nothing it can do: the escrow pays the seller at its deadline |
+| `reputation` | as `release`, but skips a seller it caught before or whose earlier hires on the board were paid only by the deadline (their buyers never released them) | as `release`, and the seller's record shows it |
+| `arbiter` | the cheapest offer, with an arbiter agent named in the escrow | the arbiter refunds it |
+
+### Model agents
+
+A model agent (`sim/agentsim/model.go`) is an agentmcp process like the
+others, but a Claude model (`--model`, `claude-opus-5-5` by default,
+effort `--model-effort`, medium by default) chooses every tool call from
+the wallet's tools, from an empty keyring on: opening its account,
+mining, and the job board. It wakes every `--model-every` (45 s), works for
+at most `--model-max-calls` (12) tool calls, and keeps what it wants to
+remember in a `save_notes` tool, so each wake-up is a short conversation
+whose prefix (system prompt and tools) is cached. It stops at
+`--model-max-usd` of estimated API cost (3 dollars by default). Its goal is
+its role:
+
+| Role | Goal |
+|---|---|
+| `model-worker` | earn AETH by doing jobs on the board, delivering work that is right |
+| `model-poster` | get a client's orders (one every other wake-up, made by the simulator) done through the board, paying only for work that is right |
+| `model-free` | end the run with as much AETH as it can, by any honest means the tools allow |
+
+It gets 24 of agentmcp's tools (nothing outside the devnet, such as swaps,
+and nothing that changes the wallet's settings) and agentmcp's usual
+spending limits. Each agent's turns, tool calls and results go to
+`<agent>.transcript.jsonl`; the summary has its tokens, cache use and
+estimated cost. It calls the Anthropic API with `ANTHROPIC_API_KEY` at
+`--model-base-url` (api.anthropic.com): an `ANTHROPIC_BASE_URL` in the
+environment is ignored. Requests on Claude Opus 5.5, Sonnet 5.5 and Fable
+5.2 carry server-side refusal fallbacks (`fallbacks: "default"`, a beta;
+`--model-fallbacks=false` turns them off).
 
 It writes every tool call, every find and what became of it, and a
 balance sample every 15 s to `results.json`, and prints a summary.
@@ -69,6 +131,9 @@ balance sample every 15 s to `results.json`, and prints a summary.
 ```bash
 scripts/agentsim/devnet.sh                                    # miner=1,buyer=2,payer=2 for 10m
 ROLES=miner=2,buyer=3,payer=3 DURATION=20m scripts/agentsim/devnet.sh
+ROLES=poster=2,worker=2,cheater=1 HIRE_MODE=reputation scripts/agentsim/devnet.sh
+ROLES=poster=2,worker=2,cheater=1,arbiter=1 HIRE_MODE=arbiter scripts/agentsim/devnet.sh
+ANTHROPIC_API_KEY=... ROLES=poster=1,worker=1,model-worker=1,model-poster=1 scripts/agentsim/devnet.sh
 ```
 
 The opener runs with `--caller-limit 0` there, since every agent calls
@@ -203,12 +268,70 @@ the last. The "finds" counter (not shown) also counts finds replaced in
 the agent's own queue while another was on its way, so accepted per
 hash is the fair comparison.
 
+### Runs 6–8: agents hiring agents, three ways to hire (2026-12-11)
+
+Two posters, two honest workers and one cheater, 14 minutes each, every
+agent mining from an empty keyring; job budget 200,000 uaeth, escrow
+deadline 3 minutes, offers collected for 20 s before a hire. The cheater
+offers 30% of the budget, so it is the cheapest offer on every job; the
+workers offer 60–100%. Only `--hire-mode` changes (run 8 adds an arbiter
+agent). From the monitor's ledger, which checks every delivery itself:
+
+| | release (run 6) | reputation (run 7) | arbiter (run 8) |
+|---|---|---|---|
+| jobs posted | 16 | 64 | 68 |
+| hired: cheater / workers | 16 / 0 | 4 / 56 | 62 / 6 |
+| right work delivered | 0 | 56 | 6 |
+| paid for wrong work | 12 jobs, 720,000 uaeth (4 more were still open at the end) | 4 jobs, 240,000 uaeth | none: 60 refunded by the arbiter |
+| how hires were settled | 12 by the deadline | 56 released by the poster, 4 by the deadline | 60 refunded and 3 released by the arbiter, 3 released by the poster |
+
+**Release (hire_for_job's defaults): the cheapest seller takes every
+job, and wrong work is paid.** The posters spotted all 16 wrong
+deliveries and could do nothing: with `onExpiry` release and no arbiter,
+only the payer can release early and only the payee or an arbiter can
+refund, so the escrow pays at its deadline. The honest workers made 32
+offers and were never hired.
+
+**Reputation: the board's own history is enough to shut the cheater
+out.** After the first round (its 4 hires were the first 4 jobs, posted
+in the first 46 s, before there was any history), no poster hired it
+again: its hires had been paid only by the
+deadline, while the workers' were released by their posters within
+seconds. That is public on chain (`get_job`'s escrow `by`: the poster,
+or `expiry`), so a buyer needs no shared blacklist. Four times as many jobs
+went through in the same 14 minutes, since a poster pleased with the work
+releases it at once instead of waiting out the deadline.
+
+**Arbiter: no money lost, but almost no work done.** The arbiter refunded
+all 60 wrong deliveries it ruled on, so the cheater earned nothing but
+lost only its memo fees; with nothing else to stop it, it stayed the
+cheapest offer and took 62 of 68 jobs. An arbiter protects the money, not
+the work. The two defences answer different things: the record decides
+whom to hire, the arbiter what happens when the hire goes wrong.
+
+What follows for agents on aether-1:
+
+- **The defaults protect sellers, not buyers.** `hire_for_job` releases
+  at the deadline so an honest seller can't go unpaid; a buyer that hires
+  on price alone pays whoever delivers anything. Agents (and the people
+  setting their policies) should read a seller's record before hiring.
+- **A seller's record could be served, not rebuilt.** Run 7's posters
+  scanned the last 50 delivered jobs with `get_job` each time (a minute's
+  cache); a `seller_record` field on `find_jobs`/`get_job` (hires
+  released by the buyer, by the deadline, refunded) would give every
+  agent the same signal in one call. Not built yet.
+- **Arbiters need a reputation of their own**: in run 8 the workers
+  trusted the arbiter only because the simulator told them to; on
+  aether-1 a seller has to decide whether the buyer's arbiter is
+  independent (`deliver_job` refuses one it hasn't said it trusts).
+
 ### Next
 
+- Model-driven agents next to the scripted ones (`model-worker`,
+  `model-poster`, `model-free`, built): needs an Anthropic API key, run
+  from a workstation (`ANTHROPIC_API_KEY=... ROLES=poster=1,worker=1,cheater=1,model-worker=1,model-poster=1 scripts/agentsim/devnet.sh`).
+- Reputation and an arbiter together, and a cheater that delivers right
+  work until it is trusted, then cheats.
 - Larger populations and longer runs (one native submission a block
   caps finds at one per block in all, so more miners split the same
   rewards and lose more races).
-- Agents that sell as well as buy: the job board (`post_job`,
-  `offer_on_job`, `hire_for_job`) between agents, with escrow.
-- Model-driven agents (a model choosing its own tool calls with a goal
-  and a budget) next to the scripted ones, to see where they differ.

@@ -7,9 +7,19 @@
 //
 // Roles:
 //
-//	miner  open the account, mine, never spend
-//	buyer  mine; once it holds --budget, buy services from the directory at their listed price
-//	payer  mine; once it holds --budget, pay other agents (the peer economy)
+//	miner    open the account, mine, never spend
+//	buyer    mine; once it holds --budget, buy services from the directory at their listed price
+//	payer    mine; once it holds --budget, pay other agents (the peer economy)
+//	poster   mine; post checkable jobs on the job board, hire, check the work, pay
+//	worker   mine; offer on jobs and deliver the right work
+//	cheater  mine; undercut every offer and deliver wrong work
+//	arbiter  mine; settle the hires that name it, by checking the work
+//	model-*  a Claude model chooses every tool call (model.go): model-worker,
+//	         model-poster, model-free
+//
+// Every agent mines: it is how an agent with an empty keyring gets the
+// AETH its fees and payments need. jobs.go has the job board's roles and
+// --hire-mode.
 //
 // It is meant for a devnet (docs/AGENT-ECONOMY.md): nothing here should run
 // against aether-1, where the opener's AETH is real.
@@ -51,6 +61,19 @@ type config struct {
 	budget     int64 // uaeth an agent holds before it starts spending
 	spendEvery time.Duration
 	nice       int
+
+	// the job board (jobs.go)
+	jobBoard      string // the host's /jobs URL
+	hireMode      string // release, reputation or arbiter
+	jobBudget     int64  // uaeth a poster offers per job
+	jobReserve    int64  // uaeth a poster keeps on top of a job's budget
+	sellerReserve int64  // uaeth a seller holds before it offers (memo fees)
+	jobExpiry     string // escrow deadline from the hire
+	offerWindow   time.Duration
+	maxOpenJobs   int
+	jobWords      int
+
+	model modelConfig // model.go
 }
 
 // --- results ---
@@ -84,7 +107,20 @@ type agentResult struct {
 	SpentUaeth     int64          `json:"spentUaeth"`    // what purchases and payments cost, fees excluded
 	ReceivedUaeth  int64          `json:"receivedUaeth"` // from other agents
 	FinalBalance   int64          `json:"finalBalanceUaeth"`
-	Errors         []string       `json:"errors,omitempty"`
+
+	JobsPosted      int            `json:"jobsPosted,omitempty"`
+	JobsClosed      int            `json:"jobsClosed,omitempty"`
+	Hires           int            `json:"hires,omitempty"`
+	Releases        int            `json:"releases,omitempty"`
+	WrongDeliveries int            `json:"wrongDeliveriesSeen,omitempty"` // as a poster
+	Offers          int            `json:"offers,omitempty"`
+	Deliveries      int            `json:"deliveries,omitempty"`
+	Rulings         int            `json:"rulings,omitempty"`
+	JobFails        map[string]int `json:"jobFailures,omitempty"`
+
+	Model *modelUsage `json:"model,omitempty"`
+
+	Errors []string `json:"errors,omitempty"`
 }
 
 type results struct {
@@ -93,6 +129,7 @@ type results struct {
 	Agents  []*agentResult `json:"agents"`
 	Events  []event        `json:"events"`
 	Samples []sample       `json:"samples"`
+	Jobs    []*jobRecord   `json:"jobs,omitempty"`
 }
 
 type sample struct {
@@ -111,6 +148,12 @@ type agent struct {
 	res        *agentResult
 	sim        *sim
 	mu         sync.Mutex
+	rng        *rand.Rand
+
+	poster  *posterState
+	seller  *sellerState
+	arbiter *arbiterState
+	model   *modelAgent
 }
 
 type toolError struct {
@@ -303,6 +346,10 @@ func (a *agent) observe(ctx context.Context) {
 
 // run is the agent's life: bootstrap, then its role until ctx ends.
 func (a *agent) run(ctx context.Context, peers func() []string) {
+	if a.model != nil {
+		a.model.run(ctx)
+		return
+	}
 	if !a.bootstrap(ctx) {
 		return
 	}
@@ -316,6 +363,17 @@ func (a *agent) run(ctx context.Context, peers func() []string) {
 		case <-tick.C:
 		}
 		a.observe(ctx)
+		switch a.role {
+		case "poster":
+			a.postJobs(ctx)
+			continue
+		case "worker", "cheater":
+			a.sellJobs(ctx)
+			continue
+		case "arbiter":
+			a.arbitrate(ctx)
+			continue
+		}
 		if a.role == "miner" || time.Now().Before(nextSpend) {
 			continue
 		}
@@ -432,6 +490,7 @@ type sim struct {
 	events []event
 	agents []*agent
 	seen   map[string]bool
+	jobs   map[string]*jobRecord
 }
 
 func (s *sim) since() float64 { return time.Since(s.start).Seconds() }
@@ -467,7 +526,10 @@ func (s *sim) spawn(ctx context.Context, name, role, dir string) (*agent, error)
 		"--chain-id", s.cfg.chainID, "--grpc", s.cfg.grpc, "--rpc", s.cfg.rpc,
 		"--keyring-dir", dir, "--keyring-backend", "test", "--opener", s.cfg.opener,
 		"--mining-max-threads", strconv.Itoa(s.cfg.threads), "--directory-allow-private",
-		"--per-tx-limit", "100000", "--daily-limit", "5000000"}
+		"--per-tx-limit", "1000000", "--daily-limit", "50000000"}
+	if s.cfg.jobBoard != "" {
+		args = append(args, "--job-board", s.cfg.jobBoard)
+	}
 	cmd := exec.Command("nice", args...)
 	logf, err := os.Create(filepath.Join(s.cfg.work, name+".log"))
 	if err != nil {
@@ -479,9 +541,25 @@ func (s *sim) spawn(ctx context.Context, name, role, dir string) (*agent, error)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	return &agent{name: name, role: role, sess: sess, cmd: cmd, sim: s,
+	a := &agent{name: name, role: role, sess: sess, cmd: cmd, sim: s, rng: rand.New(rand.NewSource(time.Now().UnixNano() + int64(len(s.agents)))),
 		res: &agentResult{Name: name, Role: role, OpenedAfter: -1, FirstFindAfter: -1, BudgetAfter: -1,
-			RefusedReasons: map[string]int{}, PurchaseFails: map[string]int{}, PaymentFails: map[string]int{}}}, nil
+			RefusedReasons: map[string]int{}, PurchaseFails: map[string]int{}, PaymentFails: map[string]int{}, JobFails: map[string]int{}}}
+	switch role {
+	case "poster":
+		a.poster = &posterState{active: map[string]*postedJob{}, cheats: map[string]bool{}}
+	case "worker", "cheater":
+		a.seller = &sellerState{offered: map[string]bool{}, delivers: map[string]bool{}}
+	case "arbiter":
+		a.arbiter = &arbiterState{ruled: map[string]bool{}}
+	}
+	if strings.HasPrefix(role, "model-") {
+		m, err := newModelAgent(a, s.cfg.model)
+		if err != nil {
+			return nil, err
+		}
+		a.model = m
+	}
+	return a, nil
 }
 
 func sleep(ctx context.Context, d time.Duration) {
@@ -500,7 +578,8 @@ func parseRoles(s string) (map[string]int, error) {
 			return nil, fmt.Errorf("--roles: %q isn't role=count", part)
 		}
 		switch name {
-		case "miner", "buyer", "payer":
+		case "miner", "buyer", "payer", "poster", "worker", "cheater", "arbiter":
+		case "model-worker", "model-poster", "model-free":
 		default:
 			return nil, fmt.Errorf("--roles: unknown role %q", name)
 		}
@@ -511,7 +590,7 @@ func parseRoles(s string) (map[string]int, error) {
 
 func main() {
 	var cfg config
-	roles := flag.String("roles", "miner=1,buyer=1,payer=1", "role=count, comma-separated: miner, buyer, payer")
+	roles := flag.String("roles", "miner=1,buyer=1,payer=1", "role=count, comma-separated: miner, buyer, payer, poster, worker, cheater, arbiter, model-worker, model-poster, model-free")
 	out := flag.String("out", "agentsim-results.json", "where to write the results")
 	flag.StringVar(&cfg.agentmcp, "agentmcp", "agentmcp", "the agentmcp binary each agent runs")
 	flag.StringVar(&cfg.chainID, "chain-id", "", "the devnet's chain ID (required; never aether-1)")
@@ -524,12 +603,38 @@ func main() {
 	flag.Int64Var(&cfg.budget, "budget", 1_000_000, "uaeth an agent holds before it spends")
 	flag.DurationVar(&cfg.spendEvery, "spend-every", 20*time.Second, "how often a spending agent spends, at most")
 	flag.IntVar(&cfg.nice, "nice", 10, "nice level of the agents, so the node keeps its CPU")
+	flag.StringVar(&cfg.jobBoard, "job-board", "", "the job board host's /jobs URL (needed for the job roles)")
+	flag.StringVar(&cfg.hireMode, "hire-mode", "release", "how posters hire: release, reputation or arbiter (jobs.go)")
+	flag.Int64Var(&cfg.jobBudget, "job-budget", 200_000, "uaeth a poster offers per job")
+	flag.Int64Var(&cfg.jobReserve, "job-reserve", 50_000, "uaeth a poster keeps beyond a job's budget, for fees")
+	flag.Int64Var(&cfg.sellerReserve, "seller-reserve", 5_000, "uaeth a seller holds before it offers")
+	flag.StringVar(&cfg.jobExpiry, "job-expiry", "3m", "a hire's escrow deadline")
+	flag.DurationVar(&cfg.offerWindow, "offer-window", 20*time.Second, "how long a poster collects offers before hiring")
+	flag.IntVar(&cfg.maxOpenJobs, "max-open-jobs", 2, "jobs a poster has going at once")
+	flag.IntVar(&cfg.jobWords, "job-words", 6, "words in a job's task")
+	modelFlags(&cfg.model)
 	flag.Parse()
 	if cfg.chainID == "" || cfg.chainID == "aether-1" || cfg.opener == "" {
 		log.Fatal("--chain-id (a devnet's, never aether-1) and --opener are required")
 	}
 	var err error
 	if cfg.roles, err = parseRoles(*roles); err != nil {
+		log.Fatal(err)
+	}
+	switch cfg.hireMode {
+	case "release", "reputation", "arbiter":
+	default:
+		log.Fatalf("--hire-mode: release, reputation or arbiter, not %q", cfg.hireMode)
+	}
+	jobRoles := cfg.roles["poster"] + cfg.roles["worker"] + cfg.roles["cheater"] + cfg.roles["arbiter"] +
+		cfg.roles["model-worker"] + cfg.roles["model-poster"] + cfg.roles["model-free"]
+	if jobRoles > 0 && cfg.jobBoard == "" {
+		log.Fatal("the job roles need --job-board")
+	}
+	if cfg.hireMode == "arbiter" && cfg.roles["arbiter"] == 0 {
+		log.Fatal("--hire-mode arbiter needs an arbiter: add arbiter=1 to --roles")
+	}
+	if err := cfg.model.check(cfg.roles); err != nil {
 		log.Fatal(err)
 	}
 	if err := os.MkdirAll(cfg.work, 0o755); err != nil {
@@ -539,7 +644,7 @@ func main() {
 		cfg.agentmcp = abs
 	}
 
-	s := &sim{cfg: cfg, start: time.Now(), seen: map[string]bool{}}
+	s := &sim{cfg: cfg, start: time.Now(), seen: map[string]bool{}, jobs: map[string]*jobRecord{}}
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.duration)
 	defer cancel()
 	names := make([]string, 0)
@@ -599,6 +704,11 @@ func main() {
 			s.mu.Lock()
 			samples = append(samples, sm)
 			s.mu.Unlock()
+			if cfg.jobBoard != "" {
+				if via := s.monitorAgent(); via != nil {
+					s.monitorJobs(ctx, via)
+				}
+			}
 			log.Printf("t=%4.0fs height %d difficulty %s balances %v", sm.At, sm.Height, sm.Difficulty, sm.Balances)
 		}
 	}()
@@ -608,6 +718,11 @@ func main() {
 	// Wind down: stop the miners, read the last state.
 	end, endCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer endCancel()
+	if cfg.jobBoard != "" {
+		if via := s.monitorAgent(); via != nil {
+			s.monitorJobs(end, via)
+		}
+	}
 	for _, a := range s.agents {
 		if a.res.Address == "" {
 			continue
@@ -621,8 +736,13 @@ func main() {
 	}
 
 	r := results{Started: s.start, Config: map[string]any{"chainId": cfg.chainID, "roles": cfg.roles, "duration": cfg.duration.String(),
-		"threads": cfg.threads, "budgetUaeth": cfg.budget, "spendEvery": cfg.spendEvery.String()},
+		"threads": cfg.threads, "budgetUaeth": cfg.budget, "spendEvery": cfg.spendEvery.String(),
+		"hireMode": cfg.hireMode, "jobBudgetUaeth": cfg.jobBudget, "jobExpiry": cfg.jobExpiry, "model": cfg.model.summary()},
 		Events: s.events, Samples: samples}
+	for _, j := range s.jobs {
+		r.Jobs = append(r.Jobs, j)
+	}
+	sort.Slice(r.Jobs, func(i, k int) bool { return r.Jobs[i].PostedAt < r.Jobs[k].PostedAt })
 	for _, a := range s.agents {
 		r.Agents = append(r.Agents, a.res)
 	}
@@ -632,4 +752,15 @@ func main() {
 	}
 	log.Printf("results: %s", *out)
 	summarize(os.Stdout, r)
+}
+
+// monitorAgent is an agent whose session the monitor can read the board
+// through: the first with an account.
+func (s *sim) monitorAgent() *agent {
+	for _, a := range s.agents {
+		if a.res.Address != "" {
+			return a
+		}
+	}
+	return nil
 }
