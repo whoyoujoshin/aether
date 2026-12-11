@@ -42,12 +42,12 @@ async function setup(withKey: boolean, replies: string[]) {
   return { plugin, runtime, prompts, action, sent, key };
 }
 
-test("the plugin offers eight actions and a wallet provider", async () => {
+test("the plugin offers twelve actions and a wallet provider", async () => {
   const { plugin, runtime, action, key } = await setup(true, []);
   assert.equal(plugin.name, "aether");
   assert.deepEqual(plugin.actions!.map((a) => a.name), [
     "AETHER_GET_BALANCE", "AETHER_TRANSACTION_STATUS", "AETHER_FIND_PAID_SERVICES", "AETHER_SEND_PAYMENT", "AETHER_CALL_PAID_API", "AETHER_REQUEST_TESTNET_FUNDS", "AETHER_QUOTE_SWAP",
-    "AETHER_GET_INFLOW_CAPS",
+    "AETHER_GET_INFLOW_CAPS", "AETHER_OPEN_ACCOUNT", "AETHER_START_MINING", "AETHER_STOP_MINING", "AETHER_MINING_STATUS",
   ]);
   for (const a of plugin.actions!) {
     assert.ok(a.description.length > 20, a.name);
@@ -127,6 +127,22 @@ test("settings build the toolkit: read-only without a mnemonic, limits and USDC 
   const rotated = toolkitFromSettings(fakeRuntime({ AETHER_MNEMONIC: mnemonic, AETHER_ACCOUNT: account }, []).runtime);
   assert.equal(rotated.key!.address, account, "AETHER_ACCOUNT: sends from the account the key was rotated onto");
   assert.equal(rotated.key!.keyAddress, Key.fromMnemonic(mnemonic).address);
+});
+
+test("AETHER_OPENER_URL and AETHER_MINING settings turn the opener and the miner off", async () => {
+  const { mnemonic } = Key.generate();
+  const kit = toolkitFromSettings(fakeRuntime({ AETHER_MNEMONIC: mnemonic, AETHER_OPENER_URL: "none", AETHER_MINING: "off" }, []).runtime);
+  assert.equal(((await kit.call("aether_open_account", {})).error as { code: string }).code, "NO_OPENER");
+  assert.equal(((await kit.call("aether_start_mining", {})).error as { code: string }).code, "MINING_DISABLED");
+  const status = await kit.call("aether_get_mining_status", {});
+  assert.equal(status.running, false);
+
+  const plugin = createAetherPlugin({ toolkit: () => kit });
+  const { runtime } = fakeRuntime({}, []);
+  await plugin.init!({}, runtime);
+  const said: Content[] = [];
+  const r = await plugin.actions!.find((a) => a.name === "AETHER_MINING_STATUS")!.handler(runtime, msg("how's mining?"), undefined, {}, async (c) => { said.push(c); return []; });
+  assert.equal((r as { text: string }).text, "I'm not mining.");
 });
 
 test("parseArgs takes the first JSON object", () => {

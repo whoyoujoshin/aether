@@ -77,7 +77,7 @@ test("agent tools: read-only without a key; specs and dispatch", async () => {
 
   const { kit, to } = setup();
   const openai = kit.toolSpecs() as { type: string; function: { name: string; parameters: { type: string } } }[];
-  assert.equal(openai.length, 8);
+  assert.equal(openai.length, 12); // 5 read-only, send, call, open_account, 3 mining, testnet funds
   for (const t of openai) assert.equal(t.function.parameters.type, "object");
   assert.equal((kit.toolSpecs("anthropic")[0].input_schema as { type: string }).type, "object");
   assert.equal((await kit.call("aether_send_payment", JSON.stringify({ to, amount: "0.1 AETH", idempotency_key: "k1" }))).status, "pending");

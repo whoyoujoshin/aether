@@ -38,10 +38,14 @@ from .amount import AETH, Asset, decimal_of, format_amount
 from .client import AetherClient
 from .directory import find_services
 from .keys import Key, is_address
+from .miner import Miner
+from .networks import MAINNET
+from .opener import OpenerRefused, ask_opener
 from .paywall import PaymentError, fetch_paid
 from .swap_quote import OSMO_ON_AETHER, TESTNET_OSMOSIS_POOL, SwapQuoter
 
 _DAY = 24 * 3600
+_NETWORK_OPENER = object()  # opener_url's default: the network's own opener
 _MAX_BODY = 64 * 1024  # of an API response passed back to the model
 
 
@@ -80,12 +84,21 @@ class AetherToolkit:
     def __init__(self, client: AetherClient, key: Optional[Key] = None, *, max_per_payment: str = "1 AETH",
                  daily_budget: str = "5 AETH", faucet_url: Optional[str] = None,
                  clock: Callable[[], float] = time.time, osmosis_rest: Optional[List[str]] = None,
-                 osmosis_pool: int = TESTNET_OSMOSIS_POOL, osmosis_fetch=None):
+                 osmosis_pool: int = TESTNET_OSMOSIS_POOL, osmosis_fetch=None,
+                 opener_url=_NETWORK_OPENER, mining: bool = True):
         """faucet_url: a devnet faucet's /request URL for aether_request_testnet_funds; None (the default):
         none, as aether-1 has no faucet and the public testnet was retired on 2026-12-05.
         osmosis_rest: the Osmosis REST endpoints aether_quote_swap reads, in order; None or [] (the
-        default) turns it off, its testnet pool having gone with the retired testnet."""
+        default) turns it off, its testnet pool having gone with the retired testnet.
+        opener_url: the account opener's /request URL for aether_open_account; by default the
+        network's (https://open.aethchain.org/request on aether-1), None turns the tool off.
+        mining: whether aether_start_mining may use this computer's CPU (one thread)."""
         self.client = client
+        if opener_url is _NETWORK_OPENER:
+            opener_url = MAINNET.opener if getattr(client, "chain_id", None) == MAINNET.chain_id else None
+        self.opener_url = opener_url or None
+        self.mining_allowed = mining
+        self._miner: Optional[Miner] = None
         self.key = key
         self.faucet_url = faucet_url
         self._clock = clock
@@ -331,6 +344,61 @@ class AetherToolkit:
         except Exception as e:  # noqa: BLE001
             return _error("FAUCET_UNREACHABLE", str(e))
 
+    # --- funding itself: the account opener and mining ---
+
+    def open_account(self) -> dict:
+        """Open this agent's account through the network's account opener: it sends a new address
+        0.001 AETH once, only while the chain has no account for it, after a small proof of work this
+        tool solves. Then start mining. already_open if the account exists."""
+        if self.key is None:
+            return _error("READ_ONLY", "this toolkit has no key")
+        if not self.opener_url:
+            return _error("NO_OPENER", "no account opener configured for this network")
+        try:
+            r = ask_opener(self.opener_url, self.key.address)
+        except OpenerRefused as e:
+            out = _error("OPENER_REFUSED", str(e))
+            if e.reply.retry_after_seconds:
+                out["error"]["retryAfterSeconds"] = e.reply.retry_after_seconds
+            return out
+        except Exception as e:  # noqa: BLE001
+            return _error("OPENER_UNAVAILABLE", str(e))
+        status = "already_open" if r.code == "account_exists" else "pending" if r.code == "pending" else "opened"
+        return {"status": status, "address": self.key.address, "txHash": r.tx_hash,
+                "next": "start mining with aether_start_mining: each accepted find pays this account"}
+
+    def start_mining(self) -> dict:
+        """Mine AETH for this agent's own account in the background, on one CPU thread: each accepted
+        find pays the account the block reward. Finds are sent fee-free. Returns the mining status,
+        with expectedSecondsPerFind at this rate (on aether-1, many hours)."""
+        if self.key is None:
+            return _error("READ_ONLY", "this toolkit has no key")
+        if not self.mining_allowed:
+            return _error("MINING_DISABLED",
+                          "mining is off in this toolkit (mining=False): its owner hasn't allowed it this computer's CPU")
+        with self._lock:
+            if self._miner is None:
+                self._miner = Miner(self.client, self.key)
+        try:
+            self._miner.start()
+        except Exception as e:  # noqa: BLE001
+            return _error("NODE_UNAVAILABLE", f"couldn't read mining work from the node: {e}")
+        return {**self._miner.status(),
+                "note": "finds are sent fee-free from this account; the account must exist on chain (aether_open_account) for them to land"}
+
+    def stop_mining(self) -> dict:
+        """Stop mining; a find already on its way still lands."""
+        if self._miner is not None:
+            self._miner.stop()
+        return self.get_mining_status()
+
+    def get_mining_status(self) -> dict:
+        """Whether this agent is mining, its hash rate, the difficulty, the expected time to a find,
+        and each recent find with what became of it (accepted, refused and why)."""
+        if self._miner is None:
+            return {"running": False, "hashes": 0, "rate": 0, "finds": 0, "accepted": 0, "submissions": []}
+        return self._miner.status()
+
     # --- the tool list, in every form ---
 
     def specs(self) -> List[ToolSpec]:
@@ -371,6 +439,14 @@ class AetherToolkit:
                         "method": {"type": "string", "description": "HTTP method (default GET)"},
                         "body": {"type": "string", "description": "request body, for POST"}}},
                     False, self.call_paid_api),
+                ToolSpec("aether_open_account", self.open_account.__doc__, {"type": "object", "properties": {}},
+                         False, self.open_account),
+                ToolSpec("aether_start_mining", self.start_mining.__doc__, {"type": "object", "properties": {}},
+                         False, self.start_mining),
+                ToolSpec("aether_stop_mining", self.stop_mining.__doc__, {"type": "object", "properties": {}},
+                         False, self.stop_mining),
+                ToolSpec("aether_get_mining_status", self.get_mining_status.__doc__, {"type": "object", "properties": {}},
+                         True, self.get_mining_status),
                 ToolSpec("aether_request_testnet_funds", self.request_testnet_funds.__doc__,
                          {"type": "object", "properties": {}}, False, self.request_testnet_funds),
             ]

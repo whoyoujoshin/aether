@@ -19,6 +19,9 @@ import { Asset, decimalOf, formatAmount } from "./amount.js";
 import { findServices, Manifest } from "./directory.js";
 import { isAddress, Key } from "./keys.js";
 import { fetchPaid, PaymentError } from "./paywall.js";
+import { askOpener, OpenerRefused } from "./opener.js";
+import { Miner } from "./miner.js";
+import { MAINNET } from "./networks.js";
 
 const DAY_MS = 24 * 3600 * 1000;
 const MAX_BODY = 64 * 1024; // of an API response passed back to the model
@@ -50,6 +53,14 @@ export interface AetherToolkitOptions {
   osmosisRest?: string[] | null;
   /** The AETH/OSMO pool it quotes. Default 1370, the retired testnet's pool. */
   osmosisPool?: number;
+  /**
+   * The account opener's /request URL for aether_open_account. Default: the
+   * network's (https://open.aethchain.org/request on aether-1); null turns
+   * the tool off.
+   */
+  openerUrl?: string | null;
+  /** Whether aether_start_mining may use this process's CPU (one thread). Default true. */
+  mining?: boolean;
 }
 
 const error = (code: string, message: string): ToolResult => ({ error: { code, message } });
@@ -75,6 +86,9 @@ export class AetherToolkit {
   private readonly cap: bigint;
   private readonly budget: bigint;
   private readonly faucetUrl: string | null;
+  private readonly openerUrl: string | null;
+  private readonly miningAllowed: boolean;
+  private miner?: Miner;
   private readonly now: () => number;
   private readonly fetch: typeof fetch;
   private spent: { at: number; amount: bigint }[] = []; // in the cap's asset
@@ -92,6 +106,8 @@ export class AetherToolkit {
     this.cap = cap.amount;
     this.budget = budget.amount;
     this.faucetUrl = opts.faucetUrl ?? null;
+    this.openerUrl = opts.openerUrl === undefined ? (client.chainId === MAINNET.chainId ? MAINNET.opener : null) : opts.openerUrl;
+    this.miningAllowed = opts.mining ?? true;
     this.now = opts.now ?? Date.now;
     this.fetch = opts.fetch ?? fetch;
   }
@@ -301,6 +317,47 @@ export class AetherToolkit {
     }
   }
 
+  // --- funding itself: the account opener and mining ---
+
+  async openAccount(): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key");
+    if (!this.openerUrl) return error("NO_OPENER", "no account opener configured for this network");
+    try {
+      const r = await askOpener(this.openerUrl, this.key.address, { fetch: this.fetch, signal: AbortSignal.timeout(120_000) });
+      return { status: r.code === "account_exists" ? "already_open" : r.code === "pending" ? "pending" : "opened", address: this.key.address, txHash: r.txHash,
+        next: "start mining with aether_start_mining: each accepted find pays this account" };
+    } catch (e) {
+      if (e instanceof OpenerRefused) {
+        const out = error("OPENER_REFUSED", e.message);
+        if (e.reply.retryAfterSeconds) (out.error as Record<string, unknown>).retryAfterSeconds = e.reply.retryAfterSeconds;
+        return out;
+      }
+      return error("OPENER_UNAVAILABLE", (e as Error).message);
+    }
+  }
+
+  async startMining(): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key");
+    if (!this.miningAllowed) return error("MINING_DISABLED", "mining is off in this toolkit (mining: false): its owner hasn't allowed it this computer's CPU");
+    this.miner ??= new Miner(this.client, this.key);
+    try {
+      await this.miner.start();
+    } catch (e) {
+      return error("NODE_UNAVAILABLE", `couldn't read mining work from the node: ${(e as Error).message}`);
+    }
+    return { ...this.miner.status(), note: "finds are sent fee-free from this account; the account must exist on chain (aether_open_account) for them to land" };
+  }
+
+  async stopMining(): Promise<ToolResult> {
+    this.miner?.stop();
+    return this.miningStatus();
+  }
+
+  async miningStatus(): Promise<ToolResult> {
+    if (!this.miner) return { running: false, hashes: 0, rate: 0, finds: 0, accepted: 0, submissions: [] };
+    return { ...this.miner.status() };
+  }
+
   // --- the tool list ---
 
   specs(): ToolSpec[] {
@@ -356,6 +413,26 @@ export class AetherToolkit {
               body: { type: "string", description: "request body, for POST" },
             },
           },
+        },
+        {
+          name: "aether_open_account", readOnly: false, run: () => this.openAccount(),
+          description: "Open this agent's account through the network's account opener: it sends a new address 0.001 AETH once, only while the chain has no account for it, after a small proof of work this tool solves. Then start mining. already_open if the account exists.",
+          parameters: { type: "object", properties: {} },
+        },
+        {
+          name: "aether_start_mining", readOnly: false, run: () => this.startMining(),
+          description: "Mine AETH for this agent's own account in the background, on one CPU thread: each accepted find pays the account the block reward. Finds are sent fee-free. Returns the mining status, with expectedSecondsPerFind at this rate (on aether-1, many hours).",
+          parameters: { type: "object", properties: {} },
+        },
+        {
+          name: "aether_stop_mining", readOnly: false, run: () => this.stopMining(),
+          description: "Stop mining; a find already on its way still lands.",
+          parameters: { type: "object", properties: {} },
+        },
+        {
+          name: "aether_get_mining_status", readOnly: true, run: () => this.miningStatus(),
+          description: "Whether this agent is mining, its hash rate, the difficulty, the expected time to a find, and each recent find with what became of it (accepted, refused and why).",
+          parameters: { type: "object", properties: {} },
         },
         {
           name: "aether_request_testnet_funds", readOnly: false, run: () => this.requestTestnetFunds(),

@@ -1,0 +1,70 @@
+{
+  "comment": "The account opener's proof of work (opener.Solve, clients' solveChallenge/solve_challenge): the first nonce from 0 whose sha256(\"challenge:nonce\") has at least bits leading zero bits.",
+  "solutions": [
+    {
+      "challenge": "b5ad45dc932b245a2f88f729ce30a4a0",
+      "bits": 0,
+      "nonce": "0"
+    },
+    {
+      "challenge": "755857880e120d9459f8a967958f4bf8",
+      "bits": 1,
+      "nonce": "0"
+    },
+    {
+      "challenge": "da360ee2266b1c52042a4d8735d594f8",
+      "bits": 4,
+      "nonce": "0"
+    },
+    {
+      "challenge": "801d8b5450e12d2a81b26bd0bdab479d",
+      "bits": 8,
+      "nonce": "382"
+    },
+    {
+      "challenge": "82853c20b7e39fd5593a04bc3f0d2727",
+      "bits": 12,
+      "nonce": "3363"
+    },
+    {
+      "challenge": "aa23a3af72f8686185a2da17fbd6bcf3",
+      "bits": 16,
+      "nonce": "27965"
+    },
+    {
+      "challenge": "98c15860ca5ebb463468135d3ccc6de5",
+      "bits": 18,
+      "nonce": "95224"
+    }
+  ],
+  "zeroBits": [
+    {
+      "hex": "00",
+      "zeroBits": 8
+    },
+    {
+      "hex": "80",
+      "zeroBits": 0
+    },
+    {
+      "hex": "01",
+      "zeroBits": 7
+    },
+    {
+      "hex": "0001ff",
+      "zeroBits": 15
+    },
+    {
+      "hex": "000000ff",
+      "zeroBits": 24
+    },
+    {
+      "hex": "ffffffff",
+      "zeroBits": 0
+    },
+    {
+      "hex": "0000000000",
+      "zeroBits": 40
+    }
+  ]
+}
