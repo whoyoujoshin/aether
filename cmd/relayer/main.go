@@ -59,6 +59,9 @@ func main() {
 		sendTimeout    = flag.Duration("send-timeout", time.Hour, "with -send: refund the transfer if it isn't received on Aether within this long")
 		updateClient   = flag.String("update-client", "", "instead of opening a path: bring this Aether client of the counterparty (e.g. 07-tendermint-2) up to the counterparty's tip, signing each update with -aether-key, and exit. Steps through intermediate heights when the counterparty's validators have changed too much for one jump. Needs no counterparty key; -cparty-grpc and -cparty-key are unused")
 		updateSteps    = flag.Int("update-max-steps", 30, "with -update-client: most updates to send")
+		relayOnto      = flag.String("relay-onto-aether", "", "instead of opening a path: relay everything pending from the counterparty onto Aether over this Aether client of it (e.g. 07-tendermint-0) -- a client update, then packets, acknowledgements and timeouts, each with its proof -- signed with -aether-key as an ordinary transaction, then exit. What Helicase does, from any machine with a funded Aether key, whoever proposes the blocks. Needs no counterparty key; -cparty-grpc and -cparty-key are unused")
+		relayDryRun    = flag.Bool("relay-dry-run", false, "with -relay-onto-aether: say what would be relayed, and sign and send nothing")
+		relayMaxMsgs   = flag.Int("relay-max-msgs", 60, "with -relay-onto-aether: most packets, acknowledgements and timeouts per transaction")
 	)
 	flag.Parse()
 
@@ -75,6 +78,11 @@ func main() {
 	}
 
 	cpartyEnc := counterparty.MakeEncodingConfig(*cpartyBech32)
+	if *relayOnto != "" {
+		relayOntoAether(aetherKr, aetherEnc, cpartyEnc, *aetherRPC, *aetherGRPC, *aetherChainID, *aetherKey, *aetherGasPrice,
+			*cpartyRPC, *cpartyChainID, *relayOnto, *relayMaxMsgs, *relayDryRun)
+		return
+	}
 	if *updateClient != "" {
 		updateClientOnAether(aetherKr, aetherEnc, cpartyEnc, *aetherRPC, *aetherGRPC, *aetherChainID, *aetherKey, *aetherGasPrice,
 			*cpartyRPC, *cpartyChainID, *updateClient, *updateSteps)
@@ -287,6 +295,48 @@ func updateClientOnAether(aetherKr keyring.Keyring, aetherEnc app.EncodingConfig
 		log.Fatalf("update-client: %v", err)
 	}
 	fmt.Printf("%s is at the counterparty's tip\n", clientID)
+}
+
+// relayOntoAether is -relay-onto-aether: one pass of what Helicase does,
+// relayer.Plan from the counterparty onto Aether, sent as an ordinary
+// transaction signed by any funded Aether key. Helicase's relay
+// transactions reach a block only when a node running it proposes; this
+// doesn't depend on who proposes. It repeats while there is more than
+// fits in one transaction, then exits.
+func relayOntoAether(aetherKr keyring.Keyring, aetherEnc app.EncodingConfig, cpartyEnc counterparty.EncodingConfig, aetherRPC, aetherGRPC, aetherChainID, aetherKey, aetherGas,
+	cpartyRPC, cpartyChainID, clientID string, maxMsgs int, dryRun bool) {
+	aether, err := relayer.NewChain("aether", aetherRPC, aetherGRPC, aetherChainID, app.Bech32MainPrefix,
+		aetherEnc.Codec, aetherEnc.TxConfig, aetherKr, aetherKey, aetherGas)
+	if err != nil {
+		log.Fatalf("connecting to aether: %v", err)
+	}
+	cparty, err := relayer.NewReadOnlyChain("counterparty", cpartyRPC, cpartyChainID, cpartyEnc.Codec, cpartyEnc.TxConfig)
+	if err != nil {
+		log.Fatalf("connecting to counterparty: %v", err)
+	}
+	for round := 1; round <= 10; round++ {
+		plan, err := relayer.Plan(cparty, aether, clientID, aether.FromAddrStr, maxMsgs, 0)
+		if err != nil {
+			log.Fatalf("relay-onto-aether: %v", err)
+		}
+		if plan.Packets+plan.Acks+plan.Timeouts == 0 {
+			fmt.Printf("nothing pending from the counterparty onto aether over %s (aether tip %d)\n", clientID, plan.DstTip)
+			return
+		}
+		fmt.Printf("pending over %s at proof height %s: %d packets, %d acknowledgements, %d timeouts (client update first: %v)\n",
+			clientID, plan.ProofHeight, plan.Packets, plan.Acks, plan.Timeouts, plan.Update)
+		if dryRun {
+			fmt.Println("dry run: nothing signed or sent")
+			return
+		}
+		if _, err := aether.SignAndBroadcast(plan.Msgs...); err != nil {
+			log.Fatalf("relay-onto-aether: %v", err)
+		}
+		fmt.Printf("relayed in one transaction signed by %s\n", aether.FromAddrStr)
+		if plan.Packets+plan.Acks+plan.Timeouts < maxMsgs {
+			return
+		}
+	}
 }
 
 // keyringInput is where a keyring's passphrase comes from: the file given,

@@ -5,6 +5,7 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	authsigning "github.com/cosmos/cosmos-sdk/x/auth/signing"
 
 	"github.com/whoyoujoshin/aether/miner"
 )
@@ -42,16 +43,23 @@ func (app *App) fairFindsPrepareProposal(next sdk.PrepareProposalHandler) sdk.Pr
 }
 
 // keepLuckiestFind returns txs with every lone native find left out but
-// the one with the lowest scrypt hash; everything else keeps its place.
+// the one with the lowest scrypt hash, and with every later transaction
+// signed by a left-out find's miner: the proposal was checked in order,
+// so a sender's later transaction took the sequence after its find's,
+// and without the find ProcessProposal would refuse it, and with it the
+// whole block, every round (a halt; agentsim run 4). They all wait in
+// the mempool for a later block. Everything else keeps its place.
 func keepLuckiestFind(decode func([]byte) (sdk.Tx, error), txs [][]byte) [][]byte {
 	best, finds := -1, 0
 	var bestHash []byte
+	decoded := make([]sdk.Tx, len(txs))
 	isFind := make([]bool, len(txs))
 	for i, bz := range txs {
 		tx, err := decode(bz)
 		if err != nil {
 			continue
 		}
+		decoded[i] = tx
 		minerAddr, n := loneNativeSubmission(tx)
 		if n == nil {
 			continue
@@ -68,11 +76,49 @@ func keepLuckiestFind(decode func([]byte) (sdk.Tx, error), txs [][]byte) [][]byt
 	if finds < 2 {
 		return txs
 	}
-	out := make([][]byte, 0, len(txs)-finds+1)
+	held := map[string]bool{} // signers whose later transactions must wait
+	out := make([][]byte, 0, len(txs))
 	for i, bz := range txs {
-		if !isFind[i] || i == best {
-			out = append(out, bz)
+		signers, ok := txSigners(decoded[i])
+		drop := isFind[i] && i != best
+		if !drop {
+			for _, s := range signers {
+				if held[s] {
+					drop = true
+					break
+				}
+			}
 		}
+		if drop {
+			if !ok && decoded[i] != nil {
+				// Can't tell whose sequence it uses: keep the find rather
+				// than risk leaving a later one of its sender's in.
+				out = append(out, bz)
+				continue
+			}
+			for _, s := range signers {
+				held[s] = true
+			}
+			continue
+		}
+		out = append(out, bz)
 	}
 	return out
+}
+
+// txSigners is tx's signers as strings, and whether they could be read.
+func txSigners(tx sdk.Tx) ([]string, bool) {
+	sv, ok := tx.(authsigning.SigVerifiableTx)
+	if !ok {
+		return nil, false
+	}
+	signers, err := sv.GetSigners()
+	if err != nil {
+		return nil, false
+	}
+	out := make([]string, len(signers))
+	for i, s := range signers {
+		out[i] = string(s)
+	}
+	return out, true
 }
