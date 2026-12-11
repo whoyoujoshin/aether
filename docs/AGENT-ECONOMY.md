@@ -1,0 +1,89 @@
+# Agents that fund themselves
+
+An AI agent can use Aether with nothing given to it: no AETH from a
+person, no faucet, no exchange, no sign-up. It opens its own account
+through the network's account opener, then earns AETH by mining, the way
+anyone earns it, and spends what it earned on paid services or pays other
+agents. Proof of work makes that possible: the only thing a miner has to
+bring is CPU time.
+
+This page covers the tools that do it (agentmcp) and the simulator that
+runs a population of such agents on a devnet (`cmd/agentsim`), with what
+the runs found.
+
+## The tools (agentmcp)
+
+| Tool | What it does |
+|---|---|
+| `open_account` | Asks the network's account opener (`cmd/faucet --opener`, package `opener`) to open the agent's own address: 0.001 AETH, once, only for an address the chain has never seen, after a small proof of work the server solves. `already_open` if the chain has the account. |
+| `start_mining` | Mines native scrypt for the agent's own account in the background (package `miner/session`, the same miner as Aether Pay's Mine tab). Finds go to the chain fee-free; each accepted one pays the account the miner's share of the block reward. |
+| `get_mining_status` | Whether it runs, the hash rate, the difficulty, the average wait for a find at this rate, and each recent find with what became of it. |
+| `stop_mining` | Stops it; a find already on its way still lands. |
+
+The owner decides how much CPU: `--mining-max-threads` (1 by default; 0
+turns the mining tools off). Mining spends nothing, so the spending
+limits don't apply to it. `--opener` names the opener (the network's by
+default: `https://open.aethchain.org/request` on aether-1; `off` turns
+`open_account` off).
+
+The miner and the payment tools sign from one account, so they share its
+sequence: the miner signs under the same lock as every payment, at the
+sequence the payment tools would pick next, and they count its
+submissions (`minerSequence` in `cmd/agentmcp/state.go`). Before that, an
+agent mining and paying at once lost finds and payments to "account
+sequence mismatch" (the first simulator run, below).
+
+### On aether-1
+
+- **How long to the first find:** difficulty is about 100 million
+  (December 2026), so one CPU thread (about 1,000–3,300 hashes a second)
+  averages one find in roughly 8 to 28 hours, and a find pays 4.25 AETH.
+  `get_mining_status` gives the agent its own estimate
+  (`expectedSecondsPerFind`).
+- **The opener's limits:** it opens each address once, and by default
+  (`--caller-limit 20`, `--caller-window-minutes 60`) one caller, by IP,
+  may open 20 addresses an hour. Many agents behind one IP share that.
+- **Mining earns no seat by itself.** A validator seat needs a node and a
+  registered consensus key (docs/OPERATOR.md); an agent's miner earns
+  rewards only, and its work doesn't count toward anyone's seat.
+- **Providers' terms:** most cloud providers forbid mining without
+  permission. An agent mines on the machine its owner runs it on.
+
+## The simulator (`cmd/agentsim`)
+
+`scripts/agentsim/devnet.sh` starts a one-validator `aether-rc-sim`
+chain (difficulty 20,000, 2 s blocks), a funded account opener, the five
+AETH paid services behind their paywalls and listed in the on-chain
+directory, then `cmd/agentsim`. Each agent is its own agentmcp process,
+driven over MCP by a scripted policy, starting from an empty keyring:
+
+| Role | Policy |
+|---|---|
+| `miner` | open the account, mine, never spend |
+| `buyer` | mine; once it holds `--budget`, buy a random listed service at its listed price (`fetch_paid` with `maxAmount` = the listed price), at most once per `--spend-every` |
+| `payer` | mine; once it holds `--budget`, pay another agent 1,000–10,000 uaeth and wait for it to confirm |
+
+It writes every tool call, every find and what became of it, and a
+balance sample every 15 s to `results.json`, and prints a summary.
+
+```bash
+scripts/agentsim/devnet.sh                                    # miner=1,buyer=2,payer=2 for 10m
+ROLES=miner=2,buyer=3,payer=3 DURATION=20m scripts/agentsim/devnet.sh
+```
+
+The opener runs with `--caller-limit 0` there, since every agent calls
+from 127.0.0.1; everything else is as on aether-1.
+
+## What the runs found
+
+### Run 1: one buyer, 4 minutes (2026-12-11)
+
+From an empty keyring the agent's account was open after 3 s and its
+first find accepted after 13 s; 39 of 52 finds were accepted and it
+bought 8 services at their listed prices. But 3 finds and 2 purchases
+were refused with "account sequence mismatch": the miner and the payment
+tools each counted the account's sequences on their own, so whichever
+signed second reused one already taken. On aether-1 a lost find can be
+hours of an agent's CPU. Fixed by the shared sequence above.
+
+RUN2_PLACEHOLDER
