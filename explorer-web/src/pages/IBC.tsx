@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { api, IBCChannel, IBCClient, IBCDenom, IBCTransfer } from "../api";
+import { Link } from "react-router-dom";
 import { useApi } from "../hooks";
 import { AddressLink, TxHash } from "../components/Hash";
 import { ErrorBanner, HeadStat, NoticeBanner } from "../components/ui";
@@ -160,6 +161,26 @@ function ChannelCard({ c }: { c: IBCChannel }) {
   );
 }
 
+/** Where an outgoing transfer ended up: delivered, refunded (with the transaction that did it), or still on its way. */
+function SettledTag({ t }: { t: IBCTransfer }) {
+  if (t.direction !== "out") return null;
+  const style = (color: string, bg: string) => ({ color, background: bg, textDecoration: "none" });
+  if (t.status === "refunded" && t.settledHash)
+    return (
+      <Link to={`/tx/${t.settledHash}`} className="tag" style={style("var(--warn)", "oklch(0.8 0.14 80 / 16%)")} title={`Timed out or refused; refunded to the sender at block ${t.settledHeight ?? ""}`}>
+        REFUNDED
+      </Link>
+    );
+  if (t.status === "delivered" && t.settledHash)
+    return (
+      <Link to={`/tx/${t.settledHash}`} className="tag" style={style("var(--green)", "var(--green-10)")} title={`Acknowledged at block ${t.settledHeight ?? ""}`}>
+        DELIVERED
+      </Link>
+    );
+  if (t.status === "sent") return <span className="tag muted" title="No acknowledgement or timeout on Aether yet">IN FLIGHT</span>;
+  return null;
+}
+
 function transferParty(t: IBCTransfer): string {
   if (t.direction === "out") return `Aether → ${t.channel}`;
   return `${t.channel} → Aether`;
@@ -304,6 +325,7 @@ export default function IBC() {
                   <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                     <TxHash hash={t.hash} />
                     {t.status === "failed" && <span className="tag" style={{ color: "var(--danger)", background: "var(--danger-12)" }}>FAILED</span>}
+                    <SettledTag t={t} />
                   </span>
                   <span className="mono ellipsis">{amountIn(t.amount, t.denom)}</span>
                   <span className="mono muted ellipsis">{transferParty(t)} · {t.direction === "out" ? "out" : "in"}</span>

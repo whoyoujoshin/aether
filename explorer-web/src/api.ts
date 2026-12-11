@@ -427,7 +427,11 @@ export interface IBCTransfer {
   denom: string;
   channel: string;
   sequence?: number;
-  status: "sent" | "received" | "failed";
+  /** sent: no acknowledgement or timeout yet; delivered: acknowledged; refunded: timed out or refused, the sender got it back. */
+  status: "sent" | "delivered" | "refunded" | "received" | "failed";
+  /** The Aether transaction that settled an outgoing transfer (its acknowledgement or timeout). */
+  settledHash?: string;
+  settledHeight?: number;
 }
 
 export interface IBCDenom {
