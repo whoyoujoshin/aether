@@ -699,7 +699,7 @@ func New(
 	app.SetAnteHandler(anteHandler)
 	wrapHelicaseMempool(bApp)
 	proposals := baseapp.NewDefaultProposalHandler(bApp.Mempool(), bApp)
-	app.SetPrepareProposal(app.helicasePrepareProposal(proposals.PrepareProposalHandler()))
+	app.SetPrepareProposal(app.helicasePrepareProposal(app.fairFindsPrepareProposal(proposals.PrepareProposalHandler())))
 	app.SetProcessProposal(app.helicaseProcessProposal(proposals.ProcessProposalHandler()))
 	app.SetInitChainer(app.InitChainer)
 	app.SetBeginBlocker(app.BeginBlocker)
