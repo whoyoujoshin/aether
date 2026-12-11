@@ -70,14 +70,14 @@ $S/bin/faucet --opener --from opener $KR --keyring-dir $H --grpc localhost:9090 
   --caller-limit 0 --gas-price auto > $S/opener.log 2>&1 &
 # The five AETH services, as install-mainnet.sh runs them.
 $S/bin/agentservices --listen 127.0.0.1:18500 --grpc localhost:9090 > $S/agentservices.log 2>&1 &
-grep -v '^#' scripts/agentservices/services.txt | grep . | grep -v USDC | while IFS='|' read -r name port price title desc; do
+grep -v '^#' scripts/agentservices/services.txt | grep . | awk -F'|' '$3 !~ /USDC/' | while IFS='|' read -r name port price title desc; do
   p=$((port + 10000))
   $S/bin/paywall --listen 127.0.0.1:$p --upstream http://127.0.0.1:18500/$name --pay-to $PAYEE --price "$price" \
     --grpc localhost:9090 --chain-id $CID --name "$title" --description "$desc" --free /help --public-url http://127.0.0.1:$p > $S/paywall-$name.log 2>&1 &
 done
 for i in $(seq 1 30); do curl -s -o /dev/null -w '%{http_code}' localhost:18080/challenge?address=$MA | grep -q 200 && break; sleep 1; done
 sleep 3
-grep -v '^#' scripts/agentservices/services.txt | grep . | grep -v USDC | while IFS='|' read -r name port _; do
+grep -v '^#' scripts/agentservices/services.txt | grep . | awk -F'|' '$3 !~ /USDC/' | while IFS='|' read -r name port _; do
   $S/bin/paywall list --url http://127.0.0.1:$((port + 10000)) --key services --keyring-dir $H --grpc localhost:9090 \
     --chain-id $CID --allow-private >> $S/list.log 2>&1 && echo "   listed $name" || echo "   $name: see $S/list.log"
   sleep 5
