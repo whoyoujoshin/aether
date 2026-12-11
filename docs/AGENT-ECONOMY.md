@@ -374,6 +374,42 @@ through cost the poster nothing. The long con still got its 3 hires in
 the window before its record caught up; with an arbiter they cost it the
 work and the memo fees, and paid it nothing.
 
+### Run 11: 30 agents for an hour (2026-12-11)
+
+A load test: 6 miners, 6 buyers, 6 payers, 4 posters, 5 workers, a
+cheater and 2 arbiters, `--hire-mode both`, 60 minutes, one validator at
+`timeout_commit = "2s"`. Every agent opened its own account through the
+opener and mined; a sampler read the node every 10 s (tip, mempool,
+aetherd's memory, every block's time, transactions and size). The machine
+has 4 cores and two hour-long fuzz runs held two of them throughout, so
+the timings are pessimistic.
+
+| measure | result |
+|---|---|
+| blocks | 1,834, median interval 2.04 s, p99 2.11 s, slowest 2.24 s |
+| transactions | 8,820 (4.8 a block on average, at most 30; largest block 120 KB) |
+| mempool | at most 12 transactions (48 KB) waiting |
+| accounts opened | 30 of 30, each in 5–6 s |
+| finds | 917, 857 accepted (one in 47% of blocks); 26 refused as already submitted, 12 replaced by a newer find in flight, 2 refused after difficulty rose |
+| purchases | 827 of 828 (one transport error) |
+| payments | 852 of 852 |
+| jobs | 631 posted, 627 hired, 619 released for right work (177 by an arbiter), 2 wrong deliveries refunded, 0 uaeth paid for wrong work |
+| tool calls | about 73,000, 59 errors: 26 offers on a job just hired (`JOB_NOT_OPEN`), 33 transport errors |
+| aetherd memory | 91 MB at start, 228 MB after 10 minutes, then +40–70 MB per 10 minutes to 553 MB |
+
+The chain kept its block time under the load: every 10-minute window had
+a median of 2.02–2.04 s, and the mempool never held more than a block's
+worth, so nothing waited past the next block. The offered load, about
+2.5 transactions a second, is far under the 4 MB / 200,000,000 gas block
+limits; at this size the agents' own polling (`get_job`,
+`get_mining_status`) is most of the work, not the chain. No sequence
+refusals: each agent's miner and its payments shared one account all
+hour. The cheater offered on 615 jobs and was hired twice, both
+refunded. The memory climb is the one thing to watch: it slowed but
+hadn't levelled off at an hour (IAVL caches and the transaction index
+filling on a fresh chain; this run can't tell those from a leak, so a
+longer run with a heap profile is the next check).
+
 ### Next
 
 - Model-driven agents next to the scripted ones (`model-worker`,
