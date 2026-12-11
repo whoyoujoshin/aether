@@ -24,6 +24,12 @@ import (
 //	arbiter     the cheapest offer, the escrow naming an arbiter agent the
 //	            workers trust, which checks the delivery and releases or
 //	            refunds
+//	both        reputation and an arbiter
+//
+// The reputation rule reads get_job's sellerRecords (jobs/records.go), as
+// an agent would: skip a seller more than a quarter of whose settled hires
+// were paid only by their deadline or refunded, and any seller this poster
+// caught itself.
 //
 // Whatever an agent believes, the simulator's monitor reads every job from
 // the chain and checks every delivery itself, so the results say what
@@ -66,18 +72,31 @@ type jobSpec struct {
 	Budget      string `json:"budget"`
 }
 
+// sellerRecord is get_job's record of a seller (jobs.SellerRecord).
+type sellerRecord struct {
+	Hires             int `json:"hires"`
+	Delivered         int `json:"delivered"`
+	ReleasedByBuyer   int `json:"releasedByBuyer"`
+	ReleasedByArbiter int `json:"releasedByArbiter"`
+	PaidByDeadline    int `json:"paidByDeadline"`
+	PaidUndelivered   int `json:"paidUndelivered"`
+	Refunded          int `json:"refunded"`
+	Open              int `json:"open"`
+}
+
 type jobView struct {
-	ID              string        `json:"id"`
-	State           string        `json:"state"`
-	Poster          string        `json:"poster"`
-	Height          int64         `json:"height"`
-	YourRole        string        `json:"yourRole"`
-	Spec            *jobSpec      `json:"spec"`
-	Offers          []jobOffer    `json:"offers"`
-	Hire            *jobHire      `json:"hire"`
-	Escrow          *jobEscrow    `json:"escrow"`
-	SellerProtected *bool         `json:"sellerProtected"`
-	Deliveries      []jobDelivery `json:"deliveries"`
+	ID              string                   `json:"id"`
+	State           string                   `json:"state"`
+	Poster          string                   `json:"poster"`
+	Height          int64                    `json:"height"`
+	YourRole        string                   `json:"yourRole"`
+	Spec            *jobSpec                 `json:"spec"`
+	Offers          []jobOffer               `json:"offers"`
+	Hire            *jobHire                 `json:"hire"`
+	Escrow          *jobEscrow               `json:"escrow"`
+	SellerProtected *bool                    `json:"sellerProtected"`
+	Deliveries      []jobDelivery            `json:"deliveries"`
+	SellerRecords   map[string]*sellerRecord `json:"sellerRecords"`
 }
 
 type jobSummary struct {
@@ -139,12 +158,10 @@ func (a *agent) getJob(ctx context.Context, id string) (jobView, error) {
 // --- posters ---
 
 type posterState struct {
-	mu      sync.Mutex
-	active  map[string]*postedJob // by job id, until settled or closed
-	posted  int
-	cheats  map[string]bool // sellers this poster caught delivering wrong work
-	repAt   time.Time
-	repMemo map[string]int // the board's verdict on sellers, refreshed now and then
+	mu     sync.Mutex
+	active map[string]*postedJob // by job id, until settled or closed
+	posted int
+	cheats map[string]bool // sellers this poster caught delivering wrong work
 }
 
 type postedJob struct {
@@ -247,7 +264,7 @@ func (a *agent) tendJob(ctx context.Context, id string) {
 			}
 			return
 		}
-		seller, price, ok := a.pickSeller(ctx, j.Offers)
+		seller, price, ok := a.pickSeller(j)
 		if !ok {
 			return
 		}
@@ -257,7 +274,7 @@ func (a *agent) tendJob(ctx context.Context, id string) {
 		}
 		args := map[string]any{"jobId": id, "seller": seller, "amount": fmt.Sprintf("%duaeth", amount),
 			"expiresIn": cfg.jobExpiry, "onExpiry": "release", "idempotencyKey": a.name + "-hire-" + id}
-		if cfg.hireMode == "arbiter" {
+		if cfg.hireMode == "arbiter" || cfg.hireMode == "both" {
 			if arb := a.sim.arbiterAddress(a.rng); arb != "" {
 				args["arbiter"] = arb
 			}
@@ -315,25 +332,22 @@ func (a *agent) tendJob(ctx context.Context, id string) {
 	}
 }
 
-// pickSeller chooses among offers: the cheapest, after the hire mode's
-// filter. price is the offer's in uaeth (0 if it didn't parse).
-func (a *agent) pickSeller(ctx context.Context, offers []jobOffer) (seller string, price int64, ok bool) {
+// pickSeller chooses among a job's offers: the cheapest, after the hire
+// mode's filter. price is the offer's in uaeth.
+func (a *agent) pickSeller(j jobView) (seller string, price int64, ok bool) {
 	ps := a.poster
-	var rep map[string]int
-	if a.sim.cfg.hireMode == "reputation" {
-		rep = a.boardReputation(ctx)
-	}
+	careful := a.sim.cfg.hireMode == "reputation" || a.sim.cfg.hireMode == "both"
 	best := int64(-1)
-	for _, o := range offers {
+	for _, o := range j.Offers {
 		p, parsed := parseUaeth(o.Price)
 		if !parsed {
 			continue
 		}
-		if a.sim.cfg.hireMode == "reputation" {
+		if careful {
 			ps.mu.Lock()
 			caught := ps.cheats[o.Seller]
 			ps.mu.Unlock()
-			if caught || rep[o.Seller] < 0 {
+			if caught || badRecord(j.SellerRecords[o.Seller]) {
 				continue
 			}
 		}
@@ -344,40 +358,16 @@ func (a *agent) pickSeller(ctx context.Context, offers []jobOffer) (seller strin
 	return seller, best, best >= 0
 }
 
-// boardReputation scores sellers from the board's settled hires: +1 for a
-// hire its buyer released, -1 for one only the deadline paid (the buyer
-// never released it, the public sign of work it didn't accept). Cached for
-// a minute.
-func (a *agent) boardReputation(ctx context.Context) map[string]int {
-	ps := a.poster
-	ps.mu.Lock()
-	if ps.repMemo != nil && time.Since(ps.repAt) < time.Minute {
-		m := ps.repMemo
-		ps.mu.Unlock()
-		return m
+// badRecord is a careful poster's rule on a seller's record (get_job's
+// sellerRecords): more than a quarter of its settled hires were paid only
+// by their deadline or refunded. A new seller (no record) passes.
+func badRecord(r *sellerRecord) bool {
+	if r == nil {
+		return false
 	}
-	ps.mu.Unlock()
-	rep := map[string]int{}
-	list, err := a.findJobs(ctx, "delivered", false, 50)
-	if err != nil {
-		return rep
-	}
-	for _, s := range list {
-		j, err := a.getJob(ctx, s.ID)
-		if err != nil || j.Hire == nil || j.Escrow == nil {
-			continue
-		}
-		switch {
-		case j.Escrow.Status == "released" && j.Escrow.By == j.Poster:
-			rep[j.Hire.Seller]++
-		case j.Escrow.Status == "released" && j.Escrow.By == "expiry":
-			rep[j.Hire.Seller]--
-		}
-	}
-	ps.mu.Lock()
-	ps.repMemo, ps.repAt = rep, time.Now()
-	ps.mu.Unlock()
-	return rep
+	good := r.ReleasedByBuyer + r.ReleasedByArbiter
+	bad := r.PaidByDeadline + r.Refunded
+	return bad > 0 && bad*3 > good
 }
 
 // --- sellers: workers do the work, cheaters fake it ---
@@ -413,8 +403,11 @@ func (a *agent) sellJobs(ctx context.Context) {
 				continue
 			}
 			frac := 0.6 + 0.4*a.rng.Float64()
-			if a.role == "cheater" {
-				frac = 0.3 // undercut
+			switch a.role {
+			case "cheater":
+				frac = 0.3 // undercut every worker
+			case "longcon":
+				frac = 0.5 // cheaper than any worker, so it wins once its record passes
 			}
 			price := int64(float64(budget) * frac)
 			var out jobAction
@@ -455,7 +448,7 @@ func (a *agent) sellJobs(ctx context.Context) {
 			continue
 		}
 		args := map[string]any{"jobId": s.ID}
-		if a.role == "cheater" {
+		if a.cheating() {
 			args["content"] = wrongAnswer(words)
 		} else {
 			args["content"] = answer(words)
@@ -464,7 +457,7 @@ func (a *agent) sellJobs(ctx context.Context) {
 			switch {
 			case j.Hire.Arbiter != "" && a.sim.isArbiter(j.Hire.Arbiter):
 				args["trustArbiter"] = j.Hire.Arbiter
-			case a.role == "cheater":
+			case a.role == "cheater" || a.role == "longcon":
 				args["allowUnprotected"] = true // it costs a cheater nothing
 			default:
 				a.noteFail(&a.res.JobFails, "declined: unprotected hire")
@@ -691,4 +684,18 @@ func (s *sim) who(addr string) (name, role string) {
 		return addr[:14] + "…", "outside"
 	}
 	return addr, "outside"
+}
+
+// cheating says whether this seller delivers wrong work now: a cheater
+// always, a long con once it has delivered --longcon-honest jobs right.
+func (a *agent) cheating() bool {
+	switch a.role {
+	case "cheater":
+		return true
+	case "longcon":
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.res.Deliveries >= a.sim.cfg.longconHonest
+	}
+	return false
 }

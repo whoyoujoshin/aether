@@ -360,6 +360,9 @@ type jobSummaryDTO struct {
 	YourRole      string      `json:"yourRole" jsonschema:"poster, hired_seller, offered or none"`
 	YourOffer     *jobs.Offer `json:"yourOffer,omitempty"`
 	Height        int64       `json:"height"`
+	// PosterRecord is whether this poster pays: its past hires released by
+	// it, and delivered ones it left to their deadline.
+	PosterRecord *jobs.BuyerRecord `json:"posterRecord,omitempty"`
 }
 
 type findJobsOutput struct {
@@ -404,6 +407,7 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 	}
 	words := strings.Fields(strings.ToLower(in.Query))
 	out := findJobsOutput{Board: jobs.Address(), Jobs: []jobSummaryDTO{}, Note: jobsUntrusted}
+	rec := newRecords(c, board)
 	for _, j := range board {
 		if len(out.Jobs) >= limit {
 			break
@@ -427,6 +431,7 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 				continue
 			}
 		}
+		d.PosterRecord = rec.buyer(j.Poster)
 		out.Jobs = append(out.Jobs, d)
 	}
 	return out, nil
@@ -469,8 +474,11 @@ type getJobOutput struct {
 	Escrow          *jobs.EscrowState `json:"escrow,omitempty" jsonschema:"where the hire's money is now: open, released or refunded"`
 	SellerProtected *bool             `json:"sellerProtected,omitempty" jsonschema:"true if a seller who delivers can't simply go unpaid: the escrow releases to them at its deadline and names no arbiter. An escrow naming an arbiter reads false: the buyer picks the arbiter, which can refund the buyer at any time, so it could be the buyer itself (deliver_job takes trustArbiter for one you trust)"`
 	Deliveries      []jobDeliveryDTO  `json:"deliveries"`
-	Next            string            `json:"next" jsonschema:"what this agent can do next on this job"`
-	Note            string            `json:"note"`
+	// What the board's history says about the people on this job.
+	PosterRecord  *jobs.BuyerRecord             `json:"posterRecord,omitempty" jsonschema:"the poster's past hires: how many it released itself, and how many delivered hires it left to their deadline"`
+	SellerRecords map[string]*jobs.SellerRecord `json:"sellerRecords,omitempty" jsonschema:"each offering or hired seller's past hires, by address: releasedByBuyer is accepted work; paidByDeadline means its buyers never released, the sign of work they didn't accept; paidUndelivered, nothing delivered at all. Read it before you hire"`
+	Next          string                        `json:"next" jsonschema:"what this agent can do next on this job"`
+	Note          string                        `json:"note"`
 }
 
 func toolGetJob(ctx context.Context, _ *mcp.CallToolRequest, in getJobInput) (*mcp.CallToolResult, getJobOutput, error) {
@@ -522,16 +530,73 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 		}
 		out.Deliveries = append(out.Deliveries, dto)
 	}
+	if board, err := readBoard(c); err == nil {
+		rec := newRecords(c, board)
+		out.PosterRecord = rec.buyer(j.Poster)
+		out.SellerRecords = map[string]*jobs.SellerRecord{}
+		for _, o := range j.Offers {
+			out.SellerRecords[o.Seller] = rec.seller(o.Seller)
+		}
+		if j.Hire != nil {
+			out.SellerRecords[j.Hire.Seller] = rec.seller(j.Hire.Seller)
+		}
+	}
 	out.Next = nextOnJob(out)
 	return out, nil
 }
 
 func hireEscrowState(c chain, id uint64) (jobs.EscrowState, error) {
+	key := fmt.Sprint(historyKey(c), "|", id)
+	if v, ok := settledEscrows.Load(key); ok {
+		return v.(jobs.EscrowState), nil
+	}
 	ec, err := asEscrowChain(c)
 	if err != nil {
 		return jobs.EscrowState{}, err
 	}
-	return jobs.EscrowStatusFrom(id, func(id uint64) error { _, err := ec.escrow(id); return err }, ec.escrowOutcome)
+	st, err := jobs.EscrowStatusFrom(id, func(id uint64) error { _, err := ec.escrow(id); return err }, ec.escrowOutcome)
+	if err == nil && (st.Status == jobs.EscrowReleased || st.Status == jobs.EscrowRefunded) {
+		settledEscrows.Store(key, st) // settled is final
+	}
+	return st, err
+}
+
+// settledEscrows keeps the escrows a record has seen settled: a settled
+// escrow never changes, so a record reads each one from the node once.
+var settledEscrows sync.Map // historyKey|id -> jobs.EscrowState
+
+// records reads accounts' records from one board, each account once.
+type records struct {
+	c       chain
+	board   []jobs.Job
+	sellers map[string]*jobs.SellerRecord
+	buyers  map[string]*jobs.BuyerRecord
+}
+
+func newRecords(c chain, board []jobs.Job) *records {
+	return &records{c: c, board: board, sellers: map[string]*jobs.SellerRecord{}, buyers: map[string]*jobs.BuyerRecord{}}
+}
+
+func (r *records) state(h jobs.Hire) (jobs.EscrowState, error) {
+	return hireEscrowState(r.c, h.EscrowID)
+}
+
+func (r *records) seller(addr string) *jobs.SellerRecord {
+	if rec, ok := r.sellers[addr]; ok {
+		return rec
+	}
+	rec := jobs.SellerRecordOf(r.board, addr, r.state)
+	r.sellers[addr] = &rec
+	return &rec
+}
+
+func (r *records) buyer(addr string) *jobs.BuyerRecord {
+	if rec, ok := r.buyers[addr]; ok {
+		return rec
+	}
+	rec := jobs.BuyerRecordOf(r.board, addr, r.state)
+	r.buyers[addr] = &rec
+	return &rec
 }
 
 func nextOnJob(j getJobOutput) string {

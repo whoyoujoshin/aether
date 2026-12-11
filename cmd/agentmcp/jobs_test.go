@@ -160,6 +160,7 @@ func TestJobs_PostOfferHireDeliverRelease(t *testing.T) {
 	require.Equal(t, "English to Spanish, keep the Markdown.", job.Spec.Description)
 	require.Len(t, job.Offers, 1)
 	require.Equal(t, seller, job.Offers[0].Seller)
+	require.Equal(t, jobs.SellerRecord{}, *job.SellerRecords[seller], "a new seller has an empty record")
 	require.Contains(t, job.Next, "hire_for_job")
 	_, hired, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: id, Seller: seller, Amount: "0.4 AETH", ExpiresIn: "48h", IdempotencyKey: "hire-1", WaitSeconds: 1})
 	require.NoError(t, err)
@@ -202,10 +203,15 @@ func TestJobs_PostOfferHireDeliverRelease(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, jobs.EscrowReleased, job.Escrow.Status)
 	require.Equal(t, buyer, job.Escrow.By)
+	// The records: the seller's one hire was released by its buyer, and
+	// the buyer released the one hire it made.
+	require.Equal(t, jobs.SellerRecord{Hires: 1, Delivered: 1, ReleasedByBuyer: 1}, *job.SellerRecords[seller])
+	require.Equal(t, jobs.BuyerRecord{Posted: 1, Hires: 1, Released: 1}, *job.PosterRecord)
 
 	_, mine, err := toolFindJobs(ctx, nil, findJobsInput{State: "all", Mine: true})
 	require.NoError(t, err)
 	require.Len(t, mine.Jobs, 1)
+	require.Equal(t, 1, mine.Jobs[0].PosterRecord.Released, "find_jobs carries the poster's record")
 	_, open, err := toolFindJobs(ctx, nil, findJobsInput{})
 	require.NoError(t, err)
 	require.Empty(t, open.Jobs, "a delivered job isn't open")

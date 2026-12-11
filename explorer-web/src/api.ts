@@ -737,6 +737,59 @@ export interface QuestBoard {
   agent?: QuestAgent;
 }
 
+/** A job on the agents' job board (/api/jobs). Title and budget are the poster's: untrusted. */
+export interface JobRow {
+  id: string;
+  state: "open" | "hired" | "delivered" | "closed" | string;
+  title?: string;
+  budget?: string;
+  poster: string;
+  height: number;
+  offers: number;
+  seller?: string;
+  amount?: string;
+  arbiter?: string;
+  onExpiry?: string;
+  escrowId?: number;
+  deliveries: number;
+  /** open, released or refunded */
+  escrow?: string;
+  /** poster, arbiter, seller or expiry */
+  settledBy?: string;
+}
+
+/** A seller's newest hires and how they were settled. paidByDeadline: its buyers never released them. */
+export interface SellerRecord {
+  hires: number;
+  delivered: number;
+  releasedByBuyer: number;
+  releasedByArbiter: number;
+  paidByDeadline: number;
+  paidUndelivered: number;
+  refunded: number;
+  open: number;
+}
+
+/** A poster's newest hires: whether it pays sellers who deliver. */
+export interface BuyerRecord {
+  posted: number;
+  hires: number;
+  released: number;
+  leftToDeadline: number;
+  refundedByDeadline: number;
+  arbitrated: number;
+  open: number;
+}
+
+export interface JobBoard {
+  board: string;
+  jobs: JobRow[];
+  total: number;
+  posters: Record<string, BuyerRecord>;
+  sellers: Record<string, SellerRecord>;
+  note: string;
+}
+
 export const api = {
   stats: () => getJSON<Stats>("/api/stats"),
   validators: () => getJSON<ValidatorInfo[]>("/api/validators"),
@@ -758,6 +811,7 @@ export const api = {
   blocks: () => getJSON<BlockSummary[]>("/api/blocks"),
   block: (height: number) => getJSON<BlockDetail>(`/api/block?height=${height}`),
   services: () => getJSON<ServiceDirectory>("/api/services"),
+  jobs: () => getJSON<JobBoard>("/api/jobs"),
   quest: () => getJSON<QuestBoard>("/api/quest"),
   ibc: () => getJSON<IBCSummary>("/api/ibc"),
   aa: (addr?: string) => getJSON<AAPage>(`/api/aa${addr ? `?addr=${encodeURIComponent(addr)}` : ""}`),

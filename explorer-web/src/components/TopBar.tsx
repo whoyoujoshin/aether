@@ -45,6 +45,7 @@ const links: [string, string][] = [
   ["/ibc", "IBC"],
   ["/accounts", "Accounts"],
   ["/services", "Services"],
+  ["/job-board", "Jobs"],
   ["/quest", "Quest"],
   ["/agents", "For agents"],
   ["/faucet", "Faucet"],
