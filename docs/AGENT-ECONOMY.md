@@ -107,6 +107,62 @@ The opener spent 0.002 AETH on the two accounts; together they mined
 306 AETH. On a devnet at difficulty 20,000 that's what one thread earns
 in minutes; on aether-1 at ~100 million, a find takes a thread hours.
 
+### Run 3: six agents, 15 minutes (2026-12-11)
+
+Two of each role, 1 thread each, on a 4-core machine that also ran the
+node. All six opened within 4 s; first finds came at 14–84 s. 307 of
+651 finds were accepted (1,305 AETH), the buyers made 70 purchases and
+the payers 72 payments; one purchase failed on the MCP connection
+(TRANSPORT), and nothing was refused for its sequence.
+
+The chain takes one native submission a block, and at this devnet's
+difficulty most blocks had several finds racing for them: 178 finds lost
+("another miner's find took this block"). Who lost was not random:
+
+| agent | address (sorted) | finds | accepted | rate | races lost |
+|---|---|---|---|---|---|
+| buyer-1 | `aether13eexspa…` | 83 | 30 | 36% | 43 |
+| miner-2 | `aether19k04tve…` | 94 | 30 | 32% | 51 |
+| miner-1 | `aether1k78pfg0…` | 129 | 43 | 33% | 41 |
+| buyer-2 | `aether1mkvnx0s…` | 133 | 53 | 40% | 25 |
+| payer-1 | `aether1w80stzf…` | 124 | 75 | 60% | 14 |
+| payer-2 | `aether1xpw898a…` | 88 | 76 | 86% | 4 |
+
+**Finding: a contested block goes to the miner whose address sorts
+last.** Every lone native find has the same mempool priority
+(`MiningPriority`, `app/tipping.go`), and the SDK's priority mempool
+breaks a tie in priority by comparing the senders' addresses as strings
+(`skiplistComparable` in `types/mempool/priority_nonce.go`, SDK
+v0.50.14). So when two finds wait for the same block, the proposer puts
+the one from the later address first, it is accepted, and the other is
+refused. Nothing about the work decides it.
+
+What that means on aether-1:
+
+- **It is grindable.** An address is a hash of a public key, so a miner
+  can make keys until one's address starts `aether1z…` (about 32 tries a
+  character) and then win every contested block it is in.
+- **How much it matters depends on how often blocks are contested.** At
+  aether-1's pace (about one find a minute, 5 s blocks) a find has
+  roughly a one-in-twelve chance of sharing its block with another
+  miner's, so the edge is a few percent of finds today; it grows as more
+  miners join, and every accepted find is seat work as well as reward.
+- **It is proposer-side, not consensus.** Which find wins is decided by
+  the order the proposer's mempool hands transactions to
+  `PrepareProposal`, so a fix needs no height, only a release that the
+  proposers run (today vencibo's node proposes most blocks).
+
+**Fixed (proposer-side, `app/fair_finds.go`):** when several lone native
+finds wait for one block, the proposer keeps only the one with the
+lowest scrypt hash, the luckiest work, which nobody can choose except by
+hashing more; the others stay in the mempool and can land in a later
+block while still recent. It changes which valid transactions a proposal
+carries, not how a block executes, so nodes with and without it agree on
+every block; it takes effect on the nodes that propose once they run a
+release with it. `TestFairFinds_TheLuckierFindGetsTheBlock` builds the
+case the old rule got wrong (the earlier address holds the luckier find)
+and fails without the fix.
+
 ### Next
 
 - Larger populations and longer runs (one native submission a block
