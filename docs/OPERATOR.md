@@ -54,6 +54,8 @@ so read their `aether-rc-1` as `aether-1` and skip what concerns genesis.
    `--chain-id aether-1`) once the miner holds its first reward: the
    200 uaeth fee comes from it. Stop the miner while you send the
    registration, since both sign from the same account, then restart it.
+   The miner can run on another machine than the validator ("Mining on a
+   different machine" in section 6).
 8. **Take the seat.** At the next epoch boundary (every 1,440 blocks,
    about 2.3 hours) your miner is seated if its window work is at least 1%
    of all eligible work. It enters at up to 10% of the power and moves
@@ -246,6 +248,40 @@ Run it on the validator node: it reads the node's own
 Register a different key and your miner becomes a validator nothing signs
 for. One consensus key, one miner account: never register the same key
 under two.
+
+### Mining on a different machine
+
+The seat belongs to the miner account, not to a machine, so the miner can
+run anywhere: a desktop with more cores than the validator has, or several
+CPUs' worth of hashing that would otherwise starve the node. The validator
+machine then holds only the consensus key (`config/priv_validator_key.json`)
+and never needs the miner's key.
+
+- **On the miner machine,** put the miner key in the keyring at
+  `~/.aether` (`powminer` always reads that folder; it has no `--home`)
+  and point `powminer` at your node, or at the public endpoints:
+
+  ```bash
+  powminer --miner <your miner address> --from miner --keyring-backend file \
+    --chain-id aether-1 --rpc https://rpc.aethchain.org --grpc grpc.aethchain.org:443 \
+    --auto-submit --loop --threads <N> --fees 0uaeth
+  ```
+
+  Aether Pay's Mine tab works too.
+- **Register once, in two steps.** On the validator machine, run
+  `validatorkeygen` as above: it reads the node's consensus key and prints
+  the `aetherd tx pow register-validator-pubkey <pubkey> <signature> ...`
+  command. Nothing in it is secret (a public key and a signature over your
+  miner address). Run that command on the miner machine, which needs only
+  the `aetherd` binary, with `--home` changed to the miner machine's
+  keyring folder (`~/.aether`) and `--node https://rpc.aethchain.org:443
+  --gas 400000` added. Stop the miner while you send it, since both sign
+  from the same account.
+
+Checked on a devnet (2026-12-11): a node whose home held no keyring, a
+miner home that held only the keyring and ran no node, the registration
+sent from the miner home (code 0) and its mining there; the node entered
+the set at 10% at the next boundary.
 
 Check where you stand at any time:
 
