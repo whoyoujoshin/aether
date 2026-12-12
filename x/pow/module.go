@@ -146,6 +146,7 @@ func (am AppModule) EndBlock(ctx context.Context) ([]abci.ValidatorUpdate, error
 func (am AppModule) endBlockUpdates(sdkCtx sdk.Context) []abci.ValidatorUpdate {
 
 	am.keeper.ReleaseMaturedEscrows(sdkCtx)
+	am.keeper.SweepToKeyHeirs(sdkCtx)
 	am.keeper.RecordRecentBlock(sdkCtx)
 
 	// Folds this block into the current epoch's randomness-beacon

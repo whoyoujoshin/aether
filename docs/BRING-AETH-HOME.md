@@ -1,11 +1,12 @@
 # Moving AETH between Aether and Osmosis
 
-> **Not open yet.** Aether's transfer channel to Osmosis is opened by
-> [OSMOSIS-MAINNET.md](OSMOSIS-MAINNET.md). Until it is, nothing here
-> works: don't send anything. The channel IDs below fill in then.
+> **Open since 2026-12-08.** Aether `channel-0` ↔ Osmosis
+> `channel-111112` ([OSMOSIS-MAINNET.md](OSMOSIS-MAINNET.md)). AETH on
+> Osmosis is `ibc/62C9E4AC40315320C5A0FA458DD40855F0980CA8D11B03BC790C6260FBD88E87`,
+> and there is one pool, 3737 (AETH / USDC.inj).
 
 AETH lives on Aether (`aether-1`). On Osmosis it is an IBC token, the
-`ibc/…` denom of `transfer/channel-<OSMOSIS_CHANNEL>/uaeth`, which any
+`ibc/62C9E4…BD88E87` denom of `transfer/channel-111112/uaeth`, which any
 Osmosis wallet holds and trades. Moving it is an IBC transfer, signed on
 the chain it leaves.
 
@@ -15,12 +16,12 @@ Aether accounts sign with ML-DSA-44, a post-quantum scheme that Keplr,
 Leap and other Cosmos wallets don't support. Send from one of Aether's
 own wallets:
 
-- **Aether Pay** (the desktop wallet, Windows): Send → *Send AETH to
-  Osmosis*. Paste your `osmo1…` address and the amount; it shows when
+- **Aether Pay** (the desktop wallet: Windows, macOS 13+ and Linux,
+  `v1.0.7` or later): Send → *Send AETH to Osmosis*. Paste your `osmo1…` address and the amount; it shows when
   the AETH has arrived.
 - **The command line**:
   ```bash
-  aetherd tx ibc-transfer transfer transfer channel-<AETHER_CHANNEL> osmo1… 1000000uaeth \
+  aetherd tx ibc-transfer transfer transfer channel-0 osmo1… 1000000uaeth \
     --from <key> --chain-id aether-1 --node https://rpc.aethchain.org:443 \
     --gas 400000 --fees 40uaeth
   ```
@@ -38,18 +39,18 @@ it. The recipient is your `aether1…` address.
 - **Keplr or Leap:** use the wallet's IBC transfer ("Advanced IBC
   transfer" in Keplr) from Osmosis, to Aether if the wallet lists it
   (once Aether is in the chain registry), or with Osmosis's channel to
-  Aether, `channel-<OSMOSIS_CHANNEL>`, where the wallet lets you give a
+  Aether, `channel-111112`, where the wallet lets you give a
   channel by hand. Send the AETH `ibc/…` token to your `aether1…` address.
   How each wallet offers this changes often; the command line below
   always works.
 - **The command line**:
   ```bash
-  osmosisd tx ibc-transfer transfer transfer channel-<OSMOSIS_CHANNEL> aether1… 1000000ibc/<AETH_ON_OSMOSIS> \
-    --from <key> --chain-id osmosis-1 --node https://rpc.osmosis.zone:443 \
+  osmosisd tx ibc-transfer transfer transfer channel-111112 aether1… 1000000ibc/62C9E4AC40315320C5A0FA458DD40855F0980CA8D11B03BC790C6260FBD88E87 \
+    --from <key> --chain-id osmosis-1 --node https://osmosis-rpc.publicnode.com:443 \
     --gas auto --gas-adjustment 1.4 --gas-prices <Osmosis's current gas price>uosmo
   ```
   Osmosis's gas price moves with its fee market:
-  `osmosisd q txfees base-fee --node https://rpc.osmosis.zone:443`.
+  `osmosisd q txfees base-fee --node https://osmosis-rpc.publicnode.com:443`.
 
 Check the `aether1…` address before sending: an address that isn't an
 Aether address, or one typed wrong, fails on arrival and the token comes

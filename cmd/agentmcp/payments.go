@@ -343,6 +343,7 @@ func toolSendAeth(_ context.Context, _ *mcp.CallToolRequest, in sendAethInput) (
 	}
 	if result.Code != 0 {
 		// Rejected before entering the mempool: nothing was spent.
+		noteSequenceRefusal(rec.From, result.Code, result.RawLog)
 		st.releaseSpend(rec.TxHash)
 		if err := st.save(); err != nil {
 			return nil, sendAethOutput{}, err

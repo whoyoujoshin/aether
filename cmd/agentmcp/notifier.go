@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -24,7 +25,18 @@ var (
 	// feedStaleAfter: blocks are ~6s apart, so this long without one
 	// means the feed (or the chain) is stuck.
 	feedStaleAfter = 2 * time.Minute
+	// feedLifetime is how long one subscription is kept before it's
+	// closed and reopened. CometBFT v0.38's RPC server (through v0.38.27)
+	// keeps a context and timer for every event it sends a websocket
+	// subscriber until that subscription ends (rpc/core/events.go defers
+	// each write's cancel inside its loop): about 200 bytes a block per
+	// subscriber, 4 MB a day, for good. Reopening hourly frees it.
+	feedLifetime = time.Hour
 )
+
+// errFeedRefresh ends a subscription that has reached feedLifetime;
+// run reopens it at once.
+var errFeedRefresh = errors.New("block feed reopened after feedLifetime")
 
 type blockNotifier struct {
 	mu        sync.Mutex
@@ -78,6 +90,10 @@ func (n *blockNotifier) run(ctx context.Context, rpcURL string) {
 		if ctx.Err() != nil {
 			return
 		}
+		if errors.Is(err, errFeedRefresh) {
+			backoff = 5 * time.Second
+			continue
+		}
 		log.Printf("block feed from %s unavailable (%v); polling every %s until it's back", rpcURL, err, pollInterval)
 		select {
 		case <-ctx.Done():
@@ -105,11 +121,15 @@ func (n *blockNotifier) subscribe(ctx context.Context, rpcURL string) error {
 	}
 	log.Printf("block feed from %s connected", rpcURL)
 	// The client reconnects and resubscribes by itself; events stops
-	// only when we stop it.
+	// only when we stop it, which we do every feedLifetime.
+	refresh := time.NewTimer(feedLifetime)
+	defer refresh.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-refresh.C:
+			return errFeedRefresh
 		case <-events:
 			n.signal()
 		}

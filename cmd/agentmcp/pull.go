@@ -269,6 +269,7 @@ func ensurePullGrantTx(ctx context.Context, w *wallet.Wallet, agent string, req 
 	}
 	res, err := c.broadcast(signed)
 	if err == nil && res.Code != 0 && res.Code != codeTxInMempool {
+		noteSequenceRefusal(rec.From, res.Code, res.RawLog)
 		delete(st.Sends, key)
 		_ = st.save()
 		stateMu.Unlock()

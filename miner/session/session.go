@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -50,6 +52,27 @@ type Config struct {
 	// the account: two signers counting apart reuse each other's
 	// sequences, and the node refuses the second (code 32).
 	Sequence func(chainSeq uint64, send func(seq uint64) (taken bool))
+	// SequenceMismatch, if set, is told the sequence the node expected
+	// when it refuses a submission's (code 32), before the one retry: a
+	// Sequence that counts transactions it believes are in the mempool
+	// learns that some of them aren't (dropped without landing) and must
+	// stop counting them, or every later submission repeats the refusal.
+	SequenceMismatch func(expected uint64)
+}
+
+var expectedSeq = regexp.MustCompile(`account sequence mismatch, expected (\d+)`)
+
+// ExpectedSequence is the sequence a node's code-32 refusal says it
+// expected ("account sequence mismatch, expected N, got M"). CheckTx
+// counts the account's transactions already in that node's mempool, so N
+// is the right next sequence there.
+func ExpectedSequence(rawLog string) (uint64, bool) {
+	m := expectedSeq.FindStringSubmatch(rawLog)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(m[1], 10, 64)
+	return n, err == nil
 }
 
 // Submission is one find and what became of it.
@@ -345,6 +368,9 @@ func (s *Session) submit(h miner.Header, sub *Submission) {
 			return
 		}
 		if res.Code == 32 && attempt == 0 { // account sequence mismatch: ask the chain again
+			if n, ok := ExpectedSequence(res.RawLog); ok && s.cfg.SequenceMismatch != nil {
+				s.cfg.SequenceMismatch(n)
+			}
 			s.mu.Lock()
 			s.haveSeq = false
 			s.mu.Unlock()

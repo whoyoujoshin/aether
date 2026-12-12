@@ -172,4 +172,6 @@ genesis identity taken over by a miner (`keyHeir`) hands on its seat and
 power, but not its escrow. aether-1 had one genesis validator, so it
 can't happen again here; on a new chain, the heir should inherit the
 escrow. Getting the 31.85 AETH back would need a height-gated move (to the
-founder's miner or the treasury) in some later release.
+founder's miner or the treasury) in some later release: built
+2026-12-12 as `KeyHeirHeight` (to the founder's miner, not yet scheduled),
+[UPGRADE-KEY-HEIR.md](UPGRADE-KEY-HEIR.md).

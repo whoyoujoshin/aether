@@ -77,6 +77,7 @@ func main() {
 		newBalanceCmd(),
 		newSendCmd(),
 		newCopyKeyCmd(),
+		newOpenAccountCmd(),
 	)
 	rootCmd.AddCommand(rotationCmds()...)
 

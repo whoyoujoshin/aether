@@ -440,6 +440,7 @@ const ValidatorBondFloor int64 = 1_000_000_000
 // moves forward either way, so the bond stays locked while addr earns. A
 // payout that fails is escrowed instead.
 func (k Keeper) escrowReward(ctx sdk.Context, addr sdk.AccAddress, amount math.Int) {
+	addr = k.payee(ctx, addr)
 	if !gates.On(ctx, SeatRuleActivationHeight) {
 		k.AddEscrow(ctx, addr, amount)
 		return

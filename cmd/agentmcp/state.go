@@ -8,6 +8,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/whoyoujoshin/aether/miner/session"
 )
 
 // Persisted to disk, not just memory: a restart must not reset the
@@ -233,10 +235,20 @@ func (st *agentState) hasSpend(txHash string) bool {
 // first one's sequence and be rejected.
 func (st *agentState) nextSequence(from string, chainSeq uint64) uint64 {
 	next := chainSeq
+	reset, hasReset := seqResets[from]
 	for _, rec := range st.Sends {
-		if rec.From == from && rec.Accepted && rec.Sequence >= next {
-			next = rec.Sequence + 1
+		if rec.From != from || !rec.Accepted || rec.Sequence < next {
+			continue
 		}
+		// A node refused a later transaction saying it expected a lower
+		// sequence: this one, made before that, left the mempool without
+		// landing (a losing find's sender's later transactions fail the
+		// recheck after the next block). Counting it would repeat the
+		// refusal on every transaction from now on.
+		if hasReset && rec.Sequence >= reset.next && !rec.CreatedAt.After(reset.at) {
+			continue
+		}
+		next = rec.Sequence + 1
 	}
 	// The miner (start_mining) signs from the same account; its
 	// submissions take sequences too.
@@ -244,6 +256,38 @@ func (st *agentState) nextSequence(from string, chainSeq uint64) uint64 {
 		next = m
 	}
 	return next
+}
+
+// seqResets is, by address, the last sequence a node said it expected
+// when it refused one of this agent's transactions (code 32), and when.
+// Read and written only under stateMu.
+var seqResets = map[string]seqReset{}
+
+type seqReset struct {
+	next uint64
+	at   time.Time
+}
+
+// noteSequenceRefusal records what a refusal says about from's sequence:
+// a code-32 refusal names the sequence the node expected, which counts
+// what is in its mempool, so local counts above it are of transactions
+// that were dropped. Callers hold stateMu.
+func noteSequenceRefusal(from string, code uint32, rawLog string) {
+	if code != 32 {
+		return
+	}
+	if n, ok := session.ExpectedSequence(rawLog); ok {
+		resetSequence(from, n)
+	}
+}
+
+// resetSequence makes n from's next sequence, forgetting this agent's
+// own counts above it. Callers hold stateMu.
+func resetSequence(from string, n uint64) {
+	seqResets[from] = seqReset{next: n, at: time.Now()}
+	if minerNextSeq[from] > n {
+		minerNextSeq[from] = n
+	}
 }
 
 // minerNextSeq is, by address, the sequence after the last submission

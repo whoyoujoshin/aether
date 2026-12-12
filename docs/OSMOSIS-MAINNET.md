@@ -233,6 +233,11 @@ endpoints, `--client-id <Osmosis's client of Aether>`, `--refresh-after
 
 ### 4. Relay onto Aether (Gitty, London: one restart, approved by Joshua 2026-12-06)
 
+Helicase relays only in blocks London proposes, so while the founder's
+validator is out of the set nothing reaches Aether and `07-tendermint-0`
+ages towards expiry. `cmd/inbound` on Tokyo relays onto Aether whoever
+proposes: [INBOUND.md](INBOUND.md).
+
 If this comes before the recipient guard's height (63,360), the same
 restart also swaps London to `v1.0.5`
 ([UPGRADE-RECIPIENT-GUARD.md](UPGRADE-RECIPIENT-GUARD.md), step 4), so

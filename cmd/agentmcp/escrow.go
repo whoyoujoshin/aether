@@ -381,6 +381,7 @@ func broadcastRecorded(st *agentState, c chain, rec *sendRecord) error {
 		return e
 	}
 	if res.Code != 0 && res.Code != codeTxInMempool {
+		noteSequenceRefusal(rec.From, res.Code, res.RawLog)
 		st.releaseSpend(rec.TxHash)
 		for k, r := range st.Sends {
 			if r == rec {
