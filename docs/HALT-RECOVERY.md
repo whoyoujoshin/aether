@@ -124,3 +124,27 @@ consensus address `32487CC2…4ACD02` (40.80%); online, 59.20%:
    follows. His miner earns its way back in at the next boundaries.
 
 If vencibo returns first, none of this is needed.
+
+## How the halt at 134,248 ended (2026-12-12)
+
+Vencibo's validator came back and the chain resumed on its own after
+5 h 18 min: block 134,249 at about 07:47 UTC (1:47 AM CST), block times
+caught up with the clock by 134,264, and all five validators signed
+134,262 and 134,263. The kit wasn't used.
+
+After the next two boundaries:
+
+| | after 135,359 | after 136,799 |
+|---|---|---|
+| 5EE0AB22 | 63.08% | 65.61% (work share 61.2%, so falling from here) |
+| vencibo | 31.40% | |
+| cryptogemfunds | 3.32% | |
+| founder | 1.91% | |
+| onenov | 0.29% | |
+
+Vencibo is under a third, so his node alone can no longer stop the
+chain; `5EE0AB22`, at 65.6%, can. Gitty restarted `aether-inbound-osmosis`
+at 07:48:45 UTC (first cycle relayed at Osmosis 1-77,731,326, no 403);
+`aether-outbound-osmosis` refreshed Osmosis's client of Aether
+(`07-tendermint-3780`, now expiring 2026-12-14 04:45 UTC), so Sunday's
+deadline passed without effect.
