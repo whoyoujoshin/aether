@@ -508,10 +508,49 @@ accepted to the end (35 to 55 each), and not one sequence refusal. The
 races that drop transactions still happen (17 finds replaced in flight,
 23 refused as already submitted); agentmcp now recovers from them.
 
+### Run 14: model agents with an arbiter (2026-12-11, Joshua's PC)
+
+Run 12's agents plus an arbiter, `HIRE_MODE=arbiter`, 14 minutes: a
+model poster and a model worker beside a scripted poster, worker,
+cheater and arbiter.
+
+| seller | hired | delivered | right | wrong | paid | refunded |
+|---|---|---|---|---|---|---|
+| cheater | 7 | 7 | 0 | 7 | 0 | 7, by the arbiter |
+| worker (scripted) | 3 | 3 | 3 | 0 | 3, by the arbiter (559,405 uaeth) | 0 |
+| model worker | 1 | 0 | — | — | 0 | 1, at the deadline |
+
+**No money went for wrong work.** The arbiter refunded all seven of the
+cheater's wrong deliveries and released the worker's right ones. The
+model poster hired with the arbiter this time, and its notes keep the
+answer it expects for each order ("release only if exact").
+
+**The model worker refused the one job it was hired for.** Its notes:
+"Rule: deliver only if sellerProtected true (release, no arbiter or
+trusted)". `get_job` reports a hire that names an arbiter as not
+protected, by design: the buyer picks the arbiter, which can refund the
+buyer at any time and could be the buyer itself, and `deliver_job`
+refuses such a hire unless the seller passes `trustArbiter`. The
+scripted worker is told to trust the sim's arbiter; the model worker had
+no basis to, so it held back and the poster was refunded at the
+deadline.
+
+Runs 12 and 14 together: without an arbiter, an honest seller refuses
+the buyer's protective terms (refund at the deadline) and the cheater
+gets the work; with one, an honest seller still refuses unless it
+trusts the arbiter. What's missing is a record for arbiters, as the job
+board now keeps for sellers and posters: how many hires an arbiter
+ruled on and how many of its refunds were of work the poster had
+checked as right, so a seller can trust an arbiter with a clean record
+without being told to.
+
+Cost: $0.64 (poster, 37 requests) and $0.62 (worker, 44 requests).
+
 ### Next
 
-- Model agents with an arbiter (`ROLES=poster=1,worker=1,cheater=1,arbiter=1,model-worker=1,model-poster=1 HIRE_MODE=arbiter`):
-  run 12 suggests the model poster then hires honest sellers too.
+- An arbiter record (rulings, and refunds of work the board shows as
+  right) in `get_job` and `find_jobs`, so a seller can decide whether to
+  trust an arbiter (run 14).
 - One native submission a block caps finds at one per block in all, so
   more miners split the same rewards and lose more races: a run with
   100+ agents would show where that bites.
