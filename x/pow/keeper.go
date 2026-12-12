@@ -968,7 +968,7 @@ func (k Keeper) ReleaseMaturedEscrows(ctx sdk.Context) {
 		}
 
 		coins := sdk.NewCoins(sdk.NewCoin("uaeth", balance))
-		if err := k.bankKeeper.SendCoinsFromModuleToAccount(ctx, ModuleName, minerAddr, coins); err != nil {
+		if err := k.bankKeeper.SendCoinsFromModuleToAccount(ctx, ModuleName, k.payee(ctx, minerAddr), coins); err != nil {
 			k.logger.Error("failed to release matured escrow", "miner", minerAddr.String(), "error", err)
 			continue
 		}
