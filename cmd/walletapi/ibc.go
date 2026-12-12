@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/bech32"
 	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
@@ -52,6 +53,12 @@ func osmosisInfo() map[string]string {
 		return nil
 	}
 	m := map[string]string{"channel": osmosisChannel, "chainId": osmoCfg.ChainID, "prefix": osmosisPrefix}
+	// The channel's escrow account: AETH sent to Osmosis is held there,
+	// and AETH coming home (or refunded) is paid out of it, so the window
+	// names it "Osmosis" in the history rather than showing its address.
+	if esc, err := bech32.ConvertAndEncode("aether", transfertypes.GetEscrowAddress(transfertypes.PortID, osmosisChannel)); err == nil {
+		m["escrow"] = esc
+	}
 	osmosisPoolInfo(m)
 	return m
 }
@@ -103,57 +110,63 @@ func handleIBCSend(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	wal, err := newWallet()
+	hash, code, rawLog, status, err := sendToOsmosis(r.Context(), req.From, req.To, amount)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		writeError(w, status, err)
 		return
 	}
-	from, err := wal.GetAccount(req.From)
-	if err != nil {
-		writeError(w, http.StatusNotFound, fmt.Errorf("sender account %q not found: %w", req.From, err))
+	if code != 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"success": false, "code": code, "message": rawLog})
 		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "tx_hash": hash, "channel": osmosisChannel})
+}
+
+// sendToOsmosis signs and broadcasts an ICS-20 transfer of amount uaeth
+// from the wallet's account fromName to the Osmosis address to. A
+// broadcast the node refused comes back as code and rawLog with no error;
+// status is the HTTP status for an error.
+func sendToOsmosis(ctx context.Context, fromName, to string, amount sdkmath.Int) (hash string, code uint32, rawLog string, status int, err error) {
+	wal, err := newWallet()
+	if err != nil {
+		return "", 0, "", http.StatusInternalServerError, err
+	}
+	from, err := wal.GetAccount(fromName)
+	if err != nil {
+		return "", 0, "", http.StatusNotFound, fmt.Errorf("sender account %q not found: %w", fromName, err)
 	}
 	client, err := wallet.NewClient(grpcEndpoint)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
+		return "", 0, "", http.StatusInternalServerError, err
 	}
 	defer client.Close()
 	num, seq, err := client.GetAccountInfo(from.Address)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, fmt.Errorf("failed to fetch sender account info: %w", nodeError(err)))
-		return
+		return "", 0, "", http.StatusBadGateway, fmt.Errorf("failed to fetch sender account info: %w", nodeError(err))
 	}
-	fees, err := client.Fee(r.Context(), wallet.AutoFees, ibcSendGas, wallet.BaseDenom)
+	fees, err := client.Fee(ctx, wallet.AutoFees, ibcSendGas, wallet.BaseDenom)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err)
-		return
+		return "", 0, "", http.StatusBadGateway, err
 	}
 	msg := &transfertypes.MsgTransfer{
 		SourcePort:       transfertypes.PortID,
 		SourceChannel:    osmosisChannel,
 		Token:            sdk.NewCoin(wallet.BaseDenom, amount),
 		Sender:           from.Address,
-		Receiver:         req.To,
+		Receiver:         to,
 		TimeoutTimestamp: uint64(time.Now().Add(ibcSendTimeout).UnixNano()),
 	}
-	signed, err := wal.BuildAndSignMsgTx(req.From, msg, wallet.TxParams{
+	signed, err := wal.BuildAndSignMsgTx(fromName, msg, wallet.TxParams{
 		ChainID: chainID, AccountNumber: num, Sequence: seq, GasLimit: ibcSendGas, Fees: fees,
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Errorf("failed to build/sign transaction: %w", err))
-		return
+		return "", 0, "", http.StatusInternalServerError, fmt.Errorf("failed to build/sign transaction: %w", err)
 	}
 	res, err := client.BroadcastTx(signed)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, fmt.Errorf("failed to broadcast: %w", nodeError(err)))
-		return
+		return "", 0, "", http.StatusBadGateway, fmt.Errorf("failed to broadcast: %w", nodeError(err))
 	}
-	if res.Code != 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"success": false, "code": res.Code, "message": res.RawLog})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "tx_hash": res.TxHash, "channel": osmosisChannel})
+	return res.TxHash, res.Code, res.RawLog, 0, nil
 }
 
 // GET /api/ibc/status?tx=<hash> -> what became of an Osmosis send:

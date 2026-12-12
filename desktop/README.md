@@ -138,6 +138,16 @@ beside your Aether accounts:
    keeps your USDC), and sends the AETH to the account you're viewing
    over the IBC channel. It arrives in under a minute.
 
+**Sell AETH** (the same screen's other tab, or **Swap**) goes the other
+way: it sends AETH from the account you're viewing to the Osmosis
+account over IBC, waits for it to arrive, then sells it in the pool for
+USDC, at most 1% under Osmosis's estimate. The USDC stays in the Osmosis
+account (Withdraw sends it to an exchange or another wallet). Osmosis
+takes its swap fee in OSMO or USDC, never AETH, so the Osmosis account
+needs a little of either before a first sale. If the sale fails after the
+AETH arrived, it waits in the Osmosis account: **Sell waiting AETH** tries
+again and **Send waiting AETH home** brings it back.
+
 If the transfer home doesn't arrive (it times out after 30 minutes and
 the AETH comes back to the Osmosis account), **Send waiting AETH home**
 tries again. **Withdraw** sends USDC or OSMO from the Osmosis account to

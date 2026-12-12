@@ -405,6 +405,7 @@ func main() {
 	http.HandleFunc("/api/osmosis/buy", withCORS(handleOsmosisBuy))
 	http.HandleFunc("/api/osmosis/buy/status", withCORS(handleOsmosisBuyStatus))
 	http.HandleFunc("/api/osmosis/send-home", withCORS(handleOsmosisSendHome))
+	http.HandleFunc("/api/osmosis/sell", withCORS(handleOsmosisSell))
 	http.HandleFunc("/api/osmosis/withdraw", withCORS(handleOsmosisWithdraw))
 	http.HandleFunc("/api/grants", withCORS(handleGrants))
 	http.HandleFunc("/api/grants/revoke", withCORS(handleRevokeGrant))

@@ -51,7 +51,7 @@ func TestNetwork_Mainnet(t *testing.T) {
 	require.Equal(t, mainnetOsmosisChannel, osmosisChannel)
 	require.Equal(t, "channel-0", mainnetOsmosisChannel, "aether-1's channel to osmosis-1, opened 2026-12-08")
 	require.Equal(t, map[string]any{"channel": "channel-0", "chainId": "osmosis-1", "prefix": "osmo",
-		"pool": "3737", "usdc": osmo.Mainnet().USDC, "aethDenom": "ibc/62C9E4AC40315320C5A0FA458DD40855F0980CA8D11B03BC790C6260FBD88E87"}, out["osmosis"],
+		"escrow": "aether1a53udazy8ayufvy0s434pfwjcedzqv34jm3gwx", "pool": "3737", "usdc": osmo.Mainnet().USDC, "aethDenom": "ibc/62C9E4AC40315320C5A0FA458DD40855F0980CA8D11B03BC790C6260FBD88E87"}, out["osmosis"],
 		"the AETH/USDC pool the USDC account buys in")
 	fs, usdc = walletFlags(t, "--opener", "http://localhost:8080/request", "--osmosis-channel", "channel-9")
 	require.NoError(t, applyNetwork(fs, "mainnet", usdc))

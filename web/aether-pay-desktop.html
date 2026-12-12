@@ -469,6 +469,7 @@
                         <button className="btn sm ghost" style={{ marginTop: 12 }} onClick={refresh}>RE-QUERY</button>
                       </div>
                     </div>
+                    {!isAgent && NET.osmosis && NET.osmosis.pool && <OsmosisLine onBuy={() => go("buy")} />}
                     {holdings && (holdings.assets.length > 1 || holdings.others.length > 0) && (
                       <div style={{ marginTop: 14 }}>
                         {holdings.assets.slice(1).map((a) => (
@@ -543,7 +544,7 @@
             {(screen === "buy" || screen === "swap") && NET.osmosis && NET.osmosis.pool && (
               <div className="content single">
                 {isAgent ? <div className="card"><h2>Buy AETH</h2><p className="note">Switch to your wallet in the account menu: the AETH you buy goes to one of your own accounts.</p></div>
-                  : <BuyAeth owner={owner} onBought={() => setTimeout(refresh, 4000)} />}
+                  : <BuyAeth key={screen} owner={owner} balance={balance} initialMode={screen === "swap" ? "sell" : "buy"} onBought={() => setTimeout(refresh, 4000)} />}
               </div>
             )}
             {(screen === "buy" || screen === "swap") && !(NET.osmosis && NET.osmosis.pool) && (
@@ -614,7 +615,10 @@
       const coin = coinOf(t.Amount);
       const m = money(coin.amount, coin.denom, assets);
       const failed = t.Code !== 0;
-      const other = t.CounterpartyModule ? MODULES[t.CounterpartyModule] || t.CounterpartyModule : (t.Counterparty ? short(t.Counterparty) : "someone");
+      // The Osmosis channel's escrow: AETH sent to Osmosis goes there, and
+      // AETH coming home (or refunded) is paid out of it.
+      const viaOsmosis = !!(NET.osmosis && NET.osmosis.escrow && t.Counterparty === NET.osmosis.escrow);
+      const other = t.CounterpartyModule ? MODULES[t.CounterpartyModule] || t.CounterpartyModule : viaOsmosis ? "Osmosis" : (t.Counterparty ? short(t.Counterparty) : "someone");
       if (sent && !t.Counterparty && coin.amount === 0n) {
         return (
           <div className="card tx">
@@ -633,7 +637,9 @@
           <div className={"av" + (failed ? " bad" : sent ? "" : " in")}>{sent ? "↗" : "↙"}</div>
           <div style={{ minWidth: 0 }}>
             <div className="who">
-              {sent ? <><b>{me}</b><span className="v">paid</span><b className="mono" style={{ fontSize: 12.5 }}>{other}</b></>
+              {sent && viaOsmosis ? <><b>{me}</b><span className="v">sent to</span><b>Osmosis</b><span className="tag">IBC</span></>
+                : sent ? <><b>{me}</b><span className="v">paid</span><b className="mono" style={{ fontSize: 12.5 }}>{other}</b></>
+                : viaOsmosis ? <><b>Arrived from Osmosis</b><span className="tag">IBC</span></>
                 : t.CounterpartyModule === "pow" ? <b>Mining reward</b>
                 : <><b className="mono" style={{ fontSize: 12.5 }}>{other}</b><span className="v">paid</span><b>{me}</b></>}
               {failed && <span className="tag bad">FAILED</span>}
@@ -653,6 +659,7 @@
       const list = [];
       for (const t of txs || []) {
         if (t.Direction !== "sent" || t.Code !== 0 || !t.Counterparty || t.CounterpartyModule || seen.has(t.Counterparty)) continue;
+        if (NET.osmosis && t.Counterparty === NET.osmosis.escrow) continue; // a transfer to Osmosis, not a person
         seen.add(t.Counterparty);
         list.push(t);
         if (list.length === 5) break;
@@ -823,6 +830,31 @@
       );
     }
 
+    // The Osmosis account's USDC, under the AETH balance on Home, once the
+    // wallet has one (Buy AETH makes it). Read every minute.
+    function OsmosisLine({ onBuy }) {
+      const [info, setInfo] = useState(null);
+      useEffect(() => {
+        let live = true;
+        const load = async () => { try { const d = await api("/api/osmosis"); if (live) setInfo(d); } catch (e) { /* Osmosis unreachable: show nothing */ } };
+        load();
+        const t = setInterval(load, 60000);
+        return () => { live = false; clearInterval(t); };
+      }, []);
+      if (!info || !info.address || !info.balances) return null;
+      const u = BigInt(info.balances.usdc || "0");
+      const waiting = BigInt(info.balances.aeth || "0");
+      return (
+        <div style={{ marginTop: 14 }}>
+          <div className="kv" title={"Your Osmosis account " + info.address}>
+            <span>USDC on Osmosis</span>
+            <span className="mono">{usdc(u)} USDC <button className="link" onClick={onBuy}>BUY AETH →</button></span>
+          </div>
+          {waiting > 0n && <div className="kv"><span>AETH waiting on Osmosis</span><span className="mono">{aeth(waiting, 4)} <button className="link" onClick={onBuy}>SEND HOME →</button></span></div>}
+        </div>
+      );
+    }
+
     // Buy AETH with USDC: the wallet's Osmosis account holds USDC on
     // Osmosis (Aether takes no USDC yet), swaps it in the AETH/USDC pool
     // and sends the AETH home to this account. walletapi /api/osmosis*.
@@ -832,7 +864,8 @@
       const [w, f = ""] = s.split(".");
       return BigInt(w) * 1000000n + BigInt(f.padEnd(6, "0") || "0");
     }
-    function BuyAeth({ owner, onBought }) {
+    function BuyAeth({ owner, balance, initialMode, onBought }) {
+      const [mode, setMode] = useState(initialMode || "buy"); // buy (USDC → AETH) or sell (AETH → USDC)
       const [info, setInfo] = useState(null);
       const [err, setErr] = useState("");
       const [created, setCreated] = useState(null); // {address, mnemonic}: shown once
@@ -849,28 +882,32 @@
         try { setInfo(await api("/api/osmosis")); setErr(""); } catch (e) { setErr(e.message); }
       };
       useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, []);
-      const micro = microOf(amt);
+      const micro = microOf(amt); // millionths: uusdc to buy with, uaeth to sell
       const held = info && info.balances ? BigInt(info.balances.usdc || "0") : 0n;
-      const amtOk = micro !== null && micro > 0n && micro <= held;
+      const SEND_FEE = 40n; // the transfer to Osmosis: 400,000 gas at 0.0001 uaeth
+      const aethHeld = balance !== null && balance !== undefined ? BigInt(balance) : null;
+      const sellable = aethHeld === null ? 0n : (aethHeld > SEND_FEE ? aethHeld - SEND_FEE : 0n);
+      const feeOnOsmosis = info && info.balances ? BigInt(info.balances.osmo || "0") > 0n || held > 0n : false;
+      const amtOk = micro !== null && micro > 0n && (mode === "buy" ? micro <= held : micro <= sellable);
       useEffect(() => {
         setQuote(null);
         if (!amtOk) return;
         let live = true;
         const t = setTimeout(async () => {
-          try { const q = await api("/api/osmosis/quote?usdc=" + micro.toString()); if (live) setQuote(q); }
+          try { const q = await api("/api/osmosis/quote?" + (mode === "buy" ? "usdc=" : "aeth=") + micro.toString()); if (live) setQuote(q); }
           catch (e) { if (live) setQuote({ error: e.message }); }
         }, 400);
         return () => { live = false; clearTimeout(t); };
-      }, [amt, info && info.address]);
+      }, [amt, mode, info && info.address]);
       useEffect(() => {
-        if (!job || !job.id || ["arrived", "refunded", "failed"].includes(job.status)) return;
+        if (!job || !job.id || ["arrived", "sold", "refunded", "failed"].includes(job.status)) return;
         let live = true;
         const t = setInterval(async () => {
           try {
             const j = await api("/api/osmosis/buy/status?id=" + job.id);
             if (!live) return;
             setJob(j);
-            if (["arrived", "refunded", "failed"].includes(j.status)) { load(); onBought(); }
+            if (["arrived", "sold", "refunded", "failed"].includes(j.status)) { load(); onBought(); }
           } catch (e) { /* keep trying */ }
         }, 4000);
         return () => { live = false; clearInterval(t); };
@@ -885,6 +922,14 @@
       const buy = () => run("buy", async () => {
         const d = await api("/api/osmosis/buy", { usdc: micro.toString(), to: owner.name });
         setJob({ id: d.id, status: "quoting", usdc: micro.toString() });
+      });
+      const sell = () => run("sell", async () => {
+        const d = await api("/api/osmosis/sell", { aeth: micro.toString(), from: owner.name });
+        setJob({ id: d.id, kind: "sell", status: "sending", aeth: micro.toString() });
+      });
+      const sellWaiting = () => run("sellw", async () => {
+        const d = await api("/api/osmosis/sell", { waiting: true });
+        setJob({ id: d.id, kind: "sell", status: "swapping" });
       });
       const sendHome = () => run("home", async () => {
         const d = await api("/api/osmosis/send-home", { to: owner.name });
@@ -951,6 +996,29 @@
           </div>
         );
       }
+      if (job && job.kind === "sell") {
+        const st = job.status;
+        const words = {
+          sending: "Sending " + (job.aeth ? aeth(job.aeth, 4) + " AETH" : "the AETH") + " from " + owner.name + " to your Osmosis account…",
+          in_flight: "On its way to Osmosis (usually under a minute).",
+          swapping: "Selling " + (job.aeth ? aeth(job.aeth, 4) + " AETH" : "the AETH") + " for USDC in the pool…",
+          sold: "Sold " + (job.aeth ? aeth(job.aeth, 4) + " AETH" : "the AETH") + " for " + usdc(job.usdc || "0", 4) + " USDC. It's in your Osmosis account: Withdraw sends it to an exchange or another wallet.",
+          refunded: job.error,
+          failed: job.error,
+        }[st] || st;
+        const done = ["sold", "refunded", "failed"].includes(st);
+        return (
+          <div className="card">
+            <h2>Sell AETH <span className={"tag" + (st === "sold" ? " ok" : st === "failed" || st === "refunded" ? " bad" : "")}>{st.replace("_", " ").toUpperCase()}</span></h2>
+            <p className="note">{words}</p>
+            {job.sendTx && <div className="hint">transfer to Osmosis <span className="mono">{short(job.sendTx)}</span></div>}
+            {job.swapTx && <div className="hint">swap on Osmosis <span className="mono">{short(job.swapTx)}</span></div>}
+            <div className="actions">
+              {done && <button className="btn primary" onClick={() => { setJob(null); setAmt(""); load(); }}>Done</button>}
+            </div>
+          </div>
+        );
+      }
       if (job) {
         const st = job.status;
         const words = {
@@ -979,23 +1047,40 @@
       return (
         <>
           <div className="card">
-            <h2>Buy AETH with USDC</h2>
+            <div className="tabs">
+              <button className={mode === "buy" ? "on" : ""} onClick={() => { setMode("buy"); setAmt(""); }}>Buy AETH</button>
+              <button className={mode === "sell" ? "on" : ""} onClick={() => { setMode("sell"); setAmt(""); }}>Sell AETH</button>
+            </div>
+            <h2>{mode === "buy" ? "Buy AETH with USDC" : "Sell AETH for USDC"}</h2>
+            {mode === "sell" && <div className="kv"><span>AETH in {owner.name}</span><b className="mono">{aethHeld === null ? "—" : aeth(aethHeld, 4)}</b></div>}
             <div className="kv"><span>USDC (on Osmosis)</span><b className="mono">{usdc(b.usdc)}</b></div>
             <div className="kv"><span>OSMO for fees</span><b className="mono">{units(BigInt(b.osmo || "0"), 6, 4)}</b></div>
             {strandedAeth && <div className="kv"><span>AETH waiting on Osmosis</span><b className="mono">{aeth(b.aeth, 4)}</b></div>}
             {price && <div className="kv"><span>Pool price</span><b className="mono">{price} USDC per AETH</b></div>}
             {info.balancesError && <div className="hint bad">{info.balancesError}</div>}
-            <label className="f">Spend</label>
-            <input className="field" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0.00  USDC" />
-            <div className={"hint" + (amt && !amtOk ? " bad" : quote && !quote.error ? " ok" : "")}>
-              {amt && !amtOk ? (micro !== null && micro > held ? "more than the account holds" : "an amount of USDC")
-                : quote ? (quote.error ? quote.error : "about " + aeth(quote.aeth, 4) + " AETH, at least " + aeth(quote.min, 4) + " (fails, keeping your USDC, if the pool moves more than 1%)")
-                : "to " + owner.name}
-            </div>
+            <label className="f">{mode === "buy" ? "Spend" : "Sell"}</label>
+            <input className="field" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^0-9.]/g, ""))} placeholder={mode === "buy" ? "0.00  USDC" : "0.00  AETH"} />
+            {mode === "buy" ? (
+              <div className={"hint" + (amt && !amtOk ? " bad" : quote && !quote.error ? " ok" : "")}>
+                {amt && !amtOk ? (micro !== null && micro > held ? "more than the account holds" : "an amount of USDC")
+                  : quote ? (quote.error ? quote.error : "about " + aeth(quote.aeth, 4) + " AETH, at least " + aeth(quote.min, 4) + " (fails, keeping your USDC, if the pool moves more than 1%)")
+                  : "to " + owner.name}
+              </div>
+            ) : (
+              <div className={"hint" + (amt && !amtOk ? " bad" : quote && !quote.error ? " ok" : "")}>
+                {amt && !amtOk ? (micro !== null && micro > sellable ? "more than " + owner.name + " holds (keep 0.00004 AETH for the transfer fee)" : "an amount of AETH")
+                  : quote ? (quote.error ? quote.error : "about " + usdc(quote.usdc, 4) + " USDC, at least " + usdc(quote.min, 4) + " (fails if the pool moves more than 1%; the AETH then waits in the Osmosis account)")
+                  : "from " + owner.name + ", to USDC in your Osmosis account"}
+              </div>
+            )}
+            {mode === "sell" && !feeOnOsmosis && <div className="hint bad">Osmosis takes its swap fee in OSMO or USDC, never AETH: send a little of either (0.1 OSMO is plenty) to your Osmosis address below first.</div>}
             {err && <div className="banner" style={{ margin: "14px 0 0" }}>{err}</div>}
             <div className="actions">
               {strandedAeth && <button className="btn" disabled={!!busy} onClick={sendHome}>{busy === "home" ? "Sending…" : "Send waiting AETH home"}</button>}
-              <button className="btn primary" disabled={!amtOk || !quote || !!quote.error || !!busy} onClick={buy}>{busy === "buy" ? "Starting…" : "Buy AETH"}</button>
+              {strandedAeth && mode === "sell" && feeOnOsmosis && <button className="btn" disabled={!!busy} onClick={sellWaiting}>{busy === "sellw" ? "Starting…" : "Sell waiting AETH"}</button>}
+              {mode === "buy"
+                ? <button className="btn primary" disabled={!amtOk || !quote || !!quote.error || !!busy} onClick={buy}>{busy === "buy" ? "Starting…" : "Buy AETH"}</button>
+                : <button className="btn primary" disabled={!amtOk || !quote || !!quote.error || !feeOnOsmosis || !!busy} onClick={sell}>{busy === "sell" ? "Starting…" : "Sell AETH"}</button>}
             </div>
           </div>
           <div className="card">
