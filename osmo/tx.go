@@ -171,17 +171,26 @@ func (c *Client) send(ctx context.Context, kr keyring.Keyring, msgs []*codectype
 // Swap spends usdc in the pool for AETH, refusing to fill below minAETH,
 // and returns the AETH it got.
 func (c *Client) Swap(ctx context.Context, kr keyring.Keyring, usdc, minAETH sdkmath.Int) (TxResult, sdkmath.Int, error) {
+	return c.swapIn(ctx, kr, sdk.NewCoin(c.Cfg.USDC, usdc), c.Cfg.AETHDenom(), minAETH)
+}
+
+// Sell spends aeth (AETH on Osmosis, in uaeth) in the pool for USDC,
+// refusing to fill below minUSDC, and returns the USDC it got.
+func (c *Client) Sell(ctx context.Context, kr keyring.Keyring, aeth, minUSDC sdkmath.Int) (TxResult, sdkmath.Int, error) {
+	return c.swapIn(ctx, kr, sdk.NewCoin(c.Cfg.AETHDenom(), aeth), c.Cfg.USDC, minUSDC)
+}
+
+func (c *Client) swapIn(ctx context.Context, kr keyring.Keyring, in sdk.Coin, outDenom string, minOut sdkmath.Int) (TxResult, sdkmath.Int, error) {
 	addr, err := Address(kr, c.Cfg.Prefix)
 	if err != nil {
 		return TxResult{}, sdkmath.Int{}, err
 	}
-	in := sdk.NewCoin(c.Cfg.USDC, usdc)
-	msg := swapMsg(addr, c.Cfg.Pool, c.Cfg.AETHDenom(), in, minAETH)
+	msg := swapMsg(addr, c.Cfg.Pool, outDenom, in, minOut)
 	r, err := c.send(ctx, kr, []*codectypes.Any{msg}, sdk.NewCoins(in), "")
 	if err != nil {
 		return r, sdkmath.Int{}, err
 	}
-	out, err := swappedOut(r, c.Cfg.AETHDenom())
+	out, err := swappedOut(r, outDenom)
 	return r, out, err
 }
 

@@ -27,6 +27,8 @@ func TestOsmosisAccount(t *testing.T) {
 		case strings.HasPrefix(r.URL.Path, "/osmosis/poolmanager/v1beta1/pools/"):
 			io.WriteString(w, `{"pool":{"pool_params":{"swap_fee":"0.003"},"pool_assets":[`+
 				`{"token":{"denom":"`+osmoCfg.AETHDenom()+`","amount":"200000000"}},{"token":{"denom":"`+osmoCfg.USDC+`","amount":"100000000"}}]}}`)
+		case strings.Contains(r.URL.Path, "/estimate/single_pool_swap_exact_amount_in") && strings.Contains(r.URL.RawQuery, "token_out_denom=ibc%2F794C"):
+			io.WriteString(w, `{"token_out_amount":"31000"}`) // a sell: USDC out
 		case strings.Contains(r.URL.Path, "/estimate/single_pool_swap_exact_amount_in"):
 			io.WriteString(w, `{"token_out_amount":"4970000"}`)
 		default:
@@ -66,6 +68,10 @@ func TestOsmosisAccount(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, "4970000", out["aeth"])
 	require.Equal(t, "4920300", out["min"], "1% under the estimate")
+	code, out = call(t, handleOsmosisQuote, "GET", "/api/osmosis/quote?aeth=5000000", "")
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, "31000", out["usdc"], "a sell quotes USDC out")
+	require.Equal(t, "30690", out["min"])
 
 	// A new password re-encrypts the Osmosis key too.
 	code, out = call(t, handleChangePassword, "POST", "/api/keyring/change-password", `{"current":"correct horse","new":"battery staple"}`)

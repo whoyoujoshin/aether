@@ -216,11 +216,6 @@ func handleOsmosisQuote(w http.ResponseWriter, r *http.Request) {
 	if !requireOsmo(w) {
 		return
 	}
-	usdc, ok := sdkmath.NewIntFromString(r.URL.Query().Get("usdc"))
-	if !ok || !usdc.IsPositive() {
-		writeError(w, http.StatusBadRequest, errors.New("pass ?usdc=<amount in millionths of a USDC>"))
-		return
-	}
 	slip := defaultSlippage
 	if s := r.URL.Query().Get("slippage"); s != "" {
 		if f, err := strconv.ParseFloat(s, 64); err == nil {
@@ -229,6 +224,26 @@ func handleOsmosisQuote(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	// ?aeth= quotes a sell (AETH in, USDC out); ?usdc= a buy.
+	if a := r.URL.Query().Get("aeth"); a != "" {
+		aeth, ok := sdkmath.NewIntFromString(a)
+		if !ok || !aeth.IsPositive() {
+			writeError(w, http.StatusBadRequest, errors.New("aeth: an amount in uaeth"))
+			return
+		}
+		est, err := osmoClient().Quote(ctx, sdkCoin(osmoCfg.AETHDenom(), aeth), osmoCfg.USDC)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"aeth": aeth.String(), "usdc": est.String(), "min": minOut(est, slip).String()})
+		return
+	}
+	usdc, ok := sdkmath.NewIntFromString(r.URL.Query().Get("usdc"))
+	if !ok || !usdc.IsPositive() {
+		writeError(w, http.StatusBadRequest, errors.New("pass ?usdc=<amount in millionths of a USDC> or ?aeth=<uaeth>"))
+		return
+	}
 	est, err := osmoClient().Quote(ctx, sdkCoin(osmoCfg.USDC, usdc), osmoCfg.AETHDenom())
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
@@ -242,9 +257,11 @@ func handleOsmosisQuote(w http.ResponseWriter, r *http.Request) {
 type buyJob struct {
 	mu        sync.Mutex
 	ID        string `json:"id"`
-	Status    string `json:"status"` // quoting, swapping, sending, in_flight, arrived, refunded, failed
-	USDC      string `json:"usdc"`
+	Kind      string `json:"kind"`   // buy or sell
+	Status    string `json:"status"` // buy: quoting, swapping, sending, in_flight, arrived, refunded, failed; sell: sending, in_flight, swapping, sold, refunded, failed
+	USDC      string `json:"usdc"`   // a buy's spend, a sell's proceeds
 	MinAETH   string `json:"minAeth,omitempty"`
+	MinUSDC   string `json:"minUsdc,omitempty"`
 	AETH      string `json:"aeth,omitempty"` // what the swap bought
 	To        string `json:"to"`
 	SwapTx    string `json:"swapTx,omitempty"`
@@ -341,7 +358,7 @@ func startOsmoJob(w http.ResponseWriter, r *http.Request, homeOnly bool) {
 	}
 	buyBusy = true
 	id := newJobID()
-	job := &buyJob{ID: id, Status: "quoting", To: to.Address, StartedAt: time.Now().Unix()}
+	job := &buyJob{ID: id, Kind: "buy", Status: "quoting", To: to.Address, StartedAt: time.Now().Unix()}
 	if !homeOnly {
 		job.USDC = usdc.String()
 	}
@@ -430,6 +447,182 @@ func runBuy(ctx context.Context, c *osmo.Client, kr keyring.Keyring, job *buyJob
 			j.Error = "still on its way after 40 minutes: check the Aether account's balance"
 		}
 	})
+}
+
+// --- selling: send AETH to the Osmosis account, then swap it for USDC ---
+
+// POST /api/osmosis/sell {"aeth": "<uaeth>", "from": "<account name>", "slippage": 1}
+// sends AETH from an Aether account to the wallet's Osmosis account over
+// the channel, then sells it in the pool; the USDC stays in the Osmosis
+// account (Withdraw takes it elsewhere). {"waiting": true} instead sells
+// the AETH already waiting in the Osmosis account. Progress at
+// GET /api/osmosis/buy/status?id=.
+func handleOsmosisSell(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, errors.New("use POST"))
+		return
+	}
+	if !requireOsmo(w) {
+		return
+	}
+	var req struct {
+		AETH     string  `json:"aeth"`
+		From     string  `json:"from"`
+		Slippage float64 `json:"slippage"`
+		Waiting  bool    `json:"waiting"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	aeth, ok := sdkmath.NewIntFromString(req.AETH)
+	if !req.Waiting && (!ok || !aeth.IsPositive()) {
+		writeError(w, http.StatusBadRequest, errors.New("aeth: an amount in uaeth"))
+		return
+	}
+	if req.Slippage == 0 {
+		req.Slippage = defaultSlippage
+	}
+	kr, err := osmoKeyring()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	osmoAddr, err := osmo.Address(kr, osmoCfg.Prefix)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if !req.Waiting {
+		wal, err := newWallet()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if _, err := wal.GetAccount(req.From); err != nil {
+			writeError(w, http.StatusNotFound, fmt.Errorf("account %q not found", req.From))
+			return
+		}
+	}
+	buyMu.Lock()
+	if buyBusy {
+		buyMu.Unlock()
+		writeError(w, http.StatusConflict, errors.New("a buy or sell is already under way: wait for it to finish"))
+		return
+	}
+	buyBusy = true
+	id := newJobID()
+	job := &buyJob{ID: id, Kind: "sell", Status: "sending", To: osmoAddr, StartedAt: time.Now().Unix()}
+	if req.Waiting {
+		job.Status = "swapping"
+	} else {
+		job.AETH = aeth.String()
+	}
+	buyJobs[id] = job
+	buyMu.Unlock()
+
+	go func() {
+		defer func() { buyMu.Lock(); buyBusy = false; buyMu.Unlock() }()
+		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
+		defer cancel()
+		runSell(ctx, osmoClient(), kr, job, req.From, osmoAddr, aeth, req.Slippage, req.Waiting)
+	}()
+	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+// runSell is one sell: send the AETH over, follow the packet, swap.
+func runSell(ctx context.Context, c *osmo.Client, kr keyring.Keyring, job *buyJob, from, osmoAddr string, aeth sdkmath.Int, slippage float64, waiting bool) {
+	fail := func(err error) { job.set(func(j *buyJob) { j.Status, j.Error = "failed", err.Error() }) }
+	if waiting {
+		held, err := c.Balances(ctx, osmoAddr)
+		if err != nil {
+			fail(err)
+			return
+		}
+		if aeth = held.AmountOf(c.Cfg.AETHDenom()); !aeth.IsPositive() {
+			fail(errors.New("the Osmosis account holds no AETH to sell"))
+			return
+		}
+		job.set(func(j *buyJob) { j.AETH = aeth.String() })
+	} else {
+		hash, code, rawLog, _, err := sendToOsmosis(ctx, from, osmoAddr, aeth)
+		if err != nil {
+			fail(err)
+			return
+		}
+		if code != 0 {
+			fail(fmt.Errorf("Aether refused the transfer: %s (code %d)", rawLog, code))
+			return
+		}
+		job.set(func(j *buyJob) { j.Status, j.SendTx = "in_flight", hash })
+		if err := waitArrived(ctx, c, job, hash, osmoAddr, aeth); err != nil {
+			return // waitArrived set the job's state
+		}
+	}
+	est, err := c.Quote(ctx, sdkCoin(c.Cfg.AETHDenom(), aeth), c.Cfg.USDC)
+	if err != nil {
+		fail(fmt.Errorf("%w (the AETH is in the Osmosis account: Sell waiting AETH tries again, Send home brings it back)", err))
+		return
+	}
+	min := minOut(est, slippage)
+	job.set(func(j *buyJob) { j.Status, j.MinUSDC = "swapping", min.String() })
+	r, out, err := c.Sell(ctx, kr, aeth, min)
+	if err != nil {
+		job.set(func(j *buyJob) { j.SwapTx = r.Hash })
+		fail(fmt.Errorf("%w (the AETH is in the Osmosis account: Sell waiting AETH tries again, Send home brings it back)", err))
+		return
+	}
+	job.set(func(j *buyJob) { j.Status, j.SwapTx, j.USDC = "sold", r.Hash, out.String() })
+}
+
+// waitArrived follows a transfer to Osmosis until it is acknowledged and
+// the AETH shows in the Osmosis account, or comes back.
+func waitArrived(ctx context.Context, c *osmo.Client, job *buyJob, hash, osmoAddr string, aeth sdkmath.Int) error {
+	client, err := wallet.NewClient(grpcEndpoint)
+	if err != nil {
+		job.set(func(j *buyJob) { j.Status, j.Error = "failed", err.Error() })
+		return err
+	}
+	defer client.Close()
+	var seq uint64
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+		}
+		if seq == 0 {
+			if seq, err = client.SentPacketSequence(ctx, hash, osmosisChannel); err != nil {
+				seq = 0
+				continue // not in a block yet
+			}
+			job.set(func(j *buyJob) { j.Sequence = seq })
+		}
+		out, err := client.SentPacketOutcome(ctx, "transfer", osmosisChannel, seq)
+		if err != nil || out.Status == wallet.PacketInFlight {
+			continue
+		}
+		if out.Status == wallet.PacketFailed || out.Status == wallet.PacketTimedOut {
+			e := errors.New("it didn't reach Osmosis: the AETH came back to your Aether account")
+			job.set(func(j *buyJob) { j.Status, j.Error = "refunded", e.Error() })
+			return e
+		}
+		// Acknowledged: wait for it to show in the Osmosis account.
+		for i := 0; i < 20 && ctx.Err() == nil; i++ {
+			if held, err := c.Balances(ctx, osmoAddr); err == nil && held.AmountOf(c.Cfg.AETHDenom()).GTE(aeth) {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(3 * time.Second):
+			}
+		}
+		e := errors.New("Osmosis acknowledged the transfer but the AETH doesn't show in the Osmosis account yet: check it on Osmosis")
+		job.set(func(j *buyJob) { j.Status, j.Error = "failed", e.Error() })
+		return e
+	}
+	e := errors.New("still on its way to Osmosis after 40 minutes")
+	job.set(func(j *buyJob) { j.Status, j.Error = "failed", e.Error() })
+	return e
 }
 
 // GET /api/osmosis/buy/status?id=

@@ -185,6 +185,7 @@ type fakeOsmosis struct {
 	mu       sync.Mutex
 	balances sdk.Coins
 	usdcFee  bool // USDC is a fee token
+	selling  bool // swaps pay USDC (a sell) rather than AETH
 	txs      map[string]*txtypes.Tx
 	events   map[string]string // tx hash -> tx_response JSON events
 	cfg      Config
@@ -267,6 +268,10 @@ func (f *fakeOsmosis) check(b []byte) string {
 	f.txs[hash] = &txtypes.Tx{Body: &body, AuthInfo: &ai}
 	switch body.Messages[0].TypeUrl {
 	case swapTypeURL:
+		if f.selling {
+			f.events[hash] = `[{"type":"token_swapped","attributes":[{"key":"tokens_out","value":"31234` + f.cfg.USDC + `"}]}]`
+			return hash
+		}
 		f.balances = f.balances.Add(sdk.NewInt64Coin(f.cfg.AETHDenom(), 4_987_654))
 		f.events[hash] = `[{"type":"token_swapped","attributes":[{"key":"tokens_in","value":"2500000` + f.cfg.USDC + `"},{"key":"tokens_out","value":"4987654` + f.cfg.AETHDenom() + `"}]}]`
 	default:
@@ -351,5 +356,47 @@ func TestFee_InUSDCWithoutOSMO(t *testing.T) {
 	fake.usdcFee = false
 	if _, _, err := c.Swap(context.Background(), kr, sdkmath.NewInt(1_000_000), sdkmath.NewInt(1)); err == nil || !strings.Contains(err.Error(), "OSMO") {
 		t.Fatalf("no fee token: %v", err)
+	}
+}
+
+// A sell spends AETH on Osmosis for USDC, with the fee in USDC when the
+// account holds no OSMO.
+func TestSell(t *testing.T) {
+	cfg := Mainnet()
+	fake := &fakeOsmosis{t: t, cfg: cfg, txs: map[string]*txtypes.Tx{}, events: map[string]string{}, usdcFee: true, selling: true,
+		balances: sdk.NewCoins(sdk.NewInt64Coin(cfg.AETHDenom(), 5_000_000), sdk.NewInt64Coin(cfg.USDC, 400_000))}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	cfg.REST = []string{srv.URL}
+	c := NewClient(cfg)
+	kr, _ := OpenTest(t.TempDir())
+	if _, _, err := Create(kr, "osmo"); err != nil {
+		t.Fatal(err)
+	}
+	r, out, err := c.Sell(context.Background(), kr, sdkmath.NewInt(5_000_000), sdkmath.NewInt(30_000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Equal(sdkmath.NewInt(31_234)) {
+		t.Fatalf("sold for %s", out)
+	}
+	tx := fake.txs[r.Hash]
+	if got := tx.AuthInfo.Fee.Amount.String(); !strings.HasSuffix(got, cfg.USDC) {
+		t.Fatalf("fee %s, want USDC", got)
+	}
+	// The message spends AETH and names USDC as what comes out.
+	files := osmosisFiles(t)
+	d, _ := files.FindDescriptorByName("osmosis.poolmanager.v1beta1.MsgSwapExactAmountIn")
+	m := dynamicpb.NewMessage(d.(protoreflect.MessageDescriptor))
+	if err := proto.Unmarshal(tx.Body.Messages[0].Value, m); err != nil {
+		t.Fatal(err)
+	}
+	js, _ := protojson.MarshalOptions{UseProtoNames: true}.Marshal(m)
+	if !strings.Contains(string(js), `"token_out_denom":"`+cfg.USDC+`"`) || !strings.Contains(string(js), `"denom":"`+cfg.AETHDenom()+`"`) {
+		t.Fatalf("sell message %s", js)
+	}
+	// More AETH than it holds is refused before anything is signed.
+	if _, _, err := c.Sell(context.Background(), kr, sdkmath.NewInt(9_000_000), sdkmath.NewInt(1)); err == nil {
+		t.Fatal("sold more than it holds")
 	}
 }
