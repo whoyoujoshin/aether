@@ -158,6 +158,17 @@ past the chain's own time, so nothing relays until blocks resume. The
 30-minute watch checks `8095` and `8096` and the key's balance (alert
 under 0.1 AETH).
 
+**Publicnode refused it during the halt (2026-12-12, 10:50 PM CST):**
+after 2.5 hours of cycles that each read Osmosis headers and validator
+sets and then failed "header from the future", publicnode answered its
+validator-set read at Osmosis height 77,687,150 with 403, while plain
+status reads and `cmd/outbound` (same endpoint) still worked. Stopped
+until blocks resume, so the endpoint `cmd/outbound` needs isn't put at
+risk. Builds after `2f25fb7` check Aether's newest block first and, while
+it's over 5 minutes old, don't read the other chain at all (the cycle
+reports "aether has made no new block since …", backing off to 10
+minutes like any failure).
+
 ## Stopping it
 
 `systemctl disable --now aether-inbound-osmosis`. Nothing else depends on
