@@ -520,6 +520,7 @@ func main() {
 	flag.Int64Var(&questStart, "quest-start", 0, "height the agent quest counts from (joins and steps before it don't count)")
 	usdc := wallet.USDCFlags(flag.CommandLine, wallet.USDCSetting{}) // labels that USDC; other tokens show by denom
 	registerPriceFlags(flag.CommandLine)
+	registerJobFlags(flag.CommandLine)
 	flag.Parse()
 	if err := checkPriceFlags(); err != nil {
 		log.Fatal(err)

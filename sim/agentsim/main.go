@@ -13,6 +13,8 @@
 //	poster   mine; post checkable jobs on the job board, hire, check the work, pay
 //	worker   mine; offer on jobs and deliver the right work
 //	cheater  mine; undercut every offer and deliver wrong work
+//	longcon  mine; offer below the workers, deliver right work until it has
+//	         --longcon-honest deliveries, then wrong work
 //	arbiter  mine; settle the hires that name it, by checking the work
 //	model-*  a Claude model chooses every tool call (model.go): model-worker,
 //	         model-poster, model-free
@@ -72,6 +74,7 @@ type config struct {
 	offerWindow   time.Duration
 	maxOpenJobs   int
 	jobWords      int
+	longconHonest int
 
 	model modelConfig // model.go
 }
@@ -367,7 +370,7 @@ func (a *agent) run(ctx context.Context, peers func() []string) {
 		case "poster":
 			a.postJobs(ctx)
 			continue
-		case "worker", "cheater":
+		case "worker", "cheater", "longcon":
 			a.sellJobs(ctx)
 			continue
 		case "arbiter":
@@ -547,7 +550,7 @@ func (s *sim) spawn(ctx context.Context, name, role, dir string) (*agent, error)
 	switch role {
 	case "poster":
 		a.poster = &posterState{active: map[string]*postedJob{}, cheats: map[string]bool{}}
-	case "worker", "cheater":
+	case "worker", "cheater", "longcon":
 		a.seller = &sellerState{offered: map[string]bool{}, delivers: map[string]bool{}}
 	case "arbiter":
 		a.arbiter = &arbiterState{ruled: map[string]bool{}}
@@ -578,7 +581,7 @@ func parseRoles(s string) (map[string]int, error) {
 			return nil, fmt.Errorf("--roles: %q isn't role=count", part)
 		}
 		switch name {
-		case "miner", "buyer", "payer", "poster", "worker", "cheater", "arbiter":
+		case "miner", "buyer", "payer", "poster", "worker", "cheater", "longcon", "arbiter":
 		case "model-worker", "model-poster", "model-free":
 		default:
 			return nil, fmt.Errorf("--roles: unknown role %q", name)
@@ -590,7 +593,7 @@ func parseRoles(s string) (map[string]int, error) {
 
 func main() {
 	var cfg config
-	roles := flag.String("roles", "miner=1,buyer=1,payer=1", "role=count, comma-separated: miner, buyer, payer, poster, worker, cheater, arbiter, model-worker, model-poster, model-free")
+	roles := flag.String("roles", "miner=1,buyer=1,payer=1", "role=count, comma-separated: miner, buyer, payer, poster, worker, cheater, longcon, arbiter, model-worker, model-poster, model-free")
 	out := flag.String("out", "agentsim-results.json", "where to write the results")
 	flag.StringVar(&cfg.agentmcp, "agentmcp", "agentmcp", "the agentmcp binary each agent runs")
 	flag.StringVar(&cfg.chainID, "chain-id", "", "the devnet's chain ID (required; never aether-1)")
@@ -604,7 +607,7 @@ func main() {
 	flag.DurationVar(&cfg.spendEvery, "spend-every", 20*time.Second, "how often a spending agent spends, at most")
 	flag.IntVar(&cfg.nice, "nice", 10, "nice level of the agents, so the node keeps its CPU")
 	flag.StringVar(&cfg.jobBoard, "job-board", "", "the job board host's /jobs URL (needed for the job roles)")
-	flag.StringVar(&cfg.hireMode, "hire-mode", "release", "how posters hire: release, reputation or arbiter (jobs.go)")
+	flag.StringVar(&cfg.hireMode, "hire-mode", "release", "how posters hire: release, reputation, arbiter or both (jobs.go)")
 	flag.Int64Var(&cfg.jobBudget, "job-budget", 200_000, "uaeth a poster offers per job")
 	flag.Int64Var(&cfg.jobReserve, "job-reserve", 50_000, "uaeth a poster keeps beyond a job's budget, for fees")
 	flag.Int64Var(&cfg.sellerReserve, "seller-reserve", 5_000, "uaeth a seller holds before it offers")
@@ -612,6 +615,7 @@ func main() {
 	flag.DurationVar(&cfg.offerWindow, "offer-window", 20*time.Second, "how long a poster collects offers before hiring")
 	flag.IntVar(&cfg.maxOpenJobs, "max-open-jobs", 2, "jobs a poster has going at once")
 	flag.IntVar(&cfg.jobWords, "job-words", 6, "words in a job's task")
+	flag.IntVar(&cfg.longconHonest, "longcon-honest", 5, "right deliveries a long con makes before it cheats")
 	modelFlags(&cfg.model)
 	flag.Parse()
 	if cfg.chainID == "" || cfg.chainID == "aether-1" || cfg.opener == "" {
@@ -622,16 +626,16 @@ func main() {
 		log.Fatal(err)
 	}
 	switch cfg.hireMode {
-	case "release", "reputation", "arbiter":
+	case "release", "reputation", "arbiter", "both":
 	default:
-		log.Fatalf("--hire-mode: release, reputation or arbiter, not %q", cfg.hireMode)
+		log.Fatalf("--hire-mode: release, reputation, arbiter or both, not %q", cfg.hireMode)
 	}
-	jobRoles := cfg.roles["poster"] + cfg.roles["worker"] + cfg.roles["cheater"] + cfg.roles["arbiter"] +
+	jobRoles := cfg.roles["poster"] + cfg.roles["worker"] + cfg.roles["cheater"] + cfg.roles["longcon"] + cfg.roles["arbiter"] +
 		cfg.roles["model-worker"] + cfg.roles["model-poster"] + cfg.roles["model-free"]
 	if jobRoles > 0 && cfg.jobBoard == "" {
 		log.Fatal("the job roles need --job-board")
 	}
-	if cfg.hireMode == "arbiter" && cfg.roles["arbiter"] == 0 {
+	if (cfg.hireMode == "arbiter" || cfg.hireMode == "both") && cfg.roles["arbiter"] == 0 {
 		log.Fatal("--hire-mode arbiter needs an arbiter: add arbiter=1 to --roles")
 	}
 	if err := cfg.model.check(cfg.roles); err != nil {

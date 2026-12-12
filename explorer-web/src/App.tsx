@@ -9,6 +9,7 @@ import Address from "./pages/Address";
 import Transaction from "./pages/Transaction";
 import Block from "./pages/Block";
 import Services from "./pages/Services";
+import Jobs from "./pages/Jobs";
 import Agents from "./pages/Agents";
 import Faucet from "./pages/Faucet";
 import Mine from "./pages/Mine";
@@ -69,6 +70,7 @@ function Shell() {
         <Route path="/validators" element={<Validators />} />
         <Route path="/governance" element={<Governance />} />
         <Route path="/services" element={<Services />} />
+        <Route path="/job-board" element={<Jobs />} />
         <Route path="/ibc" element={<IBC />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:address" element={<Accounts />} />

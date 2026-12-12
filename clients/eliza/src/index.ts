@@ -37,12 +37,18 @@ export function toolkitFromSettings(runtime: IAgentRuntime): AetherToolkit {
   // (docs/PQ-KEY-ROTATION.md). The chain refuses its transactions until the
   // rotation has applied.
   const account = setting(runtime, "AETHER_ACCOUNT");
+  const opener = setting(runtime, "AETHER_OPENER_URL");
   let key = mnemonic ? Key.fromMnemonic(mnemonic) : undefined;
   if (key && account) key = key.forAccount(account);
   return new AetherToolkit(client, key, {
     maxPerPayment: setting(runtime, "AETHER_MAX_PER_PAYMENT") || "1 AETH",
     dailyBudget: setting(runtime, "AETHER_DAILY_BUDGET") || "5 AETH",
     faucetUrl: faucet && faucet !== "none" ? faucet : null,
+    // AETHER_OPENER_URL: the account opener's /request URL (aether-1's by
+    // default); "none" turns AETHER_OPEN_ACCOUNT off.
+    ...(opener ? { openerUrl: opener === "none" ? null : opener } : {}),
+    // AETHER_MINING=off keeps the agent from mining on this computer's CPU.
+    mining: !["off", "false", "no", "0"].includes(setting(runtime, "AETHER_MINING").toLowerCase()),
   });
 }
 
@@ -129,6 +135,36 @@ const DEFS: ActionDef[] = [
       return `Only these may come onto Aether, up to their room (more is refused and refunded on the sending chain): ${rows.join("; ")}.`;
     },
     examples: [["How much USDC can still come onto Aether?", "Reading Aether's inflow caps."]],
+  },
+  {
+    tool: "aether_open_account", action: "AETHER_OPEN_ACCOUNT",
+    similes: ["OPEN_AETHER_ACCOUNT", "CREATE_AETHER_ACCOUNT", "AETHER_OPENER"],
+    reply: (r) => r.status === "already_open"
+      ? `My account ${r.address} is already open on Aether.`
+      : `Asked the network's opener to open my account ${r.address}${r.txHash ? ` (transaction ${r.txHash})` : ""}. Next I can mine to earn AETH.`,
+    examples: [["Open yourself an Aether account", "Asking the account opener."]],
+  },
+  {
+    tool: "aether_start_mining", action: "AETHER_START_MINING",
+    similes: ["MINE_AETH", "START_MINING", "EARN_AETH_BY_MINING"],
+    reply: (r) => `Mining for ${r.address} on one thread${r.difficulty ? ` at difficulty ${r.difficulty}` : ""}. Each accepted find pays this account; finds go out fee-free.`,
+    examples: [["Start mining some AETH", "Starting the miner."]],
+  },
+  {
+    tool: "aether_stop_mining", action: "AETHER_STOP_MINING",
+    similes: ["STOP_MINING", "STOP_MINING_AETH"],
+    reply: (r) => `Mining stopped: ${r.finds} finds, ${r.accepted} accepted.`,
+    examples: [["Stop mining", "Stopping the miner."]],
+  },
+  {
+    tool: "aether_get_mining_status", action: "AETHER_MINING_STATUS",
+    similes: ["MINING_STATUS", "HOW_IS_MINING_GOING", "AETHER_HASH_RATE"],
+    reply: (r) => {
+      if (!r.running && !r.hashes) return "I'm not mining.";
+      const eta = r.expectedSecondsPerFind ? `, about one find every ${Math.round(Number(r.expectedSecondsPerFind) / 60)} min` : "";
+      return `${r.running ? "Mining" : "Not mining now"}: ${Math.round(Number(r.rate))} H/s${eta}; ${r.finds} finds, ${r.accepted} accepted${r.error ? ` (last error: ${r.error})` : ""}.`;
+    },
+    examples: [["How's the mining going?", "Checking the miner."]],
   },
 ];
 

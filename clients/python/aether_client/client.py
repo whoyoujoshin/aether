@@ -1,4 +1,5 @@
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple, Union
@@ -167,6 +168,9 @@ class AetherClient:
         # Sequences used but maybe not reported by the chain yet (a second
         # send within one block would otherwise reuse one).
         self._next_seq = {}
+        # Picking a sequence, signing and broadcasting happen under this lock, so a miner's
+        # finds (on their own thread) and payments never take the same sequence.
+        self._seq_lock = threading.RLock()
 
     def latest_height(self) -> int:
         return self.rpc.latest_height()
@@ -269,18 +273,19 @@ class AetherClient:
         asset, base = self.assets.parse(amount)
         if len(memo) > 256:
             raise ValueError("memo is limited to 256 characters")
-        info = self.account_info(key.address)
-        if info is None:
-            raise ValueError(f"account {key.address} doesn't exist on chain yet: fund it first")
-        account_number, chain_seq = info
-        sequence = max(chain_seq, self._next_seq.get(key.address, 0))
-        gas = gas_limit or DEFAULT_GAS_LIMIT
-        signed = build_send(key, chain_id=self.chain_id, account_number=account_number, sequence=sequence, to=to,
-                            amount_uaeth=base, denom=asset.denom, memo=memo, gas_limit=gas, fee=self.fee(gas, asset.denom))
-        r = self.rebroadcast(signed)
-        if r.status != "failed":
-            self._next_seq[key.address] = sequence + 1
-        return r
+        with self._seq_lock:
+            info = self.account_info(key.address)
+            if info is None:
+                raise ValueError(f"account {key.address} doesn't exist on chain yet: fund it first")
+            account_number, chain_seq = info
+            sequence = max(chain_seq, self._next_seq.get(key.address, 0))
+            gas = gas_limit or DEFAULT_GAS_LIMIT
+            signed = build_send(key, chain_id=self.chain_id, account_number=account_number, sequence=sequence, to=to,
+                                amount_uaeth=base, denom=asset.denom, memo=memo, gas_limit=gas, fee=self.fee(gas, asset.denom))
+            r = self.rebroadcast(signed)
+            if r.status != "failed":
+                self._next_seq[key.address] = sequence + 1
+            return r
 
     def send_grant(self, granter: str, grantee: str, denom: str = DENOM) -> Optional["SendGrant"]:
         """The permission granter gave grantee to send from its account (x/authz), with its limit in
@@ -294,20 +299,24 @@ class AetherClient:
             raise
         return decode_send_grant(resp, denom)
 
-    def sign_and_broadcast(self, key: Key, msgs, memo: str = "", gas_limit: Optional[int] = None) -> SendResult:
-        """Signs and broadcasts a transaction carrying msgs from key's account. Like send, for any messages."""
-        info = self.account_info(key.address)
-        if info is None:
-            raise ValueError(f"account {key.address} doesn't exist on chain yet: fund it first")
-        account_number, chain_seq = info
-        sequence = max(chain_seq, self._next_seq.get(key.address, 0))
-        gas = gas_limit or DEFAULT_GAS_LIMIT
-        signed = build_tx(key, msgs, chain_id=self.chain_id, account_number=account_number, sequence=sequence, memo=memo,
-                          gas_limit=gas, fee=self.fee(gas))
-        r = self.rebroadcast(signed)
-        if r.status != "failed":
-            self._next_seq[key.address] = sequence + 1
-        return r
+    def sign_and_broadcast(self, key: Key, msgs, memo: str = "", gas_limit: Optional[int] = None,
+                           no_fee: bool = False) -> SendResult:
+        """Signs and broadcasts a transaction carrying msgs from key's account. Like send, for any messages.
+        no_fee: send it with no fee, as a lone native mining find (MsgSubmitPoW) may be: every node
+        takes one with valid proof of work fee-free."""
+        with self._seq_lock:
+            info = self.account_info(key.address)
+            if info is None:
+                raise ValueError(f"account {key.address} doesn't exist on chain yet: fund it first")
+            account_number, chain_seq = info
+            sequence = max(chain_seq, self._next_seq.get(key.address, 0))
+            gas = gas_limit or DEFAULT_GAS_LIMIT
+            signed = build_tx(key, msgs, chain_id=self.chain_id, account_number=account_number, sequence=sequence, memo=memo,
+                              gas_limit=gas, fee=None if no_fee else self.fee(gas))
+            r = self.rebroadcast(signed)
+            if r.status != "failed":
+                self._next_seq[key.address] = sequence + 1
+            return r
 
     def rebroadcast(self, signed: SignedTx) -> SendResult:
         """(Re)broadcasts already-signed bytes: the chain includes them at most once.

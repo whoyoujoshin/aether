@@ -112,6 +112,49 @@ rest hold over 2/3.
 - **Many small validators:** they make the attack cheaper under today's
   rule, down to 17%.
 
+## aether-1: a large unregistered miner registers (2026-12-11)
+
+`TestSeatSim_Aether1_UnregisteredMinerRegisters` (`x/pow/seatsim_aether1_test.go`)
+starts from aether-1's set at block 129,999, read through the hosted MCP:
+vencibo 68.3% of the power with 64.3% of the window's native work, the founder
+1.4% with 0.66% (under the 1% bar), and two more validators sharing the rest
+(split evenly here; the real split isn't public through the tools used). On
+2026-12-07 one address that has never registered a consensus key
+(`aether165cg8…s0ek2`) did 60.8% of the window's work. Unregistered work counts
+for nothing until it registers, and from then it counts at once: the whole
+window is already there. The study gives a newcomer u of all native work, keeps
+everyone else in today's proportions, and calls the real `computeSeatsHeld` at
+each boundary (1% bar on eligible work, 10% entry and step limit, signing-proof
+hold). A boundary is 1,440 blocks, about 2.1 hours at 5.2 s blocks.
+
+| u | newcomer's power by boundary (%) | past 1/3 | past 1/2 | past 2/3 | vencibo after 12 |
+|---|---|---|---|---|---|
+| 20% | 10 20 20 20 … | never | never | never | 51.7% |
+| 35% | 10 20 30 35 … | 4 | never | never | 42.0% |
+| 50% | 10 20 30 40 50 … | 4 | 5 | never | 32.3% |
+| 60% | 10 20 30 40 50 60 … | 4 | 5 | never | 25.8% |
+| 70% | 10 20 30 40 50 60 70 … | 4 | 5 | 7 | 19.3% |
+
+What it means for aether-1:
+
+- **Halt power in about 8 hours.** A newcomer with 35% or more of the work holds
+  over a third from its fourth boundary: if its node then stops, blocks stop.
+  At 60% it reaches 50% at the fifth boundary (about 10.5 hours), which is the
+  AETH/USDC pool's withdraw trigger (`docs/OSMOSIS-MAINNET.md` step 9), and it
+  never reaches two thirds; at 70% it does at the seventh (about 15 hours).
+- **Only if its node signs.** A newcomer whose node doesn't sign is held at its
+  10% entry share for as long as it doesn't (the signing proof), however much it
+  mines.
+- **The spread lock stays.** In every case either vencibo or the newcomer holds
+  over a third, so the lock (4 validators, none over a third) doesn't lift.
+- **vencibo is the counterweight.** It falls to its share of the seated work,
+  but stays over a third unless the newcomer has more than about 48%.
+- **The founder leaves slowly instead of at once.** With no newcomer, the moves
+  fit inside the 10% limit and the founder, under the 1% bar, is out at the next
+  boundary (131,039; vencibo settles at 64.8%). When a newcomer's entry uses up
+  the limit, every power moves only part of the way, so the founder decays over
+  several boundaries instead.
+
 ## Not modeled yet
 
 These come from Grok's plan:

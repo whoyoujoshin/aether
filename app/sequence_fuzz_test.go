@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"cosmossdk.io/core/comet"
 	sdkmath "cosmossdk.io/math"
+	"github.com/cometbft/cometbft/crypto/ed25519"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	dbm "github.com/cosmos/cosmos-db"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -18,6 +20,7 @@ import (
 	"github.com/whoyoujoshin/aether/x/escrow"
 	"github.com/whoyoujoshin/aether/x/governance"
 	"github.com/whoyoujoshin/aether/x/pow"
+	powtestutil "github.com/whoyoujoshin/aether/x/pow/testutil"
 	"github.com/whoyoujoshin/aether/x/treasury"
 )
 
@@ -25,8 +28,13 @@ import (
 // fuzz input, on a fresh chain whose accounts hold money and are active
 // validators: sends (to each other and to module accounts), escrows
 // created, released and refunded, treasury-spend proposals, deposits and
-// votes, block rewards, and time moving on through the app's own
-// EndBlocker (escrow expiry, proposal resolution, the fee sweep). After
+// votes, block rewards, time moving on through the app's own EndBlocker
+// (escrow expiry, proposal resolution, the fee sweep), and blocks whose
+// last commit carries each validator's vote as commit, nil or absent,
+// with seat work landing, over 8-block epochs: the signing proof, nil
+// votes counting as signed, liveness and its removal cap, the reserve,
+// and seat selection at each boundary. Sends to a 20-byte address must be
+// refused (the recipient guard). After
 // every step every invariant (invariants.go) must hold, and nothing may
 // panic. FuzzAetherMsgHandlers feeds single messages to an empty chain;
 // this reaches the states where money moves (docs/REVIEW.md).
@@ -68,6 +76,17 @@ func moneySeeds() [][]byte {
 		{opCreateEscrow, 0, 3, 2, 40, 2, 9, 1, opRelease, 2, 1},
 		// Two proposals at once, each with deposits from several people.
 		{opPropose, 0, 1, 2, 5, opPropose, 1, 2, 3, 5, opDeposit, 0, 2, 32, opDeposit, 1, 3, 32, opDeposit, 1, 0, 5, opAdvance, 255, opAdvance, 255},
+		// Blocks across epoch boundaries: everyone signs (0x00), then
+		// person 0's votes are nil (0x01) and person 3 is absent (0x80),
+		// while seat work lands for persons 1 and 2.
+		{opBlock, 0x00, 3, opBlock, 0x00, 5, opBlock, 0x00, 3, opBlock, 0x00, 5, opBlock, 0x81, 3, opBlock, 0x81, 5,
+			opBlock, 0x81, 7, opBlock, 0x81, 3, opBlock, 0x81, 5, opBlock, 0x81, 3, opBlock, 0x81, 5},
+		// A long outage of persons 2 and 3 (absent, 0xA0), past the liveness
+		// window and the removal cap, then everyone back.
+		{opBlock, 0xA0, 1, opBlock, 0xA0, 1, opBlock, 0xA0, 1, opBlock, 0xA0, 1, opBlock, 0xA0, 1, opBlock, 0xA0, 1,
+			opBlock, 0xA0, 1, opBlock, 0xA0, 1, opBlock, 0xA0, 1, opBlock, 0x00, 3, opBlock, 0x00, 5, opBlock, 0x00, 7},
+		// Sends to a 20-byte address (refused), then a reward and a block.
+		{opSendShort, 0, 9, opSendShort, 1, 0, opReward, 2, 40, opBlock, 0x00, 1},
 	}
 }
 
@@ -81,6 +100,8 @@ const (
 	opVote
 	opAdvance
 	opReward
+	opBlock     // a block: each person's vote in its last commit, seat work
+	opSendShort // a send to a 20-byte address: the recipient guard must refuse it
 	opCount
 )
 
@@ -88,6 +109,9 @@ const (
 	seqChainID = gates.RehearsalPrefix + "seqfuzz"
 	seqDenom2  = "ibc/0000000000000000000000000000000000000000000000000000000000000001"
 	seqPeople  = 4
+	// Short epochs, so a sequence crosses boundaries and seat selection,
+	// the signing proof's verdicts and the removal cap's reset all run.
+	seqEpochLength = 8
 )
 
 type moneyWorld struct {
@@ -97,6 +121,11 @@ type moneyWorld struct {
 	// Module accounts a send may target: x/escrow, x/governance,
 	// x/treasury, x/pow.
 	modules []sdk.AccAddress
+	// Each person's consensus address, for the votes in a block's last
+	// commit.
+	consAddrs [][]byte
+	// A 20-byte account address: what a secp256k1 wallet makes.
+	short sdk.AccAddress
 }
 
 func newMoneyWorld(tb testing.TB) *moneyWorld {
@@ -119,7 +148,13 @@ func newMoneyWorld(tb testing.TB) *moneyWorld {
 			tb.Fatal(err)
 		}
 		app.PowKeeper.SetActiveValidator(ctx, addr)
+		pk := ed25519.GenPrivKeyFromSecret([]byte(fmt.Sprintf("seqfuzz consensus key %d", i))).PubKey()
+		app.PowKeeper.SetValidatorPubkey(ctx, addr, pk.Bytes())
+		app.PowKeeper.SetConsensusToMiner(ctx, pk.Address(), addr)
+		w.consAddrs = append(w.consAddrs, pk.Address())
 	}
+	app.PowKeeper.SetEpochLength(ctx, seqEpochLength)
+	w.short = sdk.AccAddress("seqfuzz_20_byte_addr")
 	for _, m := range []string{escrow.ModuleName, governance.ModuleName, treasury.ModuleName, pow.ModuleName} {
 		w.modules = append(w.modules, authtypes.NewModuleAddress(m))
 	}
@@ -163,6 +198,12 @@ func amount(b byte) sdkmath.Int {
 }
 
 func (w *moneyWorld) run(t *testing.T, program []byte) []string {
+	trace, _ := w.runCtx(t, program)
+	return trace
+}
+
+// runCtx runs a program and returns its trace and the state it left.
+func (w *moneyWorld) runCtx(t *testing.T, program []byte) ([]string, sdk.Context) {
 	ctx, _ := w.base.CacheContext()
 	r := &reader{b: program}
 	var trace []string
@@ -254,13 +295,44 @@ func (w *moneyWorld) run(t *testing.T, program []byte) []string {
 			} else {
 				step = "reward ok"
 			}
+		case opBlock:
+			flags, work := r.byte(), r.byte()
+			if work%2 == 1 {
+				w.app.PowKeeper.AddSeatWork(ctx, w.app.PowKeeper.CurrentEpoch(ctx), w.person(work>>1), amount(work))
+			}
+			var votes powtestutil.FakeVoteInfos
+			for i, cons := range w.consAddrs {
+				flag := comet.BlockIDFlagCommit
+				switch (flags >> (2 * i)) & 3 {
+				case 1:
+					flag = comet.BlockIDFlagNil
+				case 2:
+					flag = comet.BlockIDFlagAbsent
+				}
+				votes = append(votes, powtestutil.FakeVoteInfo{Voter: powtestutil.FakeValidator{Addr: cons, Pow: 1}, Flag: flag})
+			}
+			ctx = ctx.WithBlockHeight(ctx.BlockHeight() + 1).WithBlockTime(ctx.BlockTime().Add(6 * time.Second)).
+				WithCometInfo(powtestutil.FakeBlockInfo{LastCommit: powtestutil.FakeCommitInfo{VoteList: votes}, Evidence: powtestutil.FakeEvidenceList{}})
+			if _, err := w.app.BeginBlocker(ctx); err != nil {
+				t.Fatalf("BeginBlocker after %s: %v", strings.Join(trace, "; "), err)
+			}
+			if _, err := w.app.EndBlocker(ctx); err != nil {
+				t.Fatalf("EndBlocker after %s: %v", strings.Join(trace, "; "), err)
+			}
+			step = fmt.Sprintf("block %d votes %02x ok", ctx.BlockHeight(), flags)
+		case opSendShort:
+			from, amt := w.person(r.byte()), amount(r.byte())
+			step = "send to 20-byte " + exec(&banktypes.MsgSend{FromAddress: from.String(), ToAddress: w.short.String(), Amount: sdk.NewCoins(sdk.NewCoin("uaeth", amt))})
+			if strings.HasSuffix(step, " ok") {
+				t.Fatalf("a send to a 20-byte address went through after %s", strings.Join(trace, "; "))
+			}
 		}
 		trace = append(trace, step)
 		if err := w.app.CheckInvariants(ctx); err != nil {
 			t.Fatalf("invariant broken after %s: %v", strings.Join(trace, "; "), err)
 		}
 	}
-	return trace
+	return trace, ctx
 }
 
 // The seeds do what they say: money moves, proposals resolve and escrows
@@ -320,5 +392,26 @@ func TestMoneySequences_SeedsReachRealStates(t *testing.T) {
 	}
 	if err := w.app.CheckInvariants(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The block operation reaches the signing paths: a nil vote counts as
+// signed (fresh chains, nil_signed.go), an absent one doesn't, and every
+// block is counted for the signing proof.
+func TestMoneySequences_BlocksCountVotes(t *testing.T) {
+	w := newMoneyWorld(t)
+	// Three blocks (heights 4-6, before the boundary at 7 clears the
+	// epoch's counts): person 0 votes nil, person 3 is absent (0x81: two
+	// bits a person, 0 commit, 1 nil, 2 absent, 3 commit).
+	_, ctx := w.runCtx(t, []byte{opBlock, 0x81, 0, opBlock, 0x81, 0, opBlock, 0x81, 0})
+	epoch := w.app.PowKeeper.CurrentEpoch(ctx)
+	nilSigned, blocks := w.app.PowKeeper.ProofSignatures(ctx, epoch, w.people[0])
+	absentSigned, _ := w.app.PowKeeper.ProofSignatures(ctx, epoch, w.people[3])
+	commitSigned, _ := w.app.PowKeeper.ProofSignatures(ctx, epoch, w.people[1])
+	if blocks < 3 || nilSigned != 3 || commitSigned != 3 { // blocks also counts the setup's
+		t.Fatalf("nil votes: %d signed of %d blocks, commit votes %d: a nil should count as signed", nilSigned, blocks, commitSigned)
+	}
+	if absentSigned != 0 {
+		t.Fatalf("absent votes counted as signed: %d", absentSigned)
 	}
 }

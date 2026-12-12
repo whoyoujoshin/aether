@@ -46,10 +46,10 @@ send of exactly what the 402 asks, and the server's facilitator broadcasts it.
 
 ## AI agent frameworks
 
-`AetherToolkit` gives an agent seven tools: check a balance, check a transaction,
+`AetherToolkit` gives an agent twelve tools: check a balance, check a transaction,
 find paid APIs in the on-chain directory, quote an AETH to OSMO swap (when given
 Osmosis endpoints), send a payment, call a paid API (paying it), and ask a devnet's
-faucet for funds (aether-1 has none). Each framework gets them in its own form:
+faucet for funds (aether-1 has none), and fund itself: open its account and mine. Each framework gets them in its own form:
 
 ```bash
 pip install "aether-chain-client[langchain]"      # or [openai-agents], [crewai], [llamaindex]
@@ -79,6 +79,14 @@ result = kit.call(name, arguments)   # ... and the answer to the model's tool ca
   returns the first result instead of paying again.
 - **Read-only without a key.** `AetherToolkit(client)` offers only the balance,
   transaction, directory, swap-quote and inflow-cap tools.
+- **An agent can fund itself.** `aether_open_account` asks the network's account opener
+  to send a new address 0.001 AETH once (solving its small proof of work), and
+  `aether_start_mining` / `aether_stop_mining` / `aether_get_mining_status` mine for the
+  agent's own account on one background thread (hashlib's scrypt, a few thousand hashes
+  a second), each accepted find sent fee-free and paying the account the block reward.
+  On aether-1 a find takes many hours at the current difficulty. `mining=False` keeps
+  the toolkit off this computer's CPU; `opener_url=None` turns the opener off.
+  `Miner`, `ask_opener` and `aether_client.pow` work without the toolkit too.
 - **Swap quotes.** `aether_quote_swap` reads Osmosis's own estimate for the AETH/OSMO
   pool (1370) and gives the OSMO out, the cost in fees and price impact, and a
   `minOutput` for a slippage. It is off unless `osmosis_rest=[...]` names Osmosis REST

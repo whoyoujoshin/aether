@@ -38,7 +38,7 @@ ahead of transactions paying the minimum when blocks are full.
 
 ## AI agents
 
-`AetherToolkit` turns a client and key into seven tools for a model: balance,
+`AetherToolkit` turns a client and key into tools for a model: balance,
 transaction status, the service directory, a quote for swapping AETH into OSMO
 (when given Osmosis endpoints), a payment, a paid API call and a devnet's faucet (aether-1 has none). Spending is capped in code (per payment and per rolling 24 hours,
 checked before anything is signed), a send's `idempotency_key` never pays twice,
@@ -53,7 +53,19 @@ const tools = kit.toolSpecs();             // OpenAI-style function tools; "anth
 const result = await kit.call(name, args); // answer the model's tool call
 ```
 
-Without a key it offers only the read-only tools. The same tools, in other frameworks:
+Without a key it offers only the read-only tools.
+
+**An agent can fund itself.** With a key it also has `aether_open_account` (the
+network's account opener sends a new address 0.001 AETH once, after a small proof
+of work the tool solves) and `aether_start_mining` / `aether_stop_mining` /
+`aether_get_mining_status`: native mining for its own account on one thread, each
+accepted find sent fee-free and paying the account the block reward. On aether-1 a
+find takes many hours at the current difficulty; `{ mining: false }` keeps the
+toolkit off this computer's CPU, and `{ openerUrl: null }` turns the opener off.
+`Miner`, `askOpener` and the header functions are exported for use without the
+toolkit (vectors in `clients/testdata/pow.json` and `opener.json`).
+
+The same tools, in other frameworks:
 
 ```ts
 // Coinbase AgentKit: an action provider beside the others

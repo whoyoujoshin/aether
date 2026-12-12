@@ -298,13 +298,14 @@ export class AetherClient {
   }
 
   /** Signs and broadcasts a transaction carrying msgs from key's account. Like send, but for any messages. */
-  async signAndBroadcast(key: Key, msgs: AnyMsg[], opts: { memo?: string; gasLimit?: bigint | number } = {}): Promise<SendResult> {
+  async signAndBroadcast(key: Key, msgs: AnyMsg[], opts: { memo?: string; gasLimit?: bigint | number; noFee?: boolean } = {}): Promise<SendResult> {
     const info = await this.accountInfo(key.address);
     if (!info) throw new Error(`account ${key.address} doesn't exist on chain yet: fund it first`);
     const known = this.nextSeq.get(key.address) ?? 0n;
     const sequence = info.sequence > known ? info.sequence : known;
     const gasLimit = opts.gasLimit ?? DEFAULT_GAS_LIMIT;
-    const fee = await this.fee(gasLimit);
+    // noFee: a lone native MsgSubmitPoW, which every node takes without a fee.
+    const fee = opts.noFee ? undefined : await this.fee(gasLimit);
     const signed = buildTx(key, msgs, { chainId: this.chainId, accountNumber: info.accountNumber, sequence, memo: opts.memo, gasLimit, fee });
     const r = await this.rebroadcast(signed);
     if (r.status !== "failed") this.nextSeq.set(key.address, sequence + 1n);

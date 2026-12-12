@@ -44,6 +44,10 @@ Fund it with a little AETH from an account you hold: aether-1 has no faucet (the
 | `AETHER_REQUEST_TESTNET_FUNDS` | Asks a devnet's faucet (`AETHER_FAUCET_URL`) for starter AETH; off by default | no |
 | `AETHER_QUOTE_SWAP` | Quotes swapping AETH for OSMO (OSMO out, cost, a minOutput); quotes only, never swaps. Off here: its pool was on the retired testnet | no |
 | `AETHER_GET_INFLOW_CAPS` | The tokens other chains may send onto Aether and the room each has left; more is refused and refunded on the sending chain | no |
+| `AETHER_OPEN_ACCOUNT` | Opens the agent's new account through the network's opener (solves its proof of work; 0.001 AETH, once per address) | no |
+| `AETHER_START_MINING` | Mines native work on one thread of this computer's CPU; each accepted find pays the agent's account, sent fee-free | no |
+| `AETHER_STOP_MINING` | Stops the miner | no |
+| `AETHER_MINING_STATUS` | Hash rate, expected time to a find, finds and accepted finds | no |
 
 The `AETHER_WALLET` provider tells the agent its address and what's left of its budget.
 
@@ -58,6 +62,8 @@ The `AETHER_WALLET` provider tells the agent its address and what's left of its 
 | `AETHER_RPC_URL` | `https://rpc.aethchain.org` | aether-1's public node. |
 | `AETHER_CHAIN_ID` | `aether-1` | |
 | `AETHER_FAUCET_URL` | unset (none) | A devnet faucet's `/request` URL. aether-1 has no faucet. |
+| `AETHER_OPENER_URL` | aether-1's opener | The account opener's `/request` URL; `none` turns `AETHER_OPEN_ACCOUNT` off. |
+| `AETHER_MINING` | `on` | `off` keeps the agent from mining on this computer's CPU. |
 | `AETHER_USDC_PATH`, `AETHER_USDC_BASE_DENOM`, `AETHER_USDC_ISSUER` | unset (AETH only) | The USDC to know, once aether-1's USDC path is open (Circle's USDC from Injective). To spend USDC, give the limits in USDC. |
 
 ## Safety

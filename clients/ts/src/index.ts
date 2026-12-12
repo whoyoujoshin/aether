@@ -16,6 +16,8 @@ export {
   MSG_SUBMIT_POW_TYPE_URL, MERKLE_ROOT, headerBytes, nonceOffset, setNonce, powHash, headerId, target, targetHex, meets, belowTarget, headerFor, msgSubmitPoW,
 } from "./pow.js";
 export type { MiningHeader, Work } from "./pow.js";
+export { askOpener, solveChallenge, zeroBits, OpenerRefused, type OpenerReply } from "./opener.js";
+export { Miner, readWork, refusalReason, type MiningStatus, type Submission as MiningSubmission, type SubmissionStatus as MiningSubmissionStatus } from "./miner.js";
 export { AetherClient, transfers, decodeSendGrant } from "./client.js";
 export { feeFor, parseGasPrices } from "./fees.js";
 export type { Fee, GasPrice } from "./fees.js";

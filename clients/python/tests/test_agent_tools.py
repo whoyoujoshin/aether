@@ -164,7 +164,8 @@ def test_specs_and_dispatch(kit):
     openai = kit.tool_specs()
     assert {t["function"]["name"] for t in openai} == {
         "aether_get_balance", "aether_get_transaction_status", "aether_find_paid_services", "aether_quote_swap",
-        "aether_get_inflow_caps", "aether_send_payment", "aether_call_paid_api", "aether_request_testnet_funds"}
+        "aether_get_inflow_caps", "aether_send_payment", "aether_call_paid_api", "aether_request_testnet_funds",
+        "aether_open_account", "aether_start_mining", "aether_stop_mining", "aether_get_mining_status"}
     for t in openai:
         assert t["type"] == "function" and t["function"]["description"] and t["function"]["parameters"]["type"] == "object"
     anthropic = kit.tool_specs("anthropic")

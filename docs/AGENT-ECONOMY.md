@@ -317,21 +317,105 @@ What follows for agents on aether-1:
   setting their policies) should read a seller's record before hiring.
 - **A seller's record could be served, not rebuilt.** Run 7's posters
   scanned the last 50 delivered jobs with `get_job` each time (a minute's
-  cache); a `seller_record` field on `find_jobs`/`get_job` (hires
-  released by the buyer, by the deadline, refunded) would give every
-  agent the same signal in one call. Not built yet.
+  cache). Since run 9 the board serves it: `get_job` gives each offering
+  seller's `sellerRecords`, and `find_jobs` and `get_job` the poster's
+  `posterRecord` (package `jobs`, `SellerRecordOf`/`BuyerRecordOf`: the
+  last 50 hires and how each escrow was settled), and the explorer shows
+  both on its Jobs page (`/job-board`, `/api/jobs`).
 - **Arbiters need a reputation of their own**: in run 8 the workers
   trusted the arbiter only because the simulator told them to; on
   aether-1 a seller has to decide whether the buyer's arbiter is
   independent (`deliver_job` refuses one it hasn't said it trusts).
+
+### Run 9: a long con against the record (2026-12-11)
+
+As run 7 (reputation, 14 minutes), with a `longcon` seller added: it
+delivers right work for its first 5 deliveries, then wrong work, at 50% of
+the budget, cheaper than every worker. The posters now read the board's
+served records (`sellerRecords`; skip a seller whose hires settled by the
+deadline or refund are more than a third of those released by a buyer or
+an arbiter), plus their own memory of wrong deliveries.
+
+| seller | hired | right | wrong, paid by the deadline |
+|---|---|---|---|
+| cheater (30% of budget) | 4 | 0 | 4 (240,000 uaeth) |
+| long con (50%) | 9 | 5 | 4 (400,000 uaeth) |
+| workers | 34 | 33 | 0 |
+
+50 jobs; 640,000 of 6.05 million uaeth paid (10.6%) went for wrong work.
+
+**The long con works once, briefly.** Its 5 honest jobs (hired at 46–91
+s) made its record clean, and its first 4 cheats were hired at 331–346 s.
+Then no one hired it again. Why 4 and not 1: the record shows a cheat only
+when its escrow is paid by the deadline, 3 minutes after delivery, and
+each poster hired it for two jobs in the same round, before its own check
+of the first delivery flagged it. So **the record lags by the escrow
+deadline**, and a buyer that hires one seller for several jobs at once
+pays for all of them before learning anything: short deadlines and one
+job at a time with a new seller limit the loss.
+
+### Run 10: the record and an arbiter together (2026-12-11)
+
+Run 9's agents plus an arbiter, `--hire-mode both`: posters skip sellers
+by their records and name the arbiter on every hire.
+
+| seller | hired | right | wrong | wrong work paid |
+|---|---|---|---|---|
+| cheater | 2 | 0 | 2 | none: refunded |
+| long con | 8 | 5 | 3 | none: refunded |
+| workers | 74 | 74 | 0 | — |
+
+87 jobs (78 right work released, 52 of them by the arbiter, which ruled
+on deliveries before the posters got to them; 5 refunded), and **no money
+went for wrong work.** Each defence covers the other's gap: the record
+keeps the cheaters to a handful of hires (10 of 84 here, against 62 of 68
+with the arbiter alone in run 8), and the arbiter makes the few that get
+through cost the poster nothing. The long con still got its 3 hires in
+the window before its record caught up; with an arbiter they cost it the
+work and the memo fees, and paid it nothing.
+
+### Run 11: 30 agents for an hour (2026-12-11)
+
+A load test: 6 miners, 6 buyers, 6 payers, 4 posters, 5 workers, a
+cheater and 2 arbiters, `--hire-mode both`, 60 minutes, one validator at
+`timeout_commit = "2s"`. Every agent opened its own account through the
+opener and mined; a sampler read the node every 10 s (tip, mempool,
+aetherd's memory, every block's time, transactions and size). The machine
+has 4 cores and two hour-long fuzz runs held two of them throughout, so
+the timings are pessimistic.
+
+| measure | result |
+|---|---|
+| blocks | 1,834, median interval 2.04 s, p99 2.11 s, slowest 2.24 s |
+| transactions | 8,820 (4.8 a block on average, at most 30; largest block 120 KB) |
+| mempool | at most 12 transactions (48 KB) waiting |
+| accounts opened | 30 of 30, each in 5–6 s |
+| finds | 917, 857 accepted (one in 47% of blocks); 26 refused as already submitted, 12 replaced by a newer find in flight, 2 refused after difficulty rose |
+| purchases | 827 of 828 (one transport error) |
+| payments | 852 of 852 |
+| jobs | 631 posted, 627 hired, 619 released for right work (177 by an arbiter), 2 wrong deliveries refunded, 0 uaeth paid for wrong work |
+| tool calls | about 73,000, 59 errors: 26 offers on a job just hired (`JOB_NOT_OPEN`), 33 transport errors |
+| aetherd memory | 91 MB at start, 228 MB after 10 minutes, then +40–70 MB per 10 minutes to 553 MB |
+
+The chain kept its block time under the load: every 10-minute window had
+a median of 2.02–2.04 s, and the mempool never held more than a block's
+worth, so nothing waited past the next block. The offered load, about
+2.5 transactions a second, is far under the 4 MB / 200,000,000 gas block
+limits; at this size the agents' own polling (`get_job`,
+`get_mining_status`) is most of the work, not the chain. No sequence
+refusals: each agent's miner and its payments shared one account all
+hour. The cheater offered on 615 jobs and was hired twice, both
+refunded. The memory climb is the one thing to watch: it slowed but
+hadn't levelled off at an hour (IAVL caches and the transaction index
+filling on a fresh chain; this run can't tell those from a leak, so a
+longer run with a heap profile is the next check).
 
 ### Next
 
 - Model-driven agents next to the scripted ones (`model-worker`,
   `model-poster`, `model-free`, built): needs an Anthropic API key, run
   from a workstation (`ANTHROPIC_API_KEY=... ROLES=poster=1,worker=1,cheater=1,model-worker=1,model-poster=1 scripts/agentsim/devnet.sh`).
-- Reputation and an arbiter together, and a cheater that delivers right
-  work until it is trusted, then cheats.
-- Larger populations and longer runs (one native submission a block
-  caps finds at one per block in all, so more miners split the same
-  rewards and lose more races).
+- A longer load run (several hours) with aetherd's heap profiled, to
+  tell run 11's memory climb from cache filling (one native submission
+  a block still caps finds at one per block in all, so more miners
+  split the same rewards and lose more races).

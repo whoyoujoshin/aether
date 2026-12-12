@@ -3,9 +3,11 @@ package opener
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -89,4 +91,39 @@ func TestSolveOpenerChallenge(t *testing.T) {
 	cancel()
 	_, err = Solve(ctx, "abc", 32)
 	require.Error(t, err, "a cancelled search gives up")
+}
+
+// The shared vectors every client checks its solver against
+// (clients/testdata/opener.json).
+func TestSolve_SharedVectors(t *testing.T) {
+	bz, err := os.ReadFile("../clients/testdata/opener.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Solutions []struct {
+			Challenge string `json:"challenge"`
+			Bits      int    `json:"bits"`
+			Nonce     string `json:"nonce"`
+		} `json:"solutions"`
+		ZeroBits []struct {
+			Hex  string `json:"hex"`
+			Bits int    `json:"zeroBits"`
+		} `json:"zeroBits"`
+	}
+	if err := json.Unmarshal(bz, &v); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range v.Solutions {
+		n, err := Solve(context.Background(), s.Challenge, s.Bits)
+		if err != nil || n != s.Nonce {
+			t.Fatalf("%s/%d: got %s %v, want %s", s.Challenge, s.Bits, n, err, s.Nonce)
+		}
+	}
+	for _, z := range v.ZeroBits {
+		b, _ := hex.DecodeString(z.Hex)
+		if got := ZeroBits(b); got != z.Bits {
+			t.Fatalf("%s: %d zero bits, want %d", z.Hex, got, z.Bits)
+		}
+	}
 }
