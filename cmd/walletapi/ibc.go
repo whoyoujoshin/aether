@@ -52,6 +52,12 @@ func osmosisInfo() map[string]string {
 		return nil
 	}
 	m := map[string]string{"channel": osmosisChannel, "chainId": osmoCfg.ChainID, "prefix": osmosisPrefix}
+	// The channel's escrow account: AETH sent to Osmosis is held there,
+	// and AETH coming home (or refunded) is paid out of it, so the window
+	// names it "Osmosis" in the history rather than showing its address.
+	if esc, err := bech32.ConvertAndEncode("aether", transfertypes.GetEscrowAddress(transfertypes.PortID, osmosisChannel)); err == nil {
+		m["escrow"] = esc
+	}
 	osmosisPoolInfo(m)
 	return m
 }
