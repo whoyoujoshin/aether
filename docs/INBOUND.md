@@ -164,7 +164,7 @@ sets and then failed "header from the future", publicnode answered its
 validator-set read at Osmosis height 77,687,150 with 403, while plain
 status reads and `cmd/outbound` (same endpoint) still worked. Stopped
 until blocks resume, so the endpoint `cmd/outbound` needs isn't put at
-risk. Builds after `2f25fb7` check Aether's newest block first and, while
+risk. Builds from `d4563e7` on check Aether's newest block first and, while
 it's over 5 minutes old, don't read the other chain at all (the cycle
 reports "aether has made no new block since …", backing off to 10
 minutes like any failure).
