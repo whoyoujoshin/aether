@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -43,7 +44,7 @@ func KeyringInputFile(backend, path string) (io.Reader, error) {
 		return nil, fmt.Errorf("%s: %w", KeyringPassphraseFileEnv, err)
 	}
 	// Windows has no Unix permission bits; restrict the file with icacls there.
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+	if runtime.GOOS != "windows" && info.Mode().Perm()&allowedPassphraseBits(path) != 0 {
 		return nil, fmt.Errorf("%s: %s is readable by others (%v); chmod 600 it", KeyringPassphraseFileEnv, path, info.Mode().Perm())
 	}
 	bz, err := os.ReadFile(path)
@@ -120,4 +121,27 @@ func CopyKey(name string, from, to *Wallet) (Account, error) {
 		dst.Address = a
 	}
 	return dst, nil
+}
+
+// allowedPassphraseBits is the permission bits a passphrase file must not
+// have: any for group or others (0600 at most), except inside the
+// systemd credentials directory of the unit reading it
+// ($CREDENTIALS_DIRECTORY, from LoadCredential/LoadCredentialEncrypted).
+// That directory is a private mount only the unit can reach, and systemd
+// makes its files 0440 (group = the unit's group) when the unit runs as
+// a User=, so there only "others" bits are refused.
+func allowedPassphraseBits(path string) os.FileMode {
+	dir := os.Getenv("CREDENTIALS_DIRECTORY")
+	if dir == "" {
+		return 0o077
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return 0o077
+	}
+	rel, err := filepath.Rel(dir, abs)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return 0o077
+	}
+	return 0o007
 }

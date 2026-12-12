@@ -113,6 +113,14 @@ On Tokyo, as root, with the binary in `/opt/aether/bin/inbound`:
    WantedBy=multi-user.target
    ```
 
+   With `User=`, systemd makes the credential file `0440`, and
+   `inbound` up to `f4d00f5` refuses anything but `0600` ("readable by
+   others"). Builds after it accept `0440` inside the unit's own
+   `$CREDENTIALS_DIRECTORY`. With an older build, copy it to a `0600`
+   file first, as `aether-outbound-osmosis` does: `RuntimeDirectory=aether-inbound`,
+   `ExecStartPre=+/bin/sh -c 'install -m 600 -o <user> "$CREDENTIALS_DIRECTORY/keyring" /run/aether-inbound/pass'`
+   and `--keyring-passphrase-file /run/aether-inbound/pass`.
+
    The RPC and gRPC are Tokyo's main node (or the public RPC node's, as
    the paid services use). That node must index transactions
    (`[tx_index] indexer = "kv"` in its `config.toml`, the default):
@@ -136,6 +144,19 @@ On Tokyo, as root, with the binary in `/opt/aether/bin/inbound`:
 
 4. Add `127.0.0.1:8096/healthz` to the 30-minute watch beside outbound's
    `8095`.
+
+## Running (2026-12-12, Gitty)
+
+`aether-inbound-osmosis` on Tokyo since the halt at 134,248: built from
+`f4d00f5` (sha256 `a7a9c11a…096eb2`), `/opt/aether/bin/inbound`, against
+Tokyo's main node (`tx_index` on), signing as `aether1pq8cf9je…lusxp`
+(0.998168 AETH), passphrase from `/etc/credstore.encrypted/aether-inbound-relayer`
+copied to a `0600` file in its runtime directory. Its first cycles fail
+"new header has a time from the future" while Aether's last block stays
+at 02:29:13 UTC: a client may not take a header more than 10 minutes
+past the chain's own time, so nothing relays until blocks resume. The
+30-minute watch checks `8095` and `8096` and the key's balance (alert
+under 0.1 AETH).
 
 ## Stopping it
 
