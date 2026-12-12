@@ -165,3 +165,57 @@ These come from Grok's plan:
 - the cost in dollars of each attack;
 - natural downtime, such as peer-1's VPN drop-outs and the seed running out
   of memory, fed in from the live testnet after 396,000.
+
+## A power cap: would it have prevented the halt at 134,248? (2026-12-12)
+
+aether-1 stopped at 134,248 when vencibo's validator (40.8% of the power)
+went offline: the four left held 59.2%, short of the two-thirds CometBFT
+needs. Nothing in the chain can change the next block's validator set
+once it has stopped, so the only in-protocol prevention is to keep any
+validator from holding a third in the first place: a cap. The seat rule
+left one out on purpose (a cap hands an honest miner's excess to
+everyone else, an attacker included). `x/pow/seatsim_cap_test.go`
+measures that trade against aether-1's work at the halt, in steady state
+(power share = work share, which the seat rule converges to).
+
+| | 5EE0AB22 (76.2% of the work) | vencibo (14.9%) | cryptogemfunds (5.0%) | founder (3.3%) | onenov (0.7%) | fewest validators that halt it |
+|---|---|---|---|---|---|---|
+| no cap (today) | 76.1% | 14.9% | 5.0% | 3.3% | 0.7% | 1 |
+| cap 30% | 30.0% | 30.0% | 22.2% | 14.7% | 3.1% | 2 |
+| cap 30%, at most 2x work | 52.2% | 29.8% | 10.0% | 6.6% | 1.4% | 1 |
+| cap 30%, at most 3x work | 36.5% | 36.5% | 15.0% | 9.9% | 2.1% | 1 |
+| cap 25% | 25.0% | 25.0% | 25.0% | 20.6% | 4.4% | 2 |
+
+The least share of the work an attacker needs (split into up to 8
+validators) against today's honest mix:
+
+| | to stop the chain (1/3) | to control it (2/3) |
+|---|---|---|
+| no cap (today) | 33.4% | 66.7% |
+| cap 30% | 17.9% | 66.7% |
+| cap 25% | 15.3% | 65.7% |
+
+What it shows:
+
+- **A cap does stop one honest node from halting the chain**, but only by
+  handing small validators several times their work: at 30%,
+  cryptogemfunds would hold 22% of the power on 5% of the work.
+- **It halves the cost of stopping the chain on purpose.** An attacker
+  splits into validators the cap doesn't bind and collects the big
+  miners' excess: 17.9% of the work buys halt power, against 33.4% now.
+  The cost of control doesn't change.
+- **Bounding the gift doesn't help with today's spread.** Limit each
+  validator to 2x or 3x its work share and there isn't enough room below
+  the cap for the excess, so the cap gives way and one validator still
+  holds over a third.
+- A cap starts to cost little only once several validators each do a
+  sizeable share of the work (four at 15–30% each, say): then little
+  excess moves and nobody is boosted far past its work. With aether-1's
+  current spread, one dominant miner and three small ones, every cap
+  either fails or makes a deliberate halt cheap.
+
+So no cap now. What prevents halts with today's spread is outside the
+rule: more independent validators (docs/VALIDATE.md), operators told the
+moment their node stops signing, and, when it happens anyway, the halt
+recovery kit (docs/HALT-RECOVERY.md). Worth revisiting once four or more
+validators each hold a sizeable share of the work.

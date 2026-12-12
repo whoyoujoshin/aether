@@ -22,7 +22,9 @@
 package main
 
 import (
+	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"time"
@@ -107,7 +109,25 @@ func main() {
 // cycle relays what's pending once: up to maxMsgs packets,
 // acknowledgements and timeouts in one Aether transaction, behind a
 // client update.
+// stalledAfter: with Aether's newest block older than this, no client
+// update can land (a client refuses a header more than 10 minutes past
+// the chain's own time), so a cycle reads nothing from the other chain.
+const stalledAfter = 5 * time.Minute
+
+// errAetherStalled is a cycle skipped because Aether has stopped.
+var errAetherStalled = errors.New("aether has made no new block")
+
 func cycle(cparty, aether *relayer.Chain, clientID string, maxMsgs int, refreshAfter time.Duration) (*relayer.PlanResult, time.Time, error) {
+	// While Aether is halted every update would fail ("header from the
+	// future"), after reading headers and validator sets from the other
+	// chain's RPC: on 2026-12-12, 2.5 hours of that got the relayer's
+	// validator-set reads refused by publicnode (403), which also serves
+	// cmd/outbound. Ask Aether first and wait without touching the other
+	// chain.
+	if t, err := aether.LatestBlockTime(); err == nil && time.Since(t) > stalledAfter {
+		expiry, _ := relayer.ClientExpiry(aether, clientID)
+		return nil, expiry, fmt.Errorf("%w since %s; not reading the other chain until it does", errAetherStalled, t.UTC().Format(time.RFC3339))
+	}
 	plan, err := relayer.Plan(cparty, aether, clientID, aether.FromAddrStr, maxMsgs, refreshAfter)
 	if err == nil && plan.Any() {
 		if _, err = aether.SignAndBroadcast(plan.Msgs...); err == nil {

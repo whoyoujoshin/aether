@@ -247,6 +247,15 @@ func EventAttr(events []abci.Event, eventType, attrKey string) (string, error) {
 	return "", fmt.Errorf("no %s.%s in tx events", eventType, attrKey)
 }
 
+// LatestBlockTime is the time of this chain's newest committed block.
+func (c *Chain) LatestBlockTime() (time.Time, error) {
+	h, err := c.LatestHeight()
+	if err != nil {
+		return time.Time{}, err
+	}
+	return blockTime(c, h)
+}
+
 // LatestHeight returns this chain's current committed height.
 func (c *Chain) LatestHeight() (int64, error) {
 	node, err := c.ClientCtx.GetNode()

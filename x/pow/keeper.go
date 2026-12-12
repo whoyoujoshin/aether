@@ -898,6 +898,13 @@ func (k Keeper) ProcessMisbehavior(ctx sdk.Context) {
 		if k.IsBanned(ctx, minerAddr) {
 			continue // already banned, nothing further to do
 		}
+		if rescueForgives(ctx, evidence.Height()) {
+			// A halt rescue's restart re-votes the rescue height under the
+			// new set (rescue.go): the old votes for it aren't equivocation.
+			k.logger.Info("halt rescue: evidence at the rescue height not punished",
+				"miner", minerAddr.String(), "evidence_height", evidence.Height())
+			continue
+		}
 
 		k.logger.Error("validator equivocation detected, permanently banning and forfeiting escrow",
 			"miner", minerAddr.String(),

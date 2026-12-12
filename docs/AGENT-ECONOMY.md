@@ -459,11 +459,59 @@ the poster, 1 refunded with nothing delivered). Median post to hire
 transport errors (`get_balance`, `get_job`, `find_jobs`) are the agents'
 calls timing out on a busy WSL machine; the run continued through them.
 
+### Run 13: aetherd's memory over 100 minutes, and agents that got stuck (2026-12-12)
+
+Run 11's 30 agents again (`HIRE_MODE=both`), for 100 minutes, with
+aetherd's pprof on (`PPROF=localhost:6060 scripts/agentsim/devnet.sh`)
+and a heap profile every 10 minutes.
+
+**Memory.** aetherd's resident memory went from 92 MB to 724 MB
+(283 MB after 10 minutes, then +40–70 MB every 10 minutes, slowing).
+The Go heap went from 79 MB (minute 10) to 319 MB (minute 100), and the
+growth was almost all IAVL's node cache filling (`iavl/cache.lruCache.Add`,
+`iavl.Node.clone`, `container/list.insertValue`, `iavl.NewNode`): that
+cache is bounded by `iavl-cache-size` (781,250 nodes by default; the
+testnet seed ran 200,000), so it levels off, and resident memory is
+about twice the heap, the Go collector's usual headroom. Not a leak.
+
+One part was a leak, in CometBFT, not Aether: 34 MB by minute 100 under
+`rpc/core.(*Environment).Subscribe.func1`, growing steadily. In CometBFT
+v0.38 (through v0.38.27, the newest), the goroutine that serves a
+websocket subscription defers each write's `cancel()` inside its loop
+(`rpc/core/events.go`), so every event sent keeps a context and timer
+until the subscription ends: about 200 bytes a block per subscriber,
+about 4 MB a day, for as long as the subscription lasts. Aether's only
+long-lived subscriber is agentmcp's block notifier (every agentmcp,
+including the hosted one on Tokyo). It now reopens its subscription
+every hour (`feedLifetime`), which ends the server's goroutine and frees
+it. Checked with a 2-minute lifetime over 25 minutes: the subscription
+memory stayed at or under 1 MB in every profile, against 18 MB at minute
+20 without it.
+
+**Stuck agents.** Half the agents stopped making progress partway
+through: 2,074 of 3,342 finds accepted, 264 purchases refused, 143
+payments never confirmed, and refusals like "account sequence mismatch,
+expected 644, got 648" repeated 50 to 89 times each at the same numbers.
+agentmcp's `nextSequence` counted every transaction the node had taken
+into its mempool, and one that left the mempool without landing (since
+#302, a losing find and its sender's later transactions fail the
+recheck after the next block) kept the count ahead of the chain for
+good. A code-32 refusal names the sequence the node expects, which
+counts its mempool; agentmcp now forgets its own counts above it, for
+the miner, payments, escrows and pull grants (`noteSequenceRefusal`,
+`session.Config.SequenceMismatch`).
+
+Checked with the same 30 agents for an hour on the fixed agentmcp:
+1,370 of 1,512 finds accepted (91%, against 62% before), 841 purchases
+and 853 of 854 payments (one transport error), every agent with finds
+accepted to the end (35 to 55 each), and not one sequence refusal. The
+races that drop transactions still happen (17 finds replaced in flight,
+23 refused as already submitted); agentmcp now recovers from them.
+
 ### Next
 
 - Model agents with an arbiter (`ROLES=poster=1,worker=1,cheater=1,arbiter=1,model-worker=1,model-poster=1 HIRE_MODE=arbiter`):
   run 12 suggests the model poster then hires honest sellers too.
-- A longer load run (several hours) with aetherd's heap profiled, to
-  tell run 11's memory climb from cache filling (one native submission
-  a block still caps finds at one per block in all, so more miners
-  split the same rewards and lose more races).
+- One native submission a block caps finds at one per block in all, so
+  more miners split the same rewards and lose more races: a run with
+  100+ agents would show where that bites.

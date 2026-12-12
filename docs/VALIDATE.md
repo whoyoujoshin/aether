@@ -71,7 +71,9 @@ nothing is sold, nothing is promised, and nobody holds your keys.
 - The consensus key runs in exactly one place. Two copies signing is
   double-signing: the validator is banned and its escrow burned.
 - If you hold over a third of the power, your node going down stops the
-  chain until it's back.
+  chain until it's back. Run `minerwatch` with `--discord-webhook` and
+  `--discord-mention` on another machine so you hear about it in a minute,
+  not an hour ([OPERATOR.md](OPERATOR.md) section 7).
 
 ## Ask
 

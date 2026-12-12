@@ -263,6 +263,9 @@ func main() {
 	addressList := flag.String("address", "", "address(es) to watch, comma-separated (or pass them as arguments)")
 	grpcEndpoint := flag.String("grpc", wallet.DefaultNetwork.GRPC, "node gRPC endpoint (defaults to aether-1's public node, over TLS)")
 	webhook := flag.String("webhook", "", "POST each event here as JSON; empty: stdout only")
+	discordURL := flag.String("discord-webhook", "", "also post a sentence per event to this Discord webhook; defaults to $MINERWATCH_DISCORD_WEBHOOK (keep it out of unit files: anyone with it can post)")
+	discordMention := flag.String("discord-mention", "", "with --discord-webhook: mention this Discord user ID on every post, so its operator is notified")
+	discordEvents := flag.String("discord-events", "", "with --discord-webhook: comma-separated events to post (default: the validator's and the chain's own: signing, node, stall, selection, removal, ban, at-risk, no-work and balance events)")
 	secret := flag.String("secret", "", "sign webhook bodies with this HMAC key ("+SignatureHeader+"); defaults to $MINERWATCH_SECRET")
 	interval := flag.Duration("interval", 30*time.Second, "how often to check for a new block")
 	lowBalance := flag.String("low-balance", "", `alert when an address's balance falls below this, e.g. "5 AETH"; empty: no balance alerts`)
@@ -306,7 +309,15 @@ func main() {
 	}
 	defer client.Close()
 
+	if *discordURL == "" {
+		*discordURL = os.Getenv("MINERWATCH_DISCORD_WEBHOOK")
+	}
+	discord, err := newDiscordTarget(*discordURL, *discordMention, *discordEvents)
+	if err != nil {
+		log.Fatal(err)
+	}
 	out := &deliverer{
+		discord: discord,
 		webhook: *webhook,
 		secret:  *secret,
 		client:  &http.Client{},

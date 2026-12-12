@@ -93,6 +93,7 @@ func main() {
 	rootCmd.AddCommand(
 		newInitCmd(),
 		keysCmd,
+		newRescueCmd(),
 	)
 	server.AddCommands(
 		rootCmd,

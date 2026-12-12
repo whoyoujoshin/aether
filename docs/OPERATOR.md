@@ -308,6 +308,26 @@ aetherd q pow active-validators
 
 ## 7. Staying in the set
 
+**Get told the moment your node stops signing.** `minerwatch` (in every
+release archive) watches your validator and posts to a Discord channel
+when it misses commits, when the chain stops, when your node can't be
+reached, and when your seat is at risk or lost, mentioning you so your
+phone rings:
+
+```bash
+read -rs MINERWATCH_DISCORD_WEBHOOK && export MINERWATCH_DISCORD_WEBHOOK   # paste the channel's webhook URL
+minerwatch --address <your miner address> --discord-mention <your Discord user ID> \
+  --state ~/.minerwatch.json
+```
+
+Run it somewhere other than the validator, so it still speaks when the
+validator's machine is down; it reads the public node by default
+(`--grpc` for another). Your Discord user ID: Settings, Advanced,
+Developer Mode, then right-click your name and Copy User ID.
+`--discord-events` picks the events (`minerwatch -h` lists them). On
+aether-1 the chain stopped for hours at 134,248 while one validator's
+node was down and nobody reached its operator.
+
 - **Keep mining.** Power follows the last three epochs' work.
 - **Keep signing.** A validator missing most of the liveness window is
   removed until the next boundary. Removals between boundaries are capped

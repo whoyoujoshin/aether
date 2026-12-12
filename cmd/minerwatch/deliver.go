@@ -20,6 +20,7 @@ const SignatureHeader = "X-Aether-Signature"
 
 type deliverer struct {
 	webhook string
+	discord *discordTarget // nil: none
 	secret  string
 	stdout  io.Writer // one JSON object per line; nil: none
 	client  *http.Client
@@ -36,19 +37,27 @@ func (d *deliverer) deliver(ctx context.Context, e Event) {
 	if d.stdout != nil {
 		fmt.Fprintf(d.stdout, "%s\n", bz)
 	}
+	if d.discord != nil && d.discord.events[e.Name] {
+		d.retry(ctx, e, "discord", func() error { return d.discord.post(ctx, d.client, e) })
+	}
 	if d.webhook == "" {
 		return
 	}
+	d.retry(ctx, e, "webhook", func() error { return d.post(ctx, e.Name, bz) })
+}
+
+// retry calls send until it succeeds or the backoff runs out.
+func (d *deliverer) retry(ctx context.Context, e Event, what string, send func() error) {
 	for attempt := 0; ; attempt++ {
-		err := d.post(ctx, e.Name, bz)
+		err := send()
 		if err == nil {
 			return
 		}
 		if attempt >= len(d.backoff) {
-			log.Printf("webhook %s (%s): giving up: %v", e.Name, e.ID(), err)
+			log.Printf("%s %s (%s): giving up: %v", what, e.Name, e.ID(), err)
 			return
 		}
-		log.Printf("webhook %s (%s): %v; retrying in %s", e.Name, e.ID(), err, d.backoff[attempt])
+		log.Printf("%s %s (%s): %v; retrying in %s", what, e.Name, e.ID(), err, d.backoff[attempt])
 		select {
 		case <-ctx.Done():
 			return
