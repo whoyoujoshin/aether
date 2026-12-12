@@ -10,7 +10,7 @@ each draft is checked against that repository's schema first (below).
 | 1 | [satoshilabs/slips](https://github.com/satoshilabs/slips) `slip-0173.md` | register the bech32 prefix `aether` for Aether mainnet ([draft](pr/01-slip-0173.md)); **merged as [satoshilabs/slips#2118](https://github.com/satoshilabs/slips/pull/2118)** | done |
 | 2 | [cosmos/chain-registry](https://github.com/cosmos/chain-registry) `chain.schema.json` | add `mldsa44` to `key_algos` ([draft](pr/02-chain-registry-schema.md)); **merged as [cosmos/chain-registry#8192](https://github.com/cosmos/chain-registry/pull/8192)** (2026-12-09) | done |
 | 3 | cosmos/chain-registry | `aether/` (`chain.json`, `assetlist.json`, `images/`) and `_IBC/aether-osmosis.json` in one PR ([draft](pr/03-chain-registry-aether.md)) | **opened 2026-12-10 as [cosmos/chain-registry#8198](https://github.com/cosmos/chain-registry/pull/8198)** |
-| 4 | [osmosis-labs/assetlists](https://github.com/osmosis-labs/assetlists) `osmosis-1/osmosis.zone_assets.json` | AETH as an Osmosis asset, `osmosis_verified: false` | step 3 merged; best once the pool exists |
+| 4 | [osmosis-labs/assetlists](https://github.com/osmosis-labs/assetlists) `osmosis-1/osmosis.zone_assets.json` | AETH as an Osmosis asset, `osmosis_verified: false`, deposits through Aether Pay ([draft](pr/04-osmosis-assetlist.md), schema-checked 2026-12-12) | step 3 merged (pool 3737 exists) |
 
 ## Why step 2 comes first: key_algos
 
@@ -57,7 +57,9 @@ sending chain. It is live on aether-1 since 63,360.
 - `chain-registry/_IBC/aether-osmosis.json`: the path's IDs on both
   sides, from the 2026-12-08 handshake.
 - `osmosis-assetlists/osmosis.zone_assets.entry.json`: the entry for
-  Osmosis's zone file, with Osmosis's channel to Aether (`channel-111112`).
+  Osmosis's zone file, with Osmosis's channel to Aether (`channel-111112`)
+  and an `external_interface` transfer method (no Cosmos wallet can sign
+  for Aether, so deposits go through Aether Pay).
 
 Checked 2026-12-07 with Python `jsonschema` against the registries'
 schemas at `master`: `assetlist.json` valid; `chain.json` valid once
