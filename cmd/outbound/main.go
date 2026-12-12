@@ -9,22 +9,19 @@
 // run by Aether's own validators, relays the opposite direction. Between
 // them no relayer needs an Aether key once a path is open.
 //
-// It keeps no state of its own: every cycle it reads what's pending from
-// both chains, so a restart or a second instance just picks up where
-// things stand (a packet relayed twice is a no-op on the other chain).
-// GET /healthz answers 200 while cycles succeed and the client isn't
-// near expiry, 503 otherwise, with the details as JSON.
+// It keeps no state of its own (package relayer/loop): every cycle it
+// reads what's pending from both chains, so a restart or a second
+// instance just picks up where things stand (a packet relayed twice is a
+// no-op on the other chain). GET /healthz answers 200 while cycles
+// succeed and the client isn't near expiry, 503 otherwise, with the
+// details as JSON. cmd/inbound is the same loop in the other direction.
 package main
 
 import (
-	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/cosmos/cosmos-sdk/crypto/keyring"
@@ -33,6 +30,7 @@ import (
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/counterparty"
 	"github.com/whoyoujoshin/aether/relayer"
+	"github.com/whoyoujoshin/aether/relayer/loop"
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
@@ -96,43 +94,16 @@ func main() {
 	cparty.Factory = cparty.Factory.WithSimulateAndExecute(true).WithGasAdjustment(*gasAdjustment)
 	log.Printf("relaying aether -> %s over %s as %s", *cpartyChainID, *clientID, cparty.FromAddrStr)
 
-	st := &status{}
-	if *listen != "" && !*once {
-		go serveHealth(*listen, st, *interval, *expiryAt)
-	}
-	failures := 0
-	for {
-		if err := cycle(aether, cparty, *clientID, *maxMsgs, *refresh, st); err != nil {
-			failures++
-		} else {
-			failures = 0
-		}
-		if *once {
-			if failures > 0 {
-				os.Exit(1)
-			}
-			return
-		}
-		time.Sleep(backoff(*interval, *maxWait, failures))
-	}
-}
-
-// backoff is the wait before the next cycle: interval, doubled for each
-// failure in a row, at most max. A public RPC rate-limits a relayer that
-// keeps retrying every few seconds; on 2026-10-16 one retrying an expired
-// client got the seed refused by Osmosis's testnet RPCs.
-func backoff(interval, max time.Duration, failures int) time.Duration {
-	wait := interval
-	for i := 0; i < failures && wait < max; i++ {
-		wait *= 2
-	}
-	return min(wait, max)
+	loop.Run(loop.Config{Interval: *interval, MaxBackoff: *maxWait, ExpiryWarning: *expiryAt, Listen: *listen, Once: *once},
+		func() (*relayer.PlanResult, time.Time, error) {
+			return cycle(aether, cparty, *clientID, *maxMsgs, *refresh)
+		})
 }
 
 // cycle relays what's pending once: up to maxMsgs packets,
 // acknowledgements and timeouts in one transaction, behind a client
 // update.
-func cycle(aether, cparty *relayer.Chain, clientID string, maxMsgs int, refreshAfter time.Duration, st *status) error {
+func cycle(aether, cparty *relayer.Chain, clientID string, maxMsgs int, refreshAfter time.Duration) (*relayer.PlanResult, time.Time, error) {
 	plan, err := relayer.Plan(aether, cparty, clientID, cparty.FromAddrStr, maxMsgs, refreshAfter)
 	if err == nil && plan.Any() {
 		if _, err = cparty.SignAndBroadcast(plan.Msgs...); err == nil {
@@ -144,95 +115,7 @@ func cycle(aether, cparty *relayer.Chain, clientID string, maxMsgs int, refreshA
 	if err == nil {
 		err = expErr
 	}
-	st.record(plan, expiry, err)
-	return err
-}
-
-type counts struct {
-	Updates   int `json:"updates"`
-	Packets   int `json:"packets"`
-	Acks      int `json:"acknowledgements"`
-	Timeouts  int `json:"timeouts"`
-	Successes int `json:"cycles_ok"`
-	Failures  int `json:"cycles_failed"`
-}
-
-type health struct {
-	OK            bool      `json:"ok"`
-	LastSuccess   time.Time `json:"last_success,omitempty"`
-	LastError     string    `json:"last_error,omitempty"`
-	ClientExpires time.Time `json:"client_expires,omitempty"`
-	Relayed       counts    `json:"relayed"`
-}
-
-type status struct {
-	mu sync.Mutex
-	h  health
-}
-
-func (s *status) record(plan *relayer.PlanResult, expiry time.Time, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !expiry.IsZero() {
-		s.h.ClientExpires = expiry
-	}
-	if err != nil {
-		if err.Error() != s.h.LastError {
-			log.Printf("cycle failed: %v", err)
-		}
-		s.h.LastError = err.Error()
-		s.h.Relayed.Failures++
-		return
-	}
-	s.h.LastError = ""
-	s.h.LastSuccess = time.Now()
-	s.h.Relayed.Successes++
-	if plan != nil {
-		if plan.Update {
-			s.h.Relayed.Updates++
-		}
-		s.h.Relayed.Packets += plan.Packets
-		s.h.Relayed.Acks += plan.Acks
-		s.h.Relayed.Timeouts += plan.Timeouts
-	}
-}
-
-func (s *status) snapshot() health {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.h
-}
-
-// assess decides health: a recent successful cycle, and a client not
-// about to expire.
-func assess(h health, now time.Time, interval, expiryWarning time.Duration) (health, error) {
-	switch {
-	case h.LastSuccess.IsZero():
-		return h, errors.New("no successful cycle yet")
-	case now.Sub(h.LastSuccess) > 5*interval:
-		return h, errors.New("no successful cycle recently")
-	case !h.ClientExpires.IsZero() && h.ClientExpires.Sub(now) < expiryWarning:
-		return h, errors.New("client expires soon")
-	}
-	h.OK = true
-	return h, nil
-}
-
-func serveHealth(addr string, st *status, interval, expiryWarning time.Duration) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		h, err := assess(st.snapshot(), time.Now(), interval, expiryWarning)
-		w.Header().Set("Content-Type", "application/json")
-		if err != nil {
-			if h.LastError == "" {
-				h.LastError = err.Error()
-			}
-			w.WriteHeader(http.StatusServiceUnavailable)
-		}
-		_ = json.NewEncoder(w).Encode(h)
-	})
-	log.Printf("health on http://%s/healthz", addr)
-	log.Fatal(http.ListenAndServe(addr, mux))
+	return plan, expiry, err
 }
 
 // copyKey moves the relayer's key into an encrypted keyring
