@@ -5,9 +5,15 @@ import { Globe, GlobePin } from "../components/Globe";
 import { SpreadLock } from "../components/SpreadLock";
 import { useApi } from "../hooks";
 import { AddressLink } from "../components/Hash";
-import { ErrorBanner, HeadStat, Legend, StackBar, Tabs, pct } from "../components/ui";
+import {
+  ErrorBanner,
+  HeadStat,
+  Legend,
+  StackBar,
+  Tabs,
+  pct,
+} from "../components/ui";
 import { int, truncate, utc } from "../format";
-
 
 function formatShare(share: string | undefined): string {
   if (!share) return "—";
@@ -20,7 +26,8 @@ function formatSeatWork(n: string | undefined): string {
   if (!n || n === "0") return "0";
   try {
     const big = BigInt(n);
-    if (big >= 1_000_000_000_000_000n) return `${(Number(big) / 1e15).toFixed(2)}P`;
+    if (big >= 1_000_000_000_000_000n)
+      return `${(Number(big) / 1e15).toFixed(2)}P`;
     if (big >= 1_000_000_000_000n) return `${(Number(big) / 1e12).toFixed(2)}T`;
     if (big >= 1_000_000_000n) return `${(Number(big) / 1e9).toFixed(2)}B`;
     if (big >= 1_000_000n) return `${(Number(big) / 1e6).toFixed(2)}M`;
@@ -47,15 +54,21 @@ const statusColor: Record<ValidatorSetEntry["status"], string> = {
 // A nil vote is a signed vote that wasn't for the block: the node was
 // online. On aether-1 the chain counts it as signed from 66,240
 // (x/pow/nil_signed.go), and the API's `signed` follows.
-function uptimeTitle(v: { signed: boolean[]; nil?: boolean[]; missed: number }): string {
+function uptimeTitle(v: {
+  signed: boolean[];
+  nil?: boolean[];
+  missed: number;
+}): string {
   const n = v.signed.length;
   const nils = (v.nil ?? []).filter(Boolean).length;
   let t = `${n - v.missed} of ${n} signed`;
-  if (nils > 0) t += ` · ${nils} voted nil (lighter: online, voted, not for the block)`;
+  if (nils > 0)
+    t += ` · ${nils} voted nil (lighter: online, voted, not for the block)`;
   return t;
 }
 
-const SIGNER_COLS = "40px minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 90px 150px 90px";
+const SIGNER_COLS =
+  "40px minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 90px 150px 90px";
 const MINER_COLS = "40px minmax(0,1fr) 220px 90px";
 const shareColors = ["#c0503a", "#d8d1c5", "#9a9186", "#6b645b", "#3a342e"];
 
@@ -76,7 +89,11 @@ export default function Validators() {
   // Seat work for each validator: the 3-epoch window the seat rule
   // measures the 1% bar against. Keyed on the sorted account list so a
   // 10s validator-set refresh doesn't re-query. Reloaded every 60s.
-  const accountsKey = [...(set.data?.validators ?? []).map((v) => v.account).filter(Boolean)].sort().join(",");
+  const accountsKey = [
+    ...(set.data?.validators ?? []).map((v) => v.account).filter(Boolean),
+  ]
+    .sort()
+    .join(",");
   const [seat, setSeat] = useState<Map<string, MinerStatus>>(new Map());
   useEffect(() => {
     const accounts = accountsKey ? accountsKey.split(",") : [];
@@ -84,7 +101,12 @@ export default function Validators() {
     let cancelled = false;
     const load = () => {
       Promise.all(
-        accounts.map((a) => api.miner(a).then((st) => [a, st] as const).catch(() => null))
+        accounts.map((a) =>
+          api
+            .miner(a)
+            .then((st) => [a, st] as const)
+            .catch(() => null),
+        ),
       ).then((rows) => {
         if (cancelled) return;
         const m = new Map<string, MinerStatus>();
@@ -94,7 +116,10 @@ export default function Validators() {
     };
     load();
     const id = setInterval(load, 60_000);
-    return () => { cancelled = true; clearInterval(id); };
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, [accountsKey]);
   const leaderboard = useApi(() => api.leaderboard(), [], 10000);
   const located = useApi(api.locations, [], 60000);
@@ -103,12 +128,17 @@ export default function Validators() {
   const live = useLiveness();
   const halted = !!live?.stalled;
   const [hover, setHover] = useState<string | null>(null);
-  const where = new Map((located.data?.locations ?? []).map((l) => [l.address, l]));
+  const where = new Map(
+    (located.data?.locations ?? []).map((l) => [l.address, l]),
+  );
 
   const vs = set.data;
   const signing = (vs?.validators ?? []).filter((v) => v.signed.length > 0);
   const maxPower = Math.max(1, ...signing.map((v) => v.votingPower));
-  const signedCount = signing.reduce((a, v) => a + v.signed.filter(Boolean).length, 0);
+  const signedCount = signing.reduce(
+    (a, v) => a + v.signed.filter(Boolean).length,
+    0,
+  );
   const slots = signing.reduce((a, v) => a + v.signed.length, 0);
 
   // ?? []: an explorer API from before the leaderboard DTO leaves
@@ -117,8 +147,22 @@ export default function Validators() {
   const totalWork = entries.reduce((a, e) => a + e.work, 0);
   const maxWork = Math.max(1, ...entries.map((e) => e.work));
   const share = [
-    ...entries.slice(0, 4).map((e, i) => ({ label: truncate(e.address, 10, 5), value: e.work, color: shareColors[i] })),
-    ...(entries.length > 4 ? [{ label: "others", value: entries.slice(4).reduce((a, e) => a + e.work, 0), color: shareColors[4] }] : []),
+    ...entries
+      .slice(0, 4)
+      .map((e, i) => ({
+        label: truncate(e.address, 10, 5),
+        value: e.work,
+        color: shareColors[i],
+      })),
+    ...(entries.length > 4
+      ? [
+          {
+            label: "others",
+            value: entries.slice(4).reduce((a, e) => a + e.work, 0),
+            color: shareColors[4],
+          },
+        ]
+      : []),
   ];
   const leader = entries[0];
   const leaderShare = leader && totalWork ? leader.work / totalWork : 0;
@@ -134,24 +178,65 @@ export default function Validators() {
   }
   const regionTotal = signing.reduce((a, v) => a + v.votingPower, 0);
   const regions = [...byRegion.entries()]
-    .sort((a, b) => (a[0] === NOT_SHARED ? 1 : b[0] === NOT_SHARED ? -1 : b[1] - a[1]))
-    .map(([label, value], i) => ({ label, value, color: label === NOT_SHARED ? "#3a342e" : shareColors[Math.min(i, shareColors.length - 2)] }));
-  const largest = regions.length ? Math.max(...regions.filter((r) => r.label !== NOT_SHARED).map((r) => r.value), 0) : 0;
+    .sort((a, b) =>
+      a[0] === NOT_SHARED ? 1 : b[0] === NOT_SHARED ? -1 : b[1] - a[1],
+    )
+    .map(([label, value], i) => ({
+      label,
+      value,
+      color:
+        label === NOT_SHARED
+          ? "#3a342e"
+          : shareColors[Math.min(i, shareColors.length - 2)],
+    }));
+  const largest = regions.length
+    ? Math.max(
+        ...regions.filter((r) => r.label !== NOT_SHARED).map((r) => r.value),
+        0,
+      )
+    : 0;
 
   // This tab's rows, plus every other account that shared a place, so an
   // opted-in account is on the globe even when it isn't signing or mining
   // this epoch. The Signers tab is the default, so those pins show there too.
   const rows =
     tab === "Signers"
-      ? signing.map((v) => ({ id: v.account, weight: v.votingPower / maxPower, hollow: v.status === "banned" }))
-      : entries.map((e) => ({ id: e.address, weight: e.work / maxWork, hollow: false }));
+      ? signing.map((v) => ({
+          id: v.account,
+          weight: v.votingPower / maxPower,
+          hollow: v.status === "banned",
+        }))
+      : entries.map((e) => ({
+          id: e.address,
+          weight: e.work / maxWork,
+          hollow: false,
+        }));
   const rowIds = new Set(rows.map((r) => r.id));
   const pins: GlobePin[] = rows.flatMap((r) => {
     const l = where.get(r.id);
-    return l ? [{ id: r.id, lat: l.lat, lon: l.lon, weight: r.weight, hollow: r.hollow }] : [];
+    return l
+      ? [
+          {
+            id: r.id,
+            lat: l.lat,
+            lon: l.lon,
+            weight: r.weight,
+            hollow: r.hollow,
+          },
+        ]
+      : [];
   });
-  const extra = (located.data?.locations ?? []).filter((l) => l.address && !rowIds.has(l.address));
-  for (const l of extra) pins.push({ id: l.address, lat: l.lat, lon: l.lon, weight: 0.15, dim: true });
+  const extra = (located.data?.locations ?? []).filter(
+    (l) => l.address && !rowIds.has(l.address),
+  );
+  for (const l of extra)
+    pins.push({
+      id: l.address,
+      lat: l.lat,
+      lon: l.lon,
+      weight: 0.15,
+      dim: true,
+    });
   const hovered = hover ? where.get(hover) : undefined;
   const rowProps = (id: string) => ({
     onMouseEnter: () => setHover(id),
@@ -162,26 +247,59 @@ export default function Validators() {
   return (
     <div className="page">
       <div className="validators-head">
-        <div>
-          <h1 className="page-title">Validators</h1>
-          <div className="page-sub">The nodes that sign Aether blocks, and the miners whose proof-of-work earns them a seat.</div>
-          <div className="head-stats" style={{ marginTop: 28, justifyContent: "flex-start" }}>
-            <HeadStat label="Active set">
-              {vs ? int(signing.length) : "—"}
-              {vs && vs.topKSize > 0 && <span className="faint" style={{ fontSize: 15 }}> / {vs.topKSize}</span>}
-            </HeadStat>
-            <HeadStat label={`Miners · epoch ${leaderboard.data ? int(leaderboard.data.epoch) : "—"}`}>{leaderboard.data ? int(entries.length) : "—"}</HeadStat>
-            <HeadStat label={`Signatures · last ${vs?.window ?? 25} blocks`}>
-              <span className="green">{slots ? pct(signedCount, slots, 2) : "—"}</span>
-            </HeadStat>
-          </div>
-          {spread.data && <SpreadLock spread={spread.data} />}
-          {where.size > 0 && regionTotal > 0 && (
-            <div className="card card-pad" style={{ marginTop: 22 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 14, gap: 12 }}>
-                <span className="eyebrow">Voting power by region</span>
+        <h1 className="page-title">Validators</h1>
+        <div className="page-sub">
+          The nodes that sign Aether blocks, and the miners whose proof-of-work
+          earns them a seat.
+        </div>
+        <div
+          className="head-stats"
+          style={{ marginTop: 28, justifyContent: "flex-start" }}
+        >
+          <HeadStat label="Active set">
+            {vs ? int(signing.length) : "—"}
+            {vs && vs.topKSize > 0 && (
+              <span className="faint" style={{ fontSize: 15 }}>
+                {" "}
+                / {vs.topKSize}
+              </span>
+            )}
+          </HeadStat>
+          <HeadStat
+            label={`Miners · epoch ${leaderboard.data ? int(leaderboard.data.epoch) : "—"}`}
+          >
+            {leaderboard.data ? int(entries.length) : "—"}
+          </HeadStat>
+          <HeadStat label={`Signatures · last ${vs?.window ?? 25} blocks`}>
+            <span className="green">
+              {slots ? pct(signedCount, slots, 2) : "—"}
+            </span>
+          </HeadStat>
+        </div>
+      </div>
+
+      {spread.data && <SpreadLock spread={spread.data} />}
+
+      <div className="card where-card">
+        <div className="where-info">
+          <div className="eyebrow">Where the nodes are</div>
+          {where.size > 0 && regionTotal > 0 ? (
+            <div className="where-regions">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  marginBottom: 14,
+                  gap: 12,
+                }}
+              >
+                <span className="text-2" style={{ fontSize: 13 }}>
+                  Voting power by region
+                </span>
                 <span className="mono faint" style={{ fontSize: 11 }}>
-                  {countries.size} {countries.size === 1 ? "country" : "countries"} · largest {pct(largest, regionTotal, 0)}
+                  {countries.size}{" "}
+                  {countries.size === 1 ? "country" : "countries"} · largest{" "}
+                  {pct(largest, regionTotal, 0)}
                 </span>
               </div>
               <StackBar segments={regions} height={10} />
@@ -189,18 +307,19 @@ export default function Validators() {
                 {regions.map((r) => (
                   <span key={r.label}>
                     <span className="swatch" style={{ background: r.color }} />
-                    {r.label} <span className="mono faint">{pct(r.value, regionTotal, 0)}</span>
+                    {r.label}{" "}
+                    <span className="mono faint">
+                      {pct(r.value, regionTotal, 0)}
+                    </span>
                   </span>
                 ))}
               </div>
             </div>
+          ) : (
+            <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>
+              No validator has shared a location yet.
+            </p>
           )}
-        </div>
-        <div className="card globe-card">
-          <div className="eyebrow">Node locations</div>
-          <div className="globe-wrap">
-            <Globe pins={pins} color={tab === "Signers" ? "#c0503a" : "#e4d9c6"} focus={hovered ? hover : null} />
-          </div>
           <div className="globe-foot">
             <span>
               {hovered ? (
@@ -223,13 +342,22 @@ export default function Validators() {
                   type="button"
                   className={hover === l.address ? "on" : undefined}
                   onMouseEnter={() => setHover(l.address)}
-                  onMouseLeave={() => setHover((h) => (h === l.address ? null : h))}
+                  onMouseLeave={() =>
+                    setHover((h) => (h === l.address ? null : h))
+                  }
                 >
                   {l.label || truncate(l.address, 10, 5)} · {place(l)}
                 </button>
               ))}
             </div>
           )}
+        </div>
+        <div className="globe-wrap where-globe">
+          <Globe
+            pins={pins}
+            color={tab === "Signers" ? "#c0503a" : "#e4d9c6"}
+            focus={hovered ? hover : null}
+          />
         </div>
       </div>
 
@@ -243,20 +371,41 @@ export default function Validators() {
           ) : vs && vs.validators.length > 0 ? (
             <div className="scroll-x">
               <div className="rows">
-                <div className="row th" style={{ gridTemplateColumns: SIGNER_COLS }}>
+                <div
+                  className="row th"
+                  style={{ gridTemplateColumns: SIGNER_COLS }}
+                >
                   <span>#</span>
                   <span>Validator</span>
                   <span>Voting power</span>
                   <span title="Seat work over the 3-epoch window, the share the 1% bar is measured against">
                     Seat work
                   </span>
-                  <span className="right" title="Time spent bonded out of the time it's been eligible">
+                  <span
+                    className="right"
+                    title="Time spent bonded out of the time it's been eligible"
+                  >
                     Tenure
                   </span>
-                  <span title={halted ? `The chain has made no block since ${int(live!.height)}: these are the last blocks before it stopped` : undefined}>
-                    {halted ? `Last ${vs.window} blocks, to ${int(live!.height)}` : `Last ${vs.window} blocks`}
+                  <span
+                    title={
+                      halted
+                        ? `The chain has made no block since ${int(live!.height)}: these are the last blocks before it stopped`
+                        : undefined
+                    }
+                  >
+                    {halted
+                      ? `Last ${vs.window} blocks, to ${int(live!.height)}`
+                      : `Last ${vs.window} blocks`}
                   </span>
-                  <span className="right" title={halted ? "In the validator set; with the chain stopped, not proof the node is online" : undefined}>
+                  <span
+                    className="right"
+                    title={
+                      halted
+                        ? "In the validator set; with the chain stopped, not proof the node is online"
+                        : undefined
+                    }
+                  >
                     Status
                   </span>
                 </div>
@@ -266,51 +415,147 @@ export default function Validators() {
                     className="row hover"
                     onMouseEnter={rowProps(v.account).onMouseEnter}
                     onMouseLeave={rowProps(v.account).onMouseLeave}
-                    style={{ gridTemplateColumns: SIGNER_COLS, ...rowProps(v.account).style }}
+                    style={{
+                      gridTemplateColumns: SIGNER_COLS,
+                      ...rowProps(v.account).style,
+                    }}
                   >
                     <span className="mono faint">{i + 1}</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-                      <div className="initials">{v.account ? v.account.slice(7, 9) : "??"}</div>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 12,
+                        minWidth: 0,
+                      }}
+                    >
+                      <div className="initials">
+                        {v.account ? v.account.slice(7, 9) : "??"}
+                      </div>
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 500, display: "flex", gap: 8, alignItems: "center" }}>
-                          {v.account ? <AddressLink address={v.account} copy={false} /> : <span className="muted">unknown account</span>}
+                        <div
+                          style={{
+                            fontWeight: 500,
+                            display: "flex",
+                            gap: 8,
+                            alignItems: "center",
+                          }}
+                        >
+                          {v.account ? (
+                            <AddressLink address={v.account} copy={false} />
+                          ) : (
+                            <span className="muted">unknown account</span>
+                          )}
                           {v.bootstrap && (
-                            <span className="tag" style={{ fontSize: 11, color: "var(--muted)", background: "var(--cell)" }} title="A genesis validator, tracked by x/pow like any other">
+                            <span
+                              className="tag"
+                              style={{
+                                fontSize: 11,
+                                color: "var(--muted)",
+                                background: "var(--cell)",
+                              }}
+                              title="A genesis validator, tracked by x/pow like any other"
+                            >
                               genesis
                             </span>
                           )}
                         </div>
-                        <div className="mono muted ellipsis" style={{ fontSize: 12, marginTop: 2 }} title={v.enteredAtUnix ? `in the set since ${utc(v.enteredAtUnix)}` : undefined}>
-                          {v.consensusAddress ? truncate(v.consensusAddress, 8, 6) : "not in the signing set yet"}
+                        <div
+                          className="mono muted ellipsis"
+                          style={{ fontSize: 12, marginTop: 2 }}
+                          title={
+                            v.enteredAtUnix
+                              ? `in the set since ${utc(v.enteredAtUnix)}`
+                              : undefined
+                          }
+                        >
+                          {v.consensusAddress
+                            ? truncate(v.consensusAddress, 8, 6)
+                            : "not in the signing set yet"}
                           {` · ${place(where.get(v.account))}`}
                         </div>
                       </div>
                     </div>
                     <div>
-                      <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 500, gap: 8 }}>
+                      <div
+                        className="mono"
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          fontSize: 13,
+                          fontWeight: 500,
+                          gap: 8,
+                        }}
+                      >
                         <span className="ellipsis">{int(v.votingPower)}</span>
-                        <span className="muted">{pct(v.votingPower, vs.totalPower)}</span>
+                        <span className="muted">
+                          {pct(v.votingPower, vs.totalPower)}
+                        </span>
                       </div>
                       <div className="power-bar">
-                        <div style={{ width: `${(v.votingPower / maxPower) * 100}%` }} />
+                        <div
+                          style={{
+                            width: `${(v.votingPower / maxPower) * 100}%`,
+                          }}
+                        />
                       </div>
                     </div>
-                    <div title={seat.get(v.account)?.seatWork ? `window ${seat.get(v.account)!.seatWork} of ${seat.get(v.account)!.seatWorkTotal ?? "—"}` : "seat work not reported"}>
-                      <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 500, gap: 8 }}>
-                        <span className="ellipsis">{formatSeatWork(seat.get(v.account)?.seatWork)}</span>
-                        <span className="muted">{formatShare(seat.get(v.account)?.workShare)}</span>
+                    <div
+                      title={
+                        seat.get(v.account)?.seatWork
+                          ? `window ${seat.get(v.account)!.seatWork} of ${seat.get(v.account)!.seatWorkTotal ?? "—"}`
+                          : "seat work not reported"
+                      }
+                    >
+                      <div
+                        className="mono"
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          fontSize: 13,
+                          fontWeight: 500,
+                          gap: 8,
+                        }}
+                      >
+                        <span className="ellipsis">
+                          {formatSeatWork(seat.get(v.account)?.seatWork)}
+                        </span>
+                        <span className="muted">
+                          {formatShare(seat.get(v.account)?.workShare)}
+                        </span>
                       </div>
                       <div className="power-bar">
-                        <div style={{ width: `${Math.min(100, (Number(seat.get(v.account)?.workShare ?? 0) || 0) * 100)}%` }} />
+                        <div
+                          style={{
+                            width: `${Math.min(100, (Number(seat.get(v.account)?.workShare ?? 0) || 0) * 100)}%`,
+                          }}
+                        />
                       </div>
                     </div>
                     <span className="right mono" style={{ fontSize: 13 }}>
                       {formatTenure(v.tenureRatio)}
                     </span>
                     {v.signed.length > 0 ? (
-                      <div className="uptime" style={{ gridTemplateColumns: `repeat(${v.signed.length},1fr)` }} title={uptimeTitle(v)}>
+                      <div
+                        className="uptime"
+                        style={{
+                          gridTemplateColumns: `repeat(${v.signed.length},1fr)`,
+                        }}
+                        title={uptimeTitle(v)}
+                      >
                         {v.signed.map((s, k) => (
-                          <div key={k} className={v.nil?.[k] ? (s ? "nil" : "nil miss") : s ? "" : "miss"} />
+                          <div
+                            key={k}
+                            className={
+                              v.nil?.[k]
+                                ? s
+                                  ? "nil"
+                                  : "nil miss"
+                                : s
+                                  ? ""
+                                  : "miss"
+                            }
+                          />
                         ))}
                       </div>
                     ) : (
@@ -318,7 +563,10 @@ export default function Validators() {
                         joins at the next epoch
                       </span>
                     )}
-                    <span className="right status-text" style={{ color: statusColor[v.status] }}>
+                    <span
+                      className="right status-text"
+                      style={{ color: statusColor[v.status] }}
+                    >
                       {v.status.toUpperCase()}
                     </span>
                   </div>
@@ -340,7 +588,10 @@ export default function Validators() {
             ) : entries.length > 0 ? (
               <div className="scroll-x">
                 <div className="rows" style={{ minWidth: 560 }}>
-                  <div className="row th" style={{ gridTemplateColumns: MINER_COLS }}>
+                  <div
+                    className="row th"
+                    style={{ gridTemplateColumns: MINER_COLS }}
+                  >
                     <span>#</span>
                     <span>Miner</span>
                     <span>Work · epoch {int(leaderboard.data!.epoch)}</span>
@@ -352,17 +603,40 @@ export default function Validators() {
                       className="row hover"
                       onMouseEnter={rowProps(e.address).onMouseEnter}
                       onMouseLeave={rowProps(e.address).onMouseLeave}
-                      style={{ gridTemplateColumns: MINER_COLS, ...rowProps(e.address).style }}
+                      style={{
+                        gridTemplateColumns: MINER_COLS,
+                        ...rowProps(e.address).style,
+                      }}
                     >
                       <span className="mono faint">{i + 1}</span>
                       <span style={{ fontSize: 13, minWidth: 0 }}>
                         <AddressLink address={e.address} />
-                        <span className={where.has(e.address) ? "muted" : "faint"} style={{ fontSize: 12 }}> · {place(where.get(e.address))}</span>
+                        <span
+                          className={where.has(e.address) ? "muted" : "faint"}
+                          style={{ fontSize: 12 }}
+                        >
+                          {" "}
+                          · {place(where.get(e.address))}
+                        </span>
                       </span>
-                      <div className="mono" style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, fontWeight: 500 }}>
+                      <div
+                        className="mono"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                          fontSize: 13,
+                          fontWeight: 500,
+                        }}
+                      >
                         {int(e.work)}
-                        <div className="power-bar" style={{ flex: 1, marginTop: 0 }}>
-                          <div style={{ width: `${(e.work / maxWork) * 100}%` }} />
+                        <div
+                          className="power-bar"
+                          style={{ flex: 1, marginTop: 0 }}
+                        >
+                          <div
+                            style={{ width: `${(e.work / maxWork) * 100}%` }}
+                          />
                         </div>
                       </div>
                       <span className="right mono" style={{ fontSize: 13 }}>
@@ -377,20 +651,29 @@ export default function Validators() {
             )}
           </div>
           <div className="card-glow">
-            <div className="eyebrow red">Work share · epoch {leaderboard.data ? int(leaderboard.data.epoch) : "—"}</div>
+            <div className="eyebrow red">
+              Work share · epoch{" "}
+              {leaderboard.data ? int(leaderboard.data.epoch) : "—"}
+            </div>
             <div style={{ margin: "18px 0" }}>
               <StackBar segments={share} height={12} />
             </div>
             <Legend segments={share} />
-            <div className="muted" style={{ fontSize: 12, marginTop: 14, lineHeight: 1.5 }}>
+            <div
+              className="muted"
+              style={{ fontSize: 12, marginTop: 14, lineHeight: 1.5 }}
+            >
               {entries.length === 0
                 ? "Work counts native MsgSubmitPoW submissions accepted this epoch."
                 : leaderShare > 1 / 3
                   ? `One miner has more than a third of this epoch's work (${pct(leader!.work, totalWork)}).`
                   : "No single miner above 33% this epoch."}{" "}
-              This counts native submissions. Seats follow seat work instead: the difficulty each accepted submission met,
-              native and merged, over the last 3 epochs. Miners with a registered validator key and at least 1% of
-              that work among such miners qualify; the top {vs?.topKSize || "K"} are seated, with voting power in proportion to it.
+              This counts native submissions. Seats follow seat work instead:
+              the difficulty each accepted submission met, native and merged,
+              over the last 3 epochs. Miners with a registered validator key and
+              at least 1% of that work among such miners qualify; the top{" "}
+              {vs?.topKSize || "K"} are seated, with voting power in proportion
+              to it.
             </div>
           </div>
         </div>

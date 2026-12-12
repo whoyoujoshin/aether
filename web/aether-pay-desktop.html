@@ -826,7 +826,7 @@
     // Buy AETH with USDC: the wallet's Osmosis account holds USDC on
     // Osmosis (Aether takes no USDC yet), swaps it in the AETH/USDC pool
     // and sends the AETH home to this account. walletapi /api/osmosis*.
-    function usdc(u, dp = 2) { return units(u, 6, dp); }
+    function usdc(u, dp = 2) { return units(BigInt(u || "0"), 6, dp); }
     function microOf(s) {
       if (!/^\d+(\.\d{0,6})?$/.test(s)) return null;
       const [w, f = ""] = s.split(".");
@@ -981,7 +981,7 @@
           <div className="card">
             <h2>Buy AETH with USDC</h2>
             <div className="kv"><span>USDC (on Osmosis)</span><b className="mono">{usdc(b.usdc)}</b></div>
-            <div className="kv"><span>OSMO for fees</span><b className="mono">{units(b.osmo, 6, 4)}</b></div>
+            <div className="kv"><span>OSMO for fees</span><b className="mono">{units(BigInt(b.osmo || "0"), 6, 4)}</b></div>
             {strandedAeth && <div className="kv"><span>AETH waiting on Osmosis</span><b className="mono">{aeth(b.aeth, 4)}</b></div>}
             {price && <div className="kv"><span>Pool price</span><b className="mono">{price} USDC per AETH</b></div>}
             {info.balancesError && <div className="hint bad">{info.balancesError}</div>}
