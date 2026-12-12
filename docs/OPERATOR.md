@@ -32,6 +32,16 @@ so read their `aether-rc-1` as `aether-1` and skip what concerns genesis.
    `timeout_commit = "5s"`. Then `aetherd start` and wait until
    `aetherd status` shows `catching_up: false`.
 
+   **On Linux,** [`scripts/install-aether-node.sh`](../scripts/install-aether-node.sh)
+   does steps 1 to 6 in one command, as root on a fresh server
+   (`--version vX.Y.Z --name <name> [--threads N]`): it downloads and
+   checks the release, makes an `aether` user, runs `aetherd init` and
+   checks the genesis, makes the miner key in an encrypted keyring (its
+   password sealed as a systemd credential so the miner starts at boot),
+   opens the miner's account, and installs `aether-node` and
+   `aether-miner` as systemd services. `--dry-run` shows everything it
+   would write without touching the system.
+
    **On Windows,** run the node (and its miner) in the background, started
    at boot and restarted within a minute if it stops, with
    [`scripts/windows/install-aether-node.ps1`](../scripts/windows/install-aether-node.ps1)
@@ -40,12 +50,18 @@ so read their `aether-rc-1` as `aether-1` and skip what concerns genesis.
    Miner", and never starts a second copy of either.
 5. **Open the miner's account.** A new address has no account, and a
    proof can only land for an account that exists. The account opener
-   sends 0.001 AETH, once, to an address the chain has never seen:
+   sends 0.001 AETH, once, to an address the chain has never seen, after
+   a small proof of work that `wallet` (in every release archive) solves:
 
    ```bash
-   curl -X POST https://open.aethchain.org/request \
-     -H 'Content-Type: application/json' -d '{"address":"<your miner address>"}'
+   wallet open-account <your miner address>
    ```
+
+   Without `wallet`, `curl -X POST https://open.aethchain.org/request -H
+   'Content-Type: application/json' -d '{"address":"<your miner
+   address>"}'` works too; `wallet open-account` also solves the
+   opener's `/challenge` first, as Aether Pay's Mine tab and agentmcp's
+   `open_account` do.
 
 6. **Mine** with `powminer` against your own node (section 5, with
    `--chain-id aether-1`; a native proof needs no fee). Each accepted

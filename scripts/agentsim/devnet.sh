@@ -28,6 +28,7 @@ DURATION=${DURATION:-10m}
 THREADS=${THREADS:-1}
 BUDGET=${BUDGET:-1000000}
 HIRE_MODE=${HIRE_MODE:-release}
+PPROF=${PPROF:-}  # e.g. localhost:6060 to serve aetherd's pprof (heap profiles of a long run)
 MODEL=${MODEL:-claude-opus-5-5}; MODEL_EFFORT=${MODEL_EFFORT:-medium}; MODEL_EVERY=${MODEL_EVERY:-45s}; MODEL_MAX_USD=${MODEL_MAX_USD:-3}
 pkill -f "$S/bin/" 2>/dev/null; sleep 1
 rm -rf "${S:?}"; mkdir -p $S/bin
@@ -59,7 +60,7 @@ g['app_state']['pow']['params'].update(initial_difficulty=20000,min_difficulty=1
 json.dump(g,open(p,'w'),indent=1)
 PYEOF
 cp $S/genesis.json $H/config/genesis.json
-sed -i -e 's/^timeout_commit = .*/timeout_commit = "2s"/' -e 's/^pprof_laddr = .*/pprof_laddr = ""/' $H/config/config.toml
+sed -i -e 's/^timeout_commit = .*/timeout_commit = "2s"/' -e "s/^pprof_laddr = .*/pprof_laddr = \"$PPROF\"/" $H/config/config.toml
 HOME=$S/a $B start --home $H --minimum-gas-prices $PRICE > $S/node.log 2>&1 &
 tip() { curl -s localhost:26657/status | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["sync_info"]["latest_block_height"])' 2>/dev/null || echo 0; }
 bal() { HOME=$S/a $B q bank balances $1 --node tcp://localhost:26657 -o json 2>/dev/null | python3 -c 'import json,sys;b=json.load(sys.stdin)["balances"];print(next((x["amount"] for x in b if x["denom"]=="uaeth"),"0"))'; }
