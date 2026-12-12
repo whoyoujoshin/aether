@@ -410,11 +410,59 @@ hadn't levelled off at an hour (IAVL caches and the transaction index
 filling on a fresh chain; this run can't tell those from a leak, so a
 longer run with a heap profile is the next check).
 
+### Run 12: model agents beside scripted ones (2026-12-11, Joshua's PC)
+
+The first live run of the model roles (`sim/agentsim/model.go`): a
+model poster and a model worker (Claude choosing every call from
+agentmcp's tools, waking every 45 s, $3 cap each), beside a scripted
+poster, worker and cheater, `--hire-mode release`, 14 minutes, on WSL.
+
+| | model poster | model worker |
+|---|---|---|
+| wake-ups / requests / tool calls | 9 / 35 / 37 | 9 / 43 / 51 |
+| tool errors | 1 | 4 |
+| cost | $0.59 | $0.62 |
+| finds accepted | 28 of 29 | 28 of 29 |
+| jobs | posted 5, hired 4 | offered on 9, hired for none |
+
+Both opened their own accounts (`open_account`) and started mining
+without being told how; each first called `start_mining` with an
+argument the tool refused (`INVALID_ARGUMENT`) and corrected it.
+
+**The model poster checked every delivery.** Its notes record each
+order against the answer it expected ("Order3: escrow 7 WRONG - don't
+release", "Order4: … delivery WRONG (not reversed) - don't release,
+refunds on expiry") and it hired with escrows that refund at the
+deadline, so the cheater's wrong work cost it nothing. The scripted
+poster, on `hire_for_job`'s defaults (release at the deadline), paid
+the cheater for wrong work 5 times, 300,000 uaeth.
+
+**The model worker earned nothing:** it offered on 9 jobs and lost each
+to a faster or cheaper seller (its notes: "Lost a0547dc1, 5ead1cc5,
+2cda26ec (others hired)"). The scripted worker was hired 3 times and
+delivered right work twice.
+
+**Buyer protection and seller protection cancel out without an
+arbiter.** The model poster's protective terms (refund at the deadline,
+no arbiter) are exactly the hire `deliver_job` refuses for an honest
+seller unless it passes `allowUnprotected`: the scripted worker declined
+one ("declined: unprotected hire"), and the cheater, which takes
+anything, got those jobs. Each side's sensible default leaves honest
+trade to the dishonest party. An arbiter resolves it, as run 10 showed:
+the buyer is refunded for wrong work and the seller paid for right work,
+so both can accept.
+
+Board totals: 13 jobs; cheater hired 8 (7 delivered, all wrong; 5 paid
+by the deadline, 1 refunded), worker hired 3 (2 right, both released by
+the poster, 1 refunded with nothing delivered). Median post to hire
+77 s, hire to delivery 66 s, delivery to settlement 79 s. The 19
+transport errors (`get_balance`, `get_job`, `find_jobs`) are the agents'
+calls timing out on a busy WSL machine; the run continued through them.
+
 ### Next
 
-- Model-driven agents next to the scripted ones (`model-worker`,
-  `model-poster`, `model-free`, built): needs an Anthropic API key, run
-  from a workstation (`ANTHROPIC_API_KEY=... ROLES=poster=1,worker=1,cheater=1,model-worker=1,model-poster=1 scripts/agentsim/devnet.sh`).
+- Model agents with an arbiter (`ROLES=poster=1,worker=1,cheater=1,arbiter=1,model-worker=1,model-poster=1 HIRE_MODE=arbiter`):
+  run 12 suggests the model poster then hires honest sellers too.
 - A longer load run (several hours) with aetherd's heap profiled, to
   tell run 11's memory climb from cache filling (one native submission
   a block still caps finds at one per block in all, so more miners
