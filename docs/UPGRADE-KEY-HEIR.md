@@ -44,13 +44,22 @@ escrow left.
 ## Why it's safe
 
 - **Nobody else holds the coins.** The genesis address has no key; the
-  only party with any claim is the operator whose consensus key made it,
-  and the heir is by definition the miner that registered that same key
-  (`keyHeir` checks the address is the key's own hash and that the heir's
-  stored key is byte-for-byte the same).
-- **One key, one owner.** Since `ConsensusKeyOwnershipHeight` a consensus
-  key stays with the first miner that registered it, so the heir can't be
-  changed later by someone else registering the key.
+  only party with any claim is the operator whose consensus key made it.
+  The heir (`earningsHeir`) is the miner the key → miner index names for
+  that key: registering a key needs the key's own signature over the
+  miner's address, so it is the key's holder.
+- **One key, one owner, for good.** Since `ConsensusKeyOwnershipHeight`
+  (block 1 on fresh chains) a consensus key stays indexed to the first
+  miner that registered it, even after that miner moves to a new key, so
+  nobody can become the heir later. That is why the routing reads the
+  index and not `keyHeir` (the seat's heir), which also needs the miner
+  to hold the key still: a founder's miner that changed its consensus
+  key before H would lose the genesis seat, rightly, but must not lose
+  what the genesis validator earned.
+- **A banned heir gets nothing more.** A heir banned for double-signing
+  receives no sweep and no released escrow; the genesis address's
+  escrow is released where it always was, as a banned validator's own
+  escrow stays locked.
 - **No new state.** It writes nothing to x/pow's store; it moves bank
   balances and escrow payouts. A send the bank refuses (a send
   restriction) is logged and skipped, in a cached context, so it changes
@@ -68,11 +77,19 @@ escrow left.
   are otherwise untouched; nothing moves before H or after it;
 - the sweep runs only on aether-1 (not the testnet, rehearsal chains or an
   empty chain ID);
+- a heir that has since registered a new consensus key still inherits
+  (it no longer holds the genesis seat); a banned heir inherits nothing;
+- a transfer the bank refuses changes nothing and doesn't stop the block;
 - escrow released and validator shares credited go to the genesis
   address before H and to the heir from H;
 - the height is "never" until set.
 
-Plus the whole `x/...` and `app/...` suites.
+Plus the whole `x/...` and `app/...` suites. The real bank's only
+restriction on a transfer is the recipient guard (`app/recipient_guard.go`),
+which looks at the receiving address alone and refuses 20-byte ones; a
+heir is a miner account, 32 bytes (ML-DSA-44), so it passes. The transfer
+runs in a cached context, since the bank debits the sender before it
+applies send restrictions.
 
 ## Steps (once Joshua picks H)
 

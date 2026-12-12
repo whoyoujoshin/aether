@@ -2,6 +2,7 @@ package pow
 
 import (
 	storetypes "cosmossdk.io/store/types"
+	cometed25519 "github.com/cometbft/cometbft/crypto/ed25519"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/whoyoujoshin/aether/gates"
@@ -38,15 +39,44 @@ var keyHeirHeight = KeyHeirHeight
 func keyHeirOn(ctx sdk.Context) bool { return gates.AfterLaunch(ctx, keyHeirHeight) }
 
 // payee is where a reward or released escrow due to a goes: a's heir if
-// a is a genesis validator's own address that a miner has taken over,
-// else a.
+// a is a genesis validator's own address that a miner has taken over and
+// that miner isn't banned, else a.
 func (k Keeper) payee(ctx sdk.Context, a sdk.AccAddress) sdk.AccAddress {
 	if keyHeirOn(ctx) {
-		if heir := k.keyHeir(ctx, a); heir != nil {
+		if heir := k.earningsHeir(ctx, a); heir != nil {
 			return heir
 		}
 	}
 	return a
+}
+
+// earningsHeir is the miner that owns genesis validator a's consensus key,
+// or nil: a must be the address BootstrapValidator made from that key
+// (its hash), and the key → miner index must name another address, not
+// banned.
+//
+// It differs from keyHeir (seats.go), which also needs the miner to hold
+// that key still: a miner that has since moved to a new consensus key
+// gives up the genesis seat, but not what the genesis validator earned.
+// The index names whoever first registered the key, for good, on every
+// chain this applies to (ConsensusKeyOwnershipHeight is block 1 on fresh
+// chains), and registering needs the key's own signature, so it names the
+// key's holder. A banned heir (it double-signed) gets nothing more: as
+// with its own escrow, what the genesis address is owed stays where it is.
+func (k Keeper) earningsHeir(ctx sdk.Context, a sdk.AccAddress) sdk.AccAddress {
+	pubkey, ok := k.GetValidatorPubkey(ctx, a)
+	if !ok || len(pubkey) != cometed25519.PubKeySize {
+		return nil
+	}
+	consAddr := cometed25519.PubKey(pubkey).Address()
+	if !a.Equals(sdk.AccAddress(consAddr)) {
+		return nil
+	}
+	holder, ok := k.GetMinerByConsensusAddr(ctx, consAddr)
+	if !ok || holder.Equals(a) || k.IsBanned(ctx, holder) {
+		return nil
+	}
+	return holder
 }
 
 // SweepToKeyHeirs moves everything each taken-over genesis address holds
@@ -57,7 +87,7 @@ func (k Keeper) SweepToKeyHeirs(ctx sdk.Context) {
 		return
 	}
 	for _, a := range k.validatorPubkeyAddrs(ctx) {
-		heir := k.keyHeir(ctx, a)
+		heir := k.earningsHeir(ctx, a)
 		if heir == nil {
 			continue
 		}

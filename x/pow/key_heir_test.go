@@ -1,6 +1,7 @@
 package pow
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -162,4 +163,52 @@ func TestKeyHeir_NoHeirNoChange(t *testing.T) {
 // The height is "never" until a release sets it.
 func TestKeyHeir_HeightNotSetYet(t *testing.T) {
 	require.Equal(t, int64(1<<63-1), KeyHeirHeight)
+}
+
+// A heir that has since registered a new consensus key gives up the
+// genesis seat (keyHeir) but still receives what the genesis validator
+// earned: the key → miner index names it for good.
+func TestKeyHeir_HeirWithANewKeyStillInherits(t *testing.T) {
+	defer func(h int64) { keyHeirHeight = h }(keyHeirHeight)
+	keyHeirHeight = 140_000
+	k, ctx, bank := newKeyHeirKeeper(t)
+	ctx = ctx.WithChainID(gates.MainnetChainID).WithBlockHeight(140_000)
+	genesis, heir := takenOver(t, k, ctx)
+	k.SetValidatorPubkey(ctx, heir, cometed25519.GenPrivKey().PubKey().Bytes())
+	require.Nil(t, k.keyHeir(ctx, genesis), "no longer the seat's heir")
+
+	bank.Balances = map[string]sdk.Coins{string(genesis): uaeth(31_850_000)}
+	k.SweepToKeyHeirs(ctx)
+	require.Equal(t, uaeth(31_850_000), bank.Balances[string(heir)])
+	require.Equal(t, heir, k.payee(ctx, genesis))
+}
+
+// A banned heir (it double-signed) receives nothing more: no sweep, and
+// the genesis address's escrow is released where it always was.
+func TestKeyHeir_BannedHeirGetsNothing(t *testing.T) {
+	defer func(h int64) { keyHeirHeight = h }(keyHeirHeight)
+	keyHeirHeight = 140_000
+	k, ctx, bank := newKeyHeirKeeper(t)
+	ctx = ctx.WithChainID(gates.MainnetChainID).WithBlockHeight(140_000)
+	genesis, heir := takenOver(t, k, ctx)
+	k.SetBanned(ctx, heir)
+
+	bank.Balances = map[string]sdk.Coins{string(genesis): uaeth(100)}
+	k.SweepToKeyHeirs(ctx)
+	require.Equal(t, uaeth(100), bank.Balances[string(genesis)])
+	require.Equal(t, genesis, k.payee(ctx, genesis))
+}
+
+// A refused send (a send restriction) changes nothing and doesn't stop
+// the block.
+func TestKeyHeir_RefusedSendChangesNothing(t *testing.T) {
+	defer func(h int64) { keyHeirHeight = h }(keyHeirHeight)
+	keyHeirHeight = 140_000
+	k, ctx, bank := newKeyHeirKeeper(t)
+	ctx = ctx.WithChainID(gates.MainnetChainID).WithBlockHeight(140_000)
+	genesis, _ := takenOver(t, k, ctx)
+	bank.Balances = map[string]sdk.Coins{string(genesis): uaeth(100)}
+	bank.SendErr = errors.New("refused by a send restriction")
+	require.NotPanics(t, func() { k.SweepToKeyHeirs(ctx) })
+	require.Equal(t, uaeth(100), bank.Balances[string(genesis)])
 }

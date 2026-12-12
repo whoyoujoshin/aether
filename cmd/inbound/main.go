@@ -57,6 +57,7 @@ func main() {
 		maxWait  = flag.Duration("max-backoff", 10*time.Minute, "after failed cycles, wait up to this long between tries (the wait doubles from --interval with each failure in a row)")
 		refresh  = flag.Duration("refresh-after", time.Hour, "update Aether's client of the other chain at least this often, even with no packets, so it never nears expiry")
 		maxMsgs  = flag.Int("max-msgs", 20, "most packets, acknowledgements and timeouts per transaction")
+		gasAdj   = flag.Float64("gas-adjustment", 1.3, "multiplier on simulated gas: each transaction's gas is simulated first, so a large client update or a full batch never runs out")
 		expiryAt = flag.Duration("expiry-warning", 24*time.Hour, "report unhealthy when the client expires sooner than this")
 		listen   = flag.String("listen", "127.0.0.1:8096", "health endpoint address; empty disables it")
 		once     = flag.Bool("once", false, "run one cycle and exit")
@@ -84,6 +85,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("connecting to aether: %v", err)
 	}
+	// Simulate every transaction's gas. A fixed limit (relayer.NewChain's
+	// 2,000,000) held a client update and 20 packets with 9% to spare on a
+	// one-validator devnet; a client update of a chain with ~150
+	// validators is far larger, and a transaction that runs out of gas
+	// fails in its block, fee paid, and the next cycle tries the same.
+	aether.Factory = aether.Factory.WithSimulateAndExecute(true).WithGasAdjustment(*gasAdj)
 	cpartyEnc := counterparty.MakeEncodingConfig(*cpartyBech32)
 	cparty, err := relayer.NewReadOnlyChain(*cpartyChainID, *cpartyRPC, *cpartyChainID, cpartyEnc.Codec, cpartyEnc.TxConfig)
 	if err != nil {

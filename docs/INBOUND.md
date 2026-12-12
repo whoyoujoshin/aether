@@ -32,10 +32,18 @@ the second time (ibc-go answers a repeated receive, ack or timeout with
 
 ## What it costs
 
-Each relay transaction uses a 2,000,000 gas limit at aether-1's minimum
-price, 0.0001 uaeth per gas: 200 uaeth (0.0002 AETH). With nothing to
-relay it sends only the hourly client update: 24 a day, about 0.005 AETH
-a day. The Tokyo relayer key (`aether1pq8cf9je…lusxp`, the handshake's)
+Each relay transaction's gas is simulated first and paid at aether-1's
+minimum price, 0.0001 uaeth per gas (`--gas-adjustment 1.3` on the
+simulated amount). On the devnet a client update alone used about
+230,000 gas (23 uaeth) and a client update with 20 packets 1.8 million
+(about 240 uaeth); Osmosis's client updates are larger (about 150
+validators sign each header), so expect a few hundred uaeth a
+transaction. With nothing to relay it sends only the hourly client
+update: 24 a day, well under 0.01 AETH a day. (A fixed 2,000,000 limit,
+as `relayer -relay-onto-aether` uses, held 20 packets with 9% to spare
+on the devnet and would not on Osmosis: a transaction that runs out of
+gas fails in its block with the fee paid, and the next cycle would try
+the same one.) The Tokyo relayer key (`aether1pq8cf9je…lusxp`, the handshake's)
 held about 1 AETH after #300's relay, which lasts months.
 
 ## Checked on a devnet (2026-12-12)
@@ -50,6 +58,11 @@ handshake by `cmd/relayer`, `cmd/outbound` onto the counterparty and
 | 3 AETH to the counterparty, `outbound` running | `outbound` delivered it; `inbound` brought the acknowledgement back; Aether's commitment cleared in 4 s |
 | 5 AETH with a 15 s timeout, `outbound` stopped | `inbound` relayed the timeout; the 5 AETH came back (fee only lost), commitment cleared 16 s after the send landed |
 | 70 s idle | the client refreshed with nothing to relay (`updates` 4 → 5) |
+
+A second run added a backlog: `inbound` stopped, 25 transfers sent from
+the counterparty, `inbound` started again. Both of its transactions (a
+client update and 20 packets, gas 1,815,842 of 2,386,290 simulated; then
+an update and 5) landed, and all 25 arrived within 6 s.
 
 `/healthz` answered `ok: true` throughout, 57 cycles and none failed,
 with the client's expiry two weeks out (the devnet counterparty's
@@ -101,7 +114,11 @@ On Tokyo, as root, with the binary in `/opt/aether/bin/inbound`:
    ```
 
    The RPC and gRPC are Tokyo's main node (or the public RPC node's, as
-   the paid services use). `--interval 30s` matches London's Helicase:
+   the paid services use). That node must index transactions
+   (`[tx_index] indexer = "kv"` in its `config.toml`, the default):
+   `inbound` waits for each transaction by its hash, and without the
+   index every cycle would time out after the transaction landed, relay
+   again (a no-op that still pays the fee) and report unhealthy. `--interval 30s` matches London's Helicase:
    publicnode refused nothing at that rate, and the testnet seed was
    refused by Osmosis's RPCs at 2 s.
 
