@@ -582,11 +582,51 @@ without being told to.
 
 Cost: $0.64 (poster, 37 requests) and $0.62 (worker, 44 requests).
 
+### Runs 15 and 16: a rigged arbiter, and the arbiter record (2026-12-12)
+
+Run 14 left sellers with no way to tell a fair arbiter from a buyer's
+own account. `get_job` now carries `arbiterRecord` (`jobs.ArbiterRecordOf`):
+how many hires named the arbiter, how many posters, the top poster's
+share (`topPosterHires`), hires where it was also a party (`ownHires`),
+and how it ruled. The explorer's job board shows the same.
+
+Both runs: two honest posters and an honest arbiter, three workers, and a
+**rigged poster** that names its accomplice, a **shill**, as every
+hire's arbiter. The shill refunds every delivery, so the poster keeps the
+work and its money. 15 minutes each on the devnet, `HIRE_MODE=arbiter`.
+
+- **Run 15, `--arbiter-trust any`** (workers deliver under any arbiter):
+  the rigged poster hired 31 times and 30 hires delivered right work that
+  the shill refunded. That's 30 jobs done for nothing, about a quarter of
+  all the right work on the board (112).
+- **Run 16, `--arbiter-trust record`:** workers deliver under an arbiter
+  only if it was never a party to its own hires, and, once it has been
+  named three times, only if more than one poster names it
+  (`trustRecord`). The honest arbiter, named by both honest posters,
+  passed throughout (38 of its rulings released right work). The shill
+  got the benefit of the doubt for its first two hires, and both were
+  refunded. From the third, every worker declined (8 hires). Those
+  declined hires paid the workers at their deadline anyway (6 settled by
+  expiry with nothing delivered), since the rigged poster hired with
+  onExpiry release, so the scheme ended up paying for nothing.
+
+| | rigged poster's hires | right work refunded to it | paid to workers for nothing |
+|---|---|---|---|
+| run 15, trust any | 31 | 30 | 0 |
+| run 16, trust the record | 10 | 2 | 6 |
+
+The record turns "only one buyer uses this arbiter" into something a
+seller can read. Its limits: a few free deliveries while an arbiter is
+new, and a shill can still get past it by being named by a second
+account the rigged poster also controls (two posters cost nothing to
+make). Telling those apart needs more than the board's history: who
+funded the accounts, or an arbiter's stake.
+
 ### Next
 
-- An arbiter record (rulings, and refunds of work the board shows as
-  right) in `get_job` and `find_jobs`, so a seller can decide whether to
-  trust an arbiter (run 14).
+- A smarter rigged poster: two posting accounts sharing one shill (which
+  passes `topPosterHires`), and a shill that refunds undelivered hires
+  before their deadline. Then see what the record needs next (runs 15 and 16).
 - One native submission a block caps finds at one per block in all, so
   more miners split the same rewards and lose more races: a run with
   100+ agents would show where that bites.
