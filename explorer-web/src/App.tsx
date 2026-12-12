@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Routes, Route, Link, useLocation } from "react-router-dom";
+import { HaltBanner, LivenessProvider } from "./components/HaltBanner";
 import { api } from "./api";
 import { setAssets } from "./format";
 import { TopBar } from "./components/TopBar";
@@ -46,7 +47,9 @@ function BlocksPage() {
 export default function App() {
   return (
     <ChainProvider>
-      <Shell />
+      <LivenessProvider>
+        <Shell />
+      </LivenessProvider>
     </ChainProvider>
   );
 }
@@ -63,6 +66,7 @@ function Shell() {
   return (
     <div className="layout">
       {!home && <TopBar />}
+      <HaltBanner />
       <Routes>
         <Route path="/" element={<Overview />} />
         <Route path="/blocks" element={<BlocksPage />} />

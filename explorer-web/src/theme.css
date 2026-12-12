@@ -2538,3 +2538,26 @@ input::placeholder {
     margin-top: -4px;
   }
 }
+
+/* The chain has stopped (components/HaltBanner.tsx). */
+.halt-banner {
+  margin: 12px auto 0;
+  width: calc(100% - 32px);
+  max-width: 1200px;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border: 1px solid var(--warn);
+  border-radius: 10px;
+  color: var(--bone);
+  background: color-mix(in oklch, var(--warn) 14%, transparent);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.halt-banner strong {
+  color: var(--warn);
+}
+.halt-banner-soft {
+  border-color: var(--border);
+  background: var(--cell);
+  color: var(--muted);
+}

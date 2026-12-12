@@ -464,6 +464,15 @@ shares and, outside the pool, 600 AETH, 300 USDC.inj, 1 allUSDC and about
 explorer alone restarted; `/api/price` reads 0.50). The trigger stays in
 force: exit with the command above when Joshua says.
 
+**Trigger reached, pool kept (2026-12-12, Joshua).** During the halt at
+134,248 (from 8:29 PM CST 12-11, vencibo's validator offline with 40.8%),
+a new validator, `5EE0AB22` (miner `aether1r3ss0jxvu…jyav9q`, key
+registered at 119,674), held 55.58% of the power with a 76.2% work
+share: at that share it passes two-thirds at the second boundary after
+blocks resume (about 3.7 hours). Joshua's call: leave the pool, since the
+USDC at risk is small (the pool's 100 USDC.inj). The exit command above
+stays ready.
+
 ### 10. Make it findable (Claude drafts, Joshua submits)
 
 - The registry listings, drafted in [registry/](../registry/README.md)

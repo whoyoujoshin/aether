@@ -1,3 +1,4 @@
+import { useLiveness } from "../components/HaltBanner";
 import { useEffect, useState } from "react";
 import { api, MinerStatus, NodeLocation, ValidatorSetEntry } from "../api";
 import { Globe, GlobePin } from "../components/Globe";
@@ -99,6 +100,8 @@ export default function Validators() {
   const located = useApi(api.locations, [], 60000);
   const spread = useApi(api.spread, [], 30000);
   const [tab, setTab] = useState<(typeof TABS)[number]>("Signers");
+  const live = useLiveness();
+  const halted = !!live?.stalled;
   const [hover, setHover] = useState<string | null>(null);
   const where = new Map((located.data?.locations ?? []).map((l) => [l.address, l]));
 
@@ -250,8 +253,12 @@ export default function Validators() {
                   <span className="right" title="Time spent bonded out of the time it's been eligible">
                     Tenure
                   </span>
-                  <span>Last {vs.window} blocks</span>
-                  <span className="right">Status</span>
+                  <span title={halted ? `The chain has made no block since ${int(live!.height)}: these are the last blocks before it stopped` : undefined}>
+                    {halted ? `Last ${vs.window} blocks, to ${int(live!.height)}` : `Last ${vs.window} blocks`}
+                  </span>
+                  <span className="right" title={halted ? "In the validator set; with the chain stopped, not proof the node is online" : undefined}>
+                    Status
+                  </span>
                 </div>
                 {vs.validators.map((v, i) => (
                   <div

@@ -115,3 +115,29 @@ func TestKeyringInput(t *testing.T) {
 	_, err = KeyringInput("file")
 	require.Error(t, err)
 }
+
+// systemd's LoadCredentialEncrypted makes a credential 0440 when the unit
+// runs as a User=; inside the unit's $CREDENTIALS_DIRECTORY that's
+// accepted, anywhere else it isn't, and "others" bits never are.
+func TestKeyringInput_SystemdCredentialsDirectory(t *testing.T) {
+	creds := t.TempDir()
+	other := t.TempDir()
+	t.Setenv("CREDENTIALS_DIRECTORY", creds)
+
+	t.Setenv(KeyringPassphraseFileEnv, writePass(t, creds, "keyring", "correct-horse-battery", 0o440))
+	_, err := KeyringInput("file")
+	require.NoError(t, err, "0440 in the credentials directory")
+
+	t.Setenv(KeyringPassphraseFileEnv, writePass(t, creds, "open", "correct-horse-battery", 0o444))
+	_, err = KeyringInput("file")
+	require.ErrorContains(t, err, "readable by others", "world-readable is refused even there")
+
+	t.Setenv(KeyringPassphraseFileEnv, writePass(t, other, "elsewhere", "correct-horse-battery", 0o440))
+	_, err = KeyringInput("file")
+	require.ErrorContains(t, err, "readable by others", "0440 outside it is refused")
+
+	t.Setenv("CREDENTIALS_DIRECTORY", "")
+	t.Setenv(KeyringPassphraseFileEnv, writePass(t, creds, "nocreds", "correct-horse-battery", 0o440))
+	_, err = KeyringInput("file")
+	require.ErrorContains(t, err, "readable by others", "no credentials directory, no exception")
+}
