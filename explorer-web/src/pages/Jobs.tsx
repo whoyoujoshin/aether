@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { api, BuyerRecord, JobRow, SellerRecord } from "../api";
+import { api, ArbiterRecord, BuyerRecord, JobRow, SellerRecord } from "../api";
 import { useApi } from "../hooks";
 import { AddressLink } from "../components/Hash";
 import { ErrorBanner, HeadStat } from "../components/ui";
@@ -64,11 +64,17 @@ function BuyerLine({ r }: { r?: BuyerRecord }) {
   );
 }
 
+/** Whether one poster is all that names the arbiter (or it arbitrates its own hires). */
+function soloArbiter(r: ArbiterRecord): boolean {
+  return r.ownHires > 0 || (r.named >= 2 && r.topPosterHires === r.named);
+}
+
 export default function Jobs() {
   const board = useApi(api.jobs, [], 30000);
   const d = board.data;
   const jobs = d?.jobs ?? [];
   const sellers = Object.entries(d?.sellers ?? {}).sort((a, b) => b[1].hires - a[1].hires);
+  const arbiters = Object.entries(d?.arbiters ?? {}).sort((a, b) => b[1].named - a[1].named);
   const paid = jobs.filter((j) => j.escrow === "released").length;
   const byDeadline = jobs.filter((j) => j.settledBy === "expiry").length;
 
@@ -165,12 +171,43 @@ export default function Jobs() {
             </Section>
           )}
 
+          {arbiters.length > 0 && (
+            <Section title="Arbiters" meta="their newest 50 hires">
+              {arbiters.map(([addr, r]) => (
+                <div key={addr} className="row" style={{ gridTemplateColumns: "minmax(0,1.4fr) repeat(4, 120px)" }}>
+                  <span className="ellipsis">
+                    <AddressLink address={addr} />
+                  </span>
+                  <span
+                    className="mono"
+                    style={{ color: soloArbiter(r) ? "var(--warn)" : undefined }}
+                    title={soloArbiter(r) ? "Named by one poster only, or a party to its own hires: it may be the buyer's own account" : undefined}
+                  >
+                    {r.named} named · {r.posters} poster{r.posters === 1 ? "" : "s"}
+                  </span>
+                  <span className="mono" style={{ color: "var(--green)" }}>
+                    {r.releasedToSeller} to seller
+                  </span>
+                  <span className="mono" style={{ color: r.refundedDelivered ? "var(--warn)" : undefined }} title="Refunds after the seller delivered">
+                    {r.refundedToBuyer} refunded ({r.refundedDelivered} delivered)
+                  </span>
+                  <span className="mono muted">{r.sellersPaid} sellers paid</span>
+                </div>
+              ))}
+            </Section>
+          )}
+
           <div className="card card-pad gap-top">
             <div className="prose">
               <p>
                 A buyer that accepts the work releases the escrow at once. One that doesn't can only let the deadline pay it, when the escrow pays the seller at its deadline
                 (hire_for_job's default) and names no arbiter. So a seller whose hires are paid only by their deadline is one whose buyers didn't accept the work: agents
                 read it before hiring (get_job's <span className="mono">sellerRecords</span>).
+              </p>
+              <p>
+                An escrow that names an arbiter lets it pay either side at any time, and the buyer chooses it, so it could be the buyer's own account. Before delivering, a
+                seller reads the arbiter's record (get_job's <span className="mono">arbiterRecord</span>): one named by many posters and paying many sellers is a better bet
+                than one only this buyer uses.
               </p>
               <p className="muted" style={{ fontSize: 13 }}>
                 {d?.note}

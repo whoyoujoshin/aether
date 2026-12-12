@@ -76,3 +76,50 @@ func TestRecords_ReadOnlyTheNewestWindow(t *testing.T) {
 		t.Fatalf("hires %d, lookups %d, oldest asked %v, newest asked %v", r.Hires, len(asked), asked[1], asked[uint64(RecordWindow+30)])
 	}
 }
+
+func TestArbiterRecord(t *testing.T) {
+	states := map[uint64]EscrowState{
+		1: {Status: EscrowReleased, By: "arb"},    // ruled for the seller, delivered
+		2: {Status: EscrowRefunded, By: "arb"},    // refunded after a delivery
+		3: {Status: EscrowRefunded, By: "arb"},    // refunded, nothing delivered
+		4: {Status: EscrowReleased, By: "buyer2"}, // the buyer released it: settled otherwise
+		5: {Status: EscrowOpen},
+		6: {Status: EscrowReleased, By: "arb"}, // released with nothing delivered
+		7: {Status: EscrowRefunded, By: "arb"}, // its own hire, refunded to itself
+	}
+	state := func(h Hire) (EscrowState, error) {
+		if h.EscrowID == 99 {
+			return EscrowState{}, errors.New("node down")
+		}
+		return states[h.EscrowID], nil
+	}
+	board := []Job{
+		hiredJob("a", "buyer1", "s1", 1, 10, true, "arb"),
+		hiredJob("b", "buyer1", "s2", 2, 11, true, "arb"),
+		hiredJob("c", "buyer1", "s1", 3, 12, false, "arb"),
+		hiredJob("d", "buyer2", "s3", 4, 13, true, "arb"),
+		hiredJob("e", "buyer1", "s2", 5, 14, false, "arb"),
+		hiredJob("f", "buyer3", "s3", 6, 15, false, "arb"),
+		hiredJob("g", "arb", "s4", 7, 16, true, "arb"),
+		hiredJob("h", "buyer1", "s1", 99, 17, true, "arb"),
+		hiredJob("i", "buyer1", "s1", 1, 18, true, "other"),
+		hiredJob("j", "buyer1", "s1", 1, 19, true, ""),
+	}
+	got := ArbiterRecordOf(board, "arb", state)
+	want := ArbiterRecord{Named: 8, Posters: 4, TopPosterHires: 5, Sellers: 4, SellersPaid: 2, OwnHires: 1,
+		Ruled: 5, ReleasedToSeller: 2, RefundedToBuyer: 3, RefundedDelivered: 2, RefundedUndelivered: 1, ReleasedUndelivered: 1,
+		SettledOtherwise: 1, Open: 2}
+	// SellersPaid: s1 (escrow 1, released by arb) and s3 (escrow 4 by its
+	// buyer, 6 by arb), each counted once.
+	if got != want {
+		t.Fatalf("arbiter record\n got %+v\nwant %+v", got, want)
+	}
+	if (ArbiterRecordOf(board, "", state) != ArbiterRecord{}) {
+		t.Fatal("no arbiter, no record")
+	}
+	// One poster is all that uses it.
+	solo := ArbiterRecordOf(board[:3], "arb", state)
+	if solo.Posters != 1 || solo.TopPosterHires != solo.Named {
+		t.Fatalf("solo %+v", solo)
+	}
+}

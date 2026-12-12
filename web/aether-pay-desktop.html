@@ -540,7 +540,13 @@
             {screen === "settings" && (
               <div className="content single"><Settings update={update} owner={isAgent ? null : owner} /></div>
             )}
-            {(screen === "buy" || screen === "swap") && (
+            {(screen === "buy" || screen === "swap") && NET.osmosis && NET.osmosis.pool && (
+              <div className="content single">
+                {isAgent ? <div className="card"><h2>Buy AETH</h2><p className="note">Switch to your wallet in the account menu: the AETH you buy goes to one of your own accounts.</p></div>
+                  : <BuyAeth owner={owner} onBought={() => setTimeout(refresh, 4000)} />}
+              </div>
+            )}
+            {(screen === "buy" || screen === "swap") && !(NET.osmosis && NET.osmosis.pool) && (
               <div className="content single">
                 <div className="card">
                   <h2>{screen === "buy" ? "Buy AETH" : "Swap into AETH"}</h2>
@@ -814,6 +820,214 @@
             <button className="btn primary" disabled={!validTo || !amtOk || busy} onClick={send}>{busy ? "Signing with ML-DSA-44…" : "Sign & send to Osmosis"}</button>
           </div>
         </div>
+      );
+    }
+
+    // Buy AETH with USDC: the wallet's Osmosis account holds USDC on
+    // Osmosis (Aether takes no USDC yet), swaps it in the AETH/USDC pool
+    // and sends the AETH home to this account. walletapi /api/osmosis*.
+    function usdc(u, dp = 2) { return units(BigInt(u || "0"), 6, dp); }
+    function microOf(s) {
+      if (!/^\d+(\.\d{0,6})?$/.test(s)) return null;
+      const [w, f = ""] = s.split(".");
+      return BigInt(w) * 1000000n + BigInt(f.padEnd(6, "0") || "0");
+    }
+    function BuyAeth({ owner, onBought }) {
+      const [info, setInfo] = useState(null);
+      const [err, setErr] = useState("");
+      const [created, setCreated] = useState(null); // {address, mnemonic}: shown once
+      const [saved, setSaved] = useState(false);
+      const [recovering, setRecovering] = useState(false);
+      const [phrase, setPhrase] = useState("");
+      const [amt, setAmt] = useState("");
+      const [quote, setQuote] = useState(null);
+      const [job, setJob] = useState(null);
+      const [busy, setBusy] = useState("");
+      const [copied, setCopied] = useState(false);
+      const [wd, setWd] = useState(null); // withdraw form {to, asset, amount}
+      const load = async () => {
+        try { setInfo(await api("/api/osmosis")); setErr(""); } catch (e) { setErr(e.message); }
+      };
+      useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, []);
+      const micro = microOf(amt);
+      const held = info && info.balances ? BigInt(info.balances.usdc || "0") : 0n;
+      const amtOk = micro !== null && micro > 0n && micro <= held;
+      useEffect(() => {
+        setQuote(null);
+        if (!amtOk) return;
+        let live = true;
+        const t = setTimeout(async () => {
+          try { const q = await api("/api/osmosis/quote?usdc=" + micro.toString()); if (live) setQuote(q); }
+          catch (e) { if (live) setQuote({ error: e.message }); }
+        }, 400);
+        return () => { live = false; clearTimeout(t); };
+      }, [amt, info && info.address]);
+      useEffect(() => {
+        if (!job || !job.id || ["arrived", "refunded", "failed"].includes(job.status)) return;
+        let live = true;
+        const t = setInterval(async () => {
+          try {
+            const j = await api("/api/osmosis/buy/status?id=" + job.id);
+            if (!live) return;
+            setJob(j);
+            if (["arrived", "refunded", "failed"].includes(j.status)) { load(); onBought(); }
+          } catch (e) { /* keep trying */ }
+        }, 4000);
+        return () => { live = false; clearInterval(t); };
+      }, [job && job.id, job && job.status]);
+      async function run(what, fn) {
+        setBusy(what); setErr("");
+        try { await fn(); } catch (e) { setErr(e.message); }
+        setBusy("");
+      }
+      const create = () => run("create", async () => { setCreated(await api("/api/osmosis/create", {})); });
+      const recover = () => run("recover", async () => { await api("/api/osmosis/recover", { mnemonic: phrase }); setRecovering(false); setPhrase(""); await load(); });
+      const buy = () => run("buy", async () => {
+        const d = await api("/api/osmosis/buy", { usdc: micro.toString(), to: owner.name });
+        setJob({ id: d.id, status: "quoting", usdc: micro.toString() });
+      });
+      const sendHome = () => run("home", async () => {
+        const d = await api("/api/osmosis/send-home", { to: owner.name });
+        setJob({ id: d.id, status: "sending" });
+      });
+      const withdraw = () => run("withdraw", async () => {
+        const m = microOf(wd.amount);
+        const d = await api("/api/osmosis/withdraw", { to: wd.to, asset: wd.asset, amount: m.toString() });
+        setWd(null); setErr(""); setJob({ withdrew: d.tx_hash }); load();
+      });
+
+      if (created) {
+        const words = created.mnemonic.split(" ");
+        return (
+          <div className="card">
+            <h2>Your Osmosis account</h2>
+            <div className="warn"><span>⚠</span><div>These {words.length} words are the only backup of this Osmosis account and whatever USDC it holds. Aether Pay won't show them again. They also open the same account in Keplr or Leap.</div></div>
+            <div className="words">{words.map((w, i) => <div key={i}><i>{i + 1}</i>{w}</div>)}</div>
+            <div className="addr" style={{ fontSize: 12 }}>{created.address}</div>
+            <label className="check"><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />I've written them down somewhere safe</label>
+            <div className="actions"><button className="btn primary" disabled={!saved} onClick={() => { setCreated(null); setSaved(false); load(); }}>Continue</button></div>
+          </div>
+        );
+      }
+      if (!info) return <div className="card"><h2>Buy AETH</h2><p className="note">{err || "Reading Osmosis…"}</p></div>;
+      if (!info.address) {
+        return (
+          <div className="card">
+            <h2>Buy AETH with USDC</h2>
+            <p className="note">
+              AETH trades against USDC in a pool on Osmosis (pool <span className="mono">{info.pool}</span>). Aether can't hold USDC itself yet, so
+              Aether Pay keeps an Osmosis account for it: you send USDC there, and Buy swaps it for AETH and sends the AETH to <b>{owner.name}</b>.
+            </p>
+            {!recovering ? (
+              <div className="actions">
+                <button className="btn primary" disabled={!!busy} onClick={create}>{busy === "create" ? "Creating…" : "Create an Osmosis account"}</button>
+                <button className="btn" onClick={() => setRecovering(true)}>I have one (Keplr or Leap words)</button>
+              </div>
+            ) : (
+              <>
+                <label className="f">Recovery phrase</label>
+                <textarea className="field" rows={3} value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder="the 12 or 24 words, separated by spaces" />
+                <div className="actions">
+                  <button className="btn" onClick={() => setRecovering(false)}>Back</button>
+                  <button className="btn primary" disabled={phrase.trim().split(/\s+/).length < 12 || !!busy} onClick={recover}>{busy === "recover" ? "Recovering…" : "Use this account"}</button>
+                </div>
+              </>
+            )}
+            {err && <div className="banner" style={{ margin: "14px 0 0" }}>{err}</div>}
+          </div>
+        );
+      }
+      const b = info.balances || { usdc: "0", osmo: "0", aeth: "0" };
+      const r = info.reserves;
+      const price = r && BigInt(r.aeth) > 0n ? (Number(r.usdc) / Number(r.aeth)).toFixed(4) : null;
+      const strandedAeth = BigInt(b.aeth || "0") > 0n;
+
+      if (job && job.withdrew) {
+        return (
+          <div className="card">
+            <h2>Sent <span className="tag ok">DONE</span></h2>
+            <p className="note">It left the Osmosis account in transaction <span className="mono">{short(job.withdrew)}</span>.</p>
+            <div className="actions"><button className="btn primary" onClick={() => setJob(null)}>Back</button></div>
+          </div>
+        );
+      }
+      if (job) {
+        const st = job.status;
+        const words = {
+          quoting: "Asking Osmosis what it pays…",
+          swapping: "Swapping USDC for AETH in the pool…",
+          sending: "Bought " + (job.aeth ? aeth(job.aeth, 4) + " AETH" : "AETH") + ". Sending it to " + owner.name + "…",
+          in_flight: "On its way to Aether (usually under a minute).",
+          arrived: (job.aeth ? aeth(job.aeth, 4) + " AETH" : "The AETH") + " arrived in " + owner.name + ".",
+          refunded: job.error,
+          failed: job.error,
+        }[st] || st;
+        const done = ["arrived", "refunded", "failed"].includes(st);
+        return (
+          <div className="card">
+            <h2>Buy AETH <span className={"tag" + (st === "arrived" ? " ok" : st === "failed" || st === "refunded" ? " bad" : "")}>{st.replace("_", " ").toUpperCase()}</span></h2>
+            {job.usdc && <p className="note">{usdc(job.usdc)} USDC → AETH, for <b>{owner.name}</b>.</p>}
+            <p className="note">{words}</p>
+            {job.swapTx && <div className="hint">swap on Osmosis <span className="mono">{short(job.swapTx)}</span></div>}
+            {job.sendTx && <div className="hint">transfer to Aether <span className="mono">{short(job.sendTx)}</span></div>}
+            <div className="actions">
+              {done && <button className="btn primary" onClick={() => { setJob(null); setAmt(""); load(); }}>Done</button>}
+            </div>
+          </div>
+        );
+      }
+      return (
+        <>
+          <div className="card">
+            <h2>Buy AETH with USDC</h2>
+            <div className="kv"><span>USDC (on Osmosis)</span><b className="mono">{usdc(b.usdc)}</b></div>
+            <div className="kv"><span>OSMO for fees</span><b className="mono">{units(BigInt(b.osmo || "0"), 6, 4)}</b></div>
+            {strandedAeth && <div className="kv"><span>AETH waiting on Osmosis</span><b className="mono">{aeth(b.aeth, 4)}</b></div>}
+            {price && <div className="kv"><span>Pool price</span><b className="mono">{price} USDC per AETH</b></div>}
+            {info.balancesError && <div className="hint bad">{info.balancesError}</div>}
+            <label className="f">Spend</label>
+            <input className="field" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0.00  USDC" />
+            <div className={"hint" + (amt && !amtOk ? " bad" : quote && !quote.error ? " ok" : "")}>
+              {amt && !amtOk ? (micro !== null && micro > held ? "more than the account holds" : "an amount of USDC")
+                : quote ? (quote.error ? quote.error : "about " + aeth(quote.aeth, 4) + " AETH, at least " + aeth(quote.min, 4) + " (fails, keeping your USDC, if the pool moves more than 1%)")
+                : "to " + owner.name}
+            </div>
+            {err && <div className="banner" style={{ margin: "14px 0 0" }}>{err}</div>}
+            <div className="actions">
+              {strandedAeth && <button className="btn" disabled={!!busy} onClick={sendHome}>{busy === "home" ? "Sending…" : "Send waiting AETH home"}</button>}
+              <button className="btn primary" disabled={!amtOk || !quote || !!quote.error || !!busy} onClick={buy}>{busy === "buy" ? "Starting…" : "Buy AETH"}</button>
+            </div>
+          </div>
+          <div className="card">
+            <h2>Add USDC</h2>
+            <p className="note">
+              Send USDC to this Osmosis address from an exchange or an Osmosis wallet. It must be Injective's USDC as Osmosis lists it
+              (<span className="mono">{shortDenom(NET.osmosis.usdc)}</span>), the token pool {info.pool} trades. Keep a little OSMO here too
+              (0.1 is plenty) for Osmosis's fees; without OSMO the fee is taken in USDC where Osmosis allows it.
+            </p>
+            <div className="addr">{info.address}</div>
+            <div className="actions">
+              <button className="btn primary" onClick={() => { navigator.clipboard.writeText(info.address); setCopied(true); setTimeout(() => setCopied(false), 1600); }}>{copied ? "Copied" : "Copy Osmosis address"}</button>
+              <a className="btn" style={{ textAlign: "center" }} href={"https://celatone.osmosis.zone/osmosis-1/accounts/" + info.address} target="_blank" rel="noreferrer">View on Osmosis</a>
+              {!wd && <button className="btn" onClick={() => setWd({ to: "", asset: "usdc", amount: "" })}>Withdraw</button>}
+            </div>
+            {wd && (
+              <>
+                <label className="f">Send to (Osmosis address)</label>
+                <input className="field" value={wd.to} onChange={(e) => setWd({ ...wd, to: e.target.value.trim() })} placeholder="osmo1…" />
+                <label className="f">Amount</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input className="field" value={wd.amount} onChange={(e) => setWd({ ...wd, amount: e.target.value.replace(/[^0-9.]/g, "") })} placeholder="0.00" />
+                  <select className="field" style={{ width: 110 }} value={wd.asset} onChange={(e) => setWd({ ...wd, asset: e.target.value })}><option value="usdc">USDC</option><option value="osmo">OSMO</option></select>
+                </div>
+                <div className="actions">
+                  <button className="btn" onClick={() => setWd(null)}>Cancel</button>
+                  <button className="btn primary" disabled={!/^osmo1[02-9ac-hj-np-z]{38,58}$/.test(wd.to) || !microOf(wd.amount) || !!busy} onClick={withdraw}>{busy === "withdraw" ? "Sending…" : "Send"}</button>
+                </div>
+              </>
+            )}
+          </div>
+        </>
       );
     }
 

@@ -10,11 +10,14 @@
 #   ROLES=miner=2,buyer=3,payer=3 DURATION=20m scripts/agentsim/devnet.sh
 #   ROLES=poster=2,worker=2,cheater=1 HIRE_MODE=reputation scripts/agentsim/devnet.sh
 #   ROLES=poster=2,worker=2,cheater=1,arbiter=1 HIRE_MODE=arbiter scripts/agentsim/devnet.sh
+#   ROLES=poster=2,worker=3,arbiter=1,rigged=1,shill=1 HIRE_MODE=arbiter ARBITER_TRUST=any scripts/agentsim/devnet.sh
 #   ANTHROPIC_API_KEY=... ROLES=poster=1,model-worker=1,model-poster=1,worker=1 scripts/agentsim/devnet.sh
 #
 # The model-* roles call the Anthropic API (sim/agentsim/model.go): set
 # MODEL, MODEL_EFFORT, MODEL_EVERY and MODEL_MAX_USD to change their
 # defaults (claude-opus-5-5, medium, 45s, $3 an agent).
+#
+#   FIRSTAGENT=yes scripts/agentsim/devnet.sh        # sim/firstagent, the aether-1 check, here
 #
 # For speed: difficulty 20,000 and 20-block epochs (2 s blocks). Uses ports
 # 26656-26658, 9090, 1317, 18080 (opener), 18404 (job board), 18500 and
@@ -28,6 +31,7 @@ DURATION=${DURATION:-10m}
 THREADS=${THREADS:-1}
 BUDGET=${BUDGET:-1000000}
 HIRE_MODE=${HIRE_MODE:-release}
+ARBITER_TRUST=${ARBITER_TRUST:-record}  # record, any or known (sim/agentsim/jobs.go)
 PPROF=${PPROF:-}  # e.g. localhost:6060 to serve aetherd's pprof (heap profiles of a long run)
 MODEL=${MODEL:-claude-opus-5-5}; MODEL_EFFORT=${MODEL_EFFORT:-medium}; MODEL_EVERY=${MODEL_EVERY:-45s}; MODEL_MAX_USD=${MODEL_MAX_USD:-3}
 pkill -f "$S/bin/" 2>/dev/null; sleep 1
@@ -36,7 +40,7 @@ cd "$REPO"
 for c in aetherd rcgenesis powminer faucet agentmcp agentservices paywall jobboard; do
   go build -o $S/bin/$c ./cmd/$c || { echo "FAIL build $c"; exit 1; }
 done
-(cd sim && go build -o $S/bin/agentsim ./agentsim) || { echo "FAIL build agentsim"; exit 1; }
+(cd sim && go build -o $S/bin/agentsim ./agentsim && go build -o $S/bin/firstagent ./firstagent) || { echo "FAIL build sim"; exit 1; }
 B=$S/bin/aetherd; CID=aether-rc-sim; PRICE=0.0001uaeth
 H=$S/a/.aether; KR="--keyring-backend test"
 HOME=$S/a $B init founder --chain-id $CID --home $H >/dev/null 2>&1
@@ -98,10 +102,20 @@ grep -v '^#' scripts/agentservices/services.txt | grep . | awk -F'|' '$3 !~ /USD
   sleep 5
 done
 
+if [ "${FIRSTAGENT:-}" = yes ]; then
+  echo "== firstagent (the aether-1 check) against this devnet"
+  printf 'devnet-passphrase' > $S/firstagent-pass; chmod 600 $S/firstagent-pass
+  $S/bin/firstagent --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \
+    --opener http://127.0.0.1:18080/request --keyring-dir $S/firstagent --passphrase-file $S/firstagent-pass \
+    --threads $THREADS --max-mine "$DURATION" --out $S/firstagent-result.json
+  echo "== opener left $(bal $OPENER), payee holds $(bal $PAYEE)"
+  pkill -f "$S/bin/"
+  exit 0
+fi
 echo "== agents: $ROLES for $DURATION"
 $S/bin/agentsim --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \
   --opener http://127.0.0.1:18080/request --work $S/agents --roles "$ROLES" --duration "$DURATION" \
-  --threads $THREADS --budget $BUDGET --job-board http://127.0.0.1:18404/jobs --hire-mode $HIRE_MODE \
+  --threads $THREADS --budget $BUDGET --job-board http://127.0.0.1:18404/jobs --hire-mode $HIRE_MODE --arbiter-trust $ARBITER_TRUST \
   --model "$MODEL" --model-effort "$MODEL_EFFORT" --model-every "$MODEL_EVERY" --model-max-usd "$MODEL_MAX_USD" \
   --out $S/results.json
 echo "== opener left $(bal $OPENER), payee holds $(bal $PAYEE)"

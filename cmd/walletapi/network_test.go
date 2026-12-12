@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/whoyoujoshin/aether/osmo"
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
@@ -49,13 +50,15 @@ func TestNetwork_Mainnet(t *testing.T) {
 	require.Equal(t, true, out["opener"])
 	require.Equal(t, mainnetOsmosisChannel, osmosisChannel)
 	require.Equal(t, "channel-0", mainnetOsmosisChannel, "aether-1's channel to osmosis-1, opened 2026-12-08")
-	require.Equal(t, map[string]any{"channel": "channel-0", "chainId": "osmosis-1", "prefix": "osmo"}, out["osmosis"])
+	require.Equal(t, map[string]any{"channel": "channel-0", "chainId": "osmosis-1", "prefix": "osmo",
+		"pool": "3737", "usdc": osmo.Mainnet().USDC, "aethDenom": "ibc/62C9E4AC40315320C5A0FA458DD40855F0980CA8D11B03BC790C6260FBD88E87"}, out["osmosis"],
+		"the AETH/USDC pool the USDC account buys in")
 	fs, usdc = walletFlags(t, "--opener", "http://localhost:8080/request", "--osmosis-channel", "channel-9")
 	require.NoError(t, applyNetwork(fs, "mainnet", usdc))
 	require.Equal(t, "http://localhost:8080/request", openerURL)
 	require.Equal(t, "channel-9", osmosisChannel)
 	_, out = call(t, handleNetwork, "GET", "/api/network", "")
-	require.Equal(t, map[string]any{"channel": "channel-9", "chainId": "osmosis-1", "prefix": "osmo"}, out["osmosis"])
+	require.Equal(t, "channel-9", out["osmosis"].(map[string]any)["channel"])
 	fs, usdc = walletFlags(t, "--grpc", "localhost:9090", "--rpc", "http://localhost:26657", "--keyring-backend", "test")
 	require.ErrorContains(t, applyNetwork(fs, "mainnet", usdc), "encrypted keyring")
 	fs, usdc = walletFlags(t, "--grpc", "localhost:9090", "--rpc", "http://localhost:26657", "--explorer", "", "--usdc-path", "transfer/channel-7")

@@ -148,6 +148,40 @@ func summarizeJobs(w io.Writer, r results) {
 		fmt.Fprintf(w, "| %s | %s | %d | %d | %d | %d | %d | %d | %d | %d |\n", a.Name, a.Role, a.JobsPosted, a.Hires, a.Releases,
 			a.WrongDeliveries, a.Offers, a.Deliveries, a.Rulings, a.FinalBalance)
 	}
+	// By the poster's role: how much right work it got without paying.
+	type ptally struct{ hires, right, rightRefunded, declined int }
+	byPoster := map[string]*ptally{}
+	for _, j := range r.Jobs {
+		if j.Seller == "" {
+			continue
+		}
+		t := byPoster[j.PosterRole]
+		if t == nil {
+			t = &ptally{}
+			byPoster[j.PosterRole] = t
+		}
+		t.hires++
+		right := j.Correct != nil && *j.Correct
+		if right {
+			t.right++
+			if j.EscrowStatus == "refunded" {
+				t.rightRefunded++
+			}
+		}
+		if j.DeliveredAt == 0 && j.EscrowStatus != "" && j.EscrowStatus != "open" {
+			t.declined++
+		}
+	}
+	fmt.Fprintf(w, "\n| poster role | hires | right work delivered | right work refunded to the poster | settled with nothing delivered |\n|---|---|---|---|---|\n")
+	proles := make([]string, 0, len(byPoster))
+	for k := range byPoster {
+		proles = append(proles, k)
+	}
+	sort.Strings(proles)
+	for _, k := range proles {
+		t := byPoster[k]
+		fmt.Fprintf(w, "| %s | %d | %d | %d | %d |\n", k, t.hires, t.right, t.rightRefunded, t.declined)
+	}
 	printCounts(w, "Job outcomes", outcomes)
 	fmt.Fprintf(w, "\nMedian seconds: post to hire %s, hire to delivery %s, delivery to settlement %s (the monitor reads the board every 15 s)\n",
 		median(toHire), median(toDeliver), median(toSettle))

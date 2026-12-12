@@ -37,7 +37,6 @@ var osmosisChannel string
 var osmosisPrefix = "osmo"
 
 const (
-	osmosisChainID = "osmosis-1"
 	// ibcSendGas is the gas limit an Osmosis send signs for (a bank send
 	// uses ~160-215k; a transfer a little more), and with it the fee.
 	ibcSendGas = 400_000
@@ -52,7 +51,9 @@ func osmosisInfo() map[string]string {
 	if osmosisChannel == "" {
 		return nil
 	}
-	return map[string]string{"channel": osmosisChannel, "chainId": osmosisChainID, "prefix": osmosisPrefix}
+	m := map[string]string{"channel": osmosisChannel, "chainId": osmoCfg.ChainID, "prefix": osmosisPrefix}
+	osmosisPoolInfo(m)
+	return m
 }
 
 // validOsmosisAddress accepts an osmo1… (osmosisPrefix) account address

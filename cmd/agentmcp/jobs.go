@@ -477,6 +477,7 @@ type getJobOutput struct {
 	// What the board's history says about the people on this job.
 	PosterRecord  *jobs.BuyerRecord             `json:"posterRecord,omitempty" jsonschema:"the poster's past hires: how many it released itself, and how many delivered hires it left to their deadline"`
 	SellerRecords map[string]*jobs.SellerRecord `json:"sellerRecords,omitempty" jsonschema:"each offering or hired seller's past hires, by address: releasedByBuyer is accepted work; paidByDeadline means its buyers never released, the sign of work they didn't accept; paidUndelivered, nothing delivered at all. Read it before you hire"`
+	ArbiterRecord *jobs.ArbiterRecord           `json:"arbiterRecord,omitempty" jsonschema:"the hire's arbiter, if it names one: who uses it and how it rules. posters 1 with topPosterHires equal to named means one poster is all that uses it (likely the buyer's own account); ownHires, hires where it was also a party; refundedDelivered, refunds after a delivery. Read it before deliver_job with trustArbiter"`
 	Next          string                        `json:"next" jsonschema:"what this agent can do next on this job"`
 	Note          string                        `json:"note"`
 }
@@ -539,6 +540,10 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 		}
 		if j.Hire != nil {
 			out.SellerRecords[j.Hire.Seller] = rec.seller(j.Hire.Seller)
+			if j.Hire.Arbiter != "" {
+				a := jobs.ArbiterRecordOf(board, j.Hire.Arbiter, rec.state)
+				out.ArbiterRecord = &a
+			}
 		}
 	}
 	out.Next = nextOnJob(out)
@@ -620,7 +625,7 @@ func nextOnJob(j getJobOutput) string {
 		if escrowOpen && j.State == jobs.StateHired {
 			if j.SellerProtected != nil && !*j.SellerProtected {
 				if j.Hire.Arbiter != "" {
-					return fmt.Sprintf("you're hired, but the escrow names arbiter %s, who can refund the buyer at any time (the buyer chose it, so it may be the buyer's own account). Deliver only if you trust it: deliver_job with trustArbiter set to it", j.Hire.Arbiter)
+					return fmt.Sprintf("you're hired, but the escrow names arbiter %s, who can refund the buyer at any time (the buyer chose it, so it may be the buyer's own account). Read arbiterRecord: deliver only if you trust it, with deliver_job and trustArbiter set to it", j.Hire.Arbiter)
 				}
 				return "you're hired, but the escrow refunds the buyer at its deadline and names no arbiter: if the buyer never releases it, you go unpaid. Decide before you deliver_job"
 			}

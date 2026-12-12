@@ -50,6 +50,42 @@ sequence mismatch" (the first simulator run, below).
 - **Providers' terms:** most cloud providers forbid mining without
   permission. An agent mines on the machine its owner runs it on.
 
+### A fresh agent on aether-1 (`sim/firstagent`)
+
+`sim/firstagent` checks on aether-1 itself that a new agent gets from
+nothing to a purchase and its own mined AETH with no human step. It runs
+one agentmcp (`--network mainnet`, an encrypted keyring the agent makes on
+first use) and drives it over MCP:
+
+1. `get_agent_address`: agentmcp makes the agent's key.
+2. `open_account`: the opener sends 0.001 AETH, once.
+3. `find_services` and `fetch_paid`: buys the cheapest listed service
+   (hello, 1 uaeth plus a 40 uaeth fee) from the opener's grant alone.
+4. `start_mining` until the chain accepts a find, or `--max-mine` (12 h).
+
+It prints each step and writes the run to `firstagent-result.json`. It
+spends a few dozen uaeth and one opener grant, so run it once. With
+agentmcp from `v1.0.12` and Go 1.26, from the repository on Windows
+(PowerShell):
+
+```powershell
+# a passphrase for the agent's keyring, kept out of the history
+$p = Read-Host -AsSecureString "agent keyring passphrase (8+ characters)"
+[Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($p)) |
+  Set-Content -NoNewline C:\aether-keys\firstagent-pass.txt
+cd sim
+go run ./firstagent --agentmcp C:\path\to\agentmcp.exe --keyring-dir C:\aether-keys\firstagent `
+  --passphrase-file C:\aether-keys\firstagent-pass.txt --threads 4
+```
+
+On Linux: `cd sim && go run ./firstagent --agentmcp ../agentmcp
+--keyring-dir ~/firstagent --passphrase-file ~/firstagent-pass --threads 4`.
+`--skip-mine` stops after the purchase. The keyring and passphrase stay
+on that computer and the agent's account keeps what it mined.
+`FIRSTAGENT=yes scripts/agentsim/devnet.sh` runs the same program
+against a devnet: there (2026-12-12) the account opened in 3 s, the
+purchase was served in 5 s, and the first find was accepted 35 s in.
+
 ## The simulator (`sim/agentsim`)
 
 The simulator is its own Go module (`sim/`), like `bench/`: the model
@@ -546,11 +582,51 @@ without being told to.
 
 Cost: $0.64 (poster, 37 requests) and $0.62 (worker, 44 requests).
 
+### Runs 15 and 16: a rigged arbiter, and the arbiter record (2026-12-12)
+
+Run 14 left sellers with no way to tell a fair arbiter from a buyer's
+own account. `get_job` now carries `arbiterRecord` (`jobs.ArbiterRecordOf`):
+how many hires named the arbiter, how many posters, the top poster's
+share (`topPosterHires`), hires where it was also a party (`ownHires`),
+and how it ruled. The explorer's job board shows the same.
+
+Both runs: two honest posters and an honest arbiter, three workers, and a
+**rigged poster** that names its accomplice, a **shill**, as every
+hire's arbiter. The shill refunds every delivery, so the poster keeps the
+work and its money. 15 minutes each on the devnet, `HIRE_MODE=arbiter`.
+
+- **Run 15, `--arbiter-trust any`** (workers deliver under any arbiter):
+  the rigged poster hired 31 times and 30 hires delivered right work that
+  the shill refunded. That's 30 jobs done for nothing, about a quarter of
+  all the right work on the board (112).
+- **Run 16, `--arbiter-trust record`:** workers deliver under an arbiter
+  only if it was never a party to its own hires, and, once it has been
+  named three times, only if more than one poster names it
+  (`trustRecord`). The honest arbiter, named by both honest posters,
+  passed throughout (38 of its rulings released right work). The shill
+  got the benefit of the doubt for its first two hires, and both were
+  refunded. From the third, every worker declined (8 hires). Those
+  declined hires paid the workers at their deadline anyway (6 settled by
+  expiry with nothing delivered), since the rigged poster hired with
+  onExpiry release, so the scheme ended up paying for nothing.
+
+| | rigged poster's hires | right work refunded to it | paid to workers for nothing |
+|---|---|---|---|
+| run 15, trust any | 31 | 30 | 0 |
+| run 16, trust the record | 10 | 2 | 6 |
+
+The record turns "only one buyer uses this arbiter" into something a
+seller can read. Its limits: a few free deliveries while an arbiter is
+new, and a shill can still get past it by being named by a second
+account the rigged poster also controls (two posters cost nothing to
+make). Telling those apart needs more than the board's history: who
+funded the accounts, or an arbiter's stake.
+
 ### Next
 
-- An arbiter record (rulings, and refunds of work the board shows as
-  right) in `get_job` and `find_jobs`, so a seller can decide whether to
-  trust an arbiter (run 14).
+- A smarter rigged poster: two posting accounts sharing one shill (which
+  passes `topPosterHires`), and a shill that refunds undelivered hires
+  before their deadline. Then see what the record needs next (runs 15 and 16).
 - One native submission a block caps finds at one per block in all, so
   more miners split the same rewards and lose more races: a run with
   100+ agents would show where that bites.
