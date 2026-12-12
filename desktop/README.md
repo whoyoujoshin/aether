@@ -119,6 +119,35 @@ account menu also lists the agents you've given an allowance to,
 read-only. It listens on `localhost:8090`: quit any `walletapi` you
 started by hand first.
 
+### Buy AETH with USDC
+
+AETH trades against USDC in pool 3737 on Osmosis (Injective-issued USDC,
+`ibc/794C7D7F…6138` there). Aether can't hold USDC itself yet (its IBC
+inflow cap lists no token), so **Buy AETH** keeps an Osmosis account
+beside your Aether accounts:
+
+1. Create it in the app (24 new words, its only backup) or recover one
+   from Keplr or Leap words. It's an ordinary Osmosis key at Keplr's
+   path, so the same words open the same `osmo1…` account in Keplr.
+2. Send USDC (that USDC, the one the pool trades) to its `osmo1…`
+   address, with a little OSMO (0.1 is plenty) for Osmosis's fees.
+   Without OSMO the fee is taken in USDC where Osmosis accepts USDC for
+   fees.
+3. Enter an amount. The app shows Osmosis's own estimate, then swaps in
+   the pool, refusing to fill more than 1% under it (a refused swap
+   keeps your USDC), and sends the AETH to the account you're viewing
+   over the IBC channel. It arrives in under a minute.
+
+If the transfer home doesn't arrive (it times out after 30 minutes and
+the AETH comes back to the Osmosis account), **Send waiting AETH home**
+tries again. **Withdraw** sends USDC or OSMO from the Osmosis account to
+another Osmosis address. The Osmosis key is kept in its own encrypted
+keyring (`keyring/osmosis`) under the same password, re-encrypted with
+the rest when the password changes. walletapi talks to Osmosis over its
+public REST endpoints (`--osmosis-rest`); the pool, USDC denom and
+channel are `--osmosis-pool`, `--osmosis-usdc` and
+`--osmosis-counterparty-channel`.
+
 ## Updates
 
 The Windows app and the Linux AppImage update themselves. **Settings**

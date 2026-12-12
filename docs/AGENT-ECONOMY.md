@@ -50,6 +50,42 @@ sequence mismatch" (the first simulator run, below).
 - **Providers' terms:** most cloud providers forbid mining without
   permission. An agent mines on the machine its owner runs it on.
 
+### A fresh agent on aether-1 (`sim/firstagent`)
+
+`sim/firstagent` checks on aether-1 itself that a new agent gets from
+nothing to a purchase and its own mined AETH with no human step. It runs
+one agentmcp (`--network mainnet`, an encrypted keyring the agent makes on
+first use) and drives it over MCP:
+
+1. `get_agent_address`: agentmcp makes the agent's key.
+2. `open_account`: the opener sends 0.001 AETH, once.
+3. `find_services` and `fetch_paid`: buys the cheapest listed service
+   (hello, 1 uaeth plus a 40 uaeth fee) from the opener's grant alone.
+4. `start_mining` until the chain accepts a find, or `--max-mine` (12 h).
+
+It prints each step and writes the run to `firstagent-result.json`. It
+spends a few dozen uaeth and one opener grant, so run it once. With
+agentmcp from `v1.0.12` and Go 1.26, from the repository on Windows
+(PowerShell):
+
+```powershell
+# a passphrase for the agent's keyring, kept out of the history
+$p = Read-Host -AsSecureString "agent keyring passphrase (8+ characters)"
+[Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($p)) |
+  Set-Content -NoNewline C:\aether-keys\firstagent-pass.txt
+cd sim
+go run ./firstagent --agentmcp C:\path\to\agentmcp.exe --keyring-dir C:\aether-keys\firstagent `
+  --passphrase-file C:\aether-keys\firstagent-pass.txt --threads 4
+```
+
+On Linux: `cd sim && go run ./firstagent --agentmcp ../agentmcp
+--keyring-dir ~/firstagent --passphrase-file ~/firstagent-pass --threads 4`.
+`--skip-mine` stops after the purchase. The keyring and passphrase stay
+on that computer and the agent's account keeps what it mined.
+`FIRSTAGENT=yes scripts/agentsim/devnet.sh` runs the same program
+against a devnet: there (2026-12-12) the account opened in 3 s, the
+purchase was served in 5 s, and the first find was accepted 35 s in.
+
 ## The simulator (`sim/agentsim`)
 
 The simulator is its own Go module (`sim/`), like `bench/`: the model

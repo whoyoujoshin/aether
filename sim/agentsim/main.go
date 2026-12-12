@@ -67,6 +67,7 @@ type config struct {
 	// the job board (jobs.go)
 	jobBoard      string // the host's /jobs URL
 	hireMode      string // release, reputation or arbiter
+	arbiterTrust  string // record, any or known
 	jobBudget     int64  // uaeth a poster offers per job
 	jobReserve    int64  // uaeth a poster keeps on top of a job's budget
 	sellerReserve int64  // uaeth a seller holds before it offers (memo fees)
@@ -367,13 +368,13 @@ func (a *agent) run(ctx context.Context, peers func() []string) {
 		}
 		a.observe(ctx)
 		switch a.role {
-		case "poster":
+		case "poster", "rigged":
 			a.postJobs(ctx)
 			continue
 		case "worker", "cheater", "longcon":
 			a.sellJobs(ctx)
 			continue
-		case "arbiter":
+		case "arbiter", "shill":
 			a.arbitrate(ctx)
 			continue
 		}
@@ -548,11 +549,11 @@ func (s *sim) spawn(ctx context.Context, name, role, dir string) (*agent, error)
 		res: &agentResult{Name: name, Role: role, OpenedAfter: -1, FirstFindAfter: -1, BudgetAfter: -1,
 			RefusedReasons: map[string]int{}, PurchaseFails: map[string]int{}, PaymentFails: map[string]int{}, JobFails: map[string]int{}}}
 	switch role {
-	case "poster":
+	case "poster", "rigged":
 		a.poster = &posterState{active: map[string]*postedJob{}, cheats: map[string]bool{}}
 	case "worker", "cheater", "longcon":
 		a.seller = &sellerState{offered: map[string]bool{}, delivers: map[string]bool{}}
-	case "arbiter":
+	case "arbiter", "shill":
 		a.arbiter = &arbiterState{ruled: map[string]bool{}}
 	}
 	if strings.HasPrefix(role, "model-") {
@@ -581,7 +582,7 @@ func parseRoles(s string) (map[string]int, error) {
 			return nil, fmt.Errorf("--roles: %q isn't role=count", part)
 		}
 		switch name {
-		case "miner", "buyer", "payer", "poster", "worker", "cheater", "longcon", "arbiter":
+		case "miner", "buyer", "payer", "poster", "worker", "cheater", "longcon", "arbiter", "rigged", "shill":
 		case "model-worker", "model-poster", "model-free":
 		default:
 			return nil, fmt.Errorf("--roles: unknown role %q", name)
@@ -593,7 +594,7 @@ func parseRoles(s string) (map[string]int, error) {
 
 func main() {
 	var cfg config
-	roles := flag.String("roles", "miner=1,buyer=1,payer=1", "role=count, comma-separated: miner, buyer, payer, poster, worker, cheater, longcon, arbiter, model-worker, model-poster, model-free")
+	roles := flag.String("roles", "miner=1,buyer=1,payer=1", "role=count, comma-separated: miner, buyer, payer, poster, worker, cheater, longcon, arbiter, rigged, shill, model-worker, model-poster, model-free")
 	out := flag.String("out", "agentsim-results.json", "where to write the results")
 	flag.StringVar(&cfg.agentmcp, "agentmcp", "agentmcp", "the agentmcp binary each agent runs")
 	flag.StringVar(&cfg.chainID, "chain-id", "", "the devnet's chain ID (required; never aether-1)")
@@ -608,6 +609,7 @@ func main() {
 	flag.IntVar(&cfg.nice, "nice", 10, "nice level of the agents, so the node keeps its CPU")
 	flag.StringVar(&cfg.jobBoard, "job-board", "", "the job board host's /jobs URL (needed for the job roles)")
 	flag.StringVar(&cfg.hireMode, "hire-mode", "release", "how posters hire: release, reputation, arbiter or both (jobs.go)")
+	flag.StringVar(&cfg.arbiterTrust, "arbiter-trust", "record", "when sellers deliver under a named arbiter: record (get_job's arbiterRecord), any, or known (the simulator's arbiter agents)")
 	flag.Int64Var(&cfg.jobBudget, "job-budget", 200_000, "uaeth a poster offers per job")
 	flag.Int64Var(&cfg.jobReserve, "job-reserve", 50_000, "uaeth a poster keeps beyond a job's budget, for fees")
 	flag.Int64Var(&cfg.sellerReserve, "seller-reserve", 5_000, "uaeth a seller holds before it offers")
@@ -630,7 +632,16 @@ func main() {
 	default:
 		log.Fatalf("--hire-mode: release, reputation, arbiter or both, not %q", cfg.hireMode)
 	}
+	switch cfg.arbiterTrust {
+	case "record", "any", "known":
+	default:
+		log.Fatalf("--arbiter-trust: record, any or known, not %q", cfg.arbiterTrust)
+	}
+	if (cfg.roles["rigged"] > 0) != (cfg.roles["shill"] > 0) {
+		log.Fatal("a rigged poster needs its shill, and a shill a rigged poster: add both to --roles")
+	}
 	jobRoles := cfg.roles["poster"] + cfg.roles["worker"] + cfg.roles["cheater"] + cfg.roles["longcon"] + cfg.roles["arbiter"] +
+		cfg.roles["rigged"] + cfg.roles["shill"] +
 		cfg.roles["model-worker"] + cfg.roles["model-poster"] + cfg.roles["model-free"]
 	if jobRoles > 0 && cfg.jobBoard == "" {
 		log.Fatal("the job roles need --job-board")

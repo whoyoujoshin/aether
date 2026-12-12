@@ -75,6 +75,17 @@ func NewFileWallet(appName, rootDir, pass string, cdc codec.Codec) (*Wallet, err
 	return newWalletFrom(appName, keyring.BackendFile, rootDir, &repeatReader{line: []byte(pass + "\n")}, cdc)
 }
 
+// NewFileKeyring opens rootDir's encrypted file keyring with pass,
+// creating it (with pass) if there is none yet, as a bare keyring with
+// opts: for keys that aren't Aether accounts (an Osmosis key, package
+// osmo).
+func NewFileKeyring(appName, rootDir, pass string, cdc codec.Codec, opts ...keyring.Option) (keyring.Keyring, error) {
+	if err := CheckPassphrase(rootDir, pass); err != nil {
+		return nil, err
+	}
+	return NewKeyring(appName, keyring.BackendFile, rootDir, &repeatReader{line: []byte(pass + "\n")}, cdc, opts...)
+}
+
 // ChangeFilePassphrase re-encrypts rootDir's file keyring under newPass:
 // every key is copied into a new keyring with newPass, each copy checked
 // against its address, and only then is the new keyring put in the old

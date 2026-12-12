@@ -3,12 +3,14 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/whoyoujoshin/aether/osmo"
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
@@ -290,7 +292,18 @@ func handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	stopMining()
 	passMu.Lock()
 	defer passMu.Unlock()
+	// The Osmosis key first: if the Aether keyring then refuses, put the
+	// Osmosis one back under the old password.
+	if err := wallet.CheckPassphrase(keyringDir, req.Current); err != nil {
+		writeError(w, http.StatusUnauthorized, err)
+		return
+	}
+	if err := osmo.ChangePassphrase(osmoDir(), req.Current, req.New); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("re-encrypting the Osmosis account: %w", err))
+		return
+	}
 	if err := wallet.ChangeFilePassphrase("aetherd", keyringDir, req.Current, req.New, walletCodec()); err != nil {
+		_ = osmo.ChangePassphrase(osmoDir(), req.New, req.Current)
 		status := http.StatusBadRequest
 		if errors.Is(err, wallet.ErrWrongPassphrase) {
 			status = http.StatusUnauthorized

@@ -793,12 +793,31 @@ export interface BuyerRecord {
   open: number;
 }
 
+/** An arbiter's newest hires: who names it and how it rules. One poster using it alone suggests the buyer's own account. */
+export interface ArbiterRecord {
+  named: number;
+  posters: number;
+  topPosterHires: number;
+  sellers: number;
+  sellersPaid: number;
+  ownHires: number;
+  ruled: number;
+  releasedToSeller: number;
+  refundedToBuyer: number;
+  refundedDelivered: number;
+  refundedUndelivered: number;
+  releasedUndelivered: number;
+  settledOtherwise: number;
+  open: number;
+}
+
 export interface JobBoard {
   board: string;
   jobs: JobRow[];
   total: number;
   posters: Record<string, BuyerRecord>;
   sellers: Record<string, SellerRecord>;
+  arbiters?: Record<string, ArbiterRecord>;
   note: string;
 }
 

@@ -41,6 +41,79 @@ type BuyerRecord struct {
 	Open              int `json:"open"`
 }
 
+// ArbiterRecord is the hires that named an account as their arbiter,
+// newest RecordWindow. The chain can't say whether a ruling was right,
+// but it says who uses the arbiter and how it rules. A buyer picks the
+// arbiter, so the case a seller must rule out is an arbiter that is the
+// buyer's own: named by one poster only (TopPosterHires == Named), on
+// hires of its own (OwnHires), or refunding delivered work as a habit.
+// One named by many posters, paying many sellers, is a better bet.
+type ArbiterRecord struct {
+	Named          int `json:"named" jsonschema:"hires that named it as arbiter"`
+	Posters        int `json:"posters" jsonschema:"distinct posters that named it"`
+	TopPosterHires int `json:"topPosterHires" jsonschema:"hires from the poster that named it most: equal to named means one poster is all that uses it, the sign of a buyer's own account"`
+	Sellers        int `json:"sellers" jsonschema:"distinct sellers on those hires"`
+	SellersPaid    int `json:"sellersPaid" jsonschema:"distinct sellers it released an escrow to"`
+	OwnHires       int `json:"ownHires" jsonschema:"hires naming it on which it was also the poster or the seller"`
+	// How it ruled, when it did.
+	Ruled               int `json:"ruled" jsonschema:"hires it settled itself"`
+	ReleasedToSeller    int `json:"releasedToSeller"`
+	RefundedToBuyer     int `json:"refundedToBuyer"`
+	RefundedDelivered   int `json:"refundedDelivered" jsonschema:"refunds after the seller delivered: right when the work was wrong, the ruling a seller should weigh"`
+	RefundedUndelivered int `json:"refundedUndelivered" jsonschema:"refunds with nothing delivered"`
+	ReleasedUndelivered int `json:"releasedUndelivered" jsonschema:"releases with nothing delivered"`
+	SettledOtherwise    int `json:"settledOtherwise" jsonschema:"settled without it: by the buyer, the seller or the deadline"`
+	Open                int `json:"open"`
+}
+
+// ArbiterRecordOf reads arbiter's record from board.
+func ArbiterRecordOf(board []Job, arbiter string, state EscrowStateFunc) ArbiterRecord {
+	var r ArbiterRecord
+	if arbiter == "" {
+		return r
+	}
+	posters, sellers, paid := map[string]int{}, map[string]bool{}, map[string]bool{}
+	for _, j := range newestHires(board, func(j Job) bool { return j.Hire.Arbiter == arbiter }) {
+		r.Named++
+		posters[j.Poster]++
+		sellers[j.Hire.Seller] = true
+		if j.Poster == arbiter || j.Hire.Seller == arbiter {
+			r.OwnHires++
+		}
+		delivered := len(j.Deliveries) > 0
+		st, err := state(*j.Hire)
+		switch {
+		case err != nil, st.Status == EscrowOpen, st.Status == EscrowUnknown:
+			r.Open++
+		case st.By != arbiter:
+			r.SettledOtherwise++
+			if st.Status == EscrowReleased {
+				paid[j.Hire.Seller] = true // paid on a hire it arbitrated
+			}
+		case st.Status == EscrowReleased:
+			r.Ruled++
+			r.ReleasedToSeller++
+			paid[j.Hire.Seller] = true
+			if !delivered {
+				r.ReleasedUndelivered++
+			}
+		default:
+			r.Ruled++
+			r.RefundedToBuyer++
+			if delivered {
+				r.RefundedDelivered++
+			} else {
+				r.RefundedUndelivered++
+			}
+		}
+	}
+	r.Posters, r.Sellers, r.SellersPaid = len(posters), len(sellers), len(paid)
+	for _, n := range posters {
+		r.TopPosterHires = max(r.TopPosterHires, n)
+	}
+	return r
+}
+
 // EscrowStateFunc reads a hire's escrow state.
 type EscrowStateFunc func(h Hire) (EscrowState, error)
 

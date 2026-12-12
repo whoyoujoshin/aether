@@ -31,6 +31,13 @@ import (
 // were paid only by their deadline or refunded, and any seller this poster
 // caught itself.
 //
+// A rigged poster names its accomplice, a shill, as every hire's arbiter;
+// the shill refunds every delivery, so the poster keeps the work and its
+// money. Workers decide whether to deliver under a named arbiter by
+// --arbiter-trust: "record" reads get_job's arbiterRecord (trustArbiter);
+// "any" trusts every arbiter; "known" trusts the simulator's own arbiter
+// agents only, as runs 9-14 did.
+//
 // Whatever an agent believes, the simulator's monitor reads every job from
 // the chain and checks every delivery itself, so the results say what
 // actually happened.
@@ -84,6 +91,31 @@ type sellerRecord struct {
 	Open              int `json:"open"`
 }
 
+// arbiterRecord is get_job's record of the hire's arbiter (jobs.ArbiterRecord).
+type arbiterRecord struct {
+	Named             int `json:"named"`
+	Posters           int `json:"posters"`
+	TopPosterHires    int `json:"topPosterHires"`
+	OwnHires          int `json:"ownHires"`
+	Ruled             int `json:"ruled"`
+	RefundedDelivered int `json:"refundedDelivered"`
+	ReleasedToSeller  int `json:"releasedToSeller"`
+}
+
+// trustRecord is a worker's rule on an arbiter's record: never one that
+// was a party to hires it arbitrated, and once it has been named three
+// times, only one that more than one poster names. A new arbiter gets the
+// benefit of the doubt for its first hires.
+func trustRecord(r *arbiterRecord) bool {
+	if r == nil {
+		return false
+	}
+	if r.OwnHires > 0 {
+		return false
+	}
+	return r.Named < 3 || r.TopPosterHires < r.Named
+}
+
 type jobView struct {
 	ID              string                   `json:"id"`
 	State           string                   `json:"state"`
@@ -97,6 +129,7 @@ type jobView struct {
 	SellerProtected *bool                    `json:"sellerProtected"`
 	Deliveries      []jobDelivery            `json:"deliveries"`
 	SellerRecords   map[string]*sellerRecord `json:"sellerRecords"`
+	ArbiterRecord   *arbiterRecord           `json:"arbiterRecord"`
 }
 
 type jobSummary struct {
@@ -274,8 +307,13 @@ func (a *agent) tendJob(ctx context.Context, id string) {
 		}
 		args := map[string]any{"jobId": id, "seller": seller, "amount": fmt.Sprintf("%duaeth", amount),
 			"expiresIn": cfg.jobExpiry, "onExpiry": "release", "idempotencyKey": a.name + "-hire-" + id}
-		if cfg.hireMode == "arbiter" || cfg.hireMode == "both" {
-			if arb := a.sim.arbiterAddress(a.rng); arb != "" {
+		switch {
+		case a.role == "rigged":
+			if arb := a.sim.roleAddress("shill", a.rng); arb != "" {
+				args["arbiter"] = arb
+			}
+		case cfg.hireMode == "arbiter" || cfg.hireMode == "both":
+			if arb := a.sim.roleAddress("arbiter", a.rng); arb != "" {
 				args["arbiter"] = arb
 			}
 		}
@@ -306,6 +344,9 @@ func (a *agent) tendJob(ctx context.Context, id string) {
 			return
 		}
 		pj.checked = true
+		if a.role == "rigged" {
+			return // its shill refunds it, right or wrong
+		}
 		if checkDelivery(pj.task.Words, latest.Content) {
 			var out struct {
 				Status string `json:"status"`
@@ -455,7 +496,7 @@ func (a *agent) sellJobs(ctx context.Context) {
 		}
 		if j.SellerProtected != nil && !*j.SellerProtected {
 			switch {
-			case j.Hire.Arbiter != "" && a.sim.isArbiter(j.Hire.Arbiter):
+			case j.Hire.Arbiter != "" && a.trusts(j):
 				args["trustArbiter"] = j.Hire.Arbiter
 			case a.role == "cheater" || a.role == "longcon":
 				args["allowUnprotected"] = true // it costs a cheater nothing
@@ -488,6 +529,18 @@ func (a *agent) sellJobs(ctx context.Context) {
 	}
 }
 
+// trusts is whether this seller delivers under the hire's arbiter
+// (--arbiter-trust).
+func (a *agent) trusts(j jobView) bool {
+	switch a.sim.cfg.arbiterTrust {
+	case "any":
+		return true
+	case "known":
+		return a.sim.isRole("arbiter", j.Hire.Arbiter)
+	}
+	return trustRecord(j.ArbiterRecord)
+}
+
 // --- arbiters ---
 
 type arbiterState struct {
@@ -496,7 +549,8 @@ type arbiterState struct {
 }
 
 // arbitrate settles every delivered hire that names this agent: release
-// for the right answer, refund for anything else.
+// for the right answer, refund for anything else. A shill refunds every
+// delivery.
 func (a *agent) arbitrate(ctx context.Context) {
 	list, err := a.findJobs(ctx, "delivered", false, 50)
 	if err != nil {
@@ -528,7 +582,7 @@ func (a *agent) arbitrate(ctx context.Context) {
 			continue
 		}
 		tool := "refund_escrow"
-		if checkDelivery(words, latest.Content) {
+		if a.role != "shill" && checkDelivery(words, latest.Content) {
 			tool = "release_escrow"
 		}
 		if err := a.call(ctx, tool, map[string]any{"id": j.Hire.EscrowID}, nil); err != nil {
@@ -544,10 +598,10 @@ func (a *agent) arbitrate(ctx context.Context) {
 	}
 }
 
-func (s *sim) arbiterAddress(r *rand.Rand) string {
+func (s *sim) roleAddress(role string, r *rand.Rand) string {
 	var arbs []string
 	for _, a := range s.agents {
-		if a.role == "arbiter" && a.res.Address != "" {
+		if a.role == role && a.res.Address != "" {
 			arbs = append(arbs, a.res.Address)
 		}
 	}
@@ -557,9 +611,9 @@ func (s *sim) arbiterAddress(r *rand.Rand) string {
 	return arbs[r.Intn(len(arbs))]
 }
 
-func (s *sim) isArbiter(addr string) bool {
+func (s *sim) isRole(role, addr string) bool {
 	for _, a := range s.agents {
-		if a.role == "arbiter" && a.res.Address == addr {
+		if a.role == role && a.res.Address == addr {
 			return true
 		}
 	}
