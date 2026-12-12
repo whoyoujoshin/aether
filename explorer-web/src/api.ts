@@ -278,6 +278,18 @@ export interface Price {
   note?: string;
 }
 
+/** /api/liveness: whether the chain is making blocks, as the explorer's node sees it. */
+export interface Liveness {
+  chainId: string;
+  height: number;
+  latestBlockTime: string;
+  now: string;
+  secondsSinceBlock: number;
+  stallAfterSeconds: number;
+  stalled: boolean;
+  nodeBehind: boolean;
+}
+
 /** /api/spread: the spread lock on a fresh chain and the miners who
  *  could lift it. Work amounts are decimal strings (they pass 2^53). */
 export interface SpreadValidator {
@@ -795,6 +807,7 @@ export const api = {
   validators: () => getJSON<ValidatorInfo[]>("/api/validators"),
   validatorSet: () => getJSON<ValidatorSet>("/api/validator-set"),
   spread: () => getJSON<Spread>("/api/spread"),
+  liveness: () => getJSON<Liveness>("/api/liveness"),
   price: () => getJSON<Price>("/api/price"),
   miner: (addr: string) => getJSON<MinerStatus>(`/api/miner?addr=${encodeURIComponent(addr)}`),
   governanceParams: () => getJSON<GovernanceParams>("/api/governance/params"),
