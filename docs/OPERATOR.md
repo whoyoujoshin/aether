@@ -216,9 +216,9 @@ In `app.toml`, or with the flag:
 
 **A remote signer** (tmkms, or horcrux for a threshold key) keeps the
 consensus key off the validator: CometBFT's `priv_validator_laddr` points
-at it. Aether's consensus keys are ordinary ed25519, so both should work,
-but **neither has been tried on Aether yet**: try it on `aether-rc-1`
-before relying on it.
+at it. Aether's consensus keys are ordinary ed25519: **tmkms 0.15 works**
+(checked on a devnet 2026-12-12; setup and caveats in
+[REMOTE-SIGNER.md](REMOTE-SIGNER.md)). horcrux is untried.
 
 ## 5. Launch day
 
