@@ -1,0 +1,104 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  JOB_BOARD_ADDRESS, encodeSpec, specError, offerMemo, postMemo, deliverMemo, closeMemo, jobTerms, deriveBoard, sellerRecordOf, buyerRecordOf,
+  arbiterRecordOf, sellerProtected, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
+  type EscrowState, type JobSpec, type OnExpiry,
+} from "../src/index.js";
+
+// clients/testdata/jobs.json: package jobs's answers (clients/vectors/jobs_vectors_test.go).
+const v = JSON.parse(readFileSync(new URL("../../../testdata/jobs.json", import.meta.url), "utf8"));
+const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+
+test("jobs: the board's address", () => assert.equal(JOB_BOARD_ADDRESS, v.address));
+
+test("jobs: a spec's bytes and hash are Go's, byte for byte", () => {
+  for (const s of v.specs as { name: string; spec: JobSpec; bytes?: string; hash?: string; error?: boolean }[]) {
+    if (s.error) {
+      assert.ok(specError(s.spec), `${s.name}: should be refused`);
+      assert.throws(() => encodeSpec(s.spec), Error, s.name);
+      continue;
+    }
+    const { bytes, hash } = encodeSpec(s.spec);
+    assert.equal(new TextDecoder().decode(bytes), s.bytes, s.name);
+    assert.equal(hash, s.hash, s.name);
+    assert.deepEqual(encodeSpec(decodeSpec(bytes)).hash, s.hash, `${s.name}: round trip`);
+  }
+});
+
+test("jobs: memos", () => {
+  for (const o of v.offerMemos as { id: string; price: string; note?: string; memo?: string; error?: boolean }[]) {
+    if (o.error) assert.throws(() => offerMemo(o.id, o.price, o.note ?? ""), Error, JSON.stringify(o));
+    else assert.equal(offerMemo(o.id, o.price, o.note ?? ""), o.memo);
+  }
+  for (const [h, m] of Object.entries(v.memos.post as Record<string, string>)) assert.equal(postMemo(h), m);
+  for (const [k, m] of Object.entries(v.memos.deliver as Record<string, string>)) {
+    const [id, h] = k.split("|");
+    assert.equal(deliverMemo(id, h), m);
+  }
+  for (const [id, m] of Object.entries(v.memos.close as Record<string, string>)) assert.equal(closeMemo(id), m);
+  for (const [id, m] of Object.entries(v.memos.terms as Record<string, string>)) assert.equal(jobTerms(id), m);
+});
+
+const payments: BoardPayment[] = (v.payments as Record<string, string | number>[]).map((p) => ({
+  hash: String(p.hash), height: Number(p.height), code: Number(p.code ?? 0), from: String(p.from), amountUaeth: BigInt(p.amountUaeth), memo: String(p.memo),
+}));
+const escrows: EscrowCreated[] = (v.escrows as Record<string, string | number>[]).map((e) => ({
+  id: BigInt(e.id), payer: String(e.payer), payee: String(e.payee), arbiter: String(e.arbiter ?? ""), amount: String(e.amount), expiresAt: Number(e.expiresAt),
+  onExpiry: String(e.onExpiry), terms: String(e.terms), txHash: String(e.txHash), height: Number(e.height),
+}));
+
+test("jobs: the board derived from payments and escrows is Go's", () => {
+  const board = deriveBoard(payments, escrows);
+  assert.deepEqual(JSON.parse(JSON.stringify(board)), v.board);
+});
+
+test("jobs: records and seller protection are Go's", () => {
+  const board = deriveBoard(payments, escrows);
+  const states = v.states as Record<string, EscrowState>;
+  const state = (h: { escrowId: number }): EscrowState => states[String(h.escrowId)] ?? { status: "unknown" };
+  for (const [a, want] of Object.entries(v.sellerRecords)) assert.deepEqual(sellerRecordOf(board, a, state), want, `seller ${a}`);
+  for (const [a, want] of Object.entries(v.buyerRecords)) assert.deepEqual(buyerRecordOf(board, a, state), want, `buyer ${a}`);
+  for (const [a, want] of Object.entries(v.arbiterRecords)) assert.deepEqual(arbiterRecordOf(board, a, state), want, `arbiter ${a}`);
+  for (const [id, byTrusted] of Object.entries(v.sellerProtected as Record<string, Record<string, boolean>>)) {
+    const j = board.find((x) => x.id === id)!;
+    for (const [trusted, want] of Object.entries(byTrusted)) assert.equal(sellerProtected(j.hire!, trusted), want, `${id} trusting "${trusted}"`);
+  }
+});
+
+test("jobs: escrow messages encode as the chain's Go types do", () => {
+  for (const m of v.escrowMsgs as { name: string; typeUrl: string; fields: Record<string, unknown>; bytes: string }[]) {
+    const f = m.fields as Record<string, never>;
+    let got;
+    if (m.typeUrl.endsWith("MsgCreateEscrow")) {
+      const amt = (f.amount as { denom: string; amount: string }[])[0];
+      got = createEscrowMsg({
+        payer: f.payer, payee: f.payee, arbiter: f.arbiter || undefined, amount: BigInt(amt.amount), denom: amt.denom,
+        expiresAt: Number(f.expires_at), onExpiry: (Number(f.on_expiry) === 2 ? "release" : "refund") as OnExpiry, terms: f.terms,
+      });
+    } else if (m.typeUrl.endsWith("MsgReleaseEscrow")) got = releaseEscrowMsg(f.sender, Number(f.id));
+    else got = refundEscrowMsg(f.sender, Number(f.id));
+    assert.equal(got.typeUrl, m.typeUrl, m.name);
+    assert.equal(hex(got.value), m.bytes, m.name);
+  }
+});
+
+test("jobs: escrow deadlines read as Go durations", async () => {
+  const { durationSeconds } = await import("../src/jobTools.js");
+  assert.equal(durationSeconds("48h"), 172800);
+  assert.equal(durationSeconds("1h30m"), 5400);
+  assert.equal(durationSeconds("90s"), 90);
+  for (const bad of ["", "2d", "1 h", "h", "-1h"]) assert.ok(Number.isNaN(durationSeconds(bad)), bad);
+});
+
+test("jobs: a hired seller is told when the escrow doesn't protect it", async () => {
+  const { nextOnJob } = await import("../src/jobTools.js");
+  const board = deriveBoard(payments, escrows);
+  const refund = board.find((j) => j.hire?.onExpiry === "refund" && j.hire.arbiter)!;
+  assert.match(nextOnJob({ ...refund, state: "hired" }, "hired_seller", { status: "open" }), /arbiter/);
+  const plain = { ...refund, state: "hired" as const, hire: { ...refund.hire!, arbiter: undefined } };
+  assert.match(nextOnJob(plain, "hired_seller", { status: "open" }), /go unpaid/);
+  assert.match(nextOnJob({ ...plain, hire: { ...plain.hire, onExpiry: "release" } }, "hired_seller", { status: "open" }), /do the work/);
+  assert.match(nextOnJob(refund, "poster", { status: "refunded" }), /settled/);
+});

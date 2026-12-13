@@ -42,12 +42,14 @@ async function setup(withKey: boolean, replies: string[]) {
   return { plugin, runtime, prompts, action, sent, key };
 }
 
-test("the plugin offers twelve actions and a wallet provider", async () => {
+test("the plugin offers its actions and a wallet provider", async () => {
   const { plugin, runtime, action, key } = await setup(true, []);
   assert.equal(plugin.name, "aether");
   assert.deepEqual(plugin.actions!.map((a) => a.name), [
     "AETHER_GET_BALANCE", "AETHER_TRANSACTION_STATUS", "AETHER_FIND_PAID_SERVICES", "AETHER_SEND_PAYMENT", "AETHER_CALL_PAID_API", "AETHER_REQUEST_TESTNET_FUNDS", "AETHER_QUOTE_SWAP",
     "AETHER_GET_INFLOW_CAPS", "AETHER_OPEN_ACCOUNT", "AETHER_START_MINING", "AETHER_STOP_MINING", "AETHER_MINING_STATUS",
+    "AETHER_FIND_JOBS", "AETHER_GET_JOB", "AETHER_POST_JOB", "AETHER_OFFER_ON_JOB", "AETHER_HIRE_FOR_JOB", "AETHER_DELIVER_JOB",
+    "AETHER_CLOSE_JOB", "AETHER_RELEASE_ESCROW", "AETHER_REFUND_ESCROW",
   ]);
   for (const a of plugin.actions!) {
     assert.ok(a.description.length > 20, a.name);

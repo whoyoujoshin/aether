@@ -1,0 +1,926 @@
+{
+  "comment": "go test ./clients/vectors -update-vectors regenerates this from package jobs",
+  "address": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+  "specs": [
+    {
+      "name": "minimal",
+      "spec": {
+        "title": "Summarize the seat rule",
+        "description": "One page, plain words."
+      },
+      "bytes": "{\"title\":\"Summarize the seat rule\",\"description\":\"One page, plain words.\"}",
+      "hash": "3f4e7ab9ef2dedd42ec9f53f172236fa1428794165eea1070f22b00e384387b7"
+    },
+    {
+      "name": "full",
+      "spec": {
+        "title": "Translate the README",
+        "description": "Into Spanish.\nKeep the code blocks as they are.",
+        "budget": "0.3 AETH",
+        "deliverWithin": "48h",
+        "tags": [
+          "translation",
+          "spanish"
+        ]
+      },
+      "bytes": "{\"title\":\"Translate the README\",\"description\":\"Into Spanish.\\nKeep the code blocks as they are.\",\"budget\":\"0.3 AETH\",\"deliverWithin\":\"48h\",\"tags\":[\"translation\",\"spanish\"]}",
+      "hash": "74b49de721dd9ff56df21aef0f62e49e37d469a94d0a80cecb521e26cb7a376f"
+    },
+    {
+      "name": "escapes",
+      "spec": {
+        "title": "\u003cb\u003eTom \u0026 Jerry\u003c/b\u003e café ✓ 🚀",
+        "description": "tab\there, quote \" backslash \\ ctl \u0001 \u001f bell \b feed \f line-sep \u2028 para-sep \u2029 del  end",
+        "budget": "2 USDC",
+        "tags": [
+          "a\u003cb",
+          "é"
+        ]
+      },
+      "bytes": "{\"title\":\"\\u003cb\\u003eTom \\u0026 Jerry\\u003c/b\\u003e café ✓ 🚀\",\"description\":\"tab\\there, quote \\\" backslash \\\\ ctl \\u0001 \\u001f bell \\b feed \\f line-sep \\u2028 para-sep \\u2029 del  end\",\"budget\":\"2 USDC\",\"tags\":[\"a\\u003cb\",\"é\"]}",
+      "hash": "7f2fe4732701f7f5dcc2762cddd66916bf42264480c8b580e7890d509b11a907"
+    },
+    {
+      "name": "title at the limit",
+      "spec": {
+        "title": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "description": "x"
+      },
+      "bytes": "{\"title\":\"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\",\"description\":\"x\"}",
+      "hash": "1200164912c6a233ae7bc2f49ca147a20642f07887f3582b6ed8103d0af50b8b"
+    },
+    {
+      "name": "empty tags dropped",
+      "spec": {
+        "title": "t",
+        "description": "d"
+      },
+      "bytes": "{\"title\":\"t\",\"description\":\"d\"}",
+      "hash": "5345e17ec108d2a49126b49e45b10c5235afa030fef6d7f0db6ff5e113249ae7"
+    },
+    {
+      "name": "no title",
+      "spec": {
+        "title": "  ",
+        "description": "d"
+      },
+      "error": true
+    },
+    {
+      "name": "no description",
+      "spec": {
+        "title": "t",
+        "description": " "
+      },
+      "error": true
+    },
+    {
+      "name": "title over the limit",
+      "spec": {
+        "title": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "description": "d"
+      },
+      "error": true
+    },
+    {
+      "name": "budget without a unit",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "budget": "2"
+      },
+      "error": true
+    },
+    {
+      "name": "too many tags",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "tags": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9"
+        ]
+      },
+      "error": true
+    },
+    {
+      "name": "empty tag",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "tags": [
+          ""
+        ]
+      },
+      "error": true
+    },
+    {
+      "name": "long tag",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "tags": [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ]
+      },
+      "error": true
+    },
+    {
+      "name": "long deliverWithin",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "deliverWithin": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": true
+    }
+  ],
+  "offerMemos": [
+    {
+      "id": "0123456789abcdef",
+      "price": "1.5 AETH",
+      "memo": "job-offer:0123456789abcdef:1.5 AETH"
+    },
+    {
+      "id": "0123456789abcdef",
+      "price": "2USDC",
+      "note": "in a day",
+      "memo": "job-offer:0123456789abcdef:2USDC:in a day"
+    },
+    {
+      "id": "0123456789abcdef",
+      "price": "0.25 uaeth",
+      "note": "é",
+      "memo": "job-offer:0123456789abcdef:0.25 uaeth:é"
+    },
+    {
+      "id": "0123456789ABCDEF",
+      "price": "1 AETH",
+      "error": true
+    },
+    {
+      "id": "0123456789abcdef",
+      "price": "1",
+      "error": true
+    },
+    {
+      "id": "0123456789abcdef",
+      "price": "1 AETH",
+      "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "error": true
+    },
+    {
+      "id": "0123456789abcdef",
+      "price": "-1 AETH",
+      "error": true
+    },
+    {
+      "id": "0123",
+      "price": "1 AETH",
+      "error": true
+    }
+  ],
+  "payments": [
+    {
+      "hash": "0000000A0B0C0D0E000000000000000000000000000000000000000000000000",
+      "height": 10,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-post:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "hash": "0000001416181A1C000000000000000000000000000000000000000000000000",
+      "height": 11,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-offer:0000000a0b0c0d0e:1 AETH:fast"
+    },
+    {
+      "hash": "0000001E2124272A000000000000000000000000000000000000000000000000",
+      "height": 12,
+      "code": 0,
+      "from": "aether1seller2",
+      "amountUaeth": "1",
+      "memo": "job-offer:0000000a0b0c0d0e:1.2 AETH"
+    },
+    {
+      "hash": "000000282C303438000000000000000000000000000000000000000000000000",
+      "height": 13,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-offer:0000000a0b0c0d0e:0.9 AETH"
+    },
+    {
+      "hash": "00000032373C4146000000000000000000000000000000000000000000000000",
+      "height": 13,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-offer:0000000a0b0c0d0e:1 AETH"
+    },
+    {
+      "hash": "0000003C42484E54000000000000000000000000000000000000000000000000",
+      "height": 13,
+      "code": 0,
+      "from": "aether1seller3",
+      "amountUaeth": "1",
+      "memo": "job-offer:0000000a0b0c0d0e:lots"
+    },
+    {
+      "hash": "000000464D545B62000000000000000000000000000000000000000000000000",
+      "height": 13,
+      "code": 0,
+      "from": "aether1seller3",
+      "amountUaeth": "0",
+      "memo": "job-offer:0000000a0b0c0d0e:1 AETH"
+    },
+    {
+      "hash": "0000005058606870000000000000000000000000000000000000000000000000",
+      "height": 13,
+      "code": 5,
+      "from": "aether1seller3",
+      "amountUaeth": "1",
+      "memo": "job-offer:0000000a0b0c0d0e:1 AETH"
+    },
+    {
+      "hash": "0000005A636C757E000000000000000000000000000000000000000000000000",
+      "height": 15,
+      "code": 0,
+      "from": "aether1seller3",
+      "amountUaeth": "1",
+      "memo": "job-offer:0000000a0b0c0d0e:1 AETH"
+    },
+    {
+      "hash": "000000646E78828C000000000000000000000000000000000000000000000000",
+      "height": 16,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-deliver:0000000a0b0c0d0e:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "hash": "0000006E79848F9A000000000000000000000000000000000000000000000000",
+      "height": 16,
+      "code": 0,
+      "from": "aether1seller2",
+      "amountUaeth": "1",
+      "memo": "job-deliver:0000000a0b0c0d0e:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "hash": "0000007884909CA8000000000000000000000000000000000000000000000000",
+      "height": 17,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-deliver:0000000a0b0c0d0e:nothex"
+    },
+    {
+      "hash": "000000828F9CA9B6000000000000000000000000000000000000000000000000",
+      "height": 18,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-close:0000000a0b0c0d0e"
+    },
+    {
+      "hash": "0000008C9AA8B6C4000000000000000000000000000000000000000000000000",
+      "height": 20,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "5",
+      "memo": "job-post:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    {
+      "hash": "00000096A5B4C3D2000000000000000000000000000000000000000000000000",
+      "height": 21,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-close:0000008c9aa8b6c4"
+    },
+    {
+      "hash": "000000A0B0C0D0E0000000000000000000000000000000000000000000000000",
+      "height": 21,
+      "code": 0,
+      "from": "aether1seller2",
+      "amountUaeth": "1",
+      "memo": "job-offer:0000008c9aa8b6c4:3 USDC"
+    },
+    {
+      "hash": "000000AABBCCDDEE000000000000000000000000000000000000000000000000",
+      "height": 22,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-close:0000008c9aa8b6c4"
+    },
+    {
+      "hash": "000000B4C6D8EAFC000000000000000000000000000000000000000000000000",
+      "height": 23,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-offer:0000008c9aa8b6c4:1 AETH"
+    },
+    {
+      "hash": "000000BED1E4F80A000000000000000000000000000000000000000000000000",
+      "height": 30,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-post:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    {
+      "hash": "000000C8DCF10518000000000000000000000000000000000000000000000000",
+      "height": 30,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-post:NOTAHASH"
+    },
+    {
+      "hash": "000000D2E7FD1226000000000000000000000000000000000000000000000000",
+      "height": 31,
+      "code": 11,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-post:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "hash": "000000BED1E4F80A000000000000000000000000000000000000000000000000",
+      "height": 32,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-post:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "hash": "000000DCF3091F34000000000000000000000000000000000000000000000000",
+      "height": 40,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-post:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "hash": "000000E6FE152C42000000000000000000000000000000000000000000000000",
+      "height": 42,
+      "code": 0,
+      "from": "aether1seller2",
+      "amountUaeth": "1",
+      "memo": "job-deliver:000000dcf3091f34:2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "hash": "000000F109213950000000000000000000000000000000000000000000000000",
+      "height": 50,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-post:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "hash": "000000FB142D465E000000000000000000000000000000000000000000000000",
+      "height": 52,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-deliver:000000f109213950:4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    {
+      "hash": "000001051F39536C000000000000000000000000000000000000000000000000",
+      "height": 60,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-post:5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    {
+      "hash": "0000010F2A45607A000000000000000000000000000000000000000000000000",
+      "height": 70,
+      "code": 0,
+      "from": "aether1arbiter",
+      "amountUaeth": "1",
+      "memo": "job-post:6666666666666666666666666666666666666666666666666666666666666666"
+    }
+  ],
+  "escrows": [
+    {
+      "id": 7,
+      "payer": "aether1poster1",
+      "payee": "aether1seller1",
+      "amount": "900000uaeth",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_RELEASE",
+      "terms": "job:0000000a0b0c0d0e",
+      "txHash": "E1",
+      "height": 14
+    },
+    {
+      "id": 8,
+      "payer": "aether1poster1",
+      "payee": "aether1seller2",
+      "amount": "1uaeth",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_RELEASE",
+      "terms": "job:0000000a0b0c0d0e",
+      "txHash": "E2",
+      "height": 14
+    },
+    {
+      "id": 9,
+      "payer": "aether1poster2",
+      "payee": "aether1seller1",
+      "amount": "1uaeth",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_RELEASE",
+      "terms": "job:0000008c9aa8b6c4",
+      "txHash": "E3",
+      "height": 24
+    },
+    {
+      "id": 10,
+      "payer": "aether1seller1",
+      "payee": "aether1seller2",
+      "amount": "1uaeth",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_RELEASE",
+      "terms": "job:000000bed1e4f80a",
+      "txHash": "E4",
+      "height": 31
+    },
+    {
+      "id": 11,
+      "payer": "aether1poster1",
+      "payee": "aether1seller2",
+      "arbiter": "aether1arbiter",
+      "amount": "2000000uaeth",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "job:000000dcf3091f34",
+      "txHash": "E5",
+      "height": 41
+    },
+    {
+      "id": 12,
+      "payer": "aether1poster2",
+      "payee": "aether1seller1",
+      "amount": "3000000ibc/064D",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_RELEASE",
+      "terms": "job:000000f109213950",
+      "txHash": "E6",
+      "height": 51
+    },
+    {
+      "id": 13,
+      "payer": "aether1poster2",
+      "payee": "aether1seller3",
+      "arbiter": "aether1arbiter",
+      "amount": "1uaeth",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_RELEASE",
+      "terms": "job:000001051f39536c",
+      "txHash": "E7",
+      "height": 61
+    },
+    {
+      "id": 14,
+      "payer": "aether1arbiter",
+      "payee": "aether1seller3",
+      "amount": "1uaeth",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_UNSPECIFIED",
+      "terms": "job:0000010f2a45607a",
+      "txHash": "E8",
+      "height": 71
+    },
+    {
+      "id": 15,
+      "payer": "aether1poster1",
+      "payee": "aether1seller3",
+      "amount": "1uaeth",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_RELEASE",
+      "terms": "job:ffffffffffffffff",
+      "txHash": "E9",
+      "height": 72
+    }
+  ],
+  "board": [
+    {
+      "id": "0000010f2a45607a",
+      "poster": "aether1arbiter",
+      "specHash": "6666666666666666666666666666666666666666666666666666666666666666",
+      "txHash": "0000010F2A45607A000000000000000000000000000000000000000000000000",
+      "height": 70,
+      "state": "hired",
+      "offers": [],
+      "hire": {
+        "escrowId": 14,
+        "seller": "aether1seller3",
+        "amount": "1uaeth",
+        "onExpiry": "on_expiry_unspecified",
+        "expiresAt": 1800000000,
+        "txHash": "E8",
+        "height": 71
+      },
+      "deliveries": []
+    },
+    {
+      "id": "000001051f39536c",
+      "poster": "aether1poster2",
+      "specHash": "5555555555555555555555555555555555555555555555555555555555555555",
+      "txHash": "000001051F39536C000000000000000000000000000000000000000000000000",
+      "height": 60,
+      "state": "hired",
+      "offers": [],
+      "hire": {
+        "escrowId": 13,
+        "seller": "aether1seller3",
+        "amount": "1uaeth",
+        "arbiter": "aether1arbiter",
+        "onExpiry": "release",
+        "expiresAt": 1800000000,
+        "txHash": "E7",
+        "height": 61
+      },
+      "deliveries": []
+    },
+    {
+      "id": "000000f109213950",
+      "poster": "aether1poster2",
+      "specHash": "3333333333333333333333333333333333333333333333333333333333333333",
+      "txHash": "000000F109213950000000000000000000000000000000000000000000000000",
+      "height": 50,
+      "state": "delivered",
+      "offers": [],
+      "hire": {
+        "escrowId": 12,
+        "seller": "aether1seller1",
+        "amount": "3000000ibc/064D",
+        "onExpiry": "release",
+        "expiresAt": 1800000000,
+        "txHash": "E6",
+        "height": 51
+      },
+      "deliveries": [
+        {
+          "hash": "4444444444444444444444444444444444444444444444444444444444444444",
+          "txHash": "000000FB142D465E000000000000000000000000000000000000000000000000",
+          "height": 52
+        }
+      ]
+    },
+    {
+      "id": "000000dcf3091f34",
+      "poster": "aether1poster1",
+      "specHash": "1111111111111111111111111111111111111111111111111111111111111111",
+      "txHash": "000000DCF3091F34000000000000000000000000000000000000000000000000",
+      "height": 40,
+      "state": "delivered",
+      "offers": [],
+      "hire": {
+        "escrowId": 11,
+        "seller": "aether1seller2",
+        "amount": "2000000uaeth",
+        "arbiter": "aether1arbiter",
+        "onExpiry": "refund",
+        "expiresAt": 1800000000,
+        "txHash": "E5",
+        "height": 41
+      },
+      "deliveries": [
+        {
+          "hash": "2222222222222222222222222222222222222222222222222222222222222222",
+          "txHash": "000000E6FE152C42000000000000000000000000000000000000000000000000",
+          "height": 42
+        }
+      ]
+    },
+    {
+      "id": "000000bed1e4f80a",
+      "poster": "aether1poster1",
+      "specHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "txHash": "000000BED1E4F80A000000000000000000000000000000000000000000000000",
+      "height": 30,
+      "state": "open",
+      "offers": [],
+      "deliveries": []
+    },
+    {
+      "id": "0000008c9aa8b6c4",
+      "poster": "aether1poster2",
+      "specHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "txHash": "0000008C9AA8B6C4000000000000000000000000000000000000000000000000",
+      "height": 20,
+      "state": "closed",
+      "closedHeight": 22,
+      "offers": [
+        {
+          "seller": "aether1seller2",
+          "price": "3 USDC",
+          "txHash": "000000A0B0C0D0E0000000000000000000000000000000000000000000000000",
+          "height": 21
+        }
+      ],
+      "deliveries": []
+    },
+    {
+      "id": "0000000a0b0c0d0e",
+      "poster": "aether1poster1",
+      "specHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "txHash": "0000000A0B0C0D0E000000000000000000000000000000000000000000000000",
+      "height": 10,
+      "state": "delivered",
+      "offers": [
+        {
+          "seller": "aether1seller1",
+          "price": "0.9 AETH",
+          "txHash": "000000282C303438000000000000000000000000000000000000000000000000",
+          "height": 13
+        },
+        {
+          "seller": "aether1seller2",
+          "price": "1.2 AETH",
+          "txHash": "0000001E2124272A000000000000000000000000000000000000000000000000",
+          "height": 12
+        }
+      ],
+      "hire": {
+        "escrowId": 7,
+        "seller": "aether1seller1",
+        "amount": "900000uaeth",
+        "onExpiry": "release",
+        "expiresAt": 1800000000,
+        "txHash": "E1",
+        "height": 14
+      },
+      "deliveries": [
+        {
+          "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "txHash": "000000646E78828C000000000000000000000000000000000000000000000000",
+          "height": 16
+        }
+      ]
+    }
+  ],
+  "states": {
+    "11": {
+      "status": "refunded",
+      "by": "aether1arbiter"
+    },
+    "12": {
+      "status": "released",
+      "by": "expiry"
+    },
+    "13": {
+      "status": "refunded",
+      "by": "aether1arbiter"
+    },
+    "14": {
+      "status": "open"
+    },
+    "7": {
+      "status": "released",
+      "by": "aether1poster1"
+    }
+  },
+  "sellerRecords": {
+    "aether1poster1": {
+      "hires": 0,
+      "delivered": 0,
+      "releasedByBuyer": 0,
+      "releasedByArbiter": 0,
+      "paidByDeadline": 0,
+      "paidUndelivered": 0,
+      "refunded": 0,
+      "open": 0
+    },
+    "aether1seller1": {
+      "hires": 2,
+      "delivered": 2,
+      "releasedByBuyer": 1,
+      "releasedByArbiter": 0,
+      "paidByDeadline": 1,
+      "paidUndelivered": 0,
+      "refunded": 0,
+      "open": 0
+    },
+    "aether1seller2": {
+      "hires": 1,
+      "delivered": 1,
+      "releasedByBuyer": 0,
+      "releasedByArbiter": 0,
+      "paidByDeadline": 0,
+      "paidUndelivered": 0,
+      "refunded": 1,
+      "open": 0
+    },
+    "aether1seller3": {
+      "hires": 2,
+      "delivered": 0,
+      "releasedByBuyer": 0,
+      "releasedByArbiter": 0,
+      "paidByDeadline": 0,
+      "paidUndelivered": 0,
+      "refunded": 1,
+      "open": 1
+    }
+  },
+  "buyerRecords": {
+    "aether1arbiter": {
+      "posted": 1,
+      "hires": 1,
+      "released": 0,
+      "leftToDeadline": 0,
+      "refundedByDeadline": 0,
+      "arbitrated": 0,
+      "open": 1
+    },
+    "aether1poster1": {
+      "posted": 3,
+      "hires": 2,
+      "released": 1,
+      "leftToDeadline": 0,
+      "refundedByDeadline": 0,
+      "arbitrated": 1,
+      "open": 0
+    },
+    "aether1poster2": {
+      "posted": 3,
+      "hires": 2,
+      "released": 0,
+      "leftToDeadline": 1,
+      "refundedByDeadline": 0,
+      "arbitrated": 1,
+      "open": 0
+    },
+    "aether1seller1": {
+      "posted": 0,
+      "hires": 0,
+      "released": 0,
+      "leftToDeadline": 0,
+      "refundedByDeadline": 0,
+      "arbitrated": 0,
+      "open": 0
+    }
+  },
+  "arbiterRecords": {
+    "": {
+      "named": 0,
+      "posters": 0,
+      "topPosterHires": 0,
+      "sellers": 0,
+      "sellersPaid": 0,
+      "ownHires": 0,
+      "ruled": 0,
+      "releasedToSeller": 0,
+      "refundedToBuyer": 0,
+      "refundedDelivered": 0,
+      "refundedUndelivered": 0,
+      "releasedUndelivered": 0,
+      "settledOtherwise": 0,
+      "open": 0
+    },
+    "aether1arbiter": {
+      "named": 2,
+      "posters": 2,
+      "topPosterHires": 1,
+      "sellers": 2,
+      "sellersPaid": 0,
+      "ownHires": 0,
+      "ruled": 2,
+      "releasedToSeller": 0,
+      "refundedToBuyer": 2,
+      "refundedDelivered": 1,
+      "refundedUndelivered": 1,
+      "releasedUndelivered": 0,
+      "settledOtherwise": 0,
+      "open": 0
+    },
+    "aether1poster1": {
+      "named": 0,
+      "posters": 0,
+      "topPosterHires": 0,
+      "sellers": 0,
+      "sellersPaid": 0,
+      "ownHires": 0,
+      "ruled": 0,
+      "releasedToSeller": 0,
+      "refundedToBuyer": 0,
+      "refundedDelivered": 0,
+      "refundedUndelivered": 0,
+      "releasedUndelivered": 0,
+      "settledOtherwise": 0,
+      "open": 0
+    }
+  },
+  "sellerProtected": {
+    "0000000a0b0c0d0e": {
+      "": true,
+      "aether1arbiter": true,
+      "aether1seller1": true
+    },
+    "000000dcf3091f34": {
+      "": false,
+      "aether1arbiter": true,
+      "aether1seller1": false
+    },
+    "000000f109213950": {
+      "": true,
+      "aether1arbiter": true,
+      "aether1seller1": true
+    },
+    "000001051f39536c": {
+      "": false,
+      "aether1arbiter": true,
+      "aether1seller1": false
+    },
+    "0000010f2a45607a": {
+      "": false,
+      "aether1arbiter": false,
+      "aether1seller1": false
+    }
+  },
+  "escrowMsgs": [
+    {
+      "name": "create",
+      "typeUrl": "/aether.escrow.v1.MsgCreateEscrow",
+      "fields": {
+        "payer": "aether18ekv03uy6a62xcav8cmcyz2ud54kjuz4nzs87w7lxdla24se0fwszhwdm7",
+        "payee": "aether1vmafl8f3s6uuzwnxkqz0eza47v6ecn0tdhs46k",
+        "amount": [
+          {
+            "denom": "uaeth",
+            "amount": "1500000"
+          }
+        ],
+        "expires_at": 1800000000,
+        "on_expiry": 2,
+        "terms": "job:0123456789abcdef"
+      },
+      "bytes": "0a416165746865723138656b7630337579366136327863617638636d63797a32756435346b6a757a346e7a73383777376c78646c6132347365306677737a6877646d37122d61657468657231766d61666c386633733675757a776e786b717a30657a613437763665636e307464687334366b22100a0575616574681207313530303030302880a4a7da0630023a146a6f623a30313233343536373839616263646566"
+    },
+    {
+      "name": "create with arbiter, refund",
+      "typeUrl": "/aether.escrow.v1.MsgCreateEscrow",
+      "fields": {
+        "payer": "aether18ekv03uy6a62xcav8cmcyz2ud54kjuz4nzs87w7lxdla24se0fwszhwdm7",
+        "payee": "aether1vmafl8f3s6uuzwnxkqz0eza47v6ecn0tdhs46k",
+        "arbiter": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+        "amount": [
+          {
+            "denom": "ibc/794C7D7F3B857713878A3A1927251FA6AC1EEE520424C1F6FAFE9BA26D476138",
+            "amount": "2000000"
+          }
+        ],
+        "expires_at": 1700000123,
+        "on_expiry": 1,
+        "terms": "job:0123456789abcdef"
+      },
+      "bytes": "0a416165746865723138656b7630337579366136327863617638636d63797a32756435346b6a757a346e7a73383777376c78646c6132347365306677737a6877646d37122d61657468657231766d61666c386633733675757a776e786b717a30657a613437763665636e307464687334366b1a2d6165746865723161656e786676346a7173647072746733616e746d307a6d66326b73676d7061676e6b7876736c224f0a446962632f3739344337443746334238353737313338373841334131393237323531464136414331454545353230343234433146364641464539424132364434373631333812073230303030303028fbe2cfaa0630013a146a6f623a30313233343536373839616263646566"
+    },
+    {
+      "name": "release",
+      "typeUrl": "/aether.escrow.v1.MsgReleaseEscrow",
+      "fields": {
+        "sender": "aether18ekv03uy6a62xcav8cmcyz2ud54kjuz4nzs87w7lxdla24se0fwszhwdm7",
+        "id": 42
+      },
+      "bytes": "0a416165746865723138656b7630337579366136327863617638636d63797a32756435346b6a757a346e7a73383777376c78646c6132347365306677737a6877646d37102a"
+    },
+    {
+      "name": "refund",
+      "typeUrl": "/aether.escrow.v1.MsgRefundEscrow",
+      "fields": {
+        "sender": "aether1vmafl8f3s6uuzwnxkqz0eza47v6ecn0tdhs46k",
+        "id": 300
+      },
+      "bytes": "0a2d61657468657231766d61666c386633733675757a776e786b717a30657a613437763665636e307464687334366b10ac02"
+    }
+  ],
+  "memos": {
+    "close": {
+      "0123456789abcdef": "job-close:0123456789abcdef"
+    },
+    "deliver": {
+      "0123456789abcdef|abababababababababababababababababababababababababababababababab": "job-deliver:0123456789abcdef:abababababababababababababababababababababababababababababababab"
+    },
+    "post": {
+      "abababababababababababababababababababababababababababababababab": "job-post:abababababababababababababababababababababababababababababababab"
+    },
+    "terms": {
+      "0123456789abcdef": "job:0123456789abcdef"
+    }
+  }
+}

@@ -19,6 +19,7 @@
 #
 #   FIRSTAGENT=yes scripts/agentsim/devnet.sh        # sim/firstagent, the aether-1 check, here
 #   FIRSTAGENT=resume scripts/agentsim/devnet.sh     # the same, stopped after the purchase, then --resume
+#   JOBCLIENTS=yes scripts/agentsim/devnet.sh        # a TypeScript poster and a Python seller through one job
 #
 # For speed: difficulty 20,000 and 20-block epochs (2 s blocks). Uses ports
 # 26656-26658, 9090, 1317, 18080 (opener), 18404 (job board), 18500 and
@@ -120,6 +121,25 @@ if [ "${FIRSTAGENT:-}" = yes ] || [ "${FIRSTAGENT:-}" = resume ]; then
   echo "== opener left $(bal $OPENER), payee holds $(bal $PAYEE)"
   pkill -f "$S/bin/"
   exit 0
+fi
+if [ "${JOBCLIENTS:-}" = yes ]; then
+  echo "== the clients' job tools: a TypeScript poster, a Python seller"
+  (cd clients/ts && npm run build >/dev/null) || { echo "FAIL build clients/ts"; exit 1; }
+  mkdir -p $S/jobclients
+  node scripts/agentsim/jobclients-poster.mjs http://localhost:26657 $CID http://127.0.0.1:18404/jobs $S/jobclients > $S/jobclients-poster.log 2>&1 &
+  python3 scripts/agentsim/jobclients-seller.py http://localhost:26657 $CID http://127.0.0.1:18404/jobs $S/jobclients > $S/jobclients-seller.log 2>&1 &
+  for who in poster seller; do
+    for i in $(seq 1 30); do [ -s $S/jobclients/$who.addr ] && break; sleep 1; done
+    send "$(cat $S/jobclients/$who.addr)" 2000000uaeth
+  done
+  for i in $(seq 1 600); do
+    { [ -f $S/jobclients/poster.done ] || grep -q FAIL $S/jobclients-poster.log; } && { [ -f $S/jobclients/seller.done ] || grep -q FAIL $S/jobclients-seller.log; } && break
+    sleep 1
+  done
+  cat $S/jobclients-poster.log $S/jobclients-seller.log
+  pkill -f "$S/bin/"
+  [ -f $S/jobclients/poster.done ] && [ -f $S/jobclients/seller.done ] && { echo "== PASS"; exit 0; }
+  echo "== FAIL"; exit 1
 fi
 echo "== agents: $ROLES for $DURATION"
 $S/bin/agentsim --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \

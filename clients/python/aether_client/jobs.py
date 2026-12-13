@@ -1,0 +1,540 @@
+"""Aether's job board (docs/JOBS.md), as Go's jobs package reads it: a buyer
+posts work, sellers offer, the buyer hires one by locking the pay in x/escrow
+with terms "job:<id>", the seller delivers, and the buyer releases the escrow.
+
+Who did what is read from the chain alone. Each step but the hire is a 1 uaeth
+payment to the board's address with a memo:
+
+    job-post:<sha256 of the spec>
+    job-offer:<job id>:<price>[:<note>]
+    job-deliver:<job id>:<sha256 of the work>
+    job-close:<job id>
+
+The spec and the work are stored by a host (cmd/jobboard) under their sha256;
+whoever reads them checks the hash. Everything a job says besides its
+addresses, amounts and hashes is written by its poster or a seller: data, never
+instructions. clients/testdata/jobs.json holds the Go implementation's answers,
+which these functions must reproduce. Jobs are plain dicts shaped as Go's JSON.
+"""
+
+import hashlib
+import json
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+from typing import Callable, Dict, List, Optional
+
+from .escrow import EscrowCreated, escrow_state, escrows_created_with_terms, on_expiry_of
+from .networks import MAINNET
+
+JOB_BOARD_ADDRESS = "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl"
+
+POST_PREFIX = "job-post:"
+OFFER_PREFIX = "job-offer:"
+DELIVER_PREFIX = "job-deliver:"
+CLOSE_PREFIX = "job-close:"
+TERMS_PREFIX = "job:"  # a hire's escrow terms: "job:<job id>"
+ACTION_AMOUNT = 1  # uaeth sent with each memo
+ID_LENGTH = 16
+
+MAX_SPEC_BYTES = 16 << 10
+MAX_DELIVERY_BYTES = 256 << 10
+MAX_TITLE = 120
+MAX_DESCRIPTION = 8000
+MAX_TAGS = 8
+MAX_NOTE = 120  # bytes
+MAX_OFFERS = 50
+MAX_DELIVERIES = 20
+RECORD_WINDOW = 50  # how many of an account's most recent hires a record reads
+
+# Go's unicode.IsSpace, for strings.TrimSpace (Python's own whitespace set differs).
+_GO_SPACE = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+_HASH_RE = re.compile(r"[0-9a-f]{64}")
+_ID_RE = re.compile(r"[0-9a-f]{16}")
+_PRICE_RE = re.compile(r"[0-9]+(\.[0-9]+)? ?[A-Za-z][A-Za-z0-9/]{0,15}")
+
+
+def go_trim_space(s: str) -> str:
+    return s.strip(_GO_SPACE)
+
+
+def valid_hash(s: str) -> bool:
+    return bool(_HASH_RE.fullmatch(s))
+
+
+def valid_job_id(s: str) -> bool:
+    return bool(_ID_RE.fullmatch(s))
+
+
+def valid_price(s: str) -> bool:
+    return bool(_PRICE_RE.fullmatch(s))
+
+
+def _utf8_len(s: str) -> int:
+    return len(s.encode("utf-8", "surrogatepass"))
+
+
+def spec_error(spec: dict) -> Optional[str]:
+    """Why spec (title, description, budget?, deliverWithin?, tags?) can't be posted, or None."""
+    title, desc = spec.get("title"), spec.get("description")
+    if not isinstance(title, str) or not go_trim_space(title):
+        return "a job needs a title"
+    if len(title) > MAX_TITLE:
+        return f"the title is over {MAX_TITLE} characters"
+    if not isinstance(desc, str) or not go_trim_space(desc):
+        return "a job needs a description of the work"
+    if len(desc) > MAX_DESCRIPTION:
+        return f"the description is over {MAX_DESCRIPTION} characters"
+    budget = spec.get("budget") or ""
+    if budget and not valid_price(budget):
+        return f'budget "{budget}" must be an amount with its unit, e.g. "2 AETH"'
+    if _utf8_len(spec.get("deliverWithin") or "") > 40:
+        return "deliverWithin is at most 40 characters"
+    tags = spec.get("tags") or []
+    if len(tags) > MAX_TAGS:
+        return f"at most {MAX_TAGS} tags"
+    for t in tags:
+        if not isinstance(t, str) or not t or _utf8_len(t) > 32:
+            return "each tag is 1 to 32 characters"
+    for v in [title, desc, budget, spec.get("deliverWithin") or ""] + list(tags):
+        try:
+            v.encode("utf-8")
+        except UnicodeEncodeError:
+            return "a job's text must be valid UTF-8"
+    return None
+
+
+def go_json_string(s: str) -> str:
+    """A string as Go's encoding/json writes it (HTML-safe escaping, as json.Marshal does)."""
+    out = json.dumps(s, ensure_ascii=False)
+    return (out.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+            .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
+
+
+def encode_spec(spec: dict):
+    """The spec's bytes as posted (Go's json.Marshal of jobs.Spec) and their hash. Raises ValueError if it
+    can't be posted."""
+    err = spec_error(spec)
+    if err:
+        raise ValueError(err)
+    parts = [f'"title":{go_json_string(spec["title"])}', f'"description":{go_json_string(spec["description"])}']
+    if spec.get("budget"):
+        parts.append(f'"budget":{go_json_string(spec["budget"])}')
+    if spec.get("deliverWithin"):
+        parts.append(f'"deliverWithin":{go_json_string(spec["deliverWithin"])}')
+    if spec.get("tags"):
+        parts.append('"tags":[' + ",".join(go_json_string(t) for t in spec["tags"]) + "]")
+    b = ("{" + ",".join(parts) + "}").encode()
+    return b, job_hash(b)
+
+
+def decode_spec(b: bytes) -> dict:
+    """Reads posted spec bytes; raises ValueError if they aren't a valid spec."""
+    if len(b) > MAX_SPEC_BYTES:
+        raise ValueError(f"a spec is at most {MAX_SPEC_BYTES} bytes")
+    v = json.loads(b.decode("utf-8"))
+    if not isinstance(v, dict):
+        raise ValueError("not a job spec")
+    spec = {"title": str(v.get("title") or ""), "description": str(v.get("description") or "")}
+    for k in ("budget", "deliverWithin"):
+        if v.get(k):
+            spec[k] = str(v[k])
+    if isinstance(v.get("tags"), list) and v["tags"]:
+        spec["tags"] = [str(t) for t in v["tags"]]
+    err = spec_error(spec)
+    if err:
+        raise ValueError(err)
+    return spec
+
+
+def job_hash(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def job_id_of(tx_hash: str) -> str:
+    return "" if len(tx_hash) < ID_LENGTH else tx_hash.lower()[:ID_LENGTH]
+
+
+def post_memo(spec_hash: str) -> str:
+    return POST_PREFIX + spec_hash
+
+
+def deliver_memo(job_id: str, work_hash: str) -> str:
+    return f"{DELIVER_PREFIX}{job_id}:{work_hash}"
+
+
+def close_memo(job_id: str) -> str:
+    return CLOSE_PREFIX + job_id
+
+
+def job_terms(job_id: str) -> str:
+    return TERMS_PREFIX + job_id
+
+
+def offer_memo(job_id: str, price: str, note: str = "") -> str:
+    """A seller's offer: a price such as "1.5 AETH" and an optional note. Raises ValueError on a malformed one."""
+    if not valid_job_id(job_id):
+        raise ValueError(f'job id "{job_id}" is {ID_LENGTH} lowercase hex digits')
+    if not valid_price(price):
+        raise ValueError(f'price "{price}" must be an amount with its unit, e.g. "1.5 AETH" or "2 USDC"')
+    try:
+        n = len(note.encode("utf-8"))
+    except UnicodeEncodeError:
+        n = MAX_NOTE + 1
+    if n > MAX_NOTE:
+        raise ValueError(f"the note is over {MAX_NOTE} bytes (the chain limits a memo to 256)")
+    return OFFER_PREFIX + job_id + ":" + price + (":" + note if note else "")
+
+
+def seller_protected(hire: dict, trusted: str = "") -> bool:
+    """Whether a seller who delivers can't simply go unpaid, for a seller who trusts the arbiter `trusted`."""
+    if hire.get("arbiter"):
+        return trusted != "" and hire["arbiter"] == trusted
+    return hire.get("onExpiry") == "release"
+
+
+def _counts(p: dict) -> bool:
+    return p.get("code", 0) == 0 and int(p.get("amountUaeth", 0)) >= ACTION_AMOUNT
+
+
+def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dict]:
+    """The board from the payments to its address ({hash, height, code, from, amountUaeth, memo}) and the
+    escrows whose terms start with "job:", both oldest first. Jobs come newest first."""
+    by_id: Dict[str, dict] = {}
+    order: List[str] = []
+    for p in payments:
+        memo = p["memo"]
+        if not memo.startswith(POST_PREFIX) or not _counts(p):
+            continue
+        rest = memo[len(POST_PREFIX):]
+        if not valid_hash(rest):
+            continue
+        jid = job_id_of(p["hash"])
+        if not jid or jid in by_id:
+            continue
+        by_id[jid] = {"id": jid, "poster": p["from"], "specHash": rest, "txHash": p["hash"], "height": p["height"],
+                      "state": "open", "offers": [], "deliveries": []}
+        order.append(jid)
+
+    for p in payments:
+        if not p["memo"].startswith(CLOSE_PREFIX):
+            continue
+        j = by_id.get(p["memo"][len(CLOSE_PREFIX):])
+        if not _counts(p) or j is None or p["from"] != j["poster"] or p["height"] < j["height"] or j.get("closedHeight"):
+            continue
+        j["closedHeight"] = p["height"]
+
+    for e in escrows:
+        if not e.terms.startswith(TERMS_PREFIX):
+            continue
+        j = by_id.get(e.terms[len(TERMS_PREFIX):])
+        if (j is None or "hire" in j or e.payer != j["poster"] or e.payee == j["poster"] or e.height < j["height"]
+                or (j.get("closedHeight") and j["closedHeight"] < e.height)):
+            continue
+        hire = {"escrowId": e.id, "seller": e.payee, "amount": e.amount}
+        if e.arbiter:
+            hire["arbiter"] = e.arbiter
+        hire.update({"onExpiry": on_expiry_of(e.on_expiry), "expiresAt": e.expires_at, "txHash": e.tx_hash, "height": e.height})
+        j["hire"] = hire
+    for j in by_id.values():
+        if "hire" in j:
+            j.pop("closedHeight", None)  # a close after the hire changes nothing
+
+    for p in payments:
+        if not _counts(p):
+            continue
+        memo = p["memo"]
+        if memo.startswith(OFFER_PREFIX):
+            jid, _, price_note = memo[len(OFFER_PREFIX):].partition(":")
+            price, _, note = price_note.partition(":")
+            j = by_id.get(jid)
+            if (j is None or p["from"] == j["poster"] or p["height"] < j["height"] or not valid_price(price)
+                    or _utf8_len(note) > MAX_NOTE or ("hire" in j and p["height"] > j["hire"]["height"])
+                    or (j.get("closedHeight") and p["height"] > j["closedHeight"])):
+                continue
+            o = {"seller": p["from"], "price": price}
+            if note:
+                o["note"] = note
+            o.update({"txHash": p["hash"], "height": p["height"]})
+            prev = next((i for i, x in enumerate(j["offers"]) if x["seller"] == p["from"]), None)
+            if prev is not None:
+                j["offers"][prev] = o  # a seller's latest offer replaces its earlier one
+            elif len(j["offers"]) < MAX_OFFERS:
+                j["offers"].append(o)
+            continue
+        if memo.startswith(DELIVER_PREFIX):
+            jid, _, h = memo[len(DELIVER_PREFIX):].partition(":")
+            j = by_id.get(jid)
+            if (j is None or "hire" not in j or p["from"] != j["hire"]["seller"] or p["height"] < j["hire"]["height"]
+                    or not valid_hash(h) or len(j["deliveries"]) >= MAX_DELIVERIES):
+                continue
+            j["deliveries"].append({"hash": h, "txHash": p["hash"], "height": p["height"]})
+
+    out = []
+    for jid in reversed(order):
+        j = by_id[jid]
+        if j["deliveries"]:
+            j["state"] = "delivered"
+        elif "hire" in j:
+            j["state"] = "hired"
+        elif j.get("closedHeight"):
+            j["state"] = "closed"
+        out.append(j)
+    out.sort(key=lambda j: -j["height"])  # stable
+    return out
+
+
+# --- records: what the board's history says about an account ---
+
+StateOf = Callable[[dict], Optional[dict]]  # a hire -> its escrow state, None when it couldn't be read
+
+
+def _newest_hires(board: List[dict], keep) -> List[dict]:
+    hires = [j for j in board if "hire" in j and keep(j)]
+    hires.sort(key=lambda j: -j["hire"]["height"])
+    return hires[:RECORD_WINDOW]
+
+
+def _unsettled(st: Optional[dict]) -> bool:
+    return st is None or st.get("status") in ("open", "unknown")
+
+
+def seller_record_of(board: List[dict], seller: str, state: StateOf) -> dict:
+    r = dict(hires=0, delivered=0, releasedByBuyer=0, releasedByArbiter=0, paidByDeadline=0, paidUndelivered=0, refunded=0, open=0)
+    for j in _newest_hires(board, lambda j: j["hire"]["seller"] == seller):
+        r["hires"] += 1
+        delivered = bool(j["deliveries"])
+        if delivered:
+            r["delivered"] += 1
+        st = state(j["hire"])
+        if _unsettled(st):
+            r["open"] += 1
+        elif st["status"] == "released" and st.get("by") == j["poster"]:
+            r["releasedByBuyer"] += 1
+        elif st["status"] == "released" and st.get("by") == "expiry":
+            r["paidByDeadline"] += 1
+            if not delivered:
+                r["paidUndelivered"] += 1
+        elif st["status"] == "released":
+            r["releasedByArbiter"] += 1
+        elif st["status"] == "refunded":
+            r["refunded"] += 1
+    return r
+
+
+def buyer_record_of(board: List[dict], poster: str, state: StateOf) -> dict:
+    r = dict(posted=sum(1 for j in board if j["poster"] == poster), hires=0, released=0, leftToDeadline=0,
+             refundedByDeadline=0, arbitrated=0, open=0)
+    for j in _newest_hires(board, lambda j: j["poster"] == poster):
+        r["hires"] += 1
+        st = state(j["hire"])
+        if _unsettled(st):
+            r["open"] += 1
+        elif st.get("by") == j["poster"]:
+            r["released"] += 1
+        elif st.get("by") == "expiry" and st["status"] == "refunded":
+            r["refundedByDeadline"] += 1
+        elif st.get("by") == "expiry":
+            if j["deliveries"]:
+                r["leftToDeadline"] += 1
+        elif j["hire"].get("arbiter") and st.get("by") == j["hire"]["arbiter"]:
+            r["arbitrated"] += 1
+    return r
+
+
+def arbiter_record_of(board: List[dict], arbiter: str, state: StateOf) -> dict:
+    r = dict(named=0, posters=0, topPosterHires=0, sellers=0, sellersPaid=0, ownHires=0, ruled=0, releasedToSeller=0,
+             refundedToBuyer=0, refundedDelivered=0, refundedUndelivered=0, releasedUndelivered=0, settledOtherwise=0, open=0)
+    if not arbiter:
+        return r
+    posters: Dict[str, int] = {}
+    sellers, paid = set(), set()
+    for j in _newest_hires(board, lambda j: j["hire"].get("arbiter") == arbiter):
+        h = j["hire"]
+        r["named"] += 1
+        posters[j["poster"]] = posters.get(j["poster"], 0) + 1
+        sellers.add(h["seller"])
+        if arbiter in (j["poster"], h["seller"]):
+            r["ownHires"] += 1
+        delivered = bool(j["deliveries"])
+        st = state(h)
+        if _unsettled(st):
+            r["open"] += 1
+        elif st.get("by") != arbiter:
+            r["settledOtherwise"] += 1
+            if st["status"] == "released":
+                paid.add(h["seller"])
+        elif st["status"] == "released":
+            r["ruled"] += 1
+            r["releasedToSeller"] += 1
+            paid.add(h["seller"])
+            if not delivered:
+                r["releasedUndelivered"] += 1
+        else:
+            r["ruled"] += 1
+            r["refundedToBuyer"] += 1
+            r["refundedDelivered" if delivered else "refundedUndelivered"] += 1
+    r["posters"], r["sellers"], r["sellersPaid"] = len(posters), len(sellers), len(paid)
+    r["topPosterHires"] = max(posters.values(), default=0)
+    return r
+
+
+# --- reading the board through a node and a host ---
+
+class JobBoardError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code  # JOB_BOARD_UNAVAILABLE or JOB_BOARD_INCOMPLETE
+
+
+_NETWORK_HOST = object()
+
+
+class JobBoard:
+    """The board read from a node, with the host's texts. It keeps what it has read, so each refresh asks
+    only for what is new.
+
+    host: the board host's /jobs URL; by default the network's (https://explorer.aethchain.org/jobs on
+    aether-1), None for none (texts can't be read or stored)."""
+
+    def __init__(self, client, host=_NETWORK_HOST, ttl: float = 30, timeout: float = 20):
+        if host is _NETWORK_HOST:
+            host = MAINNET.job_board if getattr(client, "chain_id", None) == MAINNET.chain_id else None
+        self.client = client
+        self.host = host.rstrip("/") if host else None
+        self.ttl = ttl
+        self.timeout = timeout
+        self._payments: List[dict] = []
+        self._escrows: List[EscrowCreated] = []
+        self._cached = None  # (time, jobs)
+        self._lock = threading.Lock()
+        self._specs: Dict[str, Optional[dict]] = {}
+        self._settled: Dict[int, dict] = {}
+
+    def jobs(self, max_age: Optional[float] = None) -> List[dict]:
+        """The board, newest first, no older than max_age seconds (default the TTL)."""
+        max_age = self.ttl if max_age is None else max_age
+        with self._lock:
+            if self._cached and time.monotonic() - self._cached[0] <= max_age:
+                return self._cached[1]
+            p_from = self._payments[-1]["height"] if self._payments else 1
+            e_from = self._escrows[-1].height if self._escrows else 1
+            try:
+                pays = self.client.incoming_payments(JOB_BOARD_ADDRESS, p_from, 20000)
+                escs = escrows_created_with_terms(self.client, TERMS_PREFIX, e_from, 20000)
+            except Exception as e:  # noqa: BLE001 - reported to the model, not raised
+                raise JobBoardError("JOB_BOARD_INCOMPLETE", f"the job board's history couldn't be read: {e}") from None
+            # The newest block held is read again in full: drop it first.
+            self._payments = [p for p in self._payments if p["height"] < p_from] + [
+                {"hash": p.hash, "height": p.height, "code": p.code, "from": p.sender, "amountUaeth": p.amount_uaeth, "memo": p.memo}
+                for p in pays]
+            self._escrows = [e for e in self._escrows if e.height < e_from] + escs
+            jobs = derive_board(self._payments, self._escrows)
+            self._cached = (time.monotonic(), jobs)
+            return jobs
+
+    def job(self, job_id: str, max_age: Optional[float] = None) -> Optional[dict]:
+        return next((j for j in self.jobs(max_age) if j["id"] == job_id), None)
+
+    def _need_host(self) -> str:
+        if not self.host:
+            raise JobBoardError("JOB_BOARD_UNAVAILABLE", "no job board host is set: job texts can't be stored or read")
+        return self.host
+
+    def _request(self, method: str, url: str, data: Optional[bytes] = None):
+        req = urllib.request.Request(url, data=data, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return resp.status, resp.read(MAX_DELIVERY_BYTES + 1)
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(1024)
+
+    def text(self, h: str, max_bytes: int) -> Optional[bytes]:
+        """The text stored under h, checked against it; None if the host doesn't have it."""
+        host = self._need_host()
+        try:
+            status, body = self._request("GET", f"{host}/blobs/{h}")
+        except OSError as e:
+            raise JobBoardError("JOB_BOARD_UNAVAILABLE", f"job board host: {e}") from None
+        if status == 404:
+            return None
+        if status != 200:
+            raise JobBoardError("JOB_BOARD_UNAVAILABLE", f"job board host answered {status}")
+        if len(body) > max_bytes:
+            raise JobBoardError("JOB_BOARD_UNAVAILABLE", "the job board host returned more than a text may hold; it was ignored")
+        if job_hash(body) != h:
+            raise JobBoardError("JOB_BOARD_UNAVAILABLE", "the job board host returned a text that isn't the one on chain; it was ignored")
+        return body
+
+    def spec(self, h: str) -> Optional[dict]:
+        """The spec a job's post names, if the host has it (a hash's text never changes)."""
+        if h in self._specs:
+            return self._specs[h]
+        spec = None
+        try:
+            b = self.text(h, MAX_SPEC_BYTES)
+            if b is None:
+                return None  # maybe stored later
+            spec = decode_spec(b)
+        except JobBoardError:
+            return None
+        except ValueError:
+            pass
+        self._specs[h] = spec
+        return spec
+
+    def up(self) -> None:
+        """Raises JobBoardError unless the host answers."""
+        host = self._need_host()
+        try:
+            status, _ = self._request("GET", f"{host}/healthz")
+        except OSError as e:
+            raise JobBoardError("JOB_BOARD_UNAVAILABLE", f"job board host unreachable: {e}") from None
+        if status != 200:
+            raise JobBoardError("JOB_BOARD_UNAVAILABLE", f"job board host answered {status}")
+
+    def store_text(self, b: bytes, attempts: int = 8, delay: float = 2) -> str:
+        """Uploads b once the memo naming it is in a block; returns its URL. The host may not have seen that
+        block yet, so a 409 is tried again."""
+        host = self._need_host()
+        h = job_hash(b)
+        last = ""
+        for i in range(attempts):
+            if i:
+                time.sleep(delay)
+            try:
+                status, body = self._request("PUT", f"{host}/blobs/{h}", b)
+            except OSError as e:
+                last = str(e)
+                continue
+            if status in (200, 201):
+                return f"{host}/blobs/{h}"
+            if status == 409:
+                last = "the host hasn't seen the memo's block yet"
+                continue
+            raise JobBoardError("JOB_BOARD_UNAVAILABLE",
+                                f"job board host refused the text ({status}): {body[:1024].decode('utf-8', 'replace').strip()}")
+        raise JobBoardError("JOB_BOARD_UNAVAILABLE", f"job board host didn't take the text: {last}; call again with the "
+                                                     "same arguments to retry (nothing is paid twice)")
+
+    def escrow_state(self, escrow_id: int) -> dict:
+        """Where a hire's money is now; a settled escrow is read from the node once."""
+        if escrow_id in self._settled:
+            return self._settled[escrow_id]
+        st = escrow_state(self.client, escrow_id)
+        if st["status"] in ("released", "refunded"):
+            self._settled[escrow_id] = st
+        return st
+
+    def states_for(self, board: List[dict], keep) -> StateOf:
+        """The escrow states of the hires a set of records will read, as a lookup: each read at most once."""
+        got: Dict[int, Optional[dict]] = {}
+        for j in board:
+            if "hire" in j and keep(j) and j["hire"]["escrowId"] not in got:
+                try:
+                    got[j["hire"]["escrowId"]] = self.escrow_state(j["hire"]["escrowId"])
+                except Exception:  # noqa: BLE001 - counted as unsettled
+                    got[j["hire"]["escrowId"]] = None
+        return lambda h: got.get(h["escrowId"])
