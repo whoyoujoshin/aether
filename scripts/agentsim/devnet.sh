@@ -18,6 +18,7 @@
 # defaults (claude-opus-5-5, medium, 45s, $3 an agent).
 #
 #   FIRSTAGENT=yes scripts/agentsim/devnet.sh        # sim/firstagent, the aether-1 check, here
+#   FIRSTAGENT=resume scripts/agentsim/devnet.sh     # the same, stopped after the purchase, then --resume
 #
 # For speed: difficulty 20,000 and 20-block epochs (2 s blocks). Uses ports
 # 26656-26658, 9090, 1317, 18080 (opener), 18404 (job board), 18500 and
@@ -102,10 +103,18 @@ grep -v '^#' scripts/agentservices/services.txt | grep . | awk -F'|' '$3 !~ /USD
   sleep 5
 done
 
-if [ "${FIRSTAGENT:-}" = yes ]; then
+if [ "${FIRSTAGENT:-}" = yes ] || [ "${FIRSTAGENT:-}" = resume ]; then
   echo "== firstagent (the aether-1 check) against this devnet"
   printf 'devnet-passphrase' > $S/firstagent-pass; chmod 600 $S/firstagent-pass
-  $S/bin/firstagent --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \
+  RESUME=
+  if [ "$FIRSTAGENT" = resume ]; then
+    $S/bin/firstagent --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \
+      --opener http://127.0.0.1:18080/request --keyring-dir $S/firstagent --passphrase-file $S/firstagent-pass \
+      --skip-mine --out $S/firstagent-first.json
+    echo "== first run stopped after the purchase: opener left $(bal $OPENER), payee holds $(bal $PAYEE); resuming"
+    RESUME=--resume
+  fi
+  $S/bin/firstagent $RESUME --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \
     --opener http://127.0.0.1:18080/request --keyring-dir $S/firstagent --passphrase-file $S/firstagent-pass \
     --threads $THREADS --max-mine "$DURATION" --out $S/firstagent-result.json
   echo "== opener left $(bal $OPENER), payee holds $(bal $PAYEE)"
