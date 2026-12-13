@@ -38,6 +38,8 @@ var a2aSkills = map[string]func(context.Context, json.RawMessage) (any, error){
 	"get_transaction_status":     a2aRun(coded(toolGetTransactionStatus)),
 	"find_services":              a2aRun(coded(toolFindServicesPublic)),
 	"get_inflow_caps":            a2aRun(coded(toolGetInflowCaps)),
+	"find_jobs":                  a2aRun(coded(toolFindJobsPublic)),
+	"get_job":                    a2aRun(coded(toolGetJobPublic)),
 }
 
 func a2aRun[In, Out any](h mcp.ToolHandlerFor[In, Out]) func(context.Context, json.RawMessage) (any, error) {
@@ -312,6 +314,10 @@ func skillFromMessage(m a2a.Message) (string, json.RawMessage, bool) {
 var (
 	textAddress = regexp.MustCompile(`aether1[02-9ac-hj-np-z]{38,90}`)
 	textHash    = regexp.MustCompile(`\b[0-9A-Fa-f]{64}\b`)
+	// A job id: 16 hex digits, after the word "job".
+	textJobID = regexp.MustCompile(`(?i)\bjob\s+(?:id\s+)?([0-9a-f]{16})\b`)
+	// The words a job-board request is made of, dropped to leave its query.
+	textJobWords = regexp.MustCompile(`\b(find|search|list|show|any|open|jobs|job|board|on|the|me|for|paid|work|posted)\b`)
 	// The words a directory request is made of, dropped to leave its query.
 	textServiceWords = regexp.MustCompile(`\b(find|search|list|services|service|directory|apis|api|paid|for|the|me|show|any)\b`)
 )
@@ -332,6 +338,9 @@ func skillFromText(s string) (string, json.RawMessage, bool) {
 	if h := textHash.FindString(s); h != "" {
 		return "get_transaction_status", input(map[string]string{"hash": h}), true
 	}
+	if m := textJobID.FindStringSubmatch(s); m != nil {
+		return "get_job", input(map[string]string{"jobId": strings.ToLower(m[1])}), true
+	}
 	if has("inflow", "onto aether", "room left") {
 		return "get_inflow_caps", input(map[string]string{}), true
 	}
@@ -348,6 +357,11 @@ func skillFromText(s string) (string, json.RawMessage, bool) {
 			return "get_miner_status", input(map[string]string{"address": a}), true
 		}
 		return "get_balance", input(map[string]string{"address": a}), true
+	}
+	if has("job") {
+		q := textJobWords.ReplaceAllString(low, " ")
+		q = strings.Join(strings.Fields(strings.Trim(q, " ?.!,")), " ")
+		return "find_jobs", input(map[string]string{"query": q}), true
 	}
 	if has("service", "directory", "api") {
 		q := textServiceWords.ReplaceAllString(low, " ")

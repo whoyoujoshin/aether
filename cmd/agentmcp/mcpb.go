@@ -37,7 +37,7 @@ const (
 // remoteOnlyDescription describes the registry entry that lists only the
 // hosted endpoint: it can't pay, so it must not say it can. Under 100
 // characters, the registry's cap.
-const remoteOnlyDescription = "Read-only aether-1 for AI agents: balances, transactions, mining, paid services. Holds no key."
+const remoteOnlyDescription = "Read-only aether-1 for AI agents: balances, mining, paid services and a job board. Holds no key."
 
 type mcpbTool struct {
 	Name        string `json:"name"`

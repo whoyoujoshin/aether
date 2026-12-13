@@ -2,7 +2,10 @@
 # Installs (or updates) aether-1's paid agent services on a mainnet host
 # (docs/PAID-SERVICES-MAINNET.md): cmd/agentservices on loopback and one
 # cmd/paywall per service in scripts/agentservices/services-mainnet.txt,
-# each a systemd unit run as a dedicated user that holds no key. Run as
+# each a systemd unit run as a dedicated user that holds no key, and the
+# job board's host (cmd/jobboard, docs/JOBS.md) on 127.0.0.1:8404, which
+# stores job specs and deliveries once a memo in a block names them
+# (JOBBOARD=no leaves it out). Run as
 # root from the repo checkout, with a prebuild from a workstation
 # (scripts/prebuild.sh); it never compiles:
 #
@@ -26,6 +29,8 @@ PUBLIC=${PUBLIC:-https://explorer.aethchain.org/svc}
 BIN_DIR=${BIN_DIR:-/opt/aether/bin}
 SVC_USER=${SVC_USER:-aether-svc}
 UPSTREAM_PORT=${UPSTREAM_PORT:-8500}
+JOBBOARD=${JOBBOARD:-yes}
+JOBBOARD_PORT=${JOBBOARD_PORT:-8404}
 LIST=${LIST:-$REPO/scripts/agentservices/services-mainnet.txt}
 [ -f "$LIST" ] || { echo "run from the repo checkout (no $LIST)" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || { echo "run as root (it writes systemd units)" >&2; exit 1; }
@@ -39,7 +44,9 @@ id "$SVC_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /
 
 echo "== Binaries into $BIN_DIR"
 mkdir -p "$BIN_DIR"
-for b in agentservices paywall; do
+BINS="agentservices paywall"
+[ "$JOBBOARD" = yes ] && BINS="$BINS jobboard"
+for b in $BINS; do
   [ -f "$PREBUILT/$b" ] || { echo "PREBUILT=$PREBUILT has no $b" >&2; exit 1; }
   [ -f "$BIN_DIR/$b" ] && cp -p "$BIN_DIR/$b" "$BIN_DIR/$b.bak"
   install -m 755 "$PREBUILT/$b" "$BIN_DIR/$b.new"
@@ -78,6 +85,22 @@ $(hardening 200M)
 [Install]
 WantedBy=multi-user.target
 UNIT
+
+if [ "$JOBBOARD" = yes ]; then
+  units+=(aether-svc-jobboard)
+  cat > /etc/systemd/system/aether-svc-jobboard.service <<UNIT
+[Unit]
+Description=Aether job board host: stores job specs and deliveries named on chain (holds no key)
+After=network-online.target
+
+[Service]
+ExecStart=$BIN_DIR/jobboard --listen 127.0.0.1:$JOBBOARD_PORT --grpc $GRPC --dir /var/lib/aether-svc/jobs
+$(hardening 128M)
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+fi
 
 ALL=$(grep -v '^#' "$LIST" | grep . || true)
 while IFS='|' read -r name port price title desc; do
@@ -120,9 +143,17 @@ while IFS='|' read -r name port _; do
   printf '%-8s help %s  unpaid %s  v2 header %s  manifest %s  names payee %s\n' "$name" "$help" "$paid" "$v2" "$man" "$([ "$payee" -ge 1 ] && echo yes || echo NO)"
   [ "$help" = 200 ] && [ "$paid" = 402 ] && [ "$v2" = 1 ] && [ "$man" = 200 ] && [ "$payee" -ge 1 ] || fail=1
 done <<< "$ALL"
+if [ "$JOBBOARD" = yes ]; then
+  for _ in $(seq 1 15); do [ "$(code "http://127.0.0.1:$JOBBOARD_PORT/jobs/healthz")" = 200 ] && break; sleep 1; done
+  jh=$(code "http://127.0.0.1:$JOBBOARD_PORT/jobs/healthz")
+  printf '%-8s healthz %s  board %s\n' jobboard "$jh" "$(code "http://127.0.0.1:$JOBBOARD_PORT/jobs")"
+  [ "$jh" = 200 ] || fail=1
+fi
 if [ $fail = 1 ]; then
   echo "Some checks failed (000: not answering). Why: journalctl -u aether-svc-paywall-<name> -n 20 --no-pager" >&2
   exit 1
 fi
 echo "All answer. Next: route $PUBLIC/<name> to 127.0.0.1:<port> in Caddy (docs/PAID-SERVICES-MAINNET.md),"
 echo "then list each from the payee's machine with: paywall list --url $PUBLIC/<name> --key <payee key> ..."
+[ "$JOBBOARD" = yes ] && echo "Job board: route /jobs and /jobs/* on the explorer's host to 127.0.0.1:$JOBBOARD_PORT (no prefix strip, request body up to 300KB)."
+true

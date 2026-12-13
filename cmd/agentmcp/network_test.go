@@ -15,13 +15,16 @@ import (
 
 func networkFlags(t *testing.T, args ...string) (*flag.FlagSet, *string, *wallet.USDCSetting) {
 	t.Helper()
-	origChain, origGRPC, origRPC, origBackend := chainID, grpcEndpoint, rpcEndpoint, keyringBackend
-	t.Cleanup(func() { chainID, grpcEndpoint, rpcEndpoint, keyringBackend = origChain, origGRPC, origRPC, origBackend })
+	origChain, origGRPC, origRPC, origBackend, origJobs := chainID, grpcEndpoint, rpcEndpoint, keyringBackend, jobBoardURL
+	t.Cleanup(func() {
+		chainID, grpcEndpoint, rpcEndpoint, keyringBackend, jobBoardURL = origChain, origGRPC, origRPC, origBackend, origJobs
+	})
 	fs := flag.NewFlagSet("t", flag.ContinueOnError)
 	fs.StringVar(&grpcEndpoint, "grpc", "localhost:9090", "")
 	fs.StringVar(&rpcEndpoint, "rpc", "http://localhost:26657", "")
 	fs.StringVar(&chainID, "chain-id", wallet.DefaultNetwork.ChainID, "")
 	fs.StringVar(&keyringBackend, "keyring-backend", "test", "")
+	fs.StringVar(&jobBoardURL, "job-board", "", "")
 	network := fs.String("network", "", "")
 	usdc := wallet.USDCFlags(fs, wallet.USDCSetting{})
 	require.NoError(t, fs.Parse(args))
@@ -62,6 +65,7 @@ func TestNetwork_MainnetDefaults(t *testing.T) {
 	require.Equal(t, wallet.MainnetNetwork.GRPC, grpcEndpoint)
 	require.Equal(t, wallet.MainnetNetwork.RPC, rpcEndpoint)
 	require.Equal(t, "file", keyringBackend, "real funds: an encrypted keyring by default")
+	require.Equal(t, "https://explorer.aethchain.org/jobs", jobBoardURL, "the job board host on Tokyo")
 	require.Equal(t, wallet.MainnetUSDC("channel-7"), *usdc, "a path alone is Circle's USDC on Injective")
 	require.NoError(t, checkRealFundsKeyring())
 
@@ -72,9 +76,10 @@ func TestNetwork_MainnetDefaults(t *testing.T) {
 }
 
 func TestNetwork_GivenFlagsWinAndConflictsAreRefused(t *testing.T) {
-	fs, network, usdc := networkFlags(t, "--network", "mainnet", "--grpc", "localhost:9999")
+	fs, network, usdc := networkFlags(t, "--network", "mainnet", "--grpc", "localhost:9999", "--job-board", "off")
 	require.NoError(t, applyNetwork(fs, *network, usdc))
 	require.Equal(t, "localhost:9999", grpcEndpoint)
+	require.Equal(t, "off", jobBoardURL, "a given --job-board wins (main turns off into none)")
 
 	fs, network, usdc = networkFlags(t, "--network", "mainnet", "--chain-id", "aether-testnet-1")
 	require.ErrorContains(t, applyNetwork(fs, *network, usdc), "is chain aether-1")

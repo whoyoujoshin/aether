@@ -156,6 +156,9 @@ func TestA2A_SkillFromText(t *testing.T) {
 		"find paid services for block pulse?": `find_services {"query":"block pulse"}`,
 		"how much USDC can come onto Aether?": `get_inflow_caps {}`,
 		"what are the inflow caps?":           `get_inflow_caps {}`,
+		"find open jobs":                      `find_jobs {"query":""}`,
+		"any jobs for translation spanish?":   `find_jobs {"query":"translation spanish"}`,
+		"show me job 0123456789ABCDEF":        `get_job {"jobId":"0123456789abcdef"}`,
 	} {
 		skill, input, ok := skillFromText(in)
 		require.True(t, ok, in)

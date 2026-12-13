@@ -68,7 +68,9 @@ func TestPublicServerTools(t *testing.T) {
 		"list_escrows",
 		"get_transaction_history",
 		"post_job", "offer_on_job", "hire_for_job", "deliver_job", "close_job",
-		"find_jobs", "get_job", // open the keyring to say this agent's role
+		// find_jobs and get_job are here, but as toolFindJobsPublic and
+		// toolGetJobPublic, which read the board as nobody
+		// (TestPublicJobTools_NeverOpenTheKeyring).
 	} {
 		require.NotContains(t, names, forbidden)
 	}

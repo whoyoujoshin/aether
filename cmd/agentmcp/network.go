@@ -55,6 +55,9 @@ func applyNetwork(fs *flag.FlagSet, name string, usdc *wallet.USDCSetting) error
 	if !set["opener"] && n.Opener != "" {
 		openerURL = n.Opener
 	}
+	if !set["job-board"] && n.JobBoard != "" {
+		jobBoardURL = n.JobBoard
+	}
 	if usdc != nil {
 		*usdc = n.USDCWith(*usdc)
 	}

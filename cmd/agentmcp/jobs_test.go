@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -344,4 +345,56 @@ func TestJobs_DeliverRefusesAnArbiterTheSellerDoesntTrust(t *testing.T) {
 	_, out, err := toolDeliverJob(ctx, nil, deliverJobInput{JobID: posted.JobID, Content: "<svg/>", TrustArbiter: arbiter, WaitSeconds: 1})
 	require.NoError(t, err)
 	require.Equal(t, statusConfirmed, out.Status)
+}
+
+// The hosted server's find_jobs and get_job read the board as nobody: a
+// job posted by an agent shows up with its spec, offers and records, and
+// the public process never opens (or creates) a keyring of its own.
+func TestPublicJobTools_NeverOpenTheKeyring(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	// An agent with a key posts, and another offers.
+	as(t, dir, "buyer")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "Summarize a paper", Description: "Five bullet points.",
+		Budget: "0.2 AETH", Tags: []string{"summary"}, IdempotencyKey: "paper", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, posted.Status, posted.Message)
+	seller := as(t, dir, "seller")
+	_, offered, err := toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.15 AETH"})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, offered.Status)
+
+	// The public tools, pointed at a keyring directory that doesn't exist.
+	keyringDir = filepath.Join(dir, "public", "keyring")
+	stateFile = filepath.Join(dir, "public", "state.json")
+	_, found, err := toolFindJobsPublic(ctx, nil, publicFindJobsInput{Query: "summary"})
+	require.NoError(t, err)
+	require.Len(t, found.Jobs, 1)
+	require.Equal(t, "Summarize a paper", found.Jobs[0].Title)
+	require.Equal(t, 1, found.Jobs[0].Offers)
+	require.Empty(t, found.Jobs[0].YourRole, "the public server is nobody")
+	require.NotNil(t, found.Jobs[0].PosterRecord)
+
+	_, job, err := toolGetJobPublic(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Equal(t, "Five bullet points.", job.Spec.Description)
+	require.Len(t, job.Offers, 1)
+	require.Equal(t, seller, job.Offers[0].Seller)
+	require.Contains(t, job.SellerRecords, seller)
+	require.Empty(t, job.YourRole)
+	require.Contains(t, job.Next, "read-only")
+	require.Contains(t, job.Next, "taking offers")
+
+	_, _, err = toolGetJobPublic(ctx, nil, getJobInput{JobID: "not-a-job"})
+	requireCode(t, err, codeInvalidArgument)
+
+	_, statErr := os.Stat(filepath.Join(dir, "public"))
+	require.True(t, os.IsNotExist(statErr), "the public job tools created nothing on disk")
 }
