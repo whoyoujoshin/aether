@@ -31,6 +31,9 @@ func listTools(t *testing.T, server *mcp.Server) []*mcp.Tool {
 // read-only or destructive: Anthropic's connector directory requires it,
 // and clients use it to decide which calls to confirm first.
 func TestToolAnnotations(t *testing.T) {
+	was := usdcPoolOn
+	usdcPoolOn = true // the AETH/USDC pool tools, as on aether-1
+	t.Cleanup(func() { usdcPoolOn = was })
 	wallet := listTools(t, newServer())
 	sandbox := listTools(t, newSandboxServer())
 	names := map[string]bool{}
@@ -51,7 +54,7 @@ func TestToolAnnotations(t *testing.T) {
 		}
 	}
 	// What moves the agent's money out for good, and nothing else.
-	require.ElementsMatch(t, []string{"send_aeth", "fetch_paid", "create_escrow", "release_escrow", "refund_escrow", "swap_aeth", "hire_for_job"}, destructives)
+	require.ElementsMatch(t, []string{"send_aeth", "fetch_paid", "create_escrow", "release_escrow", "refund_escrow", "swap_aeth", "hire_for_job", "buy_aeth", "sell_aeth"}, destructives)
 
 	// The test wallet server: what moves a test wallet's money is marked.
 	require.Len(t, sandbox, len(sandboxToolNames))

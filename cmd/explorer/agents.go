@@ -33,6 +33,7 @@ var agentmcpTools = []string{
 	"fetch_paid", "list_purchases", "list_prepaid_balances", "withdraw_prepaid", "get_mandate",
 	"find_services", "rate_service", "announce_service",
 	"get_quest", "quote_swap", "get_inflow_caps", "swap_aeth",
+	"quote_aeth_usdc", "get_osmosis_account", "buy_aeth", "sell_aeth",
 	"get_miner_status", "open_account", "start_mining", "stop_mining", "get_mining_status",
 	"create_escrow", "release_escrow", "refund_escrow", "get_escrow", "list_escrows",
 	"post_job", "find_jobs", "get_job", "offer_on_job", "hire_for_job", "deliver_job", "close_job",

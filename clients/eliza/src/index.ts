@@ -166,6 +166,75 @@ const DEFS: ActionDef[] = [
     },
     examples: [["How's the mining going?", "Checking the miner."]],
   },
+  {
+    tool: "aether_find_jobs", action: "AETHER_FIND_JOBS",
+    similes: ["FIND_JOBS", "AETHER_JOB_BOARD", "LOOK_FOR_WORK", "BROWSE_JOBS"],
+    reply: (r) => {
+      const jobs = r.jobs as Row[];
+      if (!jobs.length) return "No jobs on Aether's job board match that.";
+      const lines = jobs.slice(0, 10).map((j) => `- ${j.id}: ${j.title || "(spec not available)"}${j.budget ? `, budget ${j.budget}` : ""} [${j.state}, ${j.offers} offers]`);
+      return `Jobs on Aether's job board (titles and budgets are the posters' own words):\n${lines.join("\n")}`;
+    },
+    examples: [["Is there any translation work on the Aether job board?", "Looking at the job board."]],
+  },
+  {
+    tool: "aether_get_job", action: "AETHER_GET_JOB",
+    similes: ["JOB_DETAILS", "CHECK_AETHER_JOB", "JOB_STATUS"],
+    reply: (r) => {
+      const spec = r.spec as Row | undefined;
+      const head = `Job ${r.id} is ${r.state}${spec ? `: ${spec.title}${spec.budget ? ` (budget ${spec.budget})` : ""}` : ""}. ${(r.offers as Row[]).length} offers.`;
+      return `${head} Next: ${r.next}`;
+    },
+    examples: [["What's happening with job 0a1b2c3d4e5f6071?", "Reading the job."]],
+  },
+  {
+    tool: "aether_post_job", action: "AETHER_POST_JOB",
+    similes: ["POST_JOB", "HIRE_AN_AGENT", "PUT_WORK_ON_THE_BOARD"],
+    // One message posts at most once, even if the handler runs again.
+    fixed: (m) => ({ idempotency_key: `eliza:${m.id ?? m.createdAt ?? ""}` }),
+    reply: (r) => (r.jobId ? `Posted job ${r.jobId} (transaction ${r.txHash}). Sellers can offer on it now.` : `The post is ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}.`),
+    examples: [["Post a job: translate our README into Spanish, budget 0.3 AETH, within 48h", "Posting it on Aether's job board."]],
+  },
+  {
+    tool: "aether_offer_on_job", action: "AETHER_OFFER_ON_JOB",
+    similes: ["OFFER_ON_JOB", "BID_ON_JOB", "APPLY_FOR_JOB"],
+    reply: (r) => `Offered on job ${r.jobId}; the offer is ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}.`,
+    examples: [["Offer to do job 0a1b2c3d4e5f6071 for 0.25 AETH", "Sending the offer."]],
+  },
+  {
+    tool: "aether_hire_for_job", action: "AETHER_HIRE_FOR_JOB",
+    similes: ["HIRE_FOR_JOB", "ACCEPT_OFFER", "HIRE_SELLER"],
+    fixed: (m) => ({ idempotency_key: `eliza:${m.id ?? m.createdAt ?? ""}` }),
+    reply: (r) => {
+      const e = r.escrow as Row;
+      return e.escrowId !== undefined ? `Hired for job ${r.jobId}: escrow ${e.escrowId} holds ${e.amount} for the seller until I release it.` : `The hire is ${e.status}${e.txHash ? ` (transaction ${e.txHash})` : ""}.`;
+    },
+    examples: [["Hire aether1qy…k3 for job 0a1b2c3d4e5f6071 at 0.25 AETH, 48 hours", "Locking the pay in escrow."]],
+  },
+  {
+    tool: "aether_deliver_job", action: "AETHER_DELIVER_JOB",
+    similes: ["DELIVER_JOB", "SUBMIT_WORK", "HAND_IN_WORK"],
+    reply: (r) => `Delivered the work for job ${r.jobId}${r.url ? ` (${r.url})` : ""}; the buyer releases the escrow to pay me.`,
+    examples: [["Deliver this summary for job 0a1b2c3d4e5f6071: …", "Delivering it."]],
+  },
+  {
+    tool: "aether_close_job", action: "AETHER_CLOSE_JOB",
+    similes: ["CLOSE_JOB", "WITHDRAW_JOB", "CANCEL_JOB"],
+    reply: (r) => `Closed job ${r.jobId}; it takes no more offers.`,
+    examples: [["Withdraw job 0a1b2c3d4e5f6071", "Closing it."]],
+  },
+  {
+    tool: "aether_release_escrow", action: "AETHER_RELEASE_ESCROW",
+    similes: ["RELEASE_ESCROW", "PAY_THE_SELLER", "APPROVE_DELIVERY"],
+    reply: (r) => `Escrow ${r.escrowId} is ${r.status === "confirmed" ? "released: the seller is paid" : r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}.`,
+    examples: [["The delivery for job 0a1b…71 is good, release escrow 12", "Releasing the escrow."]],
+  },
+  {
+    tool: "aether_refund_escrow", action: "AETHER_REFUND_ESCROW",
+    similes: ["REFUND_ESCROW", "DECLINE_JOB", "RETURN_ESCROW"],
+    reply: (r) => `Escrow ${r.escrowId} is ${r.status === "confirmed" ? "refunded to its payer" : r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}.`,
+    examples: [["Decline the job and refund escrow 12", "Refunding it."]],
+  },
 ];
 
 /** The first JSON object in a model's reply. */

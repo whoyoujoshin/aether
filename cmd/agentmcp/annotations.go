@@ -51,6 +51,8 @@ var toolLabels = map[string]toolLabel{
 	"get_quest":                  {title: "Get agent quest", effect: readOnly},
 	"quote_swap":                 {title: "Quote AETH to OSMO swap", effect: readOnly},
 	"get_inflow_caps":            {title: "Get IBC inflow caps", effect: readOnly},
+	"quote_aeth_usdc":            {title: "Quote AETH/USDC trade", effect: readOnly},
+	"get_osmosis_account":        {title: "Get Osmosis account", effect: readOnly},
 	"find_jobs":                  {title: "Find jobs", effect: readOnly},
 	"get_job":                    {title: "Get job", effect: readOnly},
 	"get_mining_status":          {title: "Get mining status", effect: readOnly},
@@ -79,6 +81,8 @@ var toolLabels = map[string]toolLabel{
 	"release_escrow": {title: "Release escrow", effect: destructive},
 	"refund_escrow":  {title: "Refund escrow", effect: destructive},
 	"swap_aeth":      {title: "Swap AETH for OSMO", effect: destructive, idempotent: true},
+	"buy_aeth":       {title: "Buy AETH with USDC", effect: destructive, idempotent: true},
+	"sell_aeth":      {title: "Sell AETH for USDC", effect: destructive, idempotent: true},
 
 	"send_from_test_wallet": {title: "Send from test wallet", effect: destructive},
 	"buy_service":           {title: "Buy service", effect: destructive},

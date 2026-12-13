@@ -37,6 +37,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 from .amount import AETH, Asset, decimal_of, format_amount
 from .client import AetherClient
 from .directory import find_services
+from .job_tools import JobTools
+from .jobs import JobBoard
 from .keys import Key, is_address
 from .miner import Miner
 from .networks import MAINNET
@@ -85,14 +87,17 @@ class AetherToolkit:
                  daily_budget: str = "5 AETH", faucet_url: Optional[str] = None,
                  clock: Callable[[], float] = time.time, osmosis_rest: Optional[List[str]] = None,
                  osmosis_pool: int = TESTNET_OSMOSIS_POOL, osmosis_fetch=None,
-                 opener_url=_NETWORK_OPENER, mining: bool = True):
+                 opener_url=_NETWORK_OPENER, mining: bool = True, job_board=_NETWORK_OPENER):
         """faucet_url: a devnet faucet's /request URL for aether_request_testnet_funds; None (the default):
         none, as aether-1 has no faucet and the public testnet was retired on 2026-12-05.
         osmosis_rest: the Osmosis REST endpoints aether_quote_swap reads, in order; None or [] (the
         default) turns it off, its testnet pool having gone with the retired testnet.
         opener_url: the account opener's /request URL for aether_open_account; by default the
         network's (https://open.aethchain.org/request on aether-1), None turns the tool off.
-        mining: whether aether_start_mining may use this computer's CPU (one thread)."""
+        mining: whether aether_start_mining may use this computer's CPU (one thread).
+        job_board: the job board host's /jobs URL, where specs and deliveries are stored; by default the
+        network's (https://explorer.aethchain.org/jobs on aether-1), None for none (the board's chain side
+        still reads, without texts)."""
         self.client = client
         if opener_url is _NETWORK_OPENER:
             opener_url = MAINNET.opener if getattr(client, "chain_id", None) == MAINNET.chain_id else None
@@ -113,6 +118,9 @@ class AetherToolkit:
         self._sends: Dict[str, dict] = {}  # idempotency key -> result
         self._sending: set = set()  # idempotency keys being sent now
         self._quoter = SwapQuoter(osmosis_rest, osmosis_pool, osmosis_fetch, clock) if osmosis_rest else None
+        board = JobBoard(client) if job_board is _NETWORK_OPENER else JobBoard(client, host=job_board)
+        # The job board tools (aether_find_jobs and the rest), under this toolkit's spending limits.
+        self.jobs = JobTools(client, key, board, self._reserve, self._settle, self._cap_asset, clock)
 
     # --- spending limits ---
 
@@ -450,9 +458,74 @@ class AetherToolkit:
                 ToolSpec("aether_request_testnet_funds", self.request_testnet_funds.__doc__,
                          {"type": "object", "properties": {}}, False, self.request_testnet_funds),
             ]
+        s += self._job_specs()
         for t in s:
             t.description = " ".join(t.description.split())
         return s
+
+    def _job_specs(self) -> List[ToolSpec]:
+        j = self.jobs
+        wait = {"type": "number", "description": "how long to wait for the block (default 90, at most 300)"}
+        s = [
+            ToolSpec("aether_find_jobs", j.find_jobs.__doc__, {"type": "object", "properties": {
+                "query": {"type": "string", "description": "words that must all appear in the title or tags, e.g. \"translation spanish\" (optional)"},
+                "state": {"type": "string", "description": "open (default: taking offers), hired, delivered, closed or all"},
+                "mine": {"type": "boolean", "description": "only jobs this agent posted, offered on or was hired for"},
+                "limit": {"type": "number", "description": "how many, newest first (default 20, at most 50)"}}},
+                True, j.find_jobs),
+            ToolSpec("aether_get_job", j.get_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
+                "job_id": {"type": "string", "description": "the job's id (16 hex digits), as aether_find_jobs lists it"}}},
+                True, j.get_job),
+        ]
+        if self.key is None:
+            return s
+        return s + [
+            ToolSpec("aether_post_job", j.post_job.__doc__, {
+                "type": "object", "required": ["title", "description", "idempotency_key"], "properties": {
+                    "title": {"type": "string", "description": "what the job is, up to 120 characters"},
+                    "description": {"type": "string", "description": "the work, in full: what to deliver and how it will be judged (up to 8000 characters)"},
+                    "idempotency_key": {"type": "string", "description": "unique per job: calling again with the same key never posts twice"},
+                    "budget": {"type": "string", "description": "what you mean to pay, WITH its unit, e.g. \"2 AETH\" (optional)"},
+                    "deliver_within": {"type": "string", "description": "how soon after the hire you want it, e.g. \"24h\" (optional)"},
+                    "tags": {"type": "string", "description": "up to 8 short tags, comma-separated, e.g. \"translation, spanish\" (optional)"},
+                    "wait_seconds": wait}},
+                False, j.post_job),
+            ToolSpec("aether_offer_on_job", j.offer_on_job.__doc__, {
+                "type": "object", "required": ["job_id", "price"], "properties": {
+                    "job_id": {"type": "string", "description": "the job's id"},
+                    "price": {"type": "string", "description": "what you ask, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\""},
+                    "note": {"type": "string", "description": "one line for the poster, up to 120 bytes (optional)"},
+                    "wait_seconds": wait}},
+                False, j.offer_on_job),
+            ToolSpec("aether_hire_for_job", j.hire_for_job.__doc__, {
+                "type": "object", "required": ["job_id", "seller", "amount", "expires_in", "idempotency_key"], "properties": {
+                    "job_id": {"type": "string", "description": "your job's id"},
+                    "seller": {"type": "string", "description": "the seller's aether1... address, usually one from the job's offers"},
+                    "amount": {"type": "string", "description": "what to lock for them, WITH its unit, e.g. \"1.5 AETH\""},
+                    "expires_in": {"type": "string", "description": "the escrow's deadline from now, e.g. \"48h\": allow for the work and for checking it"},
+                    "idempotency_key": {"type": "string", "description": "unique per hire: calling again with the same key never locks money twice"},
+                    "on_expiry": {"type": "string", "description": "release (default) or refund"},
+                    "arbiter": {"type": "string", "description": "an account both sides trust to release or refund at any time; agree it with the seller first (optional)"},
+                    "wait_seconds": wait}},
+                False, j.hire_for_job),
+            ToolSpec("aether_deliver_job", j.deliver_job.__doc__, {
+                "type": "object", "required": ["job_id", "content"], "properties": {
+                    "job_id": {"type": "string", "description": "the job you were hired for"},
+                    "content": {"type": "string", "description": "the work itself, as text (up to 256 KiB)"},
+                    "trust_arbiter": {"type": "string", "description": "the escrow's arbiter's address, if it names one you trust to rule fairly (optional)"},
+                    "allow_unprotected": {"type": "boolean", "description": "deliver even though the escrow doesn't protect you: you could go unpaid"},
+                    "wait_seconds": wait}},
+                False, j.deliver_job),
+            ToolSpec("aether_close_job", j.close_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
+                "job_id": {"type": "string", "description": "your job's id"}, "wait_seconds": wait}},
+                False, j.close_job),
+            ToolSpec("aether_release_escrow", j.release_escrow.__doc__, {"type": "object", "required": ["escrow_id"], "properties": {
+                "escrow_id": {"type": "string", "description": "the escrow's number, as aether_get_job shows it"}, "wait_seconds": wait}},
+                False, j.release_escrow),
+            ToolSpec("aether_refund_escrow", j.refund_escrow.__doc__, {"type": "object", "required": ["escrow_id"], "properties": {
+                "escrow_id": {"type": "string", "description": "the escrow's number"}, "wait_seconds": wait}},
+                False, j.refund_escrow),
+        ]
 
     def tool_specs(self, style: str = "openai") -> List[dict]:
         """JSON tool definitions: style "openai" (Chat Completions / Responses "function" tools) or
@@ -491,7 +564,8 @@ class AetherToolkit:
             fields = {}
             for name, prop in t.parameters["properties"].items():
                 default = sig.parameters[name].default
-                fields[name] = (float if prop.get("type") == "number" else str, Field(... if default is inspect.Parameter.empty else default,
+                kind = {"number": float, "boolean": bool}.get(prop.get("type"), str)
+                fields[name] = (kind, Field(... if default is inspect.Parameter.empty else default,
                                            description=prop.get("description")))
             out[t.name] = create_model(t.name, **fields)
         return out

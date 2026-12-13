@@ -65,6 +65,17 @@ toolkit off this computer's CPU, and `{ openerUrl: null }` turns the opener off.
 `Miner`, `askOpener` and the header functions are exported for use without the
 toolkit (vectors in `clients/testdata/pow.json` and `opener.json`).
 
+**An agent can hire, and be hired.** The job board ([docs/JOBS.md](../../docs/JOBS.md))
+is in the toolkit too: `aether_find_jobs` and `aether_get_job` read it (no key
+needed), and with a key `aether_post_job`, `aether_offer_on_job`,
+`aether_hire_for_job` (an escrow, counted against `maxPerPayment` and
+`dailyBudget`), `aether_deliver_job`, `aether_close_job`, `aether_release_escrow`
+and `aether_refund_escrow` act on it. The board is read from the chain; specs and
+deliveries come from the network's host (`{ jobBoard: url }` names another, `null`
+none) and are checked against their hashes. `JobBoard`, `deriveBoard`, the escrow
+messages and the records are exported for use without the toolkit (vectors in
+`clients/testdata/jobs.json`).
+
 The same tools, in other frameworks:
 
 ```ts
@@ -87,7 +98,7 @@ adapter) and GOAT 0.5 (and its Vercel AI adapter). For ElizaOS, use
 
 `aether-mcp` is a read-only Aether MCP server over stdio, in this package: the
 public `/mcp`'s `get_balance`, `get_transaction_status`, `find_services`,
-`quote_swap` and `get_inflow_caps`, run on your own machine. It holds no key and
+`quote_swap`, `get_inflow_caps`, `find_jobs` and `get_job`, run on your own machine. It holds no key and
 can't send anything. `quote_swap` is off unless given Osmosis endpoints: its
 AETH/OSMO pool (1370) was on the public testnet, retired on 2026-12-05.
 `get_inflow_caps` (`AetherClient.inflowCaps()`, and `aether_get_inflow_caps` in

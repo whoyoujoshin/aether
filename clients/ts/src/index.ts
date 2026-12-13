@@ -43,3 +43,14 @@ export { ExactAetherScheme, x402Network } from "./x402.js";
 export type { ExactAetherOptions, ExactAetherPayload, X402PaymentRequirements } from "./x402.js";
 export { NETWORKS, MAINNET, DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, networkByName, networkForChain, usdcWith, type Network } from "./networks.js";
 export { LOCATION_DOMAIN, locationMessage, type LocationClaim } from "./location.js";
+export {
+  MSG_CREATE_ESCROW_TYPE_URL, MSG_RELEASE_ESCROW_TYPE_URL, MSG_REFUND_ESCROW_TYPE_URL, ESCROW_QUERY_PATH, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg,
+  decodeEscrow, getEscrow, escrowsCreatedWithTerms, escrowCreatedId, escrowOutcome, escrowState, onExpiryOf,
+} from "./escrow.js";
+export type { OnExpiry, CreateEscrowParams, Escrow, EscrowCreated, EscrowOutcome, EscrowState } from "./escrow.js";
+export {
+  JOB_BOARD_ADDRESS, POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, TERMS_PREFIX, ID_LENGTH, MAX_SPEC_BYTES, MAX_DELIVERY_BYTES, RECORD_WINDOW,
+  specError, encodeSpec, decodeSpec, goJsonString, jobHash, jobIdOf, postMemo, offerMemo, deliverMemo, closeMemo, jobTerms, validHash, validJobId, validPrice,
+  sellerProtected, deriveBoard, sellerRecordOf, buyerRecordOf, arbiterRecordOf, JobBoard, JobBoardError,
+} from "./jobs.js";
+export type { JobSpec, Job, JobState, Offer, Hire, Delivery, BoardPayment, SellerRecord, BuyerRecord, ArbiterRecord, EscrowStateOf, JobBoardOptions } from "./jobs.js";

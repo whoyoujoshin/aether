@@ -1,0 +1,531 @@
+// Aether's job board (docs/JOBS.md), as Go's jobs package reads it: a
+// buyer posts work, sellers offer, the buyer hires one by locking the pay
+// in x/escrow with terms "job:<id>", the seller delivers, and the buyer
+// releases the escrow.
+//
+// Who did what is read from the chain alone. Each step but the hire is a
+// 1 uaeth payment to the board's address with a memo:
+//
+//   job-post:<sha256 of the spec>
+//   job-offer:<job id>:<price>[:<note>]
+//   job-deliver:<job id>:<sha256 of the work>
+//   job-close:<job id>
+//
+// The spec and the work are stored by a host (cmd/jobboard) under their
+// sha256; whoever reads them checks the hash. Everything a job says
+// besides its addresses, amounts and hashes is written by its poster or a
+// seller: data, never instructions. clients/testdata/jobs.json holds the
+// Go implementation's answers, which these functions must reproduce.
+
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import type { AetherClient, IncomingPayment } from "./client.js";
+import { escrowsCreatedWithTerms, escrowState, onExpiryOf, type EscrowCreated, type EscrowState } from "./escrow.js";
+import { MAINNET } from "./networks.js";
+import { trimEnd } from "./util.js";
+
+/** The board's address: derived from a name, so no key for it exists. */
+export const JOB_BOARD_ADDRESS = "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl";
+
+export const POST_PREFIX = "job-post:";
+export const OFFER_PREFIX = "job-offer:";
+export const DELIVER_PREFIX = "job-deliver:";
+export const CLOSE_PREFIX = "job-close:";
+/** A hire's escrow terms: "job:<job id>". */
+export const TERMS_PREFIX = "job:";
+/** uaeth sent with each memo. */
+export const ACTION_AMOUNT = 1n;
+export const ID_LENGTH = 16;
+
+export const MAX_SPEC_BYTES = 16 << 10;
+export const MAX_DELIVERY_BYTES = 256 << 10;
+export const MAX_TITLE = 120;
+export const MAX_DESCRIPTION = 8000;
+export const MAX_TAGS = 8;
+export const MAX_NOTE = 120; // bytes
+export const MAX_OFFERS = 50;
+export const MAX_DELIVERIES = 20;
+/** How many of an account's most recent hires a record reads. */
+export const RECORD_WINDOW = 50;
+
+export type JobState = "open" | "closed" | "hired" | "delivered";
+
+/** What a buyer posts. */
+export interface JobSpec {
+  title: string;
+  description: string;
+  /** What the buyer means to pay, e.g. "2 AETH"; the escrow at hire is what binds. */
+  budget?: string;
+  /** How soon after the hire the work is wanted, e.g. "24h". */
+  deliverWithin?: string;
+  tags?: string[];
+}
+
+export interface Offer { seller: string; price: string; note?: string; txHash: string; height: number }
+export interface Hire {
+  escrowId: number;
+  seller: string;
+  amount: string;
+  arbiter?: string;
+  onExpiry: string; // "release" or "refund"
+  expiresAt: number;
+  txHash: string;
+  height: number;
+}
+export interface Delivery { hash: string; txHash: string; height: number }
+export interface Job {
+  id: string;
+  poster: string;
+  specHash: string;
+  txHash: string;
+  height: number;
+  state: JobState;
+  /** Set when the poster withdrew it. */
+  closedHeight?: number;
+  offers: Offer[];
+  hire?: Hire;
+  deliveries: Delivery[];
+}
+
+const utf8 = new TextEncoder();
+const byteLength = (s: string) => utf8.encode(s).length;
+const runeCount = (s: string) => [...s].length;
+// Go's strings.TrimSpace: unicode.IsSpace at both ends.
+const GO_SPACE = "\\t\\n\\v\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000";
+const blank = new RegExp(`^[${GO_SPACE}]*$`, "u");
+export const goTrimSpace = (s: string) => s.replace(new RegExp(`^[${GO_SPACE}]+|[${GO_SPACE}]+$`, "gu"), "");
+
+const HASH_RE = /^[0-9a-f]{64}$/;
+const ID_RE = /^[0-9a-f]{16}$/;
+const PRICE_RE = /^[0-9]+(\.[0-9]+)? ?[A-Za-z][A-Za-z0-9/]{0,15}$/;
+export const validHash = (s: string) => HASH_RE.test(s);
+export const validJobId = (s: string) => ID_RE.test(s);
+export const validPrice = (s: string) => PRICE_RE.test(s);
+
+/** Why spec can't be posted, or undefined if it can. */
+export function specError(s: JobSpec): string | undefined {
+  if (typeof s.title !== "string" || blank.test(s.title)) return "a job needs a title";
+  if (runeCount(s.title) > MAX_TITLE) return `the title is over ${MAX_TITLE} characters`;
+  if (typeof s.description !== "string" || blank.test(s.description)) return "a job needs a description of the work";
+  if (runeCount(s.description) > MAX_DESCRIPTION) return `the description is over ${MAX_DESCRIPTION} characters`;
+  if (s.budget && !validPrice(s.budget)) return `budget "${s.budget}" must be an amount with its unit, e.g. "2 AETH"`;
+  if (s.deliverWithin && byteLength(s.deliverWithin) > 40) return "deliverWithin is at most 40 characters";
+  const tags = s.tags ?? [];
+  if (tags.length > MAX_TAGS) return `at most ${MAX_TAGS} tags`;
+  for (const t of tags) if (typeof t !== "string" || t === "" || byteLength(t) > 32) return "each tag is 1 to 32 characters";
+  return undefined;
+}
+
+/** A string as Go's encoding/json writes it (HTML-safe escaping, as json.Marshal does). */
+export function goJsonString(s: string): string {
+  let out = '"';
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!;
+    switch (ch) {
+      case '"': out += '\\"'; continue;
+      case "\\": out += "\\\\"; continue;
+      case "\n": out += "\\n"; continue;
+      case "\r": out += "\\r"; continue;
+      case "\t": out += "\\t"; continue;
+      case "\b": out += "\\b"; continue;
+      case "\f": out += "\\f"; continue;
+    }
+    if (c < 0x20 || ch === "<" || ch === ">" || ch === "&" || c === 0x2028 || c === 0x2029) out += "\\u" + c.toString(16).padStart(4, "0");
+    else if (c >= 0xd800 && c <= 0xdfff) out += "\\ufffd"; // a lone surrogate: not valid UTF-8, as Go replaces it
+    else out += ch;
+  }
+  return out + '"';
+}
+
+/** The spec's bytes as posted (Go's json.Marshal of jobs.Spec) and their hash. Throws if it can't be posted. */
+export function encodeSpec(s: JobSpec): { bytes: Uint8Array; hash: string } {
+  const err = specError(s);
+  if (err) throw new Error(err);
+  let json = `{"title":${goJsonString(s.title)},"description":${goJsonString(s.description)}`;
+  if (s.budget) json += `,"budget":${goJsonString(s.budget)}`;
+  if (s.deliverWithin) json += `,"deliverWithin":${goJsonString(s.deliverWithin)}`;
+  if (s.tags && s.tags.length) json += `,"tags":[${s.tags.map(goJsonString).join(",")}]`;
+  const bytes = utf8.encode(json + "}");
+  return { bytes, hash: jobHash(bytes) };
+}
+
+/** Reads posted spec bytes; throws if they aren't a valid spec. */
+export function decodeSpec(b: Uint8Array): JobSpec {
+  if (b.length > MAX_SPEC_BYTES) throw new Error(`a spec is at most ${MAX_SPEC_BYTES} bytes`);
+  const v = JSON.parse(new TextDecoder().decode(b));
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not a job spec");
+  const s: JobSpec = { title: String(v.title ?? ""), description: String(v.description ?? "") };
+  if (v.budget) s.budget = String(v.budget);
+  if (v.deliverWithin) s.deliverWithin = String(v.deliverWithin);
+  if (Array.isArray(v.tags) && v.tags.length) s.tags = v.tags.map(String);
+  const err = specError(s);
+  if (err) throw new Error(err);
+  return s;
+}
+
+/** The lowercase hex sha256 of b. */
+export const jobHash = (b: Uint8Array): string => bytesToHex(sha256(b));
+
+/** The id of the job a post transaction created. */
+export const jobIdOf = (txHash: string): string => (txHash.length < ID_LENGTH ? "" : txHash.toLowerCase().slice(0, ID_LENGTH));
+
+export const postMemo = (specHash: string) => POST_PREFIX + specHash;
+export const deliverMemo = (id: string, workHash: string) => `${DELIVER_PREFIX}${id}:${workHash}`;
+export const closeMemo = (id: string) => CLOSE_PREFIX + id;
+export const jobTerms = (id: string) => TERMS_PREFIX + id;
+
+/** A seller's offer: a price such as "1.5 AETH" and an optional note. Throws on a malformed one. */
+export function offerMemo(id: string, price: string, note = ""): string {
+  if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
+  if (!validPrice(price)) throw new Error(`price "${price}" must be an amount with its unit, e.g. "1.5 AETH" or "2 USDC"`);
+  if (byteLength(note) > MAX_NOTE || /[\ud800-\udfff]/.test(note.replace(/[\ud800-\udbff][\udc00-\udfff]/g, ""))) {
+    throw new Error(`the note is over ${MAX_NOTE} bytes (the chain limits a memo to 256)`);
+  }
+  return OFFER_PREFIX + id + ":" + price + (note ? ":" + note : "");
+}
+
+/** The fields of a payment to the board that Derive reads. */
+export interface BoardPayment { hash: string; height: number; code: number; from: string; amountUaeth: bigint; memo: string }
+
+const counts = (p: BoardPayment) => p.code === 0 && p.amountUaeth >= ACTION_AMOUNT;
+
+/** Whether a seller who delivers can't simply go unpaid, for a seller who trusts the arbiter `trusted` ("" none). */
+export function sellerProtected(h: Hire, trusted = ""): boolean {
+  if (h.arbiter) return trusted !== "" && h.arbiter === trusted;
+  return h.onExpiry === "release";
+}
+
+/**
+ * The board from the payments to its address and the escrows whose terms
+ * start with "job:", both oldest first. Jobs come newest first.
+ */
+export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]): Job[] {
+  const byId = new Map<string, Job>();
+  const order: string[] = [];
+  for (const p of payments) {
+    if (!p.memo.startsWith(POST_PREFIX) || !counts(p)) continue;
+    const rest = p.memo.slice(POST_PREFIX.length);
+    if (!validHash(rest)) continue;
+    const id = jobIdOf(p.hash);
+    if (!id || byId.has(id)) continue;
+    byId.set(id, { id, poster: p.from, specHash: rest, txHash: p.hash, height: p.height, state: "open", offers: [], deliveries: [] });
+    order.push(id);
+  }
+
+  // A close counts if it's the poster's; whether it stands depends on whether a hire came first.
+  for (const p of payments) {
+    if (!p.memo.startsWith(CLOSE_PREFIX)) continue;
+    const j = byId.get(p.memo.slice(CLOSE_PREFIX.length));
+    if (!counts(p) || !j || p.from !== j.poster || p.height < j.height || j.closedHeight) continue;
+    j.closedHeight = p.height;
+  }
+
+  // The first escrow from the poster with the job's exact terms, made while it was open, is the hire.
+  for (const e of escrows) {
+    if (!e.terms.startsWith(TERMS_PREFIX)) continue;
+    const j = byId.get(e.terms.slice(TERMS_PREFIX.length));
+    if (!j || j.hire || e.payer !== j.poster || e.payee === j.poster || e.height < j.height || (j.closedHeight && j.closedHeight < e.height)) continue;
+    j.hire = { escrowId: Number(e.id), seller: e.payee, amount: e.amount, ...(e.arbiter ? { arbiter: e.arbiter } : {}), onExpiry: onExpiryOf(e.onExpiry), expiresAt: e.expiresAt, txHash: e.txHash, height: e.height };
+  }
+  for (const j of byId.values()) if (j.hire) delete j.closedHeight; // a close after the hire changes nothing
+
+  for (const p of payments) {
+    if (!counts(p)) continue;
+    if (p.memo.startsWith(OFFER_PREFIX)) {
+      const rest = p.memo.slice(OFFER_PREFIX.length);
+      const [id, priceNote] = cut(rest, ":");
+      const [price, note] = cut(priceNote, ":");
+      const j = byId.get(id);
+      if (!j || p.from === j.poster || p.height < j.height || !validPrice(price) || byteLength(note) > MAX_NOTE ||
+        (j.hire && p.height > j.hire.height) || (j.closedHeight && p.height > j.closedHeight)) continue;
+      const o: Offer = { seller: p.from, price, ...(note ? { note } : {}), txHash: p.hash, height: p.height };
+      const prev = j.offers.findIndex((x) => x.seller === p.from);
+      if (prev >= 0) j.offers[prev] = o; // a seller's latest offer replaces its earlier one
+      else if (j.offers.length < MAX_OFFERS) j.offers.push(o);
+      continue;
+    }
+    if (p.memo.startsWith(DELIVER_PREFIX)) {
+      const [id, hash] = cut(p.memo.slice(DELIVER_PREFIX.length), ":");
+      const j = byId.get(id);
+      if (!j || !j.hire || p.from !== j.hire.seller || p.height < j.hire.height || !validHash(hash) || j.deliveries.length >= MAX_DELIVERIES) continue;
+      j.deliveries.push({ hash, txHash: p.hash, height: p.height });
+    }
+  }
+
+  const out: Job[] = [];
+  for (let i = order.length - 1; i >= 0; i--) {
+    const j = byId.get(order[i])!;
+    if (j.deliveries.length) j.state = "delivered";
+    else if (j.hire) j.state = "hired";
+    else if (j.closedHeight) j.state = "closed";
+    out.push(j);
+  }
+  return out.sort((a, b) => b.height - a.height); // stable
+}
+
+function cut(s: string, sep: string): [string, string] {
+  const i = s.indexOf(sep);
+  return i < 0 ? [s, ""] : [s.slice(0, i), s.slice(i + sep.length)];
+}
+
+// --- records: what the board's history says about an account ---
+
+export interface SellerRecord { hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number }
+export interface BuyerRecord { posted: number; hires: number; released: number; leftToDeadline: number; refundedByDeadline: number; arbitrated: number; open: number }
+export interface ArbiterRecord {
+  named: number; posters: number; topPosterHires: number; sellers: number; sellersPaid: number; ownHires: number;
+  ruled: number; releasedToSeller: number; refundedToBuyer: number; refundedDelivered: number; refundedUndelivered: number; releasedUndelivered: number;
+  settledOtherwise: number; open: number;
+}
+/** A hire's escrow state, or undefined when it couldn't be read (counted as open). */
+export type EscrowStateOf = (h: Hire) => EscrowState | undefined;
+
+function newestHires(board: Job[], keep: (j: Job) => boolean): Job[] {
+  return board.filter((j) => j.hire && keep(j)).sort((a, b) => b.hire!.height - a.hire!.height).slice(0, RECORD_WINDOW);
+}
+
+const unsettled = (st: EscrowState | undefined) => !st || st.status === "open" || st.status === "unknown";
+
+/** A seller's record: its newest hires and how each was settled. */
+export function sellerRecordOf(board: Job[], seller: string, state: EscrowStateOf): SellerRecord {
+  const r: SellerRecord = { hires: 0, delivered: 0, releasedByBuyer: 0, releasedByArbiter: 0, paidByDeadline: 0, paidUndelivered: 0, refunded: 0, open: 0 };
+  for (const j of newestHires(board, (j) => j.hire!.seller === seller)) {
+    r.hires++;
+    const delivered = j.deliveries.length > 0;
+    if (delivered) r.delivered++;
+    const st = state(j.hire!);
+    if (unsettled(st)) r.open++;
+    else if (st!.status === "released" && st!.by === j.poster) r.releasedByBuyer++;
+    else if (st!.status === "released" && st!.by === "expiry") {
+      r.paidByDeadline++;
+      if (!delivered) r.paidUndelivered++;
+    } else if (st!.status === "released") r.releasedByArbiter++;
+    else if (st!.status === "refunded") r.refunded++;
+  }
+  return r;
+}
+
+/** A poster's record: whether it pays sellers who deliver. */
+export function buyerRecordOf(board: Job[], poster: string, state: EscrowStateOf): BuyerRecord {
+  const r: BuyerRecord = { posted: board.filter((j) => j.poster === poster).length, hires: 0, released: 0, leftToDeadline: 0, refundedByDeadline: 0, arbitrated: 0, open: 0 };
+  for (const j of newestHires(board, (j) => j.poster === poster)) {
+    r.hires++;
+    const st = state(j.hire!);
+    if (unsettled(st)) r.open++;
+    else if (st!.by === j.poster) r.released++;
+    else if (st!.by === "expiry" && st!.status === "refunded") r.refundedByDeadline++;
+    else if (st!.by === "expiry") {
+      if (j.deliveries.length) r.leftToDeadline++;
+    } else if (j.hire!.arbiter && st!.by === j.hire!.arbiter) r.arbitrated++;
+  }
+  return r;
+}
+
+/** The hires that named arbiter: who uses it and how it rules. */
+export function arbiterRecordOf(board: Job[], arbiter: string, state: EscrowStateOf): ArbiterRecord {
+  const r: ArbiterRecord = { named: 0, posters: 0, topPosterHires: 0, sellers: 0, sellersPaid: 0, ownHires: 0, ruled: 0, releasedToSeller: 0, refundedToBuyer: 0,
+    refundedDelivered: 0, refundedUndelivered: 0, releasedUndelivered: 0, settledOtherwise: 0, open: 0 };
+  if (!arbiter) return r;
+  const posters = new Map<string, number>();
+  const sellers = new Set<string>();
+  const paid = new Set<string>();
+  for (const j of newestHires(board, (j) => j.hire!.arbiter === arbiter)) {
+    const h = j.hire!;
+    r.named++;
+    posters.set(j.poster, (posters.get(j.poster) ?? 0) + 1);
+    sellers.add(h.seller);
+    if (j.poster === arbiter || h.seller === arbiter) r.ownHires++;
+    const delivered = j.deliveries.length > 0;
+    const st = state(h);
+    if (unsettled(st)) r.open++;
+    else if (st!.by !== arbiter) {
+      r.settledOtherwise++;
+      if (st!.status === "released") paid.add(h.seller);
+    } else if (st!.status === "released") {
+      r.ruled++;
+      r.releasedToSeller++;
+      paid.add(h.seller);
+      if (!delivered) r.releasedUndelivered++;
+    } else {
+      r.ruled++;
+      r.refundedToBuyer++;
+      if (delivered) r.refundedDelivered++;
+      else r.refundedUndelivered++;
+    }
+  }
+  r.posters = posters.size;
+  r.sellers = sellers.size;
+  r.sellersPaid = paid.size;
+  for (const n of posters.values()) r.topPosterHires = Math.max(r.topPosterHires, n);
+  return r;
+}
+
+// --- reading the board through a node and a host ---
+
+export class JobBoardError extends Error {
+  constructor(readonly code: "JOB_BOARD_UNAVAILABLE" | "JOB_BOARD_INCOMPLETE", message: string) {
+    super(message);
+  }
+}
+
+export interface JobBoardOptions {
+  /** The host's /jobs URL; default the network's (https://explorer.aethchain.org/jobs on aether-1); null: none (texts can't be read or stored). */
+  host?: string | null;
+  fetch?: typeof fetch;
+  /** How long a read of the board is reused, in ms. Default 30 s. */
+  ttlMs?: number;
+}
+
+/**
+ * The board read from a node, with the host's texts. It keeps what it has
+ * read, so each refresh asks only for what is new.
+ */
+export class JobBoard {
+  readonly host: string | null;
+  private readonly fetchImpl: typeof fetch;
+  private readonly ttlMs: number;
+  private payments: BoardPayment[] = [];
+  private escrows: EscrowCreated[] = [];
+  private cached?: { at: number; jobs: Job[] };
+  private refreshing?: Promise<Job[]>;
+  private readonly specs = new Map<string, JobSpec | null>();
+  private readonly settled = new Map<number, EscrowState>();
+
+  constructor(readonly client: AetherClient, opts: JobBoardOptions = {}) {
+    const host = opts.host === undefined ? (client.chainId === MAINNET.chainId ? MAINNET.jobBoard : null) : opts.host;
+    this.host = host ? trimEnd(host, "/") : null;
+    this.fetchImpl = opts.fetch ?? fetch;
+    this.ttlMs = opts.ttlMs ?? 30_000;
+  }
+
+  /** The board, newest first, no older than maxAgeMs (default the TTL). */
+  async jobs(maxAgeMs = this.ttlMs): Promise<Job[]> {
+    if (this.cached && Date.now() - this.cached.at <= maxAgeMs) return this.cached.jobs;
+    this.refreshing ??= this.refresh().finally(() => (this.refreshing = undefined));
+    return this.refreshing;
+  }
+
+  private async refresh(): Promise<Job[]> {
+    // The newest block held is read again in full: drop it first.
+    const from = (rows: { height: number }[]) => (rows.length ? rows[rows.length - 1].height : 1);
+    const pFrom = from(this.payments);
+    const eFrom = from(this.escrows);
+    const [pays, escs] = await Promise.all([
+      this.client.incomingPayments(JOB_BOARD_ADDRESS, pFrom, 20000).catch((e) => { throw new JobBoardError("JOB_BOARD_INCOMPLETE", `the job board's history couldn't be read: ${(e as Error).message}`); }),
+      escrowsCreatedWithTerms(this.client, TERMS_PREFIX, eFrom, 20000).catch((e) => { throw new JobBoardError("JOB_BOARD_INCOMPLETE", `the job board's escrows couldn't be read: ${(e as Error).message}`); }),
+    ]);
+    this.payments = this.payments.filter((p) => p.height < pFrom).concat(pays.map(boardPayment));
+    this.escrows = this.escrows.filter((e) => e.height < eFrom).concat(escs);
+    const jobs = deriveBoard(this.payments, this.escrows);
+    this.cached = { at: Date.now(), jobs };
+    return jobs;
+  }
+
+  /** The job with this id, or undefined. */
+  async job(id: string, maxAgeMs = this.ttlMs): Promise<Job | undefined> {
+    return (await this.jobs(maxAgeMs)).find((j) => j.id === id);
+  }
+
+  private needHost(): string {
+    if (!this.host) throw new JobBoardError("JOB_BOARD_UNAVAILABLE", "no job board host is set: job texts can't be stored or read");
+    return this.host;
+  }
+
+  /** The text stored under hash, checked against it; undefined if the host doesn't have it. */
+  async text(hash: string, max: number): Promise<Uint8Array | undefined> {
+    const host = this.needHost();
+    let resp: Response;
+    try {
+      resp = await this.fetchImpl(`${host}/blobs/${hash}`, { signal: AbortSignal.timeout(20_000) });
+    } catch (e) {
+      throw new JobBoardError("JOB_BOARD_UNAVAILABLE", `job board host: ${(e as Error).message}`);
+    }
+    if (resp.status === 404) return undefined;
+    if (resp.status !== 200) throw new JobBoardError("JOB_BOARD_UNAVAILABLE", `job board host answered ${resp.status}`);
+    const b = new Uint8Array(await resp.arrayBuffer());
+    if (b.length > max) throw new JobBoardError("JOB_BOARD_UNAVAILABLE", "the job board host returned more than a text may hold; it was ignored");
+    if (jobHash(b) !== hash) throw new JobBoardError("JOB_BOARD_UNAVAILABLE", "the job board host returned a text that isn't the one on chain; it was ignored");
+    return b;
+  }
+
+  /** The spec a job's post names, if the host has it (a hash's text never changes). */
+  async spec(hash: string): Promise<JobSpec | undefined> {
+    if (this.specs.has(hash)) return this.specs.get(hash) ?? undefined;
+    let s: JobSpec | null = null;
+    try {
+      const b = await this.text(hash, MAX_SPEC_BYTES);
+      if (!b) return undefined; // maybe stored later
+      s = decodeSpec(b);
+    } catch (e) {
+      if (e instanceof JobBoardError) return undefined;
+    }
+    this.specs.set(hash, s);
+    return s ?? undefined;
+  }
+
+  /** Whether the host answers. */
+  async up(): Promise<void> {
+    const host = this.needHost();
+    let resp: Response;
+    try {
+      resp = await this.fetchImpl(`${host}/healthz`, { signal: AbortSignal.timeout(20_000) });
+    } catch (e) {
+      throw new JobBoardError("JOB_BOARD_UNAVAILABLE", `job board host unreachable: ${(e as Error).message}`);
+    }
+    if (resp.status !== 200) throw new JobBoardError("JOB_BOARD_UNAVAILABLE", `job board host answered ${resp.status}`);
+  }
+
+  /**
+   * Uploads b once the memo naming it is in a block. The host may not have
+   * seen that block yet, so a 409 is tried again.
+   */
+  async storeText(b: Uint8Array, opts: { attempts?: number; delayMs?: number } = {}): Promise<string> {
+    const host = this.needHost();
+    const hash = jobHash(b);
+    let last = "";
+    const attempts = opts.attempts ?? 8;
+    for (let i = 0; i < attempts; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, opts.delayMs ?? 2000));
+      let resp: Response;
+      try {
+        resp = await this.fetchImpl(`${host}/blobs/${hash}`, { method: "PUT", body: new Blob([b as Uint8Array<ArrayBuffer>]), signal: AbortSignal.timeout(20_000) });
+      } catch (e) {
+        last = (e as Error).message;
+        continue;
+      }
+      if (resp.status === 200 || resp.status === 201) return `${host}/blobs/${hash}`;
+      if (resp.status === 409) {
+        last = "the host hasn't seen the memo's block yet";
+        continue;
+      }
+      const body = (await resp.text()).slice(0, 1024).trim();
+      throw new JobBoardError("JOB_BOARD_UNAVAILABLE", `job board host refused the text (${resp.status}): ${body}`);
+    }
+    throw new JobBoardError("JOB_BOARD_UNAVAILABLE", `job board host didn't take the text: ${last}; call again with the same arguments to retry (nothing is paid twice)`);
+  }
+
+  /** Where a hire's money is now; a settled escrow is read from the node once. */
+  async escrowState(escrowId: number): Promise<EscrowState> {
+    const done = this.settled.get(escrowId);
+    if (done) return done;
+    const st = await escrowState(this.client, escrowId);
+    if (st.status === "released" || st.status === "refunded") this.settled.set(escrowId, st);
+    return st;
+  }
+
+  /**
+   * The escrow states of the hires a set of records will read, as a lookup:
+   * each read from the node at most once (settled ones never again).
+   */
+  async statesFor(board: Job[], keep: (j: Job) => boolean): Promise<EscrowStateOf> {
+    const hires = new Set<number>();
+    for (const j of board) if (j.hire && keep(j)) hires.add(j.hire.escrowId);
+    const got = new Map<number, EscrowState | undefined>();
+    await Promise.all([...hires].map(async (id) => got.set(id, await this.escrowState(id).catch(() => undefined))));
+    return (h) => got.get(h.escrowId);
+  }
+}
+
+function boardPayment(p: IncomingPayment): BoardPayment {
+  return { hash: p.hash, height: p.height, code: p.code, from: p.from, amountUaeth: p.amountUaeth, memo: p.memo };
+}

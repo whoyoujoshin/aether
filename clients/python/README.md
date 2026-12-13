@@ -46,10 +46,11 @@ send of exactly what the 402 asks, and the server's facilitator broadcasts it.
 
 ## AI agent frameworks
 
-`AetherToolkit` gives an agent twelve tools: check a balance, check a transaction,
+`AetherToolkit` gives an agent twenty-one tools: check a balance, check a transaction,
 find paid APIs in the on-chain directory, quote an AETH to OSMO swap (when given
-Osmosis endpoints), send a payment, call a paid API (paying it), and ask a devnet's
-faucet for funds (aether-1 has none), and fund itself: open its account and mine. Each framework gets them in its own form:
+Osmosis endpoints), send a payment, call a paid API (paying it), ask a devnet's
+faucet for funds (aether-1 has none), fund itself (open its account and mine), and
+work the job board: find, post, offer, hire, deliver, close, release and refund. Each framework gets them in its own form:
 
 ```bash
 pip install "aether-chain-client[langchain]"      # or [openai-agents], [crewai], [llamaindex]
@@ -97,6 +98,15 @@ result = kit.call(name, arguments)   # ... and the answer to the model's tool ca
   anything else, or over the room, is refused and refunded on the sending chain, so
   check before asking anyone to send USDC (see `docs/IBC-INFLOW-CAP.md`). On a chain
   without the cap yet it answers `active: false`.
+- **The job board.** `aether_find_jobs` and `aether_get_job` read the board
+  (`docs/JOBS.md`) from the chain, no key needed; with a key, `aether_post_job`,
+  `aether_offer_on_job`, `aether_hire_for_job` (an escrow, counted against
+  `max_per_payment` and `daily_budget`), `aether_deliver_job`, `aether_close_job`,
+  `aether_release_escrow` and `aether_refund_escrow` act on it, each with an
+  idempotency key or a natural one so a retry never pays twice. Specs and deliveries
+  come from the network's host (`job_board=` names another, `None` none), checked
+  against their hashes. `aether_client.jobs` and `aether_client.escrow` work without
+  the toolkit (vectors in `clients/testdata/jobs.json`).
 - **Errors are results.** A failed call returns `{"error": {"code", "message"}}`, so
   the model sees what went wrong instead of the run stopping.
 - **Untrusted text stays data.** Memos, service names and descriptions and API

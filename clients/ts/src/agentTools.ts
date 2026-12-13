@@ -1,5 +1,5 @@
-// Aether as tools for AI agents: the same six tools, limits and results as
-// the Python client's aether_client.agent_tools.
+// Aether as tools for AI agents: the same tools, limits and results as the
+// Python client's aether_client.agent_tools, job board included (jobTools.ts).
 //
 //   const kit = new AetherToolkit(client, key, { maxPerPayment: "0.1 AETH", dailyBudget: "1 AETH" });
 //   kit.toolSpecs()            // OpenAI-style function specs ("anthropic" for Messages API tools)
@@ -22,6 +22,8 @@ import { fetchPaid, PaymentError } from "./paywall.js";
 import { askOpener, OpenerRefused } from "./opener.js";
 import { Miner } from "./miner.js";
 import { MAINNET } from "./networks.js";
+import { JobBoard } from "./jobs.js";
+import { JobTools } from "./jobTools.js";
 
 const DAY_MS = 24 * 3600 * 1000;
 const MAX_BODY = 64 * 1024; // of an API response passed back to the model
@@ -61,6 +63,12 @@ export interface AetherToolkitOptions {
   openerUrl?: string | null;
   /** Whether aether_start_mining may use this process's CPU (one thread). Default true. */
   mining?: boolean;
+  /**
+   * The job board host's /jobs URL, where specs and deliveries are stored.
+   * Default: the network's (https://explorer.aethchain.org/jobs on
+   * aether-1); null: none (the board's chain side still reads, without texts).
+   */
+  jobBoard?: string | null;
 }
 
 const error = (code: string, message: string): ToolResult => ({ error: { code, message } });
@@ -95,6 +103,8 @@ export class AetherToolkit {
   private readonly sends = new Map<string, ToolResult>(); // idempotency key -> result
   private readonly sending = new Set<string>(); // idempotency keys being sent now
   private readonly quoter?: SwapQuoter;
+  /** The job board tools (aether_find_jobs and the rest). */
+  readonly jobs: JobTools;
 
   constructor(readonly client: AetherClient, readonly key?: Key, opts: AetherToolkitOptions = {}) {
     const cap = client.assets.parse(opts.maxPerPayment ?? "1 AETH");
@@ -110,6 +120,10 @@ export class AetherToolkit {
     this.miningAllowed = opts.mining ?? true;
     this.now = opts.now ?? Date.now;
     this.fetch = opts.fetch ?? fetch;
+    const board = new JobBoard(client, { host: opts.jobBoard, fetch: opts.fetch });
+    this.jobs = new JobTools(client, key, board, {
+      reserve: (a, n) => this.reserve(a, n), settle: (e, n) => this.settle(e, n), asset: this.capAsset,
+    }, () => this.now());
   }
 
   // --- spending limits ---
@@ -441,6 +455,7 @@ export class AetherToolkit {
         },
       );
     }
+    s.push(...this.jobs.specs());
     return s;
   }
 

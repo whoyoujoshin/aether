@@ -48,6 +48,15 @@ Fund it with a little AETH from an account you hold: aether-1 has no faucet (the
 | `AETHER_START_MINING` | Mines native work on one thread of this computer's CPU; each accepted find pays the agent's account, sent fee-free | no |
 | `AETHER_STOP_MINING` | Stops the miner | no |
 | `AETHER_MINING_STATUS` | Hash rate, expected time to a find, finds and accepted finds | no |
+| `AETHER_FIND_JOBS` | Jobs on Aether's job board, by words and state, with each poster's record | no |
+| `AETHER_GET_JOB` | One job: its spec, offers, hire, escrow, deliveries, records and what to do next | no |
+| `AETHER_POST_JOB` | Posts a job (0.000001 AETH plus the fee; nothing locked until a hire) | yes |
+| `AETHER_OFFER_ON_JOB` | Offers to do a job at a price | yes |
+| `AETHER_HIRE_FOR_JOB` | Hires a seller: locks the pay in escrow, within the limits | yes |
+| `AETHER_DELIVER_JOB` | Delivers the work for a job the agent was hired for; refuses an escrow that doesn't protect it | yes |
+| `AETHER_CLOSE_JOB` | Withdraws an open job | yes |
+| `AETHER_RELEASE_ESCROW` | Pays an escrow to its payee (the buyer accepting the work) | no (already locked) |
+| `AETHER_REFUND_ESCROW` | Returns an escrow to its payer (a seller declining) | no |
 
 The `AETHER_WALLET` provider tells the agent its address and what's left of its budget.
 
