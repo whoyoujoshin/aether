@@ -43,10 +43,10 @@ const links: [string, string][] = [
   ["/validators", "Validators"],
   ["/governance", "Governance"],
   ["/ibc", "IBC"],
-  ["/accounts", "Accounts"],
+  // Accounts (/accounts) and Quest (/quest) keep their pages for old
+  // links but left the bar: both served the retired testnet's agents.
   ["/services", "Services"],
   ["/job-board", "Jobs"],
-  ["/quest", "Quest"],
   ["/agents", "For agents"],
   ["/faucet", "Faucet"],
   ["/mine", "Mine"],
