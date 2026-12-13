@@ -86,6 +86,27 @@ on that computer and the agent's account keeps what it mined.
 against a devnet: there (2026-12-12) the account opened in 3 s, the
 purchase was served in 5 s, and the first find was accepted 35 s in.
 
+A run that stopped part way (a dropped connection, a closed window) is
+continued with the same command plus `--resume`, on the same
+`--keyring-dir`: it opens no second account if this one is funded, and it
+collects a purchase the earlier run paid for under that purchase's own
+idempotency key (read from agentmcp's state file), so nothing is paid
+twice. `fetch_paid` also retries a retryable error, such as the server
+dropping the connection after the payment, with the same key. If the
+seller had already served the payment to the call whose reply was lost,
+it answers `PAYMENT_ALREADY_REDEEMED` (a payment is served once), and
+firstagent records the purchase as done and goes on to mining.
+`FIRSTAGENT=resume scripts/agentsim/devnet.sh` stops a run after the
+purchase and resumes it.
+
+**First mainnet run (2026-12-12, Joshua, agentmcp `v1.0.14`):** the agent
+`aether1es0tnl…0yrzqr` was opened at 18:40:26 CST
+(`3DB1EFDF…1931`, 1,000 uaeth) and found hello at 18:41:38; `fetch_paid`
+paid (the balance fell to 959 uaeth: 1 for hello, 40 in fee), but Tokyo
+closed the connection before the response came back ("forcibly closed by
+the remote host"), and firstagent, then not retrying, stopped. That run
+is continued with `--resume`.
+
 ## The simulator (`sim/agentsim`)
 
 The simulator is its own Go module (`sim/`), like `bench/`: the model

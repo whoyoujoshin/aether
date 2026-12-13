@@ -59,6 +59,7 @@ type toolError struct {
 	Retryable         bool   `json:"retryable"`
 	RetryAfterSeconds int64  `json:"retryAfterSeconds"`
 	Message           string `json:"message"`
+	TxHash            string `json:"txHash"`
 }
 
 func (e *toolError) Error() string { return e.Code + ": " + e.Message }
@@ -197,7 +198,7 @@ type service struct {
 	PayTo string `json:"payTo"`
 }
 
-func (r *runner) buy(ctx context.Context, maxPrice int64) error {
+func (r *runner) buy(ctx context.Context, maxPrice int64, resume map[string]string) error {
 	var list struct {
 		Services []service `json:"services"`
 	}
@@ -222,8 +223,16 @@ func (r *runner) buy(ctx context.Context, maxPrice int64) error {
 	}
 	r.note("find_services", nil, map[string]any{"found": len(list.Services), "picked": pick.Name, "url": pick.URL, "priceUaeth": pick.Price.u(), "payTo": pick.PayTo})
 
-	key := fmt.Sprintf("firstagent-%d", time.Now().UnixNano())
+	// A purchase an earlier run paid for but never collected is resumed
+	// under its own key: fetch_paid then serves it without paying again.
+	key, resumed := resume[pick.URL]
+	if !resumed {
+		key = fmt.Sprintf("firstagent-%d", time.Now().UnixNano())
+	}
 	args := map[string]any{"url": pick.URL, "maxAmount": fmt.Sprintf("%duaeth", pick.Price.u()), "idempotencyKey": key}
+	if resumed {
+		log.Printf("fetch_paid: resuming the earlier purchase (idempotencyKey %s)", key)
+	}
 	for attempt := 0; attempt < 10 && ctx.Err() == nil; attempt++ {
 		var out struct {
 			Status     string `json:"status"`
@@ -235,6 +244,24 @@ func (r *runner) buy(ctx context.Context, maxPrice int64) error {
 			Message string `json:"message"`
 		}
 		if err := r.call(ctx, "fetch_paid", args, &out); err != nil {
+			// A retryable error (the server dropped the connection after
+			// the payment, say) is retried with the same key: it never
+			// pays twice.
+			var te *toolError
+			if errors.As(err, &te) && te.Code == "PAYMENT_ALREADY_REDEEMED" {
+				// The seller served this payment to an earlier call whose
+				// reply was lost: the purchase is complete, only the
+				// response is gone.
+				r.rep.PurchasedAfter = r.since()
+				r.note("fetch_paid", nil, map[string]any{"service": pick.Name, "paymentTx": te.TxHash,
+					"note": "paid and served to an earlier call whose reply was lost; the seller serves a payment once"})
+				return nil
+			}
+			if errors.As(err, &te) && te.Retryable && attempt < 9 {
+				log.Printf("fetch_paid: %v; again in 15s with the same idempotencyKey", err)
+				sleep(ctx, 15*time.Second)
+				continue
+			}
 			r.note("fetch_paid", err, nil)
 			return err
 		}
@@ -342,6 +369,7 @@ func main() {
 	grpc := flag.String("grpc", "", "with --chain-id: the node's gRPC")
 	rpc := flag.String("rpc", "", "with --chain-id: the node's CometBFT RPC")
 	openerURL := flag.String("opener", "", "with --chain-id: the account opener's /request URL")
+	resume := flag.Bool("resume", false, "continue an earlier run in the same --keyring-dir: no new account is opened if this one is funded, and a purchase it paid for but didn't collect is collected without paying again")
 	flag.Parse()
 	if *passFile == "" {
 		log.Fatal("--passphrase-file is required: the agent's key is kept in an encrypted keyring")
@@ -349,8 +377,12 @@ func main() {
 	if fi, err := os.Stat(*passFile); err != nil || fi.Size() < 8 {
 		log.Fatalf("--passphrase-file %s: missing or under 8 characters", *passFile)
 	}
-	if entries, err := os.ReadDir(*dir); err == nil && len(entries) > 0 {
-		log.Fatalf("--keyring-dir %s isn't empty: this check is for a fresh agent (the opener opens each key once)", *dir)
+	if entries, err := os.ReadDir(*dir); err == nil && len(entries) > 0 && !*resume {
+		log.Fatalf("--keyring-dir %s isn't empty: this check is for a fresh agent (the opener opens each key once); --resume continues an earlier run", *dir)
+	}
+	var pending map[string]string
+	if *resume {
+		pending = unfinishedPurchases(filepath.Join(*dir, "agentmcp-spend.json"))
 	}
 	if err := os.MkdirAll(*dir, 0o700); err != nil {
 		log.Fatal(err)
@@ -371,7 +403,7 @@ func main() {
 		"--mining-max-threads", strconv.Itoa(*threads), "--per-tx-limit", "10000", "--daily-limit", "100000")
 	cmd := exec.Command(*agentmcp, args...)
 	cmd.Env = append(os.Environ(), "AETHER_KEYRING_PASSPHRASE_FILE="+pass)
-	logf, err := os.Create(filepath.Join(*dir, "agentmcp.log"))
+	logf, err := os.OpenFile(filepath.Join(*dir, "agentmcp.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -406,14 +438,52 @@ func main() {
 	r.rep.Address = addr.Address
 	r.note("address", nil, map[string]any{"address": addr.Address})
 
-	if r.open(ctx) != nil {
+	opened := false
+	if *resume {
+		if b, err := r.balance(ctx); err == nil && b > 0 {
+			r.rep.StartBalance, opened = b, true
+			r.note("open_account", nil, map[string]any{"status": "already open (resumed)", "balanceUaeth": b})
+		}
+	}
+	if !opened && r.open(ctx) != nil {
 		return
 	}
-	if r.buy(ctx, *maxPrice) != nil {
+	if r.buy(ctx, *maxPrice, pending) != nil {
 		return
 	}
 	if *skipMine {
 		return
 	}
 	_ = r.mine(ctx, *threads, *maxMine)
+}
+
+// unfinishedPurchases reads agentmcp's state file for fetch_paid
+// purchases a run quoted (and maybe paid) but whose response it never
+// collected: URL to idempotency key. A key that turns out finished is
+// harmless: fetch_paid serves it again without paying.
+func unfinishedPurchases(stateFile string) map[string]string {
+	bz, err := os.ReadFile(stateFile)
+	if err != nil {
+		return nil
+	}
+	var st struct {
+		Fetches map[string]struct {
+			URL       string    `json:"url"`
+			CreatedAt time.Time `json:"createdAt"`
+		} `json:"fetches"`
+	}
+	if json.Unmarshal(bz, &st) != nil {
+		return nil
+	}
+	out := map[string]string{}
+	newest := map[string]time.Time{}
+	for key, f := range st.Fetches {
+		if !strings.HasPrefix(key, "firstagent-") || f.URL == "" {
+			continue
+		}
+		if t, ok := newest[f.URL]; !ok || f.CreatedAt.After(t) {
+			out[f.URL], newest[f.URL] = key, f.CreatedAt
+		}
+	}
+	return out
 }
