@@ -255,3 +255,16 @@ func (c *Client) SendTo(ctx context.Context, kr keyring.Keyring, to string, coin
 	}
 	return c.send(ctx, kr, []*codectypes.Any{msg}, sdk.NewCoins(coin), "")
 }
+
+// SwappedOut is what a swap transaction paid in denom, read from its
+// token_swapped event: for a swap found again by its hash.
+func SwappedOut(r TxResult, denom string) (sdkmath.Int, error) { return swappedOut(r, denom) }
+
+// PacketSequence is the sequence of the packet a transfer transaction sent.
+func PacketSequence(r TxResult) (uint64, error) {
+	seq, err := strconv.ParseUint(r.Attr("send_packet", "packet_sequence"), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("transfer %s's packet can't be read", r.Hash)
+	}
+	return seq, nil
+}

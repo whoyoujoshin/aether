@@ -438,6 +438,12 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "osmosis-account" {
+		if err := runOsmosisAccountCommand(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "mandate" {
 		if err := runMandateCommand(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -472,6 +478,10 @@ func main() {
 	flag.StringVar(&osmosisREST, "osmosis-rest", "", `Osmosis REST endpoints quote_swap reads, comma-separated and tried in order (default: none, so quote_swap is off; its pool was on the retired testnet)`)
 	flag.StringVar(&osmosisSwapContract, "osmosis-swap-contract", "", `contracts/aether-swap on Osmosis that swap_aeth sends AETH to (default: none, so swap_aeth is off)`)
 	flag.Uint64Var(&osmosisPool, "osmosis-pool", 0, "the AETH/OSMO pool quote_swap reads (default: 1370, the testnet pool)")
+	osmoPoolFlag := flag.String("osmosis-usdc-pool", "", `the AETH/USDC pool on Osmosis that quote_aeth_usdc, get_osmosis_account, buy_aeth and sell_aeth use (default: 3737 on aether-1, none elsewhere; "off" turns them off)`)
+	osmoRESTFlag := flag.String("osmosis-usdc-rest", "", "Osmosis REST endpoints for the AETH/USDC pool tools, comma-separated and tried in order (default: osmosis-1's public ones)")
+	osmoPerTxFlag := flag.String("osmosis-usdc-per-tx-limit", "", `most USDC one buy_aeth may spend on Osmosis, e.g. "5 USDC" (default: none, so buy_aeth is off)`)
+	osmoDailyFlag := flag.String("osmosis-usdc-daily-limit", "", `most USDC buy_aeth may spend in a rolling 24h, e.g. "20 USDC"`)
 	flag.BoolVar(&directoryAllowPrivate, "directory-allow-private", false, "let find_services/announce_service fetch manifests from private/loopback addresses (local devnets only)")
 	flag.StringVar(&feeGranter, "fee-granter", "", "pay transaction fees from this account's x/feegrant allowance to the agent")
 	flag.StringVar(&sandboxListen, "sandbox-http", "", "listen address for the hosted test wallet, a separate public Streamable HTTP server at /mcp that gives callers small custodial testnet wallets (test/dev chains only). It never opens the agent account; it needs --sandbox-secret-file and --sandbox-funder")
@@ -510,6 +520,9 @@ func main() {
 	}
 
 	if err := configureUSDC(*usdc, *usdcPerTx, *usdcDaily, *usdcThreshold); err != nil {
+		log.Fatal(err)
+	}
+	if err := configurePool(*osmoPoolFlag, *osmoRESTFlag, *osmoPerTxFlag, *osmoDailyFlag); err != nil {
 		log.Fatal(err)
 	}
 
@@ -734,6 +747,32 @@ func newServerFor(mainnet bool) *mcp.Server {
 		Name:        "get_inflow_caps",
 		Description: getInflowCapsDescription,
 	}), coded(toolGetInflowCaps))
+
+	if usdcPoolOn {
+		mcp.AddTool(server, annotate(&mcp.Tool{
+			Name: "quote_aeth_usdc",
+			Description: "Quote buying AETH with USDC, or selling AETH for USDC, in the AETH/USDC pool on Osmosis (pool 3737): Osmosis's own estimate after its fees, " +
+				"the price before and the price the trade gets, costPercent (fees and price impact together), and a minOutput for your slippage. Read-only. " +
+				"The pool is small: a trade of a few USDC moves its price, so quote just before you trade.",
+		}), coded(toolQuoteAethUSDC))
+		mcp.AddTool(server, annotate(&mcp.Tool{
+			Name: "get_osmosis_account",
+			Description: "This agent's Osmosis account, where its USDC is kept (Aether itself holds no USDC): its osmo1... address and its USDC, OSMO and AETH there, and what buy_aeth may spend. " +
+				"OSMOSIS_ACCOUNT_MISSING means its owner hasn't made one yet (`agentmcp osmosis-account create`).",
+		}), coded(toolGetOsmosisAccount))
+		mcp.AddTool(server, annotate(&mcp.Tool{
+			Name: "buy_aeth",
+			Description: "Buy AETH with USDC from this agent's Osmosis account, in the AETH/USDC pool, and send the AETH home to this agent's Aether account (a minute or two). " +
+				"It quotes first and refuses if fees and price impact would take more than maxCostPercent; the swap fills at no less than minOutput. " +
+				"Spends USDC on Osmosis under its own limits (off until the owner sets them). Requires an idempotencyKey: calling again with the same key never buys twice, it follows the same trade.",
+		}), coded(toolBuyAeth))
+		mcp.AddTool(server, annotate(&mcp.Tool{
+			Name: "sell_aeth",
+			Description: "Sell this agent's AETH for USDC: sends the AETH to this agent's Osmosis account over IBC, then sells it in the AETH/USDC pool; the USDC stays in the Osmosis account. " +
+				"It quotes first, refuses over maxCostPercent, and quotes again before the swap (status held if the price moved too far: the AETH waits on Osmosis). " +
+				"Counts against the same limits as send_aeth. Requires an idempotencyKey: calling again with the same key never sells twice. Not available in grant mode.",
+		}), coded(toolSellAeth))
+	}
 
 	if !mainnet {
 		mcp.AddTool(server, annotate(&mcp.Tool{

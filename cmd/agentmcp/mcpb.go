@@ -98,8 +98,12 @@ type mcpbManifest struct {
 func registeredTools(ctx context.Context) ([]mcpbTool, error) {
 	serverT, clientT := mcp.NewInMemoryTransports()
 	// The bundle runs on aether-1 unless told otherwise, so it declares
-	// aether-1's tools.
-	ss, err := newServerFor(true).Connect(ctx, serverT, nil)
+	// aether-1's tools, the AETH/USDC pool's among them.
+	was := usdcPoolOn
+	usdcPoolOn = true
+	server := newServerFor(true)
+	usdcPoolOn = was
+	ss, err := server.Connect(ctx, serverT, nil)
 	if err != nil {
 		return nil, err
 	}

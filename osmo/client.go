@@ -23,6 +23,10 @@ import (
 type Client struct {
 	Cfg  Config
 	HTTP *http.Client
+	// Broadcast, if set, is told each transaction's hash as soon as
+	// Osmosis takes it, before the wait for its block: a caller that
+	// records it can follow up that transaction rather than send again.
+	Broadcast func(hash string)
 }
 
 // NewClient is a Client for cfg.
@@ -330,6 +334,9 @@ func (c *Client) broadcast(ctx context.Context, txBytes []byte) (string, error) 
 	}
 	if out.TxResponse.Code != 0 && out.TxResponse.Code != 19 { // 19: already in the mempool
 		return out.TxResponse.TxHash, fmt.Errorf("Osmosis refused the transaction: %s (code %d)", out.TxResponse.RawLog, out.TxResponse.Code)
+	}
+	if c.Broadcast != nil {
+		c.Broadcast(out.TxResponse.TxHash)
 	}
 	return out.TxResponse.TxHash, nil
 }

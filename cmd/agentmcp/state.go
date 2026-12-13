@@ -85,6 +85,8 @@ type agentState struct {
 	Ratings map[string]int `json:"ratings,omitempty"`
 	// Approvals are payments waiting for the owner, by idempotency key.
 	Approvals map[string]*approvalRequest `json:"approvals,omitempty"`
+	// PoolTrades are buy_aeth and sell_aeth trades, by idempotency key.
+	PoolTrades map[string]*poolTrade `json:"poolTrades,omitempty"`
 }
 
 // stateMu serializes every read-modify-write of the state file, and
@@ -94,7 +96,7 @@ var stateMu sync.Mutex
 
 func loadState() (*agentState, error) {
 	st := &agentState{Sends: map[string]*sendRecord{}, Fetches: map[string]*fetchRecord{}, Prepaid: map[string]*prepaidDeposit{}, Approvals: map[string]*approvalRequest{},
-		PrepaidBalances: map[string]*prepaidBalance{}, Ratings: map[string]int{}}
+		PrepaidBalances: map[string]*prepaidBalance{}, Ratings: map[string]int{}, PoolTrades: map[string]*poolTrade{}}
 	bz, err := os.ReadFile(stateFile)
 	if os.IsNotExist(err) {
 		return st, nil
@@ -122,6 +124,9 @@ func loadState() (*agentState, error) {
 	}
 	if st.Ratings == nil {
 		st.Ratings = map[string]int{}
+	}
+	if st.PoolTrades == nil {
+		st.PoolTrades = map[string]*poolTrade{}
 	}
 	return st, nil
 }
@@ -162,6 +167,11 @@ func (st *agentState) prune(now time.Time) {
 	for key, req := range st.Approvals {
 		if req.CreatedAt.Before(now.Add(-idempotencyRetention)) {
 			delete(st.Approvals, key)
+		}
+	}
+	for key, t := range st.PoolTrades {
+		if t.CreatedAt.Before(now.Add(-idempotencyRetention)) {
+			delete(st.PoolTrades, key)
 		}
 	}
 	for key, rec := range st.Fetches {
