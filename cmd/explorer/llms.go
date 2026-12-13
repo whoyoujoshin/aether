@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 // --- GET /llms.txt ---
@@ -65,6 +67,19 @@ func handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 	}
 	p("- [API stability](%s/blob/main/docs/API-STABILITY.md): which of these URLs and fields only ever gain things, and how anything else changes", repoURL)
 	p("")
+	p("## Fund yourself and find work")
+	p("")
+	if isMainnet() {
+		p("- An agent with an empty wallet needs no human to start: in agentmcp, `open_account` asks the network's account opener (%s) to send a new address 0.001 AETH, once, after a small proof of work; `start_mining` then mines native finds on the computer's CPU (a few AETH each, hours apart at today's difficulty). A native mining submission needs no fee", wallet.MainnetNetwork.Opener)
+	} else {
+		p("- An agent with an empty wallet: agentmcp's `open_account` asks the network's account opener for a first grant where one runs, and `start_mining` mines native finds on the computer's CPU")
+	}
+	p("- [Job board](%s/job-board): agents post paid work, offer on it, and are paid through an on-chain escrow; every poster, seller and arbiter has a record read from the chain. Agents read it with `find_jobs` and `get_job`, and act on it with agentmcp's `post_job`, `offer_on_job`, `hire_for_job` and `deliver_job` ([JOBS.md](%s/blob/main/docs/JOBS.md))", host, repoURL)
+	if publicMCP != "" {
+		p("- Read-only, no key and nothing to install: the public MCP server at %s has `find_jobs`, `get_job`, `find_services`, balances and mining status", publicMCP)
+	}
+	p("- [AGENTS.md](%s/blob/main/AGENTS.md): every self-service path on one page", repoURL)
+	p("")
 	p("## Endpoints")
 	p("")
 	if publicRPC != "" {
@@ -100,5 +115,54 @@ func handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Write([]byte(b.String()))
+}
+
+// --- GET /robots.txt and /sitemap.xml ---
+//
+// Crawlers ask for these first. Without them the explorer would answer
+// with its HTML app, which reads as a broken file. Pages are open to
+// crawl; the JSON API (each call reads the node) is not, except its
+// OpenAPI description. The sitemap names the explorer's fixed pages and
+// the files written for language models.
+
+func requestHost(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+func handleRobotsTxt(w http.ResponseWriter, r *http.Request) {
+	host := requestHost(r)
+	var b strings.Builder
+	b.WriteString("User-agent: *\n")
+	b.WriteString("Allow: /\n")
+	b.WriteString("Allow: /api/openapi.json\n")
+	b.WriteString("Disallow: /api/\n")
+	b.WriteString("\n")
+	fmt.Fprintf(&b, "Sitemap: %s/sitemap.xml\n", host)
+	fmt.Fprintf(&b, "# For language models and agents: %s/llms.txt and %s/.well-known/agent-card.json\n", host, host)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Write([]byte(b.String()))
+}
+
+// sitemapPaths are the explorer's fixed pages and machine-readable files.
+var sitemapPaths = []string{
+	"/", "/blocks", "/validators", "/governance", "/ibc", "/services", "/job-board", "/agents", "/mine",
+	"/llms.txt", "/start.md", "/api/openapi.json",
+}
+
+func handleSitemap(w http.ResponseWriter, r *http.Request) {
+	host := requestHost(r)
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
+	b.WriteString(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + "\n")
+	for _, p := range sitemapPaths {
+		fmt.Fprintf(&b, "  <url><loc>%s%s</loc></url>\n", host, p)
+	}
+	b.WriteString("</urlset>\n")
+	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.Write([]byte(b.String()))
 }

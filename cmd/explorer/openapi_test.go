@@ -107,6 +107,58 @@ func TestLLMsTxt(t *testing.T) {
 	}
 }
 
+// On aether-1, llms.txt tells an agent it can fund itself and where the
+// job board is, and names the public MCP server when there is one.
+func TestLLMsTxt_MainnetFundYourselfAndFindWork(t *testing.T) {
+	savedChain, savedMCP := chainID, publicMCP
+	t.Cleanup(func() { chainID, publicMCP = savedChain, savedMCP })
+	chainID, publicMCP = "aether-1", "https://mcp.example/mcp"
+	req := httptest.NewRequest("GET", "/llms.txt", nil)
+	req.Host = "explorer.example"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rec := httptest.NewRecorder()
+	handleLLMsTxt(rec, req)
+	body := rec.Body.String()
+	for _, want := range []string{
+		"## Fund yourself and find work",
+		"open_account",
+		"start_mining",
+		"https://open.aethchain.org/request",
+		"https://explorer.example/job-board",
+		"find_jobs",
+		"offer_on_job",
+		"https://mcp.example/mcp",
+		"AGENTS.md",
+	} {
+		require.Contains(t, body, want)
+	}
+}
+
+// robots.txt and sitemap.xml are real files, not the HTML app.
+func TestRobotsAndSitemap(t *testing.T) {
+	req := httptest.NewRequest("GET", "/robots.txt", nil)
+	req.Host = "explorer.example"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rec := httptest.NewRecorder()
+	handleRobotsTxt(rec, req)
+	require.Equal(t, "text/plain; charset=utf-8", rec.Header().Get("Content-Type"))
+	robots := rec.Body.String()
+	require.True(t, strings.HasPrefix(robots, "User-agent: *\n"))
+	require.Contains(t, robots, "Disallow: /api/\n")
+	require.Contains(t, robots, "Allow: /api/openapi.json\n")
+	require.Contains(t, robots, "Sitemap: https://explorer.example/sitemap.xml\n")
+	require.Contains(t, robots, "https://explorer.example/llms.txt")
+
+	rec = httptest.NewRecorder()
+	handleSitemap(rec, httptest.NewRequest("GET", "/sitemap.xml", nil))
+	require.Equal(t, "application/xml; charset=utf-8", rec.Header().Get("Content-Type"))
+	sitemap := rec.Body.String()
+	require.True(t, strings.HasPrefix(sitemap, `<?xml version="1.0" encoding="UTF-8"?>`))
+	require.Contains(t, sitemap, "<loc>http://example.com/job-board</loc>")
+	require.Contains(t, sitemap, "<loc>http://example.com/llms.txt</loc>")
+	require.NotContains(t, sitemap, "/quest", "retired pages aren't advertised")
+}
+
 func TestFaucetEndpoints(t *testing.T) {
 	batch, status := faucetEndpoints("https://f.example/request")
 	require.Equal(t, "https://f.example/request/batch", batch)
