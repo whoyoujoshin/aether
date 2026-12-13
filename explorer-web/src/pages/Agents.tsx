@@ -185,7 +185,7 @@ export default function Agents() {
                 <span className="mono">init</span> {mainnet
                   ? "creates an ML-DSA-44 account (its recovery phrase is shown once) and prints"
                   : "creates a disposable ML-DSA-44 account (its recovery phrase is shown once), funds it from the faucet, waits for the funds and prints"} the exact <span className="mono">claude mcp add …</span> command and JSON config for your client, already pointed at this network.
-                Needs Go 1.25+, or use a prebuilt binary. The wallet caps spending per payment and per day, and can ask its owner to approve larger payments.
+                Needs Go 1.26.10+, or use a prebuilt binary. The wallet caps spending per payment and per day, and can ask its owner to approve larger payments.
               </p>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
                 {c.mcp.tools.map((t) => (

@@ -196,3 +196,34 @@ func TestParseRemoteURL(t *testing.T) {
 	_, err = parseRemoteURL("ftp://explorer.example/mcp")
 	require.Error(t, err)
 }
+
+// On aether-1 the wallet leaves out the testnet-only tools (no faucet; the
+// swap's pool and the quest were on the retired testnet) and says nothing
+// about them in its instructions; elsewhere it keeps them.
+func TestWalletServer_TestnetOnlyToolsOffOnMainnet(t *testing.T) {
+	mainnet := toolNames(t, newServerFor(true))
+	other := toolNames(t, newServerFor(false))
+	for _, name := range testnetOnlyTools {
+		require.NotContains(t, mainnet, name)
+		require.Contains(t, other, name)
+	}
+	require.Len(t, mainnet, len(other)-len(testnetOnlyTools))
+	for _, name := range []string{"send_aeth", "open_account", "start_mining", "post_job", "find_jobs", "fetch_paid"} {
+		require.Contains(t, mainnet, name)
+	}
+
+	ctx := context.Background()
+	instructions := func(s *mcp.Server) string {
+		ct, st := mcp.NewInMemoryTransports()
+		ss, err := s.Connect(ctx, st, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { ss.Close() })
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "t"}, nil).Connect(ctx, ct, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { cs.Close() })
+		return cs.InitializeResult().Instructions
+	}
+	require.NotContains(t, instructions(newServerFor(true)), "quote_swap")
+	require.Contains(t, instructions(newServerFor(false)), "quote_swap")
+	require.Contains(t, instructions(newServerFor(true)), "open_account")
+}

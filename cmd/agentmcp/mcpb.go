@@ -97,7 +97,9 @@ type mcpbManifest struct {
 // registeredTools lists newServer's tools the way a client sees them.
 func registeredTools(ctx context.Context) ([]mcpbTool, error) {
 	serverT, clientT := mcp.NewInMemoryTransports()
-	ss, err := newServer().Connect(ctx, serverT, nil)
+	// The bundle runs on aether-1 unless told otherwise, so it declares
+	// aether-1's tools.
+	ss, err := newServerFor(true).Connect(ctx, serverT, nil)
 	if err != nil {
 		return nil, err
 	}
