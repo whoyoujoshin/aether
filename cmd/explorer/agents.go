@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -61,13 +62,18 @@ func isMainnet() bool { return chainID == mainnetChainID }
 // walletTools is the MCP wallet's tool list as this deployment advertises
 // it: request_testnet_funds is left out on mainnet, where there is no
 // testnet faucet to ask.
+// mainnetOffTools are agentmcp's testnetOnlyTools: it doesn't register
+// them on aether-1 (TestAgentCard_MainnetLeavesOutTestnetTools keeps the
+// two lists equal).
+var mainnetOffTools = []string{"request_testnet_funds", "get_quest", "quote_swap", "swap_aeth"}
+
 func walletTools() []string {
 	if !isMainnet() {
 		return agentmcpTools
 	}
 	tools := make([]string, 0, len(agentmcpTools))
 	for _, t := range agentmcpTools {
-		if t != "request_testnet_funds" {
+		if !slices.Contains(mainnetOffTools, t) {
 			tools = append(tools, t)
 		}
 	}

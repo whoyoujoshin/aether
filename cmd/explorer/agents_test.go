@@ -122,3 +122,28 @@ func TestAgentCard_ListsEveryAgentmcpTool(t *testing.T) {
 	require.Equal(t, wallet, sorted(agentmcpTools))
 	require.Equal(t, names(testWallet), sorted(testWalletTools))
 }
+
+// The explorer's list of tools agentmcp leaves out on aether-1 is
+// agentmcp's own testnetOnlyTools, and a mainnet card lists none of them.
+func TestAgentCard_MainnetLeavesOutTestnetTools(t *testing.T) {
+	src, err := os.ReadFile("../agentmcp/main.go")
+	require.NoError(t, err)
+	m := regexp.MustCompile(`var testnetOnlyTools = \[\]string\{([^}]*)\}`).FindSubmatch(src)
+	require.NotNil(t, m, "cmd/agentmcp/main.go still declares testnetOnlyTools")
+	var theirs []string
+	for _, q := range regexp.MustCompile(`"([a-z_]+)"`).FindAllSubmatch(m[1], -1) {
+		theirs = append(theirs, string(q[1]))
+	}
+	require.ElementsMatch(t, theirs, mainnetOffTools)
+
+	saved := chainID
+	t.Cleanup(func() { chainID = saved })
+	chainID = "aether-1"
+	for _, name := range mainnetOffTools {
+		require.NotContains(t, walletTools(), name)
+	}
+	chainID = "aether-testnet-1"
+	for _, name := range mainnetOffTools {
+		require.Contains(t, walletTools(), name)
+	}
+}

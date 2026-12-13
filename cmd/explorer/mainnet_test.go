@@ -62,7 +62,7 @@ func TestMainnet_PagesAndCardsHaveNoTestnetWording(t *testing.T) {
 	require.NotContains(t, card.MCP.Tools, "request_testnet_funds")
 	require.Contains(t, card.MCP.Tools, "send_aeth")
 	require.Nil(t, card.MCP.TestWallet)
-	require.Len(t, card.MCP.Tools, len(agentmcpTools)-1)
+	require.Len(t, card.MCP.Tools, len(agentmcpTools)-len(mainnetOffTools))
 
 	var sc serverCardDTO
 	require.NoError(t, json.Unmarshal([]byte(pages["/.well-known/mcp/server-card.json"]), &sc))
