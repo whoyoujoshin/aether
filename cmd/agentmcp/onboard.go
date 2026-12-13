@@ -187,26 +187,45 @@ func runInit(args []string) error {
 	if installHint != "" {
 		fmt.Fprintf(out, "  (first: %s)\n", installHint)
 	}
-	fmt.Fprintf(out, "\n  Claude Code:\n    claude mcp add aether-wallet -- %s %s\n", command, shellJoin(serverArgs))
+	// On a network with real funds the key is in an encrypted keyring, so
+	// the client must hand agentmcp the file holding its passphrase: the
+	// configs below carry it, as the file this run read it from, or a
+	// placeholder to fill in.
+	var env map[string]string
+	claudeEnv, codexEnv := "", ""
+	if realFunds {
+		passFile := os.Getenv("AETHER_KEYRING_PASSPHRASE_FILE")
+		if passFile == "" {
+			passFile = "<file holding the keyring passphrase>"
+		} else if abs, err := filepath.Abs(passFile); err == nil {
+			passFile = abs
+		}
+		env = map[string]string{"AETHER_KEYRING_PASSPHRASE_FILE": passFile}
+		claudeEnv = " -e " + shellJoin([]string{"AETHER_KEYRING_PASSPHRASE_FILE=" + passFile})
+		codexEnv = " --env " + shellJoin([]string{"AETHER_KEYRING_PASSPHRASE_FILE=" + passFile})
+	}
+	fmt.Fprintf(out, "\n  Claude Code:\n    claude mcp add aether-wallet%s -- %s %s\n", claudeEnv, command, shellJoin(serverArgs))
 	type server struct {
-		Command string   `json:"command"`
-		Args    []string `json:"args"`
+		Command string            `json:"command"`
+		Args    []string          `json:"args"`
+		Env     map[string]string `json:"env,omitempty"`
 	}
-	cfg, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]server{"aether-wallet": {command, serverArgs}}}, "  ", "  ")
+	cfg, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]server{"aether-wallet": {command, serverArgs, env}}}, "  ", "  ")
 	fmt.Fprintf(out, "\n  Claude Desktop, Cursor and other MCP clients (add to the client's MCP config;\n  Cursor: ~/.cursor/mcp.json, Claude Desktop: claude_desktop_config.json):\n  %s\n", cfg)
-	fmt.Fprintf(out, "\n  Codex:\n    codex mcp add aether-wallet -- %s %s\n", command, shellJoin(serverArgs))
+	fmt.Fprintf(out, "\n  Codex:\n    codex mcp add aether-wallet%s -- %s %s\n", codexEnv, command, shellJoin(serverArgs))
 	type typedServer struct {
-		Type    string   `json:"type"`
-		Command string   `json:"command"`
-		Args    []string `json:"args"`
+		Type    string            `json:"type"`
+		Command string            `json:"command"`
+		Args    []string          `json:"args"`
+		Env     map[string]string `json:"env,omitempty"`
 	}
-	vscode, _ := json.MarshalIndent(map[string]any{"servers": map[string]typedServer{"aether-wallet": {"stdio", command, serverArgs}}}, "  ", "  ")
+	vscode, _ := json.MarshalIndent(map[string]any{"servers": map[string]typedServer{"aether-wallet": {"stdio", command, serverArgs, env}}}, "  ", "  ")
 	fmt.Fprintf(out, "\n  VS Code (.vscode/mcp.json):\n  %s\n", vscode)
-	openclaw, _ := json.MarshalIndent(map[string]any{"mcp": map[string]any{"servers": map[string]server{"aether-wallet": {command, serverArgs}}}}, "  ", "  ")
+	openclaw, _ := json.MarshalIndent(map[string]any{"mcp": map[string]any{"servers": map[string]server{"aether-wallet": {command, serverArgs, env}}}}, "  ", "  ")
 	fmt.Fprintf(out, "\n  OpenClaw (merge into ~/.openclaw/openclaw.json):\n  %s\n", openclaw)
 	fmt.Fprintf(out, "\nEvery host, and the hosted servers that need no install: https://github.com/whoyoujoshin/aether/blob/main/docs/CONNECT.md\n")
 	if realFunds {
-		fmt.Fprintf(out, "\n%s holds real funds. The key is in an encrypted keyring: the MCP client's environment needs\nAETHER_KEYRING_PASSPHRASE_FILE naming a file (mode 0600) that holds its passphrase (docs/SERVICE-KEYS.md).\n", chainID)
+		fmt.Fprintf(out, "\n%s holds real funds. The key is in an encrypted keyring: each config above sets\nAETHER_KEYRING_PASSPHRASE_FILE, the file (mode 0600) that holds its passphrase (docs/SERVICE-KEYS.md).\n", chainID)
 	}
 	fmt.Fprintf(out, "\nLimits: at most 1 AETH per payment and 5 AETH per 24h (change --per-tx-limit/--daily-limit, in uaeth).\n")
 	fmt.Fprintf(out, "For oversight add --approval-threshold \"0.5 AETH\" --approver <your address> and --notify-webhook <url>.\n")
