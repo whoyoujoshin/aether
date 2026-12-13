@@ -37,7 +37,7 @@ export const MAINNET: Network = {
   grpc: "grpc.aethchain.org:443",
   faucet: "",
   opener: "https://open.aethchain.org/request",
-  jobBoard: "",
+  jobBoard: "https://explorer.aethchain.org/jobs",
   usdc: { path: "", baseDenom: "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a", issuer: "Injective" },
   real: true,
 };

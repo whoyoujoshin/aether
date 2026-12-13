@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -68,7 +69,9 @@ func TestPublicServerTools(t *testing.T) {
 		"list_escrows",
 		"get_transaction_history",
 		"post_job", "offer_on_job", "hire_for_job", "deliver_job", "close_job",
-		"find_jobs", "get_job", // open the keyring to say this agent's role
+		// find_jobs and get_job are here, but as toolFindJobsPublic and
+		// toolGetJobPublic, which read the board as nobody
+		// (TestPublicJobTools_NeverOpenTheKeyring).
 	} {
 		require.NotContains(t, names, forbidden)
 	}
@@ -141,6 +144,24 @@ func TestPublicHTTP(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, res.StatusCode)
 	require.NotContains(t, string(body), "<html")
 	require.NotContains(t, string(body), "index.html")
+
+	// The root is a short plain-text guide naming every tool; a POST there
+	// is still refused.
+	res, err = http.Get(srv.URL + "/")
+	require.NoError(t, err)
+	body, err = io.ReadAll(res.Body)
+	require.NoError(t, err)
+	res.Body.Close()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.Equal(t, "text/plain; charset=utf-8", res.Header.Get("Content-Type"))
+	require.NotContains(t, string(body), "<html")
+	for _, name := range publicToolNames {
+		require.Contains(t, string(body), name, "the root page names %s", name)
+	}
+	res, err = http.Post(srv.URL+"/", "application/json", strings.NewReader("{}"))
+	require.NoError(t, err)
+	res.Body.Close()
+	require.NotEqual(t, http.StatusOK, res.StatusCode)
 
 	ctx := context.Background()
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "public-http-test"}, nil).Connect(ctx, &mcp.StreamableClientTransport{

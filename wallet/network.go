@@ -51,8 +51,10 @@ var (
 		RPC:    "https://rpc.aethchain.org",
 		GRPC:   "grpc.aethchain.org:443",
 		Opener: "https://open.aethchain.org/request",
-		USDC:   USDCSetting{BaseDenom: InjectiveMainnetUSDCBaseDenom, Issuer: "Injective"},
-		Real:   true,
+		// cmd/jobboard on Tokyo behind Caddy (install-mainnet.sh).
+		JobBoard: "https://explorer.aethchain.org/jobs",
+		USDC:     USDCSetting{BaseDenom: InjectiveMainnetUSDCBaseDenom, Issuer: "Injective"},
+		Real:     true,
 	}
 )
 

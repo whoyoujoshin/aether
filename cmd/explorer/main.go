@@ -549,6 +549,8 @@ func main() {
 		log.Fatalf("--faucet-api: %v", err)
 	}
 	mux.HandleFunc("/llms.txt", handleLLMsTxt)
+	mux.HandleFunc("/robots.txt", handleRobotsTxt)
+	mux.HandleFunc("/sitemap.xml", handleSitemap)
 	mux.HandleFunc("/start.md", handleStartMd)
 	mux.HandleFunc("/.well-known/mcp/server-card.json", withCORS(handleServerCard))
 	mux.HandleFunc("/.well-known/mcp.json", withCORS(handleServerCard))

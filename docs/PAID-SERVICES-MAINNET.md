@@ -207,6 +207,31 @@ know). Back up the Caddyfile first, then `caddy validate` and reload:
 64 KB is ample: the largest request is `verify`'s, an ML-DSA-44 key and
 signature in hex, about 8 KB.
 
+### The job board's host
+
+`install-mainnet.sh` also runs the job board's host (`aether-svc-jobboard`,
+127.0.0.1:8404, texts in `/var/lib/aether-svc/jobs`; `JOBBOARD=no` leaves it
+out). Its routes keep their `/jobs` prefix, and a delivery can be up to
+256 KB, so the block is:
+
+```
+	# BEGIN aether-1 job board (docs/JOBS.md)
+	@jobs path /jobs /jobs/*
+	handle @jobs {
+		request_body {
+			max_size 300KB
+		}
+		reverse_proxy 127.0.0.1:8404
+	}
+	# END aether-1 job board
+```
+
+Then `https://explorer.aethchain.org/jobs/healthz` answers `ok`, and
+`wallet.MainnetNetwork.JobBoard` (agentmcp's default on `--network mainnet`)
+points at `https://explorer.aethchain.org/jobs`. The explorer shows jobs'
+titles with `--job-board http://127.0.0.1:8404/jobs`, and the hosted MCP
+reads specs with the same flag.
+
 ## Not in this plan
 
 - Selling for others: `docs/SELL.md` already lets anyone list a paywalled
