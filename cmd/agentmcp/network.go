@@ -21,12 +21,23 @@ func defaultNetworkName(fs *flag.FlagSet, name string) string {
 	if name != "" {
 		return name
 	}
-	chainGiven := false
-	fs.Visit(func(f *flag.Flag) { chainGiven = chainGiven || f.Name == "chain-id" })
-	if chainGiven {
-		return ""
+	var chain *flag.Flag
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "chain-id" {
+			chain = f
+		}
+	})
+	if chain == nil {
+		return wallet.DefaultNetwork.Name
 	}
-	return wallet.DefaultNetwork.Name
+	// A chain ID that names a public network (--chain-id aether-1, as
+	// agentmcp init writes it) gets that network's defaults too: its
+	// opener and job board, and its endpoints where no flag gives them.
+	// Any other chain ID is a devnet's, and nothing is filled in.
+	if n, ok := wallet.NetworkForChain(chain.Value.String()); ok {
+		return n.Name
+	}
+	return ""
 }
 
 // applyNetwork fills in, from the network called name, what the flags in

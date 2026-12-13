@@ -54,8 +54,25 @@ func TestNetwork_DefaultIsMainnetUnlessAChainIsGiven(t *testing.T) {
 
 	fs, network, _ = networkFlags(t, "--chain-id", "aether-rc-dev")
 	require.Equal(t, "", defaultNetworkName(fs, *network))
+	fs, network, _ = networkFlags(t, "--chain-id", "aether-testnet-1")
+	require.Equal(t, "", defaultNetworkName(fs, *network), "the retired testnet's ID is a chain like a devnet's, never its old servers")
 	fs, network, _ = networkFlags(t, "--network", "mainnet", "--chain-id", "aether-1")
 	require.Equal(t, "mainnet", defaultNetworkName(fs, *network))
+}
+
+// agentmcp init writes --chain-id aether-1 with explicit endpoints: that
+// config still gets aether-1's job board and opener, and keeps the
+// endpoints it gives.
+func TestNetwork_ChainIDOfAPublicNetworkGetsItsDefaults(t *testing.T) {
+	fs, network, usdc := networkFlags(t, "--chain-id", "aether-1", "--grpc", "localhost:9999", "--rpc", "http://localhost:8888")
+	name := defaultNetworkName(fs, *network)
+	require.Equal(t, "mainnet", name)
+	require.NoError(t, applyNetwork(fs, name, usdc))
+	require.Equal(t, "aether-1", chainID)
+	require.Equal(t, "localhost:9999", grpcEndpoint)
+	require.Equal(t, "http://localhost:8888", rpcEndpoint)
+	require.Equal(t, wallet.MainnetNetwork.JobBoard, jobBoardURL)
+	require.Equal(t, "file", keyringBackend)
 }
 
 func TestNetwork_MainnetDefaults(t *testing.T) {
@@ -131,6 +148,11 @@ func TestInit_MainnetUsesAnEncryptedKeyringAndNoFaucet(t *testing.T) {
 	require.Contains(t, out, "--chain-id aether-1")
 	require.Contains(t, out, "--keyring-backend file")
 	require.Contains(t, out, "AETHER_KEYRING_PASSPHRASE_FILE")
+	// Every printed config hands agentmcp the passphrase file this run read.
+	require.Contains(t, out, "claude mcp add aether-wallet -e AETHER_KEYRING_PASSPHRASE_FILE="+pass+" -- ")
+	require.Contains(t, out, "codex mcp add aether-wallet --env AETHER_KEYRING_PASSPHRASE_FILE="+pass+" -- ")
+	require.Contains(t, out, `"env": {`)
+	require.Contains(t, out, `"AETHER_KEYRING_PASSPHRASE_FILE": "`+pass+`"`)
 	_, err := os.Stat(filepath.Join(keys, "keyring-file"))
 	require.NoError(t, err, "the key is in the file keyring")
 	_, err = os.Stat(filepath.Join(keys, "keyring-test"))

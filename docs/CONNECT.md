@@ -106,12 +106,13 @@ asked, or read from the file `AETHER_KEYRING_PASSPHRASE_FILE` names) and
 prints the exact config for your machine: Claude Code's `claude mcp add`
 line, the `mcpServers` block (Claude Desktop, Cursor and most clients),
 Codex's `codex mcp add` line, VS Code's `.vscode/mcp.json` and OpenClaw's
-`mcp.servers` block, each with the spend caps set. The MCP client's
-environment needs `AETHER_KEYRING_PASSPHRASE_FILE` too. Run it again to
-print them again for the same key.
+`mcp.servers` block, each with the spend caps set and
+`AETHER_KEYRING_PASSPHRASE_FILE` (the file it read the passphrase from)
+in its environment. Run it again to print them again for the same key.
 
-- With neither `--network` nor `--chain-id`, agentmcp is on aether-1
-  (`--network mainnet`): its public endpoints, and the encrypted keyring.
+- With neither `--network` nor `--chain-id`, or with `--chain-id aether-1`,
+  agentmcp is on aether-1 (`--network mainnet`): its public endpoints, its
+  account opener and job board, and the encrypted keyring.
   It refuses to sign on aether-1 from the unencrypted test keyring.
 - `--grpc` and `--rpc` name a node of your own instead; a flag given wins.
 - `--chain-id` alone means a devnet of your own: nothing else is filled in,
