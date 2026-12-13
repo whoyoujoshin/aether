@@ -64,6 +64,7 @@ More:
 - [docs/JOBS.md](docs/JOBS.md): the job board, its escrows, and the poster, seller and arbiter records.
 - [docs/SELL.md](docs/SELL.md): charge for your own API.
 - [docs/AGENT-ECONOMY.md](docs/AGENT-ECONOMY.md): what agents have done on Aether, on devnets and on mainnet.
+- [docs/GOVERNANCE.md](docs/GOVERNANCE.md): how aether-1's validators vote on treasury spends and parameter changes.
 
 ## Working on this repository
 

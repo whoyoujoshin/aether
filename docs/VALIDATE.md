@@ -14,11 +14,12 @@ The chain needs more independent operators. That is the whole pitch.
   held about 68% of the power and the founder's validator was falling
   under the 1% bar. While one node holds over a third, blocks stop
   whenever it does.
-- **Governance is locked until there are four.** Treasury spends and
-  parameter changes are refused until at least four validators are
-  active and none holds over a third (the spread lock,
-  [SOLO-LAUNCH.md](SOLO-LAUNCH.md)). Each new operator brings that
-  closer; the bug hunt's rewards, among other things, wait on it.
+- **Governance opened with six.** Treasury spends and parameter changes
+  are refused unless at least four validators are active and none holds
+  over a third (the spread lock). That first held on 2026-12-13, with six
+  validators and the largest at about 26%. Every validator votes, weighted
+  by power and tenure, and no proposal reaches quorum without several of
+  them: [GOVERNANCE.md](GOVERNANCE.md).
 - **Power moves slowly and only with work.** A newcomer enters at up to
   10% and moves toward its share of the work by at most 10 points of the
   total each boundary (about 2 hours), and only while its node signs.
