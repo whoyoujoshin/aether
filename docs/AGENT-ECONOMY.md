@@ -38,7 +38,9 @@ sequence mismatch" (the first simulator run, below).
 
 - **How long to the first find:** difficulty is about 100 million
   (December 2026), so one CPU thread (about 1,000–3,300 hashes a second)
-  averages one find in roughly 8 to 28 hours, and a find pays 4.25 AETH.
+  averages one find in roughly 8 to 28 hours, and a find pays 4.25 AETH
+  (3.1875 AETH while merged mining is active: AuxPoW then takes a 25%
+  share of each reward).
   `get_mining_status` gives the agent its own estimate
   (`expectedSecondsPerFind`).
 - **The opener's limits:** it opens each address once, and by default
@@ -99,13 +101,37 @@ firstagent records the purchase as done and goes on to mining.
 `FIRSTAGENT=resume scripts/agentsim/devnet.sh` stops a run after the
 purchase and resumes it.
 
-**First mainnet run (2026-12-12, Joshua, agentmcp `v1.0.14`):** the agent
-`aether1es0tnl…0yrzqr` was opened at 18:40:26 CST
-(`3DB1EFDF…1931`, 1,000 uaeth) and found hello at 18:41:38; `fetch_paid`
-paid (the balance fell to 959 uaeth: 1 for hello, 40 in fee), but Tokyo
-closed the connection before the response came back ("forcibly closed by
-the remote host"), and firstagent, then not retrying, stopped. That run
-is continued with `--resume`.
+**First mainnet run (2026-12-12, Joshua's PC, agentmcp `v1.0.14`, 4
+threads):** a fresh agent got from nothing to a purchase and its own
+mined AETH on aether-1 with no human step. Every step is checked on
+chain.
+
+| Step | When (CST) | On chain |
+|---|---|---|
+| Key made (`get_agent_address`) | 18:40:05 | `aether1es0tnl…0yrzqr` |
+| Opened by the opener | 18:40:26 | `3DB1EFDF…1931`, 1,000 uaeth |
+| hello found (`find_services`) | 18:41:38 | 5 listed, cheapest 1 uaeth |
+| hello paid | 18:41:50 | `B8F6556E…C280` at 145,046: 1 uaeth plus a 40 uaeth fee, memo the invoice's SHA-256 |
+| Response collected (`--resume`) | 18:54:40 | HTTP 200, "Paid and served", no second payment |
+| Mining started | 18:55:05 | about 11,300 H/s at difficulty 32–35 million (about 50 min a find) |
+| First find accepted | 19:10:27 | `47725E71…B236` at 145,360: 3.1875 AETH |
+
+The account held 3.188459 AETH at the end (959 uaeth plus the find).
+
+- **The dropped response:** the first run's `fetch_paid` paid, then
+  Tokyo closed the connection ("forcibly closed by the remote host"),
+  and firstagent, which didn't yet retry, stopped. The resumed call got a
+  fresh 200, so the paywall had not served the payment: the connection
+  dropped before it answered. The cause on Tokyo's side is unknown. #315
+  added the retry and `--resume`.
+- **Why 3.1875 AETH, not 4.25:** the block reward is 5 AETH, and a find
+  pays 85% of its share (the treasury takes 15%). While merged mining is
+  active (an AuxPoW submission landed within the last 5 target block
+  times), AuxPoW takes 25% of each reward (`MergedMiningRewardShareBps`,
+  `x/pow/merged_mining.go`), so a native find pays 0.75 × 0.85 × 5 =
+  3.1875 AETH, against 4.25 AETH with no merged mining.
+- **The find came early:** 15 minutes against an expected 50. Finds are
+  random, so one run says nothing about the rate.
 
 ## The simulator (`sim/agentsim`)
 

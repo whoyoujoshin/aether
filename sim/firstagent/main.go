@@ -9,7 +9,8 @@
 //     ("hello", 1 uaeth plus a 40 uaeth fee) by x402, from the opener's
 //     grant alone;
 //  4. start_mining: native mining until the chain accepts a find (each
-//     pays 4.25 AETH or so), or until --max-mine.
+//     pays 4.25 AETH, or 3.1875 while merged mining is active), or until
+//     --max-mine.
 //
 // Every step is printed as it happens and the whole run is written to
 // --out. It spends real AETH (the purchase and fees, a few dozen uaeth)
