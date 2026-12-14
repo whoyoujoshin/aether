@@ -28,7 +28,10 @@ export interface TxResult {
 }
 
 export class Rpc {
-  constructor(readonly url: string, private readonly fetchImpl: typeof fetch = fetch) {
+  // The default calls the global fetch as a plain function: a browser (a page,
+  // a worker, an extension's service worker) throws "Illegal invocation" when
+  // fetch is called as a method of another object, as this.fetchImpl(...) would.
+  constructor(readonly url: string, private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init)) {
     this.url = trimEnd(url, "/");
   }
 

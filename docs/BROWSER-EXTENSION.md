@@ -6,7 +6,14 @@ account under one password, and that websites can ask to sign. This is
 "route 1" from the wallet discussion of 2026-12-14. Mainstream wallets (a
 MetaMask Snap, Keplr/Leap) are route 2, a later extension of the same work.
 
-**Status:** design. Nothing is built.
+**Status:** phase 1 is built (`extension/`, its README).
+- **Tested** against a devnet in Chromium:
+  - recovery, send, connect, payments and rejections;
+  - refused addresses, x402 and a locked approval;
+  - the explorer's Services page.
+- **Ships** as a zip with each plain release tag. The browser stores list it
+  once the developer account exists.
+- **Phases 2 to 5** are designs.
 
 ## Why an extension
 
@@ -99,8 +106,8 @@ extension for `window.aether`.
 |---|---|---|
 | `aether_requestAccounts` | Connects the site; returns the address you pick | Once per site |
 | `aether_chainId` | `aether-1` | No |
-| `aether_sendPayment` `{to, amount, memo?}` | A bank send | Every time, unless within the site's allowance |
-| `aether_payX402` `{requirements}` | Pays a paywall's 402 and returns the `X-PAYMENT` header the paywall takes | Every time, unless within the site's allowance |
+| `aether_sendPayment` `{to, amount, memo?}` | A bank send | Every time (no allowances in phase 1) |
+| `aether_payX402` `{paymentRequired}` | Pays a paywall's 402 (its `PAYMENT-REQUIRED` header) and returns the `PAYMENT-SIGNATURE` header (x402 v2) the paywall takes | Every time (no allowances in phase 1) |
 | `aether_signAndBroadcast` `{messages, memo?}` | Any Aether message the wallet can show in plain words (send, escrow, job memos, …) | Every time. A message it can't describe is refused |
 | `aether_signMessage` `{text}` | Signs a login or proof text, ADR-036 style, so it can never be a transaction | Every time |
 | `aether_watchMining` `{}` | Lets the site have the wallet sign lone native `MsgSubmitPoW` finds for the connected account, and nothing else | Once per site; revocable |

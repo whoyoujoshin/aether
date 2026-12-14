@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Aether Pay test page</title></head>
+<body>
+<h1>Aether Pay test page</h1>
+<script>
+  // Called by e2e/run.mjs through page.evaluate.
+  const settle = (p) => p.then((v) => ({ ok: true, v }), (e) => ({ ok: false, code: e.code, message: e.message }));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  window.t = {
+    has: () => !!(window.aether && window.aether.isAetherPay),
+    chainId: () => settle(window.aether.request({ method: "aether_chainId" })),
+    accounts: () => settle(window.aether.request({ method: "aether_accounts" })),
+    connect: () => settle(window.aether.request({ method: "aether_requestAccounts" })),
+    pay: (to, amount) => settle(window.aether.request({ method: "aether_sendPayment", params: { to, amount, memo: "e2e" } })),
+    bad: (method, params) => settle(window.aether.request({ method, params })),
+    x402: async () => {
+      const r = await fetch("/svc/hello");
+      const h = r.headers.get("PAYMENT-REQUIRED");
+      const paid = await settle(window.aether.request({ method: "aether_payX402", params: { paymentRequired: h } }));
+      if (!paid.ok) return { first: r.status, paid };
+      let r2;
+      for (let i = 0; i < 8; i++) {
+        r2 = await fetch("/svc/hello", { headers: { "PAYMENT-SIGNATURE": paid.v.paymentSignature } });
+        if (r2.status === 402 && r2.headers.get("Retry-After")) { await sleep(3000); continue; }
+        break;
+      }
+      return { first: r.status, paid, status: r2.status, body: await r2.text(), response: r2.headers.get("PAYMENT-RESPONSE") };
+    },
+  };
+  let announced = 0;
+  window.addEventListener("aether:announceProvider", () => announced++);
+  window.dispatchEvent(new Event("aether:requestProvider"));
+  window.t.announced = () => announced;
+</script>
+</body></html>

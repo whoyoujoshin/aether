@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { api, ServiceListing } from "../api";
+import { fetchPaid, useAetherPay, type AetherProvider, type PaidResult } from "../aetherPay";
 import { useApi } from "../hooks";
 import { AddressLink, BlockLink, CopyButton, TxHash } from "../components/Hash";
 import { ErrorBanner } from "../components/ui";
@@ -31,7 +33,75 @@ function initials(name: string): string {
   return (words.length === 1 ? words[0].slice(0, 3) : words.slice(0, 3).map((w) => w[0]).join("")).toUpperCase();
 }
 
-function ServiceCard({ s }: { s: ServiceListing }) {
+/** Calls a service on this site and pays it from Aether Pay, with the person's approval in its window. */
+function TryIt({ p, url }: { p: AetherProvider; url: string }) {
+  const [target, setTarget] = useState(url);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [result, setResult] = useState<PaidResult>();
+  const run = async () => {
+    setBusy(true);
+    setError(undefined);
+    setResult(undefined);
+    try {
+      if (new URL(target, location.href).origin !== location.origin) throw new Error("only this site's own services can be called from here");
+      setResult(await fetchPaid(p, target));
+    } catch (e) {
+      const err = e as Error & { code?: number };
+      setError(err.code === 4001 ? "You didn't approve it: nothing was paid." : err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 12, display: "grid", gap: 8 }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <input
+          className="mono"
+          value={target}
+          onChange={(e) => setTarget(e.target.value)}
+          spellCheck={false}
+          style={{ flex: "1 1 220px", minWidth: 0, fontSize: 12, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--well)", color: "var(--bone)" }}
+          aria-label="Request"
+        />
+        <button className="btn-red" onClick={() => void run()} disabled={busy} style={{ whiteSpace: "nowrap" }}>
+          {busy ? "Waiting for Aether Pay…" : "Try it with Aether Pay"}
+        </button>
+      </div>
+      {error && <div style={{ color: "var(--danger)", fontSize: 12 }}>{error}</div>}
+      {result && (
+        <div style={{ fontSize: 12 }}>
+          <div className="muted">
+            HTTP {result.status}
+            {result.paid ? " · paid" : ""}
+            {result.txHash && (
+              <>
+                {" · "}
+                <TxHash hash={result.txHash} copy={false} />
+              </>
+            )}
+          </div>
+          <pre className="well mono" style={{ maxHeight: 220, overflow: "auto", margin: "6px 0 0", padding: 10, fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+            {result.body.slice(0, 4000)}
+          </pre>
+          <div className="muted" style={{ fontSize: 11 }}>
+            The answer is the service's own text.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function sameSite(url: string): boolean {
+  try {
+    return new URL(url).origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+
+function ServiceCard({ s, pay }: { s: ServiceListing; pay?: AetherProvider }) {
   const href = safeHref(s.url);
   const a = s.activity;
   return (
@@ -102,6 +172,8 @@ function ServiceCard({ s }: { s: ServiceListing }) {
         )}
       </div>
 
+      {pay && href && sameSite(href) && <TryIt p={pay} url={href} />}
+
       <div style={{ display: "flex", gap: "6px 16px", fontSize: 12, flexWrap: "wrap", borderTop: "1px solid var(--rule)", paddingTop: 12 }} className="muted">
         <span style={{ display: "flex", gap: 6, alignItems: "center", minWidth: 0 }}>
           payee <AddressLink address={s.payTo} copy={false} />
@@ -116,6 +188,7 @@ function ServiceCard({ s }: { s: ServiceListing }) {
 
 export default function Services() {
   const dir = useApi(api.services, [], 60000);
+  const pay = useAetherPay();
   const services = dir.data?.services ?? [];
 
   return (
@@ -143,7 +216,7 @@ export default function Services() {
       ) : services.length > 0 ? (
         <div className="svc-grid">
           {services.map((s) => (
-            <ServiceCard key={`${s.payTo}|${s.url}`} s={s} />
+            <ServiceCard key={`${s.payTo}|${s.url}`} s={s} pay={pay} />
           ))}
         </div>
       ) : (

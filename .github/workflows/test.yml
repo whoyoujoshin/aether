@@ -37,3 +37,22 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ocl-icd-libopencl1 pocl-opencl-icd
           go test ./gpu/ -count=1 -timeout 20m -v
+
+  extension:
+    name: Aether Pay extension
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests (the vault and what websites may ask)
+        run: npm test
+      - name: Build
+        run: npm run build
