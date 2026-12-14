@@ -1,7 +1,7 @@
 # Listing Aether: the chain registry and Osmosis
 
 Drafts of what Aether submits to the registries that wallets, explorers
-and Osmosis read. Steps 1 and 2 are merged. Each step is a pull
+and Osmosis read. Steps 1 to 3 are merged. Each step is a pull
 request to someone else's repository, opened by Joshua from his own fork;
 each draft is checked against that repository's schema first (below).
 
@@ -9,8 +9,8 @@ each draft is checked against that repository's schema first (below).
 |---|---|---|---|
 | 1 | [satoshilabs/slips](https://github.com/satoshilabs/slips) `slip-0173.md` | register the bech32 prefix `aether` for Aether mainnet ([draft](pr/01-slip-0173.md)); **merged as [satoshilabs/slips#2118](https://github.com/satoshilabs/slips/pull/2118)** | done |
 | 2 | [cosmos/chain-registry](https://github.com/cosmos/chain-registry) `chain.schema.json` | add `mldsa44` to `key_algos` ([draft](pr/02-chain-registry-schema.md)); **merged as [cosmos/chain-registry#8192](https://github.com/cosmos/chain-registry/pull/8192)** (2026-12-09) | done |
-| 3 | cosmos/chain-registry | `aether/` (`chain.json`, `assetlist.json`, `images/`) and `_IBC/aether-osmosis.json` in one PR ([draft](pr/03-chain-registry-aether.md)) | **opened 2026-12-10 as [cosmos/chain-registry#8198](https://github.com/cosmos/chain-registry/pull/8198)** |
-| 4 | [osmosis-labs/assetlists](https://github.com/osmosis-labs/assetlists) `osmosis-1/osmosis.zone_assets.json` | AETH as an Osmosis asset, `osmosis_verified: false`, deposits through Aether Pay ([draft](pr/04-osmosis-assetlist.md), schema-checked 2026-12-12) | step 3 merged (pool 3737 exists) |
+| 3 | cosmos/chain-registry | `aether/` (`chain.json`, `assetlist.json`, `images/`) and `_IBC/aether-osmosis.json` in one PR ([draft](pr/03-chain-registry-aether.md)); **merged as [cosmos/chain-registry#8198](https://github.com/cosmos/chain-registry/pull/8198)** (2026-12-14, `e9e9013`) | done |
+| 4 | [osmosis-labs/assetlists](https://github.com/osmosis-labs/assetlists) `osmosis-1/osmosis.zone_assets.json` and `osmosis.zone_chains.json` | AETH as an Osmosis asset (`osmosis_verified: false`, deposits through Aether Pay), and Aether's chain stub ([draft](pr/04-osmosis-assetlist.md); passes Osmosis's own validation and generator, 2026-12-14) | ready to open |
 
 ## Why step 2 comes first: key_algos
 
@@ -56,6 +56,8 @@ sending chain. It is live on aether-1 since 63,360.
   the editor's metadata stripped).
 - `chain-registry/_IBC/aether-osmosis.json`: the path's IDs on both
   sides, from the 2026-12-08 handshake.
+- `osmosis-assetlists/osmosis.zone_chains.entry.json`: Aether's stub in
+  `osmosis-1/osmosis.zone_chains.json`, as Osmosis's `add_chain_stubs.mjs` makes it.
 - `osmosis-assetlists/osmosis.zone_assets.entry.json`: the entry for
   Osmosis's zone file, with Osmosis's channel to Aether (`channel-111112`)
   and an `external_interface` transfer method (no Cosmos wallet can sign
