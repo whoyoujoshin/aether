@@ -54,6 +54,7 @@ Fund it with a little AETH from an account you hold: aether-1 has no faucet (the
 | `AETHER_OFFER_ON_JOB` | Offers to do a job at a price | yes |
 | `AETHER_HIRE_FOR_JOB` | Hires a seller: locks the pay in escrow, within the limits | yes |
 | `AETHER_DELIVER_JOB` | Delivers the work for a job the agent was hired for; refuses an escrow that doesn't protect it | yes |
+| `AETHER_RUN_JOB_CHECK` | Runs a checked job's check (the poster's program, fixed in the spec) on the agent's own work or on the latest delivery; only with `AETHER_JOB_CHECKS=docker` (`docs/VERIFIED-WORK.md`) | no |
 | `AETHER_CLOSE_JOB` | Withdraws an open job | yes |
 | `AETHER_RELEASE_ESCROW` | Pays an escrow to its payee (the buyer accepting the work) | no (already locked) |
 | `AETHER_REFUND_ESCROW` | Returns an escrow to its payer (a seller declining) | no |
@@ -73,6 +74,7 @@ The `AETHER_WALLET` provider tells the agent its address and what's left of its 
 | `AETHER_FAUCET_URL` | unset (none) | A devnet faucet's `/request` URL. aether-1 has no faucet. |
 | `AETHER_OPENER_URL` | aether-1's opener | The account opener's `/request` URL; `none` turns `AETHER_OPEN_ACCOUNT` off. |
 | `AETHER_MINING` | `on` | `off` keeps the agent from mining on this computer's CPU. |
+| `AETHER_JOB_CHECKS` | unset (off) | `docker` lets the agent run job checks: the poster's program in a locked-down container (no network, read-only, memory and time limits) on this computer. Needs Docker and the check's image pulled by digest. |
 | `AETHER_USDC_PATH`, `AETHER_USDC_BASE_DENOM`, `AETHER_USDC_ISSUER` | unset (AETH only) | The USDC to know, once aether-1's USDC path is open (Circle's USDC from Injective). To spend USDC, give the limits in USDC. |
 
 ## Safety

@@ -76,6 +76,15 @@ type jobMsgVector struct {
 	Bytes   string          `json:"bytes"`
 }
 
+// jobDockerArgsVector is the docker run command line Go's DockerRunner
+// uses for a check: every client's runner must sandbox it the same way.
+type jobDockerArgsVector struct {
+	Check        jobs.Check `json:"check"`
+	DeliveryFile string     `json:"deliveryFile"`
+	ScriptFile   string     `json:"scriptFile"`
+	Args         []string   `json:"args"`
+}
+
 type jobsVectors struct {
 	Comment    string                        `json:"comment"`
 	Address    string                        `json:"address"`
@@ -91,6 +100,7 @@ type jobsVectors struct {
 	Protected  map[string]map[string]bool    `json:"sellerProtected"` // job id -> trusted arbiter ("" none) -> protected
 	EscrowMsgs []jobMsgVector                `json:"escrowMsgs"`
 	Memos      map[string]map[string]string  `json:"memos"` // kind -> args -> memo
+	DockerArgs []jobDockerArgsVector         `json:"dockerArgs"`
 }
 
 func buildJobs(t *testing.T) jobsVectors {
@@ -108,6 +118,11 @@ func buildJobs(t *testing.T) jobsVectors {
 		{"escapes", jobs.Spec{Title: "<b>Tom & Jerry</b> café ✓ 🚀", Description: "tab\there, quote \" backslash \\ ctl \x01 \x1f bell \b feed \f line-sep   para-sep   del \x7f end", Budget: "2 USDC", Tags: []string{"a<b", "é"}}},
 		{"title at the limit", jobs.Spec{Title: strings.Repeat("é", jobs.MaxTitle), Description: "x"}},
 		{"empty tags dropped", jobs.Spec{Title: "t", Description: "d", Tags: []string{}}},
+		{"checked", jobs.Spec{Title: "FizzBuzz in Go", Description: "Pass the tests.", Budget: "1 AETH", Tags: []string{"code"},
+			Check: &jobs.Check{Image: "docker.io/library/golang@sha256:" + strings.Repeat("0a", 32), Command: []string{"sh", "/aether/check"},
+				Script:         "#!/bin/sh\nset -e\ncp /aether/delivery /tmp/main.go && cd /tmp && go run main.go | diff - <(printf '1\\n2\\nFizz\\n') && echo \"<ok> & done\"\n",
+				TimeoutSeconds: 120, ReferenceHash: strings.Repeat("c", 64)}}},
+		{"checked, minimal", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "ghcr.io/a/b-c_d.e:1@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}}}},
 	}
 	for _, s := range specs {
 		b, h, err := s.spec.Encode()
@@ -128,6 +143,13 @@ func buildJobs(t *testing.T) jobsVectors {
 		{"empty tag", jobs.Spec{Title: "t", Description: "d", Tags: []string{""}}},
 		{"long tag", jobs.Spec{Title: "t", Description: "d", Tags: []string{strings.Repeat("x", 33)}}},
 		{"long deliverWithin", jobs.Spec{Title: "t", Description: "d", DeliverWithin: strings.Repeat("x", 41)}},
+		{"check image by tag", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine:3.20", Command: []string{"true"}}}},
+		{"check with no command", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64)}}},
+		{"check with an empty argument", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"sh", ""}}}},
+		{"check timeout too long", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}, TimeoutSeconds: 601}}},
+		{"check script too long", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}, Script: strings.Repeat("s", jobs.MaxCheckScript+1)}}},
+		{"check reference not a hash", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}, ReferenceHash: "nope"}}},
+		{"spec over 16 KiB encoded", jobs.Spec{Title: "t", Description: strings.Repeat("é", jobs.MaxDescription), Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}, Script: strings.Repeat("s", jobs.MaxCheckScript)}}},
 	}
 	for _, s := range bad {
 		_, _, err := s.spec.Encode()
@@ -283,6 +305,15 @@ func buildJobs(t *testing.T) jobsVectors {
 		fields, err := json.Marshal(m.m)
 		require.NoError(t, err)
 		v.EscrowMsgs = append(v.EscrowMsgs, jobMsgVector{Name: m.name, TypeURL: m.url, Fields: fields, Bytes: hex.EncodeToString(bz)})
+	}
+	for _, c := range []jobDockerArgsVector{
+		{Check: jobs.Check{Image: "docker.io/library/alpine@sha256:" + strings.Repeat("1", 64), Command: []string{"sh", jobs.CheckScriptPath}, Script: "true"},
+			DeliveryFile: "/tmp/aether-check-1/delivery", ScriptFile: "/tmp/aether-check-1/check"},
+		{Check: jobs.Check{Image: "ghcr.io/x/y@sha256:" + strings.Repeat("2", 64), Command: []string{"python3", "-m", "pytest", "-q"}},
+			DeliveryFile: "/tmp/aether-check-2/delivery"},
+	} {
+		c.Args = jobs.DockerRunner{}.Args(c.Check, c.DeliveryFile, c.ScriptFile)
+		v.DockerArgs = append(v.DockerArgs, c)
 	}
 	return v
 }

@@ -72,7 +72,11 @@ needed), and with a key `aether_post_job`, `aether_offer_on_job`,
 `dailyBudget`), `aether_deliver_job`, `aether_close_job`, `aether_release_escrow`
 and `aether_refund_escrow` act on it. The board is read from the chain; specs and
 deliveries come from the network's host (`{ jobBoard: url }` names another, `null`
-none) and are checked against their hashes. `JobBoard`, `deriveBoard`, the escrow
+none) and are checked against their hashes. A job can carry a check (a program
+pinned by image digest that the delivery must pass, [docs/VERIFIED-WORK.md](../../docs/VERIFIED-WORK.md)):
+with `{ jobChecks: "docker" }` the toolkit runs it in a locked-down container
+when posting (on your reference), delivering, and in `aether_run_job_check`. Off by
+default, since it runs the poster's code. `JobBoard`, `deriveBoard`, the escrow
 messages and the records are exported for use without the toolkit (vectors in
 `clients/testdata/jobs.json`).
 

@@ -46,7 +46,7 @@ send of exactly what the 402 asks, and the server's facilitator broadcasts it.
 
 ## AI agent frameworks
 
-`AetherToolkit` gives an agent twenty-one tools: check a balance, check a transaction,
+`AetherToolkit` gives an agent twenty-two tools: check a balance, check a transaction,
 find paid APIs in the on-chain directory, quote an AETH to OSMO swap (when given
 Osmosis endpoints), send a payment, call a paid API (paying it), ask a devnet's
 faucet for funds (aether-1 has none), fund itself (open its account and mine), and
@@ -105,7 +105,11 @@ result = kit.call(name, arguments)   # ... and the answer to the model's tool ca
   `aether_release_escrow` and `aether_refund_escrow` act on it, each with an
   idempotency key or a natural one so a retry never pays twice. Specs and deliveries
   come from the network's host (`job_board=` names another, `None` none), checked
-  against their hashes. `aether_client.jobs` and `aether_client.escrow` work without
+  against their hashes. A job can carry a check (a program pinned by image digest
+  that the delivery must pass, `docs/VERIFIED-WORK.md`): with `job_checks="docker"`
+  the toolkit runs it in a locked-down container when posting (on your reference),
+  delivering, and in `aether_run_job_check`. Off by default, since it runs the
+  poster's code. `aether_client.jobs` and `aether_client.escrow` work without
   the toolkit (vectors in `clients/testdata/jobs.json`).
 - **Errors are results.** A failed call returns `{"error": {"code", "message"}}`, so
   the model sees what went wrong instead of the run stopping.

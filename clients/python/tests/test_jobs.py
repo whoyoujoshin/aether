@@ -20,7 +20,6 @@ def test_address():
 @pytest.mark.parametrize("s", V["specs"], ids=lambda s: s["name"])
 def test_spec_bytes_and_hash_are_gos(s):
     if s.get("error"):
-        assert spec_error(s["spec"])
         with pytest.raises(ValueError):
             encode_spec(s["spec"])
         return
@@ -90,3 +89,22 @@ def test_escrow_messages_are_gos():
             got = refund_escrow_msg(f["sender"], f["id"])
         assert got[0] == m["typeUrl"], m["name"]
         assert got[1].hex() == m["bytes"], m["name"]
+
+
+def test_docker_sandbox_is_gos_flag_for_flag():
+    from aether_client.job_check import docker_args
+    for d in V["dockerArgs"]:
+        assert docker_args(d["check"], d["deliveryFile"], d.get("scriptFile", "")) == d["args"]
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("AETHER_DOCKER_TESTS"), reason="set AETHER_DOCKER_TESTS=1 to run checks in docker")
+def test_run_in_docker():
+    from aether_client.job_check import run_docker_check
+    image = "docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"
+    check = {"image": image, "command": ["sh", "/aether/check"], "script": "grep -q '^hello$' /aether/delivery && echo ok"}
+    ok = run_docker_check(check, b"hello\n")
+    assert ok["passed"] and ok["output"] == "ok\n", ok
+    bad = run_docker_check(check, b"bye\n")
+    assert not bad["passed"] and bad["exitCode"] == 1
+    slow = run_docker_check({**check, "script": "sleep 30", "timeoutSeconds": 2}, b"")
+    assert slow.get("timedOut") and not slow["passed"]

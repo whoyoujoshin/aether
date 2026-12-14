@@ -87,7 +87,8 @@ class AetherToolkit:
                  daily_budget: str = "5 AETH", faucet_url: Optional[str] = None,
                  clock: Callable[[], float] = time.time, osmosis_rest: Optional[List[str]] = None,
                  osmosis_pool: int = TESTNET_OSMOSIS_POOL, osmosis_fetch=None,
-                 opener_url=_NETWORK_OPENER, mining: bool = True, job_board=_NETWORK_OPENER):
+                 opener_url=_NETWORK_OPENER, mining: bool = True, job_board=_NETWORK_OPENER,
+                 job_checks: Optional[str] = None):
         """faucet_url: a devnet faucet's /request URL for aether_request_testnet_funds; None (the default):
         none, as aether-1 has no faucet and the public testnet was retired on 2026-12-05.
         osmosis_rest: the Osmosis REST endpoints aether_quote_swap reads, in order; None or [] (the
@@ -97,7 +98,9 @@ class AetherToolkit:
         mining: whether aether_start_mining may use this computer's CPU (one thread).
         job_board: the job board host's /jobs URL, where specs and deliveries are stored; by default the
         network's (https://explorer.aethchain.org/jobs on aether-1), None for none (the board's chain side
-        still reads, without texts)."""
+        still reads, without texts).
+        job_checks: "docker" lets the job tools run a job's check (docs/VERIFIED-WORK.md): the poster's program, in a
+        locked-down container on this computer. None (the default) leaves it off: it runs someone else's code."""
         self.client = client
         if opener_url is _NETWORK_OPENER:
             opener_url = MAINNET.opener if getattr(client, "chain_id", None) == MAINNET.chain_id else None
@@ -120,7 +123,13 @@ class AetherToolkit:
         self._quoter = SwapQuoter(osmosis_rest, osmosis_pool, osmosis_fetch, clock) if osmosis_rest else None
         board = JobBoard(client) if job_board is _NETWORK_OPENER else JobBoard(client, host=job_board)
         # The job board tools (aether_find_jobs and the rest), under this toolkit's spending limits.
-        self.jobs = JobTools(client, key, board, self._reserve, self._settle, self._cap_asset, clock)
+        if job_checks not in (None, "docker"):
+            raise ValueError('job_checks is None or "docker"')
+        runner = None
+        if job_checks == "docker":
+            from .job_check import run_docker_check
+            runner = run_docker_check
+        self.jobs = JobTools(client, key, board, self._reserve, self._settle, self._cap_asset, clock, runner)
 
     # --- spending limits ---
 
@@ -488,6 +497,11 @@ class AetherToolkit:
                     "budget": {"type": "string", "description": "what you mean to pay, WITH its unit, e.g. \"2 AETH\" (optional)"},
                     "deliver_within": {"type": "string", "description": "how soon after the hire you want it, e.g. \"24h\" (optional)"},
                     "tags": {"type": "string", "description": "up to 8 short tags, comma-separated, e.g. \"translation, spanish\" (optional)"},
+                    "check_image": {"type": "string", "description": "optional, for work a program can judge (code, data, formats): an image pinned by digest, name@sha256:<64 hex>, that runs the job's check (docs/VERIFIED-WORK.md). The delivery is at /aether/delivery; passing is exit 0"},
+                    "check_script": {"type": "string", "description": "with check_image: the check's script, mounted at /aether/check (up to 8 KiB)"},
+                    "check_command": {"type": "string", "description": "with check_image: the command as a JSON array (default [\"sh\", \"/aether/check\"])"},
+                    "check_timeout_seconds": {"type": "number", "description": "with check_image: 1 to 600 (default 60)"},
+                    "reference": {"type": "string", "description": "with check_image: your own solution, which the check must pass before posting; only its hash is posted"},
                     "wait_seconds": wait}},
                 False, j.post_job),
             ToolSpec("aether_offer_on_job", j.offer_on_job.__doc__, {
@@ -514,8 +528,13 @@ class AetherToolkit:
                     "content": {"type": "string", "description": "the work itself, as text (up to 256 KiB)"},
                     "trust_arbiter": {"type": "string", "description": "the escrow's arbiter's address, if it names one you trust to rule fairly (optional)"},
                     "allow_unprotected": {"type": "boolean", "description": "deliver even though the escrow doesn't protect you: you could go unpaid"},
+                    "allow_failing_check": {"type": "boolean", "description": "deliver even though the job's check fails this work (the buyer can see it fails)"},
                     "wait_seconds": wait}},
                 False, j.deliver_job),
+            ToolSpec("aether_run_job_check", j.run_job_check.__doc__, {"type": "object", "required": ["job_id"], "properties": {
+                "job_id": {"type": "string", "description": "the job's id"},
+                "content": {"type": "string", "description": "the text to check; empty checks the latest delivery"}}},
+                True, j.run_job_check),
             ToolSpec("aether_close_job", j.close_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "your job's id"}, "wait_seconds": wait}},
                 False, j.close_job),

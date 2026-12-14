@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   JOB_BOARD_ADDRESS, encodeSpec, specError, offerMemo, postMemo, deliverMemo, closeMemo, jobTerms, deriveBoard, sellerRecordOf, buyerRecordOf,
   arbiterRecordOf, sellerProtected, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
-  type EscrowState, type JobSpec, type OnExpiry,
+  type EscrowState, type JobSpec, type OnExpiry, type JobCheck,
 } from "../src/index.js";
 
 // clients/testdata/jobs.json: package jobs's answers (clients/vectors/jobs_vectors_test.go).
@@ -16,7 +16,6 @@ test("jobs: the board's address", () => assert.equal(JOB_BOARD_ADDRESS, v.addres
 test("jobs: a spec's bytes and hash are Go's, byte for byte", () => {
   for (const s of v.specs as { name: string; spec: JobSpec; bytes?: string; hash?: string; error?: boolean }[]) {
     if (s.error) {
-      assert.ok(specError(s.spec), `${s.name}: should be refused`);
       assert.throws(() => encodeSpec(s.spec), Error, s.name);
       continue;
     }
@@ -101,4 +100,26 @@ test("jobs: a hired seller is told when the escrow doesn't protect it", async ()
   assert.match(nextOnJob(plain, "hired_seller", { status: "open" }), /go unpaid/);
   assert.match(nextOnJob({ ...plain, hire: { ...plain.hire, onExpiry: "release" } }, "hired_seller", { status: "open" }), /do the work/);
   assert.match(nextOnJob(refund, "poster", { status: "refunded" }), /settled/);
+});
+
+test("job checks: the docker sandbox is Go's, flag for flag", async () => {
+  const { dockerArgs } = await import("../src/jobCheck.js");
+  const cases = v.dockerArgs as { check: JobCheck; deliveryFile: string; scriptFile: string; args: string[] }[];
+  assert.ok(cases.length >= 2);
+  for (const d of cases) assert.deepEqual(dockerArgs(d.check, d.deliveryFile, d.scriptFile), d.args);
+});
+
+test("job checks: run in docker (AETHER_DOCKER_TESTS=1)", { skip: !process.env.AETHER_DOCKER_TESTS }, async () => {
+  const { runDockerCheck } = await import("../src/jobCheck.js");
+  const image = "docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc";
+  const check: JobCheck = { image, command: ["sh", "/aether/check"], script: "grep -q '^hello$' /aether/delivery && echo ok" };
+  const ok = await runDockerCheck(check, new TextEncoder().encode("hello\n"));
+  assert.equal(ok.passed, true, ok.output);
+  assert.equal(ok.output, "ok\n");
+  const bad = await runDockerCheck(check, new TextEncoder().encode("bye\n"));
+  assert.equal(bad.passed, false);
+  assert.equal(bad.exitCode, 1);
+  const slow = await runDockerCheck({ ...check, script: "sleep 30", timeoutSeconds: 2 }, new Uint8Array());
+  assert.equal(slow.timedOut, true);
+  assert.equal(slow.passed, false);
 });

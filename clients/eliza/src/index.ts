@@ -49,6 +49,10 @@ export function toolkitFromSettings(runtime: IAgentRuntime): AetherToolkit {
     ...(opener ? { openerUrl: opener === "none" ? null : opener } : {}),
     // AETHER_MINING=off keeps the agent from mining on this computer's CPU.
     mining: !["off", "false", "no", "0"].includes(setting(runtime, "AETHER_MINING").toLowerCase()),
+    // AETHER_JOB_CHECKS=docker lets the agent run job checks: the poster's
+    // program in a locked-down container on this computer
+    // (docs/VERIFIED-WORK.md). Off unless set.
+    jobChecks: setting(runtime, "AETHER_JOB_CHECKS").toLowerCase() === "docker" ? "docker" : null,
   });
 }
 
@@ -216,6 +220,17 @@ const DEFS: ActionDef[] = [
     similes: ["DELIVER_JOB", "SUBMIT_WORK", "HAND_IN_WORK"],
     reply: (r) => `Delivered the work for job ${r.jobId}${r.url ? ` (${r.url})` : ""}; the buyer releases the escrow to pay me.`,
     examples: [["Deliver this summary for job 0a1b2c3d4e5f6071: …", "Delivering it."]],
+  },
+  {
+    tool: "aether_run_job_check", action: "AETHER_RUN_JOB_CHECK",
+    similes: ["RUN_JOB_CHECK", "CHECK_THE_DELIVERY", "TEST_MY_WORK"],
+    reply: (r) => {
+      const res = r.result as Row | undefined;
+      if (!res) return `Job ${r.jobId} has no check.`;
+      const how = res.timedOut ? "timed out" : res.passed ? "passed" : `failed (exit ${res.exitCode})`;
+      return `The check for job ${r.jobId} ${how}. Next: ${r.next}`;
+    },
+    examples: [["Run the check on the delivery for job 0a1b2c3d4e5f6071", "Running the job's check."]],
   },
   {
     tool: "aether_close_job", action: "AETHER_CLOSE_JOB",

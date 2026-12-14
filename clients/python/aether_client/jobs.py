@@ -49,6 +49,15 @@ MAX_OFFERS = 50
 MAX_DELIVERIES = 20
 RECORD_WINDOW = 50  # how many of an account's most recent hires a record reads
 
+# A job's check (docs/VERIFIED-WORK.md): a program, fixed at posting, that decides whether a delivery is right.
+MAX_CHECK_SCRIPT = 8 << 10
+MAX_CHECK_ARGS = 32
+MAX_CHECK_ARG = 512
+MAX_CHECK_TIMEOUT = 600
+CHECK_DELIVERY_PATH = "/aether/delivery"
+CHECK_SCRIPT_PATH = "/aether/check"
+_IMAGE_RE = re.compile(r"[a-z0-9][a-z0-9._/:-]{0,254}@sha256:[0-9a-f]{64}")
+
 # Go's unicode.IsSpace, for strings.TrimSpace (Python's own whitespace set differs).
 _GO_SPACE = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 _HASH_RE = re.compile(r"[0-9a-f]{64}")
@@ -76,6 +85,41 @@ def _utf8_len(s: str) -> int:
     return len(s.encode("utf-8", "surrogatepass"))
 
 
+def _utf8_ok(s: str) -> bool:
+    try:
+        s.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def check_error(c: dict) -> Optional[str]:
+    """Why a check (image, command, script?, timeoutSeconds?, referenceHash?) can't be posted, or None,
+    as Go's jobs.Check.Validate."""
+    if not isinstance(c, dict):
+        return "a check is an object"
+    image, command = c.get("image"), c.get("command")
+    if not isinstance(image, str) or not _IMAGE_RE.fullmatch(image):
+        return f'check image "{image}" must be pinned by digest: name@sha256:<64 hex>'
+    if not isinstance(command, list) or not 1 <= len(command) <= MAX_CHECK_ARGS:
+        return f"a check's command is 1 to {MAX_CHECK_ARGS} arguments"
+    script = c.get("script") or ""
+    if not isinstance(script, str) or not _utf8_ok(script):
+        return "a check's script must be UTF-8 text"
+    if _utf8_len(script) > MAX_CHECK_SCRIPT:
+        return f"a check's script is at most {MAX_CHECK_SCRIPT} bytes"
+    t = c.get("timeoutSeconds") or 0
+    if not isinstance(t, int) or isinstance(t, bool) or not 0 <= t <= MAX_CHECK_TIMEOUT:
+        return f"a check's timeoutSeconds is 1 to {MAX_CHECK_TIMEOUT}"
+    ref = c.get("referenceHash") or ""
+    if ref and not valid_hash(ref):
+        return "a check's referenceHash is a lowercase hex sha256"
+    for a in command:
+        if not isinstance(a, str) or not a or not _utf8_ok(a) or _utf8_len(a) > MAX_CHECK_ARG:
+            return f"each of a check's arguments is 1 to {MAX_CHECK_ARG} bytes of UTF-8"
+    return None
+
+
 def spec_error(spec: dict) -> Optional[str]:
     """Why spec (title, description, budget?, deliverWithin?, tags?) can't be posted, or None."""
     title, desc = spec.get("title"), spec.get("description")
@@ -99,10 +143,10 @@ def spec_error(spec: dict) -> Optional[str]:
         if not isinstance(t, str) or not t or _utf8_len(t) > 32:
             return "each tag is 1 to 32 characters"
     for v in [title, desc, budget, spec.get("deliverWithin") or ""] + list(tags):
-        try:
-            v.encode("utf-8")
-        except UnicodeEncodeError:
+        if not _utf8_ok(v):
             return "a job's text must be valid UTF-8"
+    if spec.get("check") is not None:
+        return check_error(spec["check"])
     return None
 
 
@@ -126,7 +170,19 @@ def encode_spec(spec: dict):
         parts.append(f'"deliverWithin":{go_json_string(spec["deliverWithin"])}')
     if spec.get("tags"):
         parts.append('"tags":[' + ",".join(go_json_string(t) for t in spec["tags"]) + "]")
+    c = spec.get("check")
+    if c is not None:
+        cp = [f'"image":{go_json_string(c["image"])}', '"command":[' + ",".join(go_json_string(a) for a in c["command"]) + "]"]
+        if c.get("script"):
+            cp.append(f'"script":{go_json_string(c["script"])}')
+        if c.get("timeoutSeconds"):
+            cp.append(f'"timeoutSeconds":{int(c["timeoutSeconds"])}')
+        if c.get("referenceHash"):
+            cp.append(f'"referenceHash":{go_json_string(c["referenceHash"])}')
+        parts.append('"check":{' + ",".join(cp) + "}")
     b = ("{" + ",".join(parts) + "}").encode()
+    if len(b) > MAX_SPEC_BYTES:
+        raise ValueError(f"the spec is {len(b)} bytes encoded; at most {MAX_SPEC_BYTES} (a host refuses more)")
     return b, job_hash(b)
 
 
@@ -143,6 +199,15 @@ def decode_spec(b: bytes) -> dict:
             spec[k] = str(v[k])
     if isinstance(v.get("tags"), list) and v["tags"]:
         spec["tags"] = [str(t) for t in v["tags"]]
+    if isinstance(v.get("check"), dict):
+        c = v["check"]
+        check = {"image": str(c.get("image") or ""), "command": [str(a) for a in c.get("command") or []]}
+        for k in ("script", "referenceHash"):
+            if c.get(k):
+                check[k] = str(c[k])
+        if c.get("timeoutSeconds"):
+            check["timeoutSeconds"] = int(c["timeoutSeconds"])
+        spec["check"] = check
     err = spec_error(spec)
     if err:
         raise ValueError(err)
