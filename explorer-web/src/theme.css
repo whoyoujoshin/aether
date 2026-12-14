@@ -2576,3 +2576,27 @@ input::placeholder {
   background: var(--cell);
   color: var(--muted);
 }
+
+/* Job board rows: four columns, stacked on a phone. A checked job's check
+   folds out on its own full-width line. */
+.job-row {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 170px;
+}
+.job-check {
+  grid-column: 1 / -1;
+  margin-top: -6px;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .job-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 13px 16px;
+  }
+  .job-row .job-outcome {
+    text-align: left;
+  }
+  .job-check {
+    margin-top: 0;
+  }
+}

@@ -42,6 +42,10 @@ type jobRowDTO struct {
 	OnExpiry   string `json:"onExpiry,omitempty"`
 	EscrowID   uint64 `json:"escrowId,omitempty"`
 	Deliveries int    `json:"deliveries"`
+	// Check is the job's check (docs/VERIFIED-WORK.md), from its spec as
+	// checked against its hash: a program the delivery must pass, fixed
+	// when the job was posted. Written by the poster.
+	Check *jobs.Check `json:"check,omitempty"`
 	// Escrow is where the hire's money went: open, released or refunded,
 	// and by whom (the poster, an arbiter, the seller, or "expiry").
 	Escrow    string `json:"escrow,omitempty"`
@@ -133,7 +137,7 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 		}
 		row := jobRowDTO{ID: j.ID, State: j.State, Poster: j.Poster, Height: j.Height, Offers: len(j.Offers), Deliveries: len(j.Deliveries)}
 		if s := jobSpecFor(ctx, j.SpecHash); s != nil {
-			row.Title, row.Budget = s.Title, s.Budget
+			row.Title, row.Budget, row.Check = s.Title, s.Budget, s.Check
 		}
 		if h := j.Hire; h != nil {
 			row.Seller, row.Amount, row.Arbiter, row.OnExpiry, row.EscrowID = h.Seller, h.Amount, h.Arbiter, h.OnExpiry, h.EscrowID

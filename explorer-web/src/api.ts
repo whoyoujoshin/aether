@@ -768,6 +768,20 @@ export interface JobRow {
   escrow?: string;
   /** poster, arbiter, seller or expiry */
   settledBy?: string;
+  /** The program a delivery must pass (docs/VERIFIED-WORK.md), from the job's spec. Written by the poster. */
+  check?: JobCheck;
+}
+
+export interface JobCheck {
+  /** A container image pinned by digest (name@sha256:…). */
+  image: string;
+  command: string[];
+  /** Mounted read-only at /aether/check. */
+  script?: string;
+  /** Seconds; 60 when absent. */
+  timeoutSeconds?: number;
+  /** sha256 of the poster's own passing solution (never published). */
+  referenceHash?: string;
 }
 
 /** A seller's newest hires and how they were settled. paidByDeadline: its buyers never released them. */

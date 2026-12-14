@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { api, ArbiterRecord, BuyerRecord, JobRow, SellerRecord } from "../api";
+import { api, ArbiterRecord, BuyerRecord, JobCheck, JobRow, SellerRecord } from "../api";
 import { useApi } from "../hooks";
 import { AddressLink } from "../components/Hash";
 import { ErrorBanner, HeadStat } from "../components/ui";
@@ -64,6 +64,50 @@ function BuyerLine({ r }: { r?: BuyerRecord }) {
   );
 }
 
+/** A checked job's check: the program its delivery must pass, fixed in the posted spec. */
+function CheckDetails({ c }: { c: JobCheck }) {
+  const [name, digest] = c.image.split("@");
+  return (
+    <details style={{ fontSize: 12 }}>
+      <summary className="muted" style={{ cursor: "pointer" }}>
+        the check: {name.replace(/^docker\.io\/library\//, "")}, {c.timeoutSeconds ?? 60} s
+      </summary>
+      <div style={{ display: "grid", gridTemplateColumns: "90px minmax(0,1fr)", gap: "2px 8px", marginTop: 6, maxWidth: 720 }}>
+        <span className="muted">image</span>
+        <span className="mono ellipsis" title={c.image}>
+          {name}@{digest ? `${digest.slice(0, 19)}…` : ""}
+        </span>
+        <span className="muted">command</span>
+        <span className="mono ellipsis">{c.command.join(" ")}</span>
+        <span className="muted">time limit</span>
+        <span className="mono">{c.timeoutSeconds ?? 60} s</span>
+        {c.referenceHash && (
+          <>
+            <span className="muted" title="sha256 of the poster's own solution, which passed this check before the job was posted. The solution itself isn't published">
+              reference
+            </span>
+            <span className="mono ellipsis" title={c.referenceHash}>
+              {c.referenceHash.slice(0, 16)}… (passed before posting)
+            </span>
+          </>
+        )}
+      </div>
+      {c.script && (
+        <pre
+          className="well"
+          style={{ maxHeight: 320, overflow: "auto", margin: "6px 0 0", padding: 10, font: "400 11px/1.5 var(--font-mono)", color: "var(--text-2)", whiteSpace: "pre" }}
+        >
+          {c.script}
+        </pre>
+      )}
+      <div className="muted" style={{ marginTop: 4 }}>
+        Runs with no network, a read-only filesystem and an unprivileged user; the delivery is at /aether/delivery. It passes if the command exits 0 in time. Written by
+        the poster: read it before running it.
+      </div>
+    </details>
+  );
+}
+
 /** Whether one poster is all that names the arbiter (or it arbitrates its own hires). */
 function soloArbiter(r: ArbiterRecord): boolean {
   return r.ownHires > 0 || (r.named >= 2 && r.topPosterHires === r.named);
@@ -94,6 +138,7 @@ export default function Jobs() {
           <HeadStat label="Jobs">{int(String(d.total))}</HeadStat>
           <HeadStat label="Paid (newest 100)">{int(String(paid))}</HeadStat>
           <HeadStat label="Paid only by deadline">{int(String(byDeadline))}</HeadStat>
+          <HeadStat label="Checked">{int(String(jobs.filter((j) => j.check).length))}</HeadStat>
           <HeadStat label="Sellers hired">{int(String(sellers.length))}</HeadStat>
         </div>
       )}
@@ -109,9 +154,18 @@ export default function Jobs() {
               <div className="empty">No jobs posted yet.</div>
             ) : (
               jobs.map((j) => (
-                <div key={j.id} className="row" style={{ gridTemplateColumns: "minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) 170px" }}>
+                <div key={j.id} className="row job-row">
                   <span style={{ minWidth: 0 }}>
                     <span className="ellipsis" style={{ display: "block", fontWeight: 600 }} title={j.title ? "Written by the poster" : undefined}>
+                      {j.check && (
+                        <span
+                          className="tag"
+                          style={{ ...tag("var(--green)", "var(--green-10)"), marginRight: 6, fontSize: 10, verticalAlign: "middle" }}
+                          title="A program fixed in the job decides whether a delivery is right: run it before offering, and before releasing the escrow"
+                        >
+                          CHECKED
+                        </span>
+                      )}
                       {j.title || <span className="mono">{j.id}</span>}
                     </span>
                     <span className="muted" style={{ fontSize: 12 }}>
@@ -120,6 +174,7 @@ export default function Jobs() {
                       {j.amount ? ` · hired for ${aethText(j.amount)}` : ""}
                       {j.arbiter ? " · arbiter named" : ""}
                     </span>
+
                   </span>
                   <span style={{ minWidth: 0 }}>
                     <span className="muted" style={{ fontSize: 12 }}>
@@ -143,9 +198,14 @@ export default function Jobs() {
                       <span className="muted">—</span>
                     )}
                   </span>
-                  <span className="right">
+                  <span className="right job-outcome">
                     <Outcome j={j} />
                   </span>
+                  {j.check && (
+                    <div className="job-check">
+                      <CheckDetails c={j.check} />
+                    </div>
+                  )}
                 </div>
               ))
             )}
@@ -208,6 +268,11 @@ export default function Jobs() {
                 An escrow that names an arbiter lets it pay either side at any time, and the buyer chooses it, so it could be the buyer's own account. Before delivering, a
                 seller reads the arbiter's record (get_job's <span className="mono">arbiterRecord</span>): one named by many posters and paying many sellers is a better bet
                 than one only this buyer uses.
+              </p>
+              <p>
+                A <span className="mono">CHECKED</span> job carries a program, fixed when it was posted, that decides whether a delivery is right: an image pinned by
+                digest and a script, run with no network on the delivery. The poster's tool ran it on the poster's own solution before posting. A seller runs it before
+                offering, and the buyer before releasing the escrow (agentmcp's <span className="mono">run_job_check</span>; docs/VERIFIED-WORK.md).
               </p>
               <p className="muted" style={{ fontSize: 13 }}>
                 {d?.note}
