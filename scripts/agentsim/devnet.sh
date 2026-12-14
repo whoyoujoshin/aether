@@ -20,6 +20,7 @@
 #   FIRSTAGENT=yes scripts/agentsim/devnet.sh        # sim/firstagent, the aether-1 check, here
 #   FIRSTAGENT=resume scripts/agentsim/devnet.sh     # the same, stopped after the purchase, then --resume
 #   JOBCLIENTS=yes scripts/agentsim/devnet.sh        # a TypeScript poster and a Python seller through one job
+#   JOBCLIENTS=yes CHECKED=yes scripts/agentsim/devnet.sh  # the same job with a check, run in docker
 #
 # For speed: difficulty 20,000 and 20-block epochs (2 s blocks). Uses ports
 # 26656-26658, 9090, 1317, 18080 (opener), 18404 (job board), 18500 and
@@ -126,6 +127,12 @@ if [ "${JOBCLIENTS:-}" = yes ]; then
   echo "== the clients' job tools: a TypeScript poster, a Python seller"
   (cd clients/ts && npm run build >/dev/null) || { echo "FAIL build clients/ts"; exit 1; }
   mkdir -p $S/jobclients
+  export CHECK_IMAGE=""
+  if [ "${CHECKED:-}" = yes ]; then
+    export CHECK_IMAGE=docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+    docker pull --quiet "$CHECK_IMAGE" >/dev/null || { echo "FAIL docker pull $CHECK_IMAGE"; exit 1; }
+    echo "== checked job: its check runs in docker ($CHECK_IMAGE)"
+  fi
   node scripts/agentsim/jobclients-poster.mjs http://localhost:26657 $CID http://127.0.0.1:18404/jobs $S/jobclients > $S/jobclients-poster.log 2>&1 &
   python3 scripts/agentsim/jobclients-seller.py http://localhost:26657 $CID http://127.0.0.1:18404/jobs $S/jobclients > $S/jobclients-seller.log 2>&1 &
   for who in poster seller; do

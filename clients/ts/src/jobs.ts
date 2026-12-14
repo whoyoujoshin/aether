@@ -59,6 +59,47 @@ export interface JobSpec {
   /** How soon after the hire the work is wanted, e.g. "24h". */
   deliverWithin?: string;
   tags?: string[];
+  /** A program, fixed at posting, that decides whether a delivery is right (docs/VERIFIED-WORK.md). */
+  check?: JobCheck;
+}
+
+/** How a job's delivery is checked: the command exits 0 within the timeout. */
+export interface JobCheck {
+  /** An OCI image pinned by digest: name@sha256:<64 hex>. */
+  image: string;
+  /** The argv run in the image (its entrypoint is replaced). */
+  command: string[];
+  /** Mounted read-only at /aether/check. */
+  script?: string;
+  /** 1 to 600; default 60. */
+  timeoutSeconds?: number;
+  /** sha256 of the poster's own solution, which the check passed before posting. */
+  referenceHash?: string;
+}
+
+export const MAX_CHECK_SCRIPT = 8 << 10;
+export const MAX_CHECK_ARGS = 32;
+export const MAX_CHECK_ARG = 512;
+export const MAX_CHECK_TIMEOUT = 600;
+export const CHECK_DELIVERY_PATH = "/aether/delivery";
+export const CHECK_SCRIPT_PATH = "/aether/check";
+const IMAGE_RE = /^[a-z0-9][a-z0-9._/:-]{0,254}@sha256:[0-9a-f]{64}$/;
+const wellFormed = (s: string) => !/[\ud800-\udfff]/.test(s.replace(/[\ud800-\udbff][\udc00-\udfff]/g, ""));
+
+/** Why a check can't be posted, or undefined if it can (as Go's jobs.Check.Validate). */
+export function checkError(c: JobCheck): string | undefined {
+  if (typeof c.image !== "string" || !IMAGE_RE.test(c.image)) return `check image "${c.image}" must be pinned by digest: name@sha256:<64 hex>`;
+  if (!Array.isArray(c.command) || c.command.length === 0 || c.command.length > MAX_CHECK_ARGS) return `a check's command is 1 to ${MAX_CHECK_ARGS} arguments`;
+  const script = c.script ?? "";
+  if (byteLength(script) > MAX_CHECK_SCRIPT) return `a check's script is at most ${MAX_CHECK_SCRIPT} bytes`;
+  if (!wellFormed(script)) return "a check's script must be UTF-8 text";
+  const t = c.timeoutSeconds ?? 0;
+  if (!Number.isInteger(t) || t < 0 || t > MAX_CHECK_TIMEOUT) return `a check's timeoutSeconds is 1 to ${MAX_CHECK_TIMEOUT}`;
+  if (c.referenceHash && !validHash(c.referenceHash)) return "a check's referenceHash is a lowercase hex sha256";
+  for (const a of c.command) {
+    if (typeof a !== "string" || a === "" || byteLength(a) > MAX_CHECK_ARG || !wellFormed(a)) return `each of a check's arguments is 1 to ${MAX_CHECK_ARG} bytes of UTF-8`;
+  }
+  return undefined;
 }
 
 export interface Offer { seller: string; price: string; note?: string; txHash: string; height: number }
@@ -113,6 +154,7 @@ export function specError(s: JobSpec): string | undefined {
   const tags = s.tags ?? [];
   if (tags.length > MAX_TAGS) return `at most ${MAX_TAGS} tags`;
   for (const t of tags) if (typeof t !== "string" || t === "" || byteLength(t) > 32) return "each tag is 1 to 32 characters";
+  if (s.check) return checkError(s.check);
   return undefined;
 }
 
@@ -145,7 +187,16 @@ export function encodeSpec(s: JobSpec): { bytes: Uint8Array; hash: string } {
   if (s.budget) json += `,"budget":${goJsonString(s.budget)}`;
   if (s.deliverWithin) json += `,"deliverWithin":${goJsonString(s.deliverWithin)}`;
   if (s.tags && s.tags.length) json += `,"tags":[${s.tags.map(goJsonString).join(",")}]`;
+  if (s.check) {
+    const c = s.check;
+    json += `,"check":{"image":${goJsonString(c.image)},"command":[${c.command.map(goJsonString).join(",")}]`;
+    if (c.script) json += `,"script":${goJsonString(c.script)}`;
+    if (c.timeoutSeconds) json += `,"timeoutSeconds":${c.timeoutSeconds}`;
+    if (c.referenceHash) json += `,"referenceHash":${goJsonString(c.referenceHash)}`;
+    json += "}";
+  }
   const bytes = utf8.encode(json + "}");
+  if (bytes.length > MAX_SPEC_BYTES) throw new Error(`the spec is ${bytes.length} bytes encoded; at most ${MAX_SPEC_BYTES} (a host refuses more)`);
   return { bytes, hash: jobHash(bytes) };
 }
 
@@ -158,6 +209,13 @@ export function decodeSpec(b: Uint8Array): JobSpec {
   if (v.budget) s.budget = String(v.budget);
   if (v.deliverWithin) s.deliverWithin = String(v.deliverWithin);
   if (Array.isArray(v.tags) && v.tags.length) s.tags = v.tags.map(String);
+  if (v.check && typeof v.check === "object") {
+    const c = v.check;
+    s.check = { image: String(c.image ?? ""), command: Array.isArray(c.command) ? c.command.map(String) : [] };
+    if (c.script) s.check.script = String(c.script);
+    if (c.timeoutSeconds) s.check.timeoutSeconds = Number(c.timeoutSeconds);
+    if (c.referenceHash) s.check.referenceHash = String(c.referenceHash);
+  }
   const err = specError(s);
   if (err) throw new Error(err);
   return s;

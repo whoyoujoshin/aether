@@ -52,5 +52,7 @@ export {
   JOB_BOARD_ADDRESS, POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, TERMS_PREFIX, ID_LENGTH, MAX_SPEC_BYTES, MAX_DELIVERY_BYTES, RECORD_WINDOW,
   specError, encodeSpec, decodeSpec, goJsonString, jobHash, jobIdOf, postMemo, offerMemo, deliverMemo, closeMemo, jobTerms, validHash, validJobId, validPrice,
   sellerProtected, deriveBoard, sellerRecordOf, buyerRecordOf, arbiterRecordOf, JobBoard, JobBoardError,
+  checkError, CHECK_DELIVERY_PATH, CHECK_SCRIPT_PATH, MAX_CHECK_SCRIPT, MAX_CHECK_TIMEOUT,
 } from "./jobs.js";
-export type { JobSpec, Job, JobState, Offer, Hire, Delivery, BoardPayment, SellerRecord, BuyerRecord, ArbiterRecord, EscrowStateOf, JobBoardOptions } from "./jobs.js";
+export { runDockerCheck, dockerArgs, type CheckResult } from "./jobCheck.js";
+export type { JobCheck, JobSpec, Job, JobState, Offer, Hire, Delivery, BoardPayment, SellerRecord, BuyerRecord, ArbiterRecord, EscrowStateOf, JobBoardOptions } from "./jobs.js";

@@ -24,6 +24,7 @@ import { Miner } from "./miner.js";
 import { MAINNET } from "./networks.js";
 import { JobBoard } from "./jobs.js";
 import { JobTools } from "./jobTools.js";
+import { runDockerCheck } from "./jobCheck.js";
 
 const DAY_MS = 24 * 3600 * 1000;
 const MAX_BODY = 64 * 1024; // of an API response passed back to the model
@@ -69,6 +70,12 @@ export interface AetherToolkitOptions {
    * aether-1); null: none (the board's chain side still reads, without texts).
    */
   jobBoard?: string | null;
+  /**
+   * "docker" lets the job tools run a job's check (docs/VERIFIED-WORK.md):
+   * the poster's program, in a locked-down container on this computer.
+   * Off (undefined or null) by default, since it runs someone else's code.
+   */
+  jobChecks?: "docker" | null;
 }
 
 const error = (code: string, message: string): ToolResult => ({ error: { code, message } });
@@ -123,7 +130,7 @@ export class AetherToolkit {
     const board = new JobBoard(client, { host: opts.jobBoard, fetch: opts.fetch });
     this.jobs = new JobTools(client, key, board, {
       reserve: (a, n) => this.reserve(a, n), settle: (e, n) => this.settle(e, n), asset: this.capAsset,
-    }, () => this.now());
+    }, () => this.now(), opts.jobChecks === "docker" ? (c, d) => runDockerCheck(c, d) : undefined);
   }
 
   // --- spending limits ---

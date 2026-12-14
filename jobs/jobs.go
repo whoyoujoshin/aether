@@ -92,6 +92,9 @@ type Spec struct {
 	// "24h".
 	DeliverWithin string   `json:"deliverWithin,omitempty"`
 	Tags          []string `json:"tags,omitempty"`
+	// Check, if set, decides whether a delivery is right
+	// (docs/VERIFIED-WORK.md): a program fixed at posting.
+	Check *Check `json:"check,omitempty"`
 }
 
 // Validate checks a spec's sizes.
@@ -117,6 +120,9 @@ func (s Spec) Validate() error {
 			return errors.New("each tag is 1 to 32 characters")
 		}
 	}
+	if s.Check != nil {
+		return s.Check.Validate()
+	}
 	return nil
 }
 
@@ -128,6 +134,9 @@ func (s Spec) Encode() ([]byte, string, error) {
 	b, err := json.Marshal(s)
 	if err != nil {
 		return nil, "", err
+	}
+	if len(b) > MaxSpecBytes {
+		return nil, "", fmt.Errorf("the spec is %d bytes encoded; at most %d (a host refuses more)", len(b), MaxSpecBytes)
 	}
 	return b, Hash(b), nil
 }

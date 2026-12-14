@@ -55,6 +55,7 @@ var toolLabels = map[string]toolLabel{
 	"get_osmosis_account":        {title: "Get Osmosis account", effect: readOnly},
 	"find_jobs":                  {title: "Find jobs", effect: readOnly},
 	"get_job":                    {title: "Get job", effect: readOnly},
+	"run_job_check":              {title: "Run job check", effect: readOnly},
 	"get_mining_status":          {title: "Get mining status", effect: readOnly},
 
 	"request_testnet_funds":    {title: "Request testnet funds", effect: additive},

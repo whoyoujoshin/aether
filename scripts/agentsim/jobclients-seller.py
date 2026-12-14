@@ -1,5 +1,6 @@
 """The Python client's job tools as a seller, against a devnet (scripts/agentsim/devnet.sh with JOBCLIENTS=yes):
 find the TypeScript poster's job, offer, wait for the hire, check the escrow protects it, deliver, wait to be paid.
+With CHECK_IMAGE set the job is a checked one: a delivery failing its check is refused, a passing one goes through.
 
     python3 jobclients-seller.py <rpc> <chain id> <job board URL> <work dir>
 """
@@ -17,7 +18,9 @@ rpc, chain_id, board, work = sys.argv[1:5]
 client = AetherClient(rpc=rpc, chain_id=chain_id)
 key = Key.random()
 pathlib.Path(work, "seller.addr").write_text(key.address)
-kit = AetherToolkit(client, key, max_per_payment="1 AETH", daily_budget="2 AETH", job_board=board, opener_url=None, mining=False)
+checked = bool(os.environ.get("CHECK_IMAGE"))
+kit = AetherToolkit(client, key, max_per_payment="1 AETH", daily_budget="2 AETH", job_board=board, opener_url=None, mining=False,
+                    job_checks="docker" if checked else None)
 
 
 def log(step, r):
@@ -46,6 +49,8 @@ log("find", found)
 mine = [j for j in found.get("jobs", []) if j["id"] == job_id]
 if not mine or not mine[0]["specAvailable"] or mine[0]["title"] != "Translate <b>README</b> & café ✓":
     fail("the TypeScript client's spec didn't read back through the host")
+if mine[0].get("checked") != checked:
+    fail(f"find_jobs says checked={mine[0].get('checked')}")
 
 offer = kit.call("aether_offer_on_job", {"job_id": job_id, "price": "1 AETH", "note": "within the hour"})
 log("offer", offer)
@@ -66,10 +71,22 @@ if job.get("yourRole") != "hired_seller" or not job.get("sellerProtected"):
     fail("not hired, or unprotected")
 
 work_text = "Traducir el README al español.\n```\ncode stays\n```\n"
+if checked:
+    draft = "Traducir el README.\n"  # lost the code block
+    tried = kit.call("aether_run_job_check", {"job_id": job_id, "content": draft})
+    log("check on a draft", tried)
+    if tried.get("result", {}).get("passed") is not False:
+        fail("a draft without the code block passed the check")
+    refused = kit.call("aether_deliver_job", {"job_id": job_id, "content": draft})
+    if refused.get("error", {}).get("code") != "JOB_CHECK_FAILED":
+        fail(f"a delivery failing the check wasn't refused: {refused}")
+    print("[py seller] a delivery failing the job's check was refused before sending", flush=True)
 delivered = kit.call("aether_deliver_job", {"job_id": job_id, "content": work_text})
 log("deliver", delivered)
 if delivered.get("status") != "confirmed":
     fail("deliver")
+if checked and not delivered.get("check", {}).get("passed"):
+    fail("the delivery's check result isn't in the answer")
 again = kit.call("aether_deliver_job", {"job_id": job_id, "content": work_text})
 if again.get("txHash") != delivered["txHash"]:
     fail("the same delivery was sent twice")
