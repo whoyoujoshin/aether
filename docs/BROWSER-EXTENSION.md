@@ -107,10 +107,17 @@ extension for `window.aether`.
 
 The wallet also emits `accountsChanged` and `locked` events.
 
-**Site allowances** are the browser's version of agentmcp's spending limits.
-For a site you trust, you can approve small payments without a window each
-time: at most X per payment and Y per day, in AETH. They're off by default and
-listed in Settings, where you can revoke them.
+**Site allowances** (not in phase 1) are the browser's version of agentmcp's
+spending limits. For a site you trust, you could approve small payments
+without a window each time: at most X per payment and Y per day, in AETH.
+They'd be off by default and listed in Settings, where you can revoke them.
+
+An allowance is the one place a site could take money without you seeing a
+window: a site that's hacked, or turns hostile, could drain one up to its
+limit. So phase 1 asks every time. Allowances come later only if people find
+the windows tiresome in real use, and with low ceilings: per site, per day,
+in AETH only. Mining (`aether_watchMining`) is a different permission. It
+signs fee-free finds that move no money, so it's fine from phase 2.
 
 **Approval windows** show:
 - the site's origin, prominently, with a warning when the site is new;
@@ -134,7 +141,7 @@ listed in Settings, where you can revoke them.
    desktop app), balances, send, receive, history, auto-lock;
    `aether_requestAccounts`, `aether_sendPayment`, `aether_payX402`. On the
    explorer: "Pay with Aether Pay" on the paid services. Chrome, Brave and Edge
-   share one build.
+   share one build. Every payment asks for approval: no allowances.
 2. **Mining and the job board.** The Mine page signs through the extension
    (`aether_watchMining`) and imports its old key. The job board gets action
    buttons. `aether_signAndBroadcast` and `aether_signMessage` arrive here.
@@ -171,14 +178,15 @@ they've approved it.
   the same accounts from the same words, but don't sync. A sequence clash
   from signing in both at once is retried, as agentmcp does on code 32.
 
-## Decisions for Joshua
+## Decided (Joshua, 2026-12-14)
 
-1. **Name:** "Aether Pay" for both (desktop and browser), or a separate name
-   for the extension?
-2. **Store accounts:** Chrome Web Store needs a developer account (a one-time
-   fee) under a name and email, and the listing must name a privacy policy
-   (`docs/PRIVACY.md` would be extended). Whose name?
-3. **Site allowances:** offer them in phase 1, or require an approval for
-   every payment at first?
-4. **Order:** is Ethereum (phase 4) wanted earlier, for ERC-8004 feedback,
-   or does Rabby cover it until then?
+1. **Name:** "Aether Pay", for the desktop app and the extension alike.
+2. **Store accounts:** the Chrome Web Store (and later Firefox and Edge)
+   developer account is Joshua Darden's, and the listings are published
+   under it. The privacy policy is `docs/PRIVACY.md`, extended for the
+   extension: no analytics, and nothing leaves the browser except what's
+   sent to the chain's public nodes and the sites you approve.
+3. **Allowances:** not in phase 1; every payment asks (see "Site
+   allowances" above). Revisit after phase 2, with use to go on.
+4. **Order:** Ethereum stays phase 4. Rabby covers the ERC-8004 registration
+   until then.
