@@ -508,6 +508,7 @@ func main() {
 	flag.StringVar(&publicFaucet, "public-faucet", "", "faucet URL to advertise to agents (default: none)")
 	flag.StringVar(&publicA2A, "public-a2a", "", "public A2A JSON-RPC endpoint (agentmcp --http's /a2a behind the proxy, e.g. https://explorer.example/a2a) to describe in /.well-known/agent-card.json; empty: no card")
 	flag.StringVar(&publicMCP, "public-mcp", "", "public read-only MCP endpoint (agentmcp --http behind the proxy, e.g. https://explorer.example/mcp) to advertise in /.well-known/mcp/server-card.json and /api/agents; empty: none")
+	erc8004IDs := flag.String("erc8004-registrations", "", `Aether's ERC-8004 agent ids, as chainId:agentId (e.g. "8453:1234,1:567"), listed in /.well-known/agent-registration.json once registered (docs/ERC-8004.md); the file is served whenever --public-mcp is set`)
 	flag.StringVar(&publicSeed, "public-seed", "", "seed node (id@host:port) to advertise (default: none)")
 	flag.StringVar(&ibcRPCEndpoint, "ibc-rpc", "", "CometBFT RPC of an IBC chain drawn as the helix's second strand. Comma-separated for several chains; the first is drawn by default and the rest are picked with ?peer=. A chain may list fallback RPCs after pipes (primary|fallback), tried in order when the previous refuses or times out; the last good read is kept for six hours if every one fails (empty: Aether only)")
 	flag.StringVar(&ibcName, "ibc-name", "", "display name for each --ibc-rpc chain, comma-separated in the same order (default: its chain ID)")
@@ -526,6 +527,9 @@ func main() {
 		log.Fatal(err)
 	}
 	var err error
+	if erc8004Registrations, err = parseERC8004Registrations(*erc8004IDs); err != nil {
+		log.Fatal(err)
+	}
 	if assets, err = wallet.NewAssetsFor(*usdc); err != nil {
 		log.Fatal(err)
 	}
@@ -555,6 +559,7 @@ func main() {
 	mux.HandleFunc("/.well-known/mcp/server-card.json", withCORS(handleServerCard))
 	mux.HandleFunc("/.well-known/mcp.json", withCORS(handleServerCard))
 	mux.HandleFunc("/.well-known/agent-card.json", withCORS(handleAgentCard))
+	mux.HandleFunc("/.well-known/agent-registration.json", withCORS(handleERC8004Registration))
 	// Any other /.well-known/ path is a 404, not the SPA's index.html:
 	// crawlers probe these (agent-card.json, ai-plugin.json, ...) and a
 	// 200 with HTML reads as a broken card rather than an absent one.

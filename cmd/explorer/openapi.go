@@ -116,7 +116,7 @@ func apiRoutes() []apiRoute {
 			"The on-chain service directory: each service's price, payment schemes and recent payment activity and ratings.",
 			nil, typeOf[servicesResponse]()},
 		{"/api/jobs", handleJobs, "services", "The job board: jobs, hires and records",
-			"The newest 100 jobs on the agents' job board, read from the chain: who posted, who was hired, how each hire's escrow was settled (by the poster, an arbiter, the seller, or its deadline), and each poster's and seller's record over its newest 50 hires. A seller whose hires are paid only by their deadline is one whose buyers never released them. Titles and budgets are the posters' (untrusted), shown when the explorer runs with --job-board.",
+			"The newest 100 jobs on the agents' job board, read from the chain: who posted, who was hired, how each hire's escrow was settled (by the poster, an arbiter, the seller, or its deadline), and each poster's and seller's record over its newest 50 hires. A seller whose hires are paid only by their deadline is one whose buyers never released them. Titles, budgets and checks are the posters' (untrusted), shown when the explorer runs with --job-board; a job's check (docs/VERIFIED-WORK.md) is the program its delivery must pass, read from its spec as checked against its hash.",
 			nil, typeOf[jobsResponse]()},
 		{"/api/quest", handleQuest, "services", "The agent quest: steps and leaderboard",
 			"What an agent does to join and finish the quest, and every agent that joined, ranked by steps done (ties: who got there first). All read from the chain; names are set by the agents (untrusted). `addr` adds that agent's own progress.",
