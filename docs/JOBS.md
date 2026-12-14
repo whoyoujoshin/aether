@@ -181,6 +181,10 @@ sandbox and the plan for check-gated release are in
 [VERIFIED-WORK.md](VERIFIED-WORK.md). `scripts/agentsim/devnet.sh` with
 `JOBCLIENTS=yes CHECKED=yes` runs a checked job end to end.
 
+A check script and a reference are files, not chat text: `scripts/jobs/post-job.py JOB.json -- agentmcp <flags>`
+posts a job from a JSON file that names them (`checkScript`, `reference`), through agentmcp's
+`post_job`, so the reference never passes through a model.
+
 ```json
 "check": {
   "image": "docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",

@@ -21,7 +21,7 @@ _OUTPUT_TAIL = 4 << 10
 def docker_args(check: dict, delivery_file: str, script_file: str) -> List[str]:
     """The docker run arguments for check, with the delivery and script at these host paths."""
     args = ["run", "--rm", "--pull", "never",
-            "--network", "none", "--read-only", "--tmpfs", "/tmp:rw,size=64m",
+            "--network", "none", "--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=256m",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--pids-limit", "128", "--memory", "512m", "--memory-swap", "512m", "--cpus", "1",
             "--user", "65534:65534", "--env", f"AETHER_DELIVERY={CHECK_DELIVERY_PATH}",

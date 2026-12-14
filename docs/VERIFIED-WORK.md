@@ -84,7 +84,9 @@ sha256 is on chain in the post's memo, and nobody can change it later:
   have to reveal a reference that hashes to it and passes.
 
 **How a check runs.** It runs in Docker as:
-- `--network none`, `--read-only`, a 64 MiB `/tmp`;
+- `--network none`, `--read-only`, and a 256 MiB `/tmp` mounted
+  `exec,nosuid,nodev`: room to compile and run a small Go program, and its
+  pages count against the memory limit;
 - `--cap-drop ALL`, `--security-opt no-new-privileges`;
 - user 65534, `--pids-limit 128`, 512 MiB of memory, one CPU;
 - the entrypoint replaced by the command.
