@@ -356,8 +356,9 @@ function Settings({ s, update }: { s: WalletState; update: (s: WalletState) => v
           onClick={() =>
             void run(async () => {
               const origin = new URL(rpc.trim()).origin;
-              // Reaching a node other than Aether's public one needs the browser's permission, asked here.
-              if (!origin.endsWith("://rpc.aethchain.org") && !(await chrome.permissions.contains({ origins: [origin + "/*"] }))) {
+              // Reaching a node needs the browser's permission: Aether's public one has it from the
+              // manifest; any other is asked here, while the click still counts as the person's gesture.
+              if (!(await chrome.permissions.contains({ origins: [origin + "/*"] }))) {
                 if (!(await chrome.permissions.request({ origins: [origin + "/*"] }))) throw new Error("the browser's permission to reach that node was refused");
               }
               update(await call<WalletState>({ op: "settings", rpc }));
