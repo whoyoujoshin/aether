@@ -1,88 +1,199 @@
 # PR 4: list AETH on Osmosis Zone (unverified)
 
-To [osmosis-labs/assetlists](https://github.com/osmosis-labs/assetlists),
-from Joshua's fork. Drafted 2026-12-12 against `main` at `a0408b5`.
+**Where:** [osmosis-labs/assetlists](https://github.com/osmosis-labs/assetlists),
+from Joshua's fork.
 
-**Waits on PR 3** ([cosmos/chain-registry#8198](https://github.com/cosmos/chain-registry/pull/8198)):
-Osmosis's first prerequisite is that the asset, its chain and the IBC
-connection are in the chain registry.
+**History:**
+- Drafted 2026-12-12.
+- Re-checked 2026-12-14 against `main` at `8f95751`, whose chain-registry
+  submodule is `e9e9013`, the merge of PR 3.
 
-## The change
+**Prerequisite met:** the chain, asset and IBC path are in the chain
+registry ([cosmos/chain-registry#8198](https://github.com/cosmos/chain-registry/pull/8198),
+merged 2026-12-14).
 
-One entry appended to the `assets` array of
-`osmosis-1/osmosis.zone_assets.json`
-([`registry/osmosis-assetlists/osmosis.zone_assets.entry.json`](../osmosis-assetlists/osmosis.zone_assets.entry.json)):
+## Why a PR at all
 
-```json
-{
-  "chain_name": "aether",
-  "base_denom": "uaeth",
-  "path": "transfer/channel-111112/uaeth",
-  "osmosis_verified": false,
-  "transfer_methods": [
-    {
-      "name": "Aether Pay",
-      "type": "external_interface",
-      "deposit_url": "https://github.com/whoyoujoshin/aether/blob/main/docs/BRING-AETH-HOME.md#aether--osmosis",
-      "withdraw_url": "https://github.com/whoyoujoshin/aether/blob/main/docs/BRING-AETH-HOME.md#osmosis--aether"
-    }
-  ],
-  "_comment": "Aether $AETH"
-}
-```
+The assetlists README says assets with IBC to Osmosis are added
+automatically every day. In the code that does it
+(`.github/workflows/utility/generate_assetlist.mjs`,
+`getAssetsFromChainRegistry`), the loop over chains only checks each
+chain's network type, then does nothing. Only Osmosis's own native assets
+are added automatically. The 14:30 UTC run on 2026-12-14 had #8198 and
+didn't add AETH, so a PR is still how an asset gets in.
 
-Commit message: `Add Aether $AETH (unverified)`.
+## The change: two files, an entry at the bottom of each
 
-## Checked
+**1. `osmosis-1/osmosis.zone_assets.json`:** the AETH entry
+([`osmosis.zone_assets.entry.json`](../osmosis-assetlists/osmosis.zone_assets.entry.json)).
 
-- The whole zone file with the entry appended is valid against the
-  repository's `zone_assets.schema.json` (Python `jsonschema`, draft-07):
-  no errors. No `aether` entry exists yet.
-- `path` is Osmosis's side of the open channel (`channel-111112`,
-  counterparty Aether `channel-0`, opened 2026-12-08); AETH on Osmosis is
-  `ibc/62C9E4AC40315320C5A0FA458DD40855F0980CA8D11B03BC790C6260FBD88E87`,
-  the sha256 of that path.
+**2. `osmosis-1/osmosis.zone_chains.json`:** Aether's chain stub
+([`osmosis.zone_chains.entry.json`](../osmosis-assetlists/osmosis.zone_chains.entry.json)).
+This is exactly what Osmosis's own `add_chain_stubs.mjs` writes for it.
 
-## Why `transfer_methods`
+The stub is needed because their PR check (`validate_zone_files.mjs`)
+refuses an asset whose chain has no entry in `zone_chains.json`: "Asset:
+uaeth's Chain: aether does not exist in zone_chains.json". Their daily job
+would add the stub later, but a PR with only the asset fails its own check.
 
-Osmosis Zone's deposit and withdraw buttons sign on the origin chain
-through a Cosmos wallet (Keplr, Leap). No such wallet can sign for
-Aether: every Aether account is ML-DSA-44. `transfer_methods` with an
-`external_interface` is what Osmosis uses "whenever basic IBC transfer
-cannot carry out an interchain transfer"; it sends users to
-[BRING-AETH-HOME.md](../../docs/BRING-AETH-HOME.md), which covers
-Aether Pay (deposit) and an Osmosis wallet or `osmosisd` (withdraw).
+`rest` is empty because Aether runs no public REST (LCD) endpoint. The
+generated assetlist doesn't need one. Osmosis Zone uses REST for chain
+queries, but AETH's transfers go through the external interface below.
+Gitty could expose one later (a `rest.` host on Tokyo), and the entry
+would then name it.
+
+**Commit message:** `Add Aether $AETH (unverified)`.
+
+## How Joshua opens it (GitHub's web editor)
+
+1. Fork [osmosis-labs/assetlists](https://github.com/osmosis-labs/assetlists),
+   or sync your existing fork with `main`.
+2. **In your fork, open `osmosis-1/osmosis.zone_assets.json` and edit it**
+   (the pencil icon). The file is long: jump to its very end. It ends:
+   ```
+         "_comment": "Hydro Staked ATOM $hATOM"
+       }
+     ]
+   }
+   ```
+   (If another entry has been added since, the last `}` before `]` belongs
+   to it: put the comma there instead.) Replace the last `    }` before
+   `  ]` with this, comma and all:
+   ```
+       },
+       {
+         "chain_name": "aether",
+         "base_denom": "uaeth",
+         "path": "transfer/channel-111112/uaeth",
+         "osmosis_verified": false,
+         "transfer_methods": [
+           {
+             "name": "Aether Pay",
+             "type": "external_interface",
+             "deposit_url": "https://github.com/whoyoujoshin/aether/blob/main/docs/BRING-AETH-HOME.md#aether--osmosis",
+             "withdraw_url": "https://github.com/whoyoujoshin/aether/blob/main/docs/BRING-AETH-HOME.md#osmosis--aether"
+           }
+         ],
+         "_comment": "Aether $AETH"
+       }
+   ```
+   Commit to a new branch, e.g. `add-aether`, with the message above.
+3. **On that same branch, open `osmosis-1/osmosis.zone_chains.json`.** It ends:
+   ```
+         "explorer_tx_url": "https://kripton.live/explorer/#/tx/${txHash}"
+       }
+     ]
+   }
+   ```
+   Replace the last `    }` before `  ]` with:
+   ```
+       },
+       {
+         "chain_name": "aether",
+         "rpc": "https://rpc.aethchain.org",
+         "rest": "",
+         "explorer_tx_url": "https://explorer.aethchain.org/tx/${txHash}"
+       }
+   ```
+   Commit to the same branch.
+4. **Open the pull request** to `osmosis-labs/assetlists` `main`:
+   - Title: `Add Aether $AETH (unverified)`.
+   - Body: the description below. It follows their template's sections,
+     with the "Adding Chains" and "Upgrading Asset to Verified" sections
+     left out.
+
+## Checked (2026-12-14)
+
+With both entries added to `main` at `8f95751`:
+- **`node validate_zone_files.mjs`**, their PR check: passes. Without the
+  chain stub it fails, as above. Unmodified upstream passes too.
+- **`ajv validate --spec=draft7`** of both files against `zone_assets.schema.json`
+  and `zone_chains.schema.json`, as their `validate_zone_files.yml` runs it:
+  both valid.
+- **`node generate_assetlist.mjs`**, their generator, produces the frontend
+  asset:
+  - **identity:** `AETH`, name "Aether", 6 decimals, the chain registry's PNG
+    and SVG logos;
+  - **denom:** `coinMinimalDenom`
+    `ibc/62C9E4AC40315320C5A0FA458DD40855F0980CA8D11B03BC790C6260FBD88E87`,
+    which is the sha256 of `transfer/channel-111112/uaeth`;
+  - **transfer methods:** "Aether Pay" (`external_interface`, with the two
+    links) and their automatic "Osmosis IBC Transfer" (`channel-111112` ↔
+    Aether `channel-0`).
+
+## The automatic IBC transfer method
+
+Their generator adds "Osmosis IBC Transfer" for every asset whose chain is
+`live`, and nothing in the entry turns it off. Through it:
+- **A withdraw to Aether** would use the address a Keplr or Leap wallet
+  makes for Aether. That's a 20-byte secp256k1 address. Aether's recipient
+  guard (live since block 63,360) refuses to credit 20-byte non-module
+  addresses, so the transfer gets an error acknowledgement and the AETH is
+  **refunded on Osmosis**. Nothing is lost, but the transfer doesn't happen.
+- **A deposit from Aether** can't be signed by those wallets at all.
+
+The PR description says so. BRING-AETH-HOME.md tells people to withdraw
+with Aether Pay's Sell, or to an `aether1…` address they paste.
 
 ## What the maintainers may raise
 
-Say these in the PR description rather than wait to be asked:
-
 1. **"At least one integrated wallet supports the origin chain."** None
    does, and none should until a wallet supports ML-DSA-44: a wallet that
-   "adds" Aether would make secp256k1 keys whose addresses the chain
-   refuses to credit (the recipient guard; `key_algos: ["mldsa44"]` in the
-   registry). Deposits go through Aether Pay; withdrawals are an ordinary
-   Osmosis IBC transfer that any Osmosis wallet signs. If that's
-   disqualifying, ask whether the listing can stand with the external
-   transfer method, and accept their answer.
-2. **Identity.** Unverified listings need a submitting account with
-   public contribution history. Joshua's account opened the registry PRs
+   "adds" Aether makes secp256k1 keys whose addresses the chain refuses to
+   credit (the recipient guard; `key_algos: ["mldsa44"]` in the registry).
+   Deposits go through Aether Pay; withdrawals are an ordinary Osmosis IBC
+   transfer to an `aether1…` address. If that's disqualifying, ask whether
+   the listing can stand with the external transfer method, and accept
+   their answer.
+2. **Identity.** Unverified listings need a submitting account with public
+   contribution history. Joshua's account opened the registry PRs (all
+   merged: satoshilabs/slips#2118, cosmos/chain-registry#8192 and #8198)
    and maintains this repository.
-3. **Verified status is not asked for.** It needs at least $1,000 of
-   each asset in a pool and ±2% depth of $50; pool 3737 holds 100
-   USDC.inj and 200 AETH (2026-12-10), so `osmosis_verified` stays
-   `false`.
+3. **Verified status is not asked for.** It needs at least $1,000 of each
+   asset in a pool, ±2% depth of $50, and a $50 order quoting at least $49.
+   Pool 3737 is far smaller (17.27 USDC.inj beside 1,167.9 AETH on
+   2026-12-13), so `osmosis_verified` stays `false`.
 
-## PR description (draft)
+## PR description
 
-> Adds Aether ($AETH, `aether-1`) as an unverified asset.
+> ## Description
 >
-> - Chain, asset and IBC path: cosmos/chain-registry#8198 (`aether/`,
->   `_IBC/aether-osmosis.json`).
-> - Channel: Osmosis `channel-111112` ↔ Aether `channel-0`, open since
->   2026-12-08, relayed both ways.
-> - Pool: 3737 (AETH / USDC.inj, balancer 1:1, 0.3%).
-> - Aether accounts sign with ML-DSA-44 (post-quantum), which Keplr and
->   Leap don't support, so deposits go through Aether's own wallet; the
->   entry's `transfer_methods` points to the instructions. Withdrawals are
->   an ordinary IBC transfer from Osmosis.
+> Adding token: AETH from chain Aether (`aether-1`), unverified, and
+> Aether's chain stub.
+>
+> - **Chain, asset and IBC path:** cosmos/chain-registry#8198, merged
+>   2026-12-14 (`aether/`, `_IBC/aether-osmosis.json`).
+> - **Channel:** Osmosis `channel-111112` ↔ Aether `channel-0`, open since
+>   2026-12-08 and relayed both ways.
+> - **Pool:** 3737 (AETH / USDC.inj, balancer 1:1, 0.3%).
+> - **`zone_chains.json` stub:** the PR check refuses an asset whose chain
+>   has none. It is what `add_chain_stubs.mjs` writes. `rest` is empty
+>   because Aether has no public REST endpoint.
+>
+> Aether accounts sign with ML-DSA-44 (post-quantum; `key_algos:
+> ["mldsa44"]`, added to the registry schema in cosmos/chain-registry#8192),
+> which Keplr and Leap don't support. So:
+> - **Deposits** go through Aether's own wallet, Aether Pay. The entry's
+>   `transfer_methods` links to the instructions.
+> - **Withdrawals** are an ordinary IBC transfer from Osmosis to an
+>   `aether1…` address.
+> - **The generated "Osmosis IBC Transfer" method** would withdraw to the
+>   20-byte address a Keplr or Leap wallet makes for Aether. The chain
+>   refuses to credit those, so such a transfer is acknowledged with an
+>   error and refunded on Osmosis: no funds are lost.
+>
+> Checked locally against `main` at `8f95751`: `validate_zone_files.mjs`
+> passes, both files are valid under `ajv --spec=draft7`, and
+> `generate_assetlist.mjs` produces AETH (`ibc/62C9E4…BD88E87`) with both
+> transfer methods.
+>
+> ## Checklist
+>
+> ### Adding Assets
+> - [x] Asset is registered to the Cosmos Chain Registry.
+> - [x] Add asset to bottom of `osmosis-1/osmosis.zone_assets.json`.
+>    - [x] `chain_name` and `base_denom` are provided and use values exactly as defined at the Chain Registry.
+>    - [x] `path` is provided, and the IBC channel referenced is registered at the Chain Registry.
+>    - [x] `osmosis_verified` is set to `false`
+>    - [x] Optional: `transfer_methods`.
+> - [x] I am aware that upgrading an asset to 'Verified' status requires an additional PR to this repo.

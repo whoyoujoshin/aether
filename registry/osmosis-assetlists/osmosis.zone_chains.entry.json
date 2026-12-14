@@ -1,0 +1,6 @@
+{
+  "chain_name": "aether",
+  "rpc": "https://rpc.aethchain.org",
+  "rest": "",
+  "explorer_tx_url": "https://explorer.aethchain.org/tx/${txHash}"
+}
