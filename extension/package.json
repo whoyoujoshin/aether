@@ -1,0 +1,29 @@
+{
+  "name": "aether-pay-extension",
+  "private": true,
+  "version": "1.0.17",
+  "description": "Aether Pay for the browser: Aether accounts, payments and x402 for websites (docs/BROWSER-EXTENSION.md).",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:dev": "AETHER_DEV=1 node build.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node build.mjs --tests && node --test dist-test/*.test.js"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.0.1",
+    "@noble/post-quantum": "^0.7.1",
+    "@scure/base": "^2.0.0",
+    "@scure/bip39": "^2.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.287",
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.5.4"
+  }
+}

@@ -452,7 +452,7 @@ export class JobBoard {
   constructor(readonly client: AetherClient, opts: JobBoardOptions = {}) {
     const host = opts.host === undefined ? (client.chainId === MAINNET.chainId ? MAINNET.jobBoard : null) : opts.host;
     this.host = host ? trimEnd(host, "/") : null;
-    this.fetchImpl = opts.fetch ?? fetch;
+    this.fetchImpl = opts.fetch ?? ((input, init) => fetch(input, init)); // not bare fetch: browsers refuse it as a method
     this.ttlMs = opts.ttlMs ?? 30_000;
   }
 

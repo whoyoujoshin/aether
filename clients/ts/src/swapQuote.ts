@@ -87,7 +87,7 @@ export class SwapQuoter {
   constructor(opts: SwapQuoterOptions = {}) {
     this.rest = (opts.rest ?? TESTNET_OSMOSIS_REST).map(trimSlashes).filter(Boolean);
     this.pool = opts.pool ?? TESTNET_OSMOSIS_POOL;
-    this.fetch = opts.fetch ?? fetch;
+    this.fetch = opts.fetch ?? ((input, init) => fetch(input, init)); // not bare fetch: browsers refuse it as a method
     this.now = opts.now ?? Date.now;
   }
 

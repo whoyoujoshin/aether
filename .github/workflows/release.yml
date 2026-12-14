@@ -104,10 +104,39 @@ jobs:
     name: Build desktop installer
     uses: ./.github/workflows/desktop.yml
 
+  # Aether Pay for the browser (extension/, docs/BROWSER-EXTENSION.md): a
+  # zip to load unpacked (and later to upload to the browser stores).
+  extension:
+    name: Build browser extension
+    if: ${{ !endsWith(github.ref_name, '-testnet') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and zip
+        working-directory: extension
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          npm ci
+          npm test
+          AETHER_PAY_VERSION="$VERSION" npm run build
+          # The same bytes from the same tag: fixed times, sorted entries, no extra fields.
+          find dist -exec touch -h -d "@$(git log -1 --format=%ct)" {} +
+          (cd dist && find . -type f | LC_ALL=C sort | zip -X -q -@ "../Aether-Pay-Extension-$VERSION.zip")
+          sha256sum "Aether-Pay-Extension-$VERSION.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aether-pay-extension
+          path: extension/Aether-Pay-Extension-*.zip
+
   release:
     name: Publish release
-    needs: [build, mcpb, desktop]
-    # mcpb is skipped on a mainnet tag; run unless a job failed.
+    needs: [build, mcpb, desktop, extension]
+    # mcpb is skipped on a mainnet tag, extension on a testnet one; run unless a job failed.
     if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
     steps:
@@ -119,7 +148,7 @@ jobs:
       - name: Checksums
         run: |
           cd artifacts
-          for f in *.tar.gz aether-wallet.mcpb server.json Aether-Pay-Setup-*.exe Aether-Pay-*-mac-*.dmg Aether-Pay-*-linux-*.AppImage Aether-Pay-*-linux-*.deb; do
+          for f in *.tar.gz aether-wallet.mcpb server.json Aether-Pay-Setup-*.exe Aether-Pay-*-mac-*.dmg Aether-Pay-*-linux-*.AppImage Aether-Pay-*-linux-*.deb Aether-Pay-Extension-*.zip; do
             [ -f "$f" ] && echo "$f"
           done | xargs -r sha256sum > SHA256SUMS
           cat SHA256SUMS
@@ -162,6 +191,8 @@ jobs:
 
           Aether Pay for macOS and Linux, the same app: `Aether-Pay-*-mac-arm64.dmg` (Apple silicon) and `Aether-Pay-*-mac-x64.dmg` (Intel Macs), both macOS 13 or later, `Aether-Pay-*-linux-amd64.deb` (Debian, Ubuntu) and `Aether-Pay-*-linux-x86_64.AppImage` (other distributions). The Mac app is signed ad hoc, not with an Apple Developer ID, so macOS blocks its first open: open it once, then System Settings → Privacy & Security → "Open Anyway". Install the `.deb` with `sudo apt install ./Aether-Pay-*-linux-amd64.deb`. Keys stay on your computer (macOS `~/Library/Application Support/aether-pay-desktop/keyring`, Linux `~/.config/aether-pay-desktop/keyring`), encrypted with your password. The AppImage updates itself like the Windows app; the `.dmg` and `.deb` update by installing the new one. Instructions: [desktop/README.md](https://github.com/whoyoujoshin/aether/blob/main/desktop/README.md).
 
+          `Aether-Pay-Extension-*.zip` is Aether Pay for the browser (Chrome, Brave, Edge), until the browser stores list it: unzip it, open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick the unzipped folder. The same 24 words open the same accounts as the desktop app. Websites can ask it to pay (`window.aether`), and every payment opens a window for your approval. Its keys stay in the browser, encrypted with your password ([docs/BROWSER-EXTENSION.md](https://github.com/whoyoujoshin/aether/blob/main/docs/BROWSER-EXTENSION.md)).
+
           The TypeScript and Python clients (`aether-chain-client` on npm and PyPI) and the ElizaOS plugin are published from this tag too; they default to `aether-1`. No MCP bundle ships yet. The public testnet (`aether-testnet-1`) was retired on 2026-12-05.
           EOF
           fi
@@ -180,6 +211,7 @@ jobs:
             artifacts/Aether-Pay-*-mac-*.dmg
             artifacts/Aether-Pay-*-linux-*.AppImage
             artifacts/Aether-Pay-*-linux-*.deb
+            artifacts/Aether-Pay-Extension-*.zip
             artifacts/latest.yml
             artifacts/latest-linux.yml
             artifacts/testnet.yml

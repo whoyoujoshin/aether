@@ -126,7 +126,7 @@ export class AetherToolkit {
     this.openerUrl = opts.openerUrl === undefined ? (client.chainId === MAINNET.chainId ? MAINNET.opener : null) : opts.openerUrl;
     this.miningAllowed = opts.mining ?? true;
     this.now = opts.now ?? Date.now;
-    this.fetch = opts.fetch ?? fetch;
+    this.fetch = opts.fetch ?? ((input, init) => fetch(input, init)); // not bare fetch: browsers refuse it as a method
     const board = new JobBoard(client, { host: opts.jobBoard, fetch: opts.fetch });
     this.jobs = new JobTools(client, key, board, {
       reserve: (a, n) => this.reserve(a, n), settle: (e, n) => this.settle(e, n), asset: this.capAsset,
