@@ -132,7 +132,7 @@ const outputTail = 4 << 10
 // files at the given host paths.
 func (d DockerRunner) Args(c Check, deliveryFile, scriptFile string) []string {
 	args := []string{"run", "--rm", "--pull", "never",
-		"--network", "none", "--read-only", "--tmpfs", "/tmp:rw,size=64m",
+		"--network", "none", "--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=256m",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--pids-limit", "128", "--memory", "512m", "--memory-swap", "512m", "--cpus", "1",
 		"--user", "65534:65534", "--env", "AETHER_DELIVERY=" + CheckDeliveryPath,

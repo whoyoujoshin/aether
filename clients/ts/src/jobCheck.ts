@@ -29,7 +29,7 @@ const OUTPUT_TAIL = 4 << 10;
 /** The docker run arguments for c, with the delivery and script at these host paths (as Go's DockerRunner.Args). */
 export function dockerArgs(c: JobCheck, deliveryFile: string, scriptFile: string): string[] {
   const args = ["run", "--rm", "--pull", "never",
-    "--network", "none", "--read-only", "--tmpfs", "/tmp:rw,size=64m",
+    "--network", "none", "--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=256m",
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
     "--pids-limit", "128", "--memory", "512m", "--memory-swap", "512m", "--cpus", "1",
     "--user", "65534:65534", "--env", `AETHER_DELIVERY=${CHECK_DELIVERY_PATH}`,
