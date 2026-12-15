@@ -834,7 +834,21 @@ func (app *App) EndBlocker(ctx sdk.Context) (sdk.EndBlock, error) {
 }
 
 // Required methods
-func (app *App) RegisterAPIRoutes(apiSvr *api.Server, apiConfig config.APIConfig)     {}
+// RegisterAPIRoutes wires the REST API (the gRPC gateway) when a node's
+// app.toml has [api] enable = true: every module's query routes, the tx
+// service (simulate, broadcast, lookups), the CometBFT service (node
+// info, blocks) and the node service. Wallets and apps such as Osmosis's
+// read balances through it. Off by default, served from the node's own
+// gRPC handlers; query-only, with no state or AppHash effect. Before it
+// this was empty, so an enabled API answered 501 on every path.
+func (app *App) RegisterAPIRoutes(apiSvr *api.Server, apiConfig config.APIConfig) {
+	clientCtx := apiSvr.ClientCtx
+	authtx.RegisterGRPCGatewayRoutes(clientCtx, apiSvr.GRPCGatewayRouter)
+	cmtservice.RegisterGRPCGatewayRoutes(clientCtx, apiSvr.GRPCGatewayRouter)
+	nodeservice.RegisterGRPCGatewayRoutes(clientCtx, apiSvr.GRPCGatewayRouter)
+	app.BasicModuleManager.RegisterGRPCGatewayRoutes(clientCtx, apiSvr.GRPCGatewayRouter)
+}
+
 func (app *App) RegisterGRPCServerWithSkipCheckHeader(grpcSrv grpc.Server, skip bool) {}
 func (app *App) RegisterTxService(clientCtx client.Context) {
 	authtx.RegisterTxService(app.BaseApp.GRPCQueryRouter(), clientCtx, app.BaseApp.Simulate, app.interfaceRegistry)
