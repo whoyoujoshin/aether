@@ -190,7 +190,8 @@ they've approved it.
 1. **Name:** "Aether Pay", for the desktop app and the extension alike.
 2. **Store accounts:** the Chrome Web Store (and later Firefox and Edge)
    developer account is Joshua Darden's, and the listings are published
-   under it. The listings' contact and support email is
+   under it with the publisher display name `whoyoujoshin`, the name
+   Aether goes by on GitHub (Joshua, 2026-12-15). The listings' contact and support email is
    support@aethchain.org (Cloudflare Email Routing, forwarding to Joshua;
    set up 2026-12-15), so no personal address is public. The privacy
    policy is `docs/PRIVACY.md`, extended for the
