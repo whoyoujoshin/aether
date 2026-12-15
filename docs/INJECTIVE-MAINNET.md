@@ -5,7 +5,8 @@
 > Aether's one USDC path, capped at 5,000 USDC chain-wide. Gitty's
 > research (2026-12-15) compared a direct channel with listing Osmosis's
 > USDC.inj over the existing `channel-0`, and recommends the direct
-> channel; this plan follows that. The testnet ran the same path from
+> channel; this plan follows that. Injective lets anyone open a channel
+> (step 0). The testnet ran the same path from
 > DardenPC ([INJECTIVE-TESTNET.md](INJECTIVE-TESTNET.md), history), and
 > the Osmosis path on aether-1 ([OSMOSIS-MAINNET.md](OSMOSIS-MAINNET.md))
 > is the model for every step.
@@ -66,9 +67,12 @@ undo. The direct channel is the one to open.
   and keeps months of history (Lavender.Five's, ~98 days), a gRPC
   endpoint, and the current minimum gas price (the testnet's was
   `160000000inj`; read it live).
-- **Channel-opening rules:** confirm Injective lets anyone create a
-  client, connection and `transfer` channel (no governance or allowlist).
-  Gitty hasn't checked this yet; nothing below runs until it's known.
+- **Channel-opening rules: open to anyone** (Gitty, 2026-12-15).
+  Injective's IBC params allow `07-tendermint` clients (two public
+  endpoints agree), its transfer module has sending and receiving on,
+  and its v1.21.0 (Cosmos SDK 0.50) puts no extra gate on opening
+  channels; it has 515 channels and new ones keep opening. No Injective
+  governance or allowlist is needed.
 - Check from Tokyo that each endpoint answers an exact `tx_search`, as
   Helicase and `outbound` make (range searches time out on public nodes).
 
