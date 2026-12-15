@@ -15,15 +15,23 @@
 #
 # Each checks SHA256SUMS before installing anything. NO_WEB=1 skips the
 # frontend (it needs npm); deploy-explorer.sh then refuses the folder.
+#
+# The Go binaries are reproducible, as scripts/rc/build-aetherd.sh's are:
+# Go is the version go.mod names, fetched by Go itself (GOTOOLCHAIN)
+# whatever Go the machine has, with no VCS stamp and an empty build ID.
+# Two clean checkouts of one commit give the same sha256 on any machine,
+# so a deploy can be checked against anyone else's build.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "local changes: build from a clean checkout of what you deploy" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
+GO_VERSION=$(awk '$1 == "go" { print $2; exit }' go.mod)
+export GOTOOLCHAIN="go${GO_VERSION}" CGO_ENABLED=0 GOFLAGS=-mod=readonly
 OUT=${1:-dist/prebuilt-$COMMIT}
 mkdir -p "$OUT"
-echo "== Building $(git log -1 --format='%h %s') into $OUT"
+echo "== Building $(git log -1 --format='%h %s') into $OUT with $(go version)"
 for c in agentmcp agentservices paywall facilitator jobboard explorer aetherd chainwatch wallet faucet powminer outbound inbound; do
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT/$c" "./cmd/$c"
+  GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-buildid= -X main.buildCommit=$COMMIT" -o "$OUT/$c" "./cmd/$c"
   echo "   $c"
 done
 if [ -z "${NO_WEB:-}" ]; then

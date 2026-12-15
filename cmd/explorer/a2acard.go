@@ -29,8 +29,16 @@ func handleAgentCard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a2a.Card(publicA2A, scheme+"://"+r.Host, buildRevision()))
 }
 
+// buildCommit is the commit, set by scripts/prebuild.sh with
+// -ldflags "-X main.buildCommit=<short hash>": its builds carry no VCS
+// stamp, so that two machines building one commit get the same bytes.
+var buildCommit string
+
 // buildRevision is the commit the binary was built from, or "dev".
 func buildRevision() string {
+	if len(buildCommit) >= 7 {
+		return buildCommit[:7]
+	}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, s := range info.Settings {
 			if s.Key == "vcs.revision" && len(s.Value) >= 7 {
