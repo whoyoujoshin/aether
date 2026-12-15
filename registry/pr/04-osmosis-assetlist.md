@@ -135,6 +135,25 @@ Their generator adds "Osmosis IBC Transfer" for every asset whose chain is
 The PR description says so. BRING-AETH-HOME.md tells people to withdraw
 with Aether Pay's Sell, or to an `aether1…` address they paste.
 
+## Review (2026-12-15, JohnnyWyles, Osmosis collaborator)
+
+- **AETH was already in the generated list:** the daily auto-update
+  (#3943) added it from the chain registry, with only the generated
+  "Osmosis IBC Transfer" method. So the section "Why a PR at all" above was
+  wrong about AETH: it doesn't apply once a chain is in the registry.
+- **#3945 (merged) adds `external_transfers_only`** to zone assets: the
+  generator then leaves the IBC method out, and the asset's
+  `external_interface` methods are its only path, with no IBC-down
+  warning. Added to the Aether entry; Osmosis's generator then lists only
+  "Aether Pay" for AETH (checked at their `052ade0`). Pushed as `11ee7b6`
+  on the fork's `add-aether`, after a merge of their main (`ca3f405`; a
+  rebase needed a force-push, which was blocked).
+- **A public REST endpoint for the chain stub:** no other chain in
+  `osmosis.zone_chains.json` has an empty `rest`, and the app reads
+  balances on the counterparty chain through it. Aether has no public REST
+  yet: it needs one on Tokyo's public RPC node (Gitty), then the stub's
+  `rest` and the chain registry's `apis.rest` name it.
+
 ## What the maintainers may raise
 
 1. **"At least one integrated wallet supports the origin chain."** None
