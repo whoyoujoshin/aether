@@ -36,11 +36,10 @@ refuses an asset whose chain has no entry in `zone_chains.json`: "Asset:
 uaeth's Chain: aether does not exist in zone_chains.json". Their daily job
 would add the stub later, but a PR with only the asset fails its own check.
 
-`rest` is empty because Aether runs no public REST (LCD) endpoint. The
-generated assetlist doesn't need one. Osmosis Zone uses REST for chain
-queries, but AETH's transfers go through the external interface below.
-Gitty could expose one later (a `rest.` host on Tokyo), and the entry
-would then name it.
+`rest` is `https://rest.aethchain.org`: Tokyo's public RPC node serves
+REST since 2026-12-15 (`v1.0.19`; `aetherd` before it answered 501 on
+every REST path), with CORS open and transaction searches refused by
+Caddy. The PR first had it empty; the reviewer asked for one.
 
 **Commit message:** `Add Aether $AETH (unverified)`.
 
@@ -91,7 +90,7 @@ would then name it.
        {
          "chain_name": "aether",
          "rpc": "https://rpc.aethchain.org",
-         "rest": "",
+         "rest": "https://rest.aethchain.org",
          "explorer_tx_url": "https://explorer.aethchain.org/tx/${txHash}"
        }
    ```
@@ -150,9 +149,11 @@ with Aether Pay's Sell, or to an `aether1…` address they paste.
   rebase needed a force-push, which was blocked).
 - **A public REST endpoint for the chain stub:** no other chain in
   `osmosis.zone_chains.json` has an empty `rest`, and the app reads
-  balances on the counterparty chain through it. Aether has no public REST
-  yet: it needs one on Tokyo's public RPC node (Gitty), then the stub's
-  `rest` and the chain registry's `apis.rest` name it.
+  balances on the counterparty chain through it. Done: `v1.0.19` fixed
+  `aetherd`'s empty REST routes, Gitty put it on Tokyo's public RPC node
+  behind `rest.aethchain.org` (2026-12-15), and the stub names it
+  (`c17b163` on the fork's `add-aether`). The chain registry's
+  `apis.rest` follows in its own PR.
 
 ## What the maintainers may raise
 
@@ -186,8 +187,8 @@ with Aether Pay's Sell, or to an `aether1…` address they paste.
 >   2026-12-08 and relayed both ways.
 > - **Pool:** 3737 (AETH / USDC.inj, balancer 1:1, 0.3%).
 > - **`zone_chains.json` stub:** the PR check refuses an asset whose chain
->   has none. It is what `add_chain_stubs.mjs` writes. `rest` is empty
->   because Aether has no public REST endpoint.
+>   has none. It is what `add_chain_stubs.mjs` writes, with Aether's
+>   public REST (`https://rest.aethchain.org`).
 >
 > Aether accounts sign with ML-DSA-44 (post-quantum; `key_algos:
 > ["mldsa44"]`, added to the registry schema in cosmos/chain-registry#8192),

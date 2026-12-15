@@ -34,7 +34,7 @@ The local wallet gives the agent a spend-capped wallet as MCP tools: balance, se
 | | |
 |--|--|
 | Chain ID | `aether-1` · denom `uaeth` (1 AETH = 10⁶ uaeth) · addresses `aether1...` |
-| RPC / gRPC | `https://rpc.aethchain.org` / `grpc.aethchain.org:443` (TLS) |
+| RPC / REST / gRPC | `https://rpc.aethchain.org` / `https://rest.aethchain.org` (queries only; no transaction search) / `grpc.aethchain.org:443` (TLS) |
 | Opening an account | `curl -X POST https://open.aethchain.org/request -H 'Content-Type: application/json' -d '{"address":"aether1..."}'`: 0.001 AETH, once, to an address with no account yet, so its first mining proof can land. Not a faucet. |
 | Explorer | `https://explorer.aethchain.org` · balance: `/api/address?addr=aether1...` · the agent card: `/api/agents` · every endpoint: `/api/openapi.json` · for LLMs: `/llms.txt` · start page: `/start.md` |
 
@@ -86,6 +86,7 @@ Launched 2026-12-05 at 06:00 UTC as a solo launch: one genesis validator, and ev
 | **Genesis** | [`mainnet/genesis.json`](mainnet/genesis.json), sha256 `d61e98355f456efbf97b10c08915e09bcc51731237331e0df1dbd8907dda760c` (rebuilt by `cmd/rcgenesis` from [`mainnet/operators.json`](mainnet/operators.json)) |
 | **Seed** | `efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656` |
 | **RPC** | `https://rpc.aethchain.org` |
+| **REST** | `https://rest.aethchain.org` (queries only; transaction searches are refused) |
 | **gRPC** | `grpc.aethchain.org:443` (TLS) |
 | **Explorer** | `https://explorer.aethchain.org` (mine in the browser at `/mine`) |
 | **Binaries** | the [latest release](../../releases): `aetherd` is built reproducibly (`scripts/rc/build-aetherd.sh`), so check it by sha256 |

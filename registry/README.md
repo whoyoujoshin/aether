@@ -46,9 +46,10 @@ sending chain. It is live on aether-1 since 63,360.
   chain's; average 0.0002, high 0.0005), `slip44` 118 (required by the
   registry; Aether derives no HD keys), `v1.0.7` with the release
   archives' sha256, CometBFT 0.38.26, SDK 0.50.14, ibc-go 8.8.0, the
-  genesis URL, the public RPC and gRPC. No REST endpoint: the public
-  nodes don't serve one yet, and Keplr-style wallets need it, which is
-  one more reason they can't use Aether directly. One peer, Tokyo's main node
+  genesis URL, the public RPC, REST (`https://rest.aethchain.org`, since
+  2026-12-15: Tokyo's public RPC node on `v1.0.19`, transaction searches
+  refused) and gRPC. The upstream entry (#8198) has no `apis.rest`; a
+  follow-up PR adds it. One peer, Tokyo's main node
   (`efdb9767…86c8@104.105.139.18:26656`; London, the validator, is never
   listed). No `staking`: seats are mined, there's no staking token.
 - `chain-registry/aether/assetlist.json`: AETH, `uaeth` with 6 decimals.
