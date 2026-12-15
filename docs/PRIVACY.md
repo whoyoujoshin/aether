@@ -76,5 +76,6 @@ used for advertising or profiling.
 
 ## Changes and contact
 
-Changes to this policy are commits to this file. Questions: open an issue
-at https://github.com/whoyoujoshin/aether/issues.
+Changes to this policy are commits to this file. Questions: email
+support@aethchain.org, or open an issue at
+https://github.com/whoyoujoshin/aether/issues.
