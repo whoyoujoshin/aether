@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"time"
 
+	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
+	"github.com/whoyoujoshin/aether/app"
+	"github.com/whoyoujoshin/aether/gates"
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
@@ -76,6 +79,10 @@ type grantRequest struct {
 	From    string `json:"from"`    // keyring account name
 	Grantee string `json:"grantee"` // the agent's address
 	Limit   string `json:"limit"`   // uaeth the agent may send in total
+	// PerPayment and Daily are optional uaeth caps. Both empty is today's
+	// plain send grant. They are refused until capped grants are active.
+	PerPayment string `json:"perPayment,omitempty"`
+	Daily      string `json:"daily,omitempty"`
 	// ExpiresAt is a Unix time; the permission ends then.
 	ExpiresAt int64 `json:"expiresAt"`
 	// AllowList, if set, is the only addresses the agent may pay.
@@ -104,6 +111,20 @@ func handleGrant(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("limit: %w", err))
 		return
 	}
+	perPayment, err := optionalUaeth("perPayment", req.PerPayment)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	daily, err := optionalUaeth("daily", req.Daily)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := capOrder(limit, perPayment, daily); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 	expires := time.Unix(req.ExpiresAt, 0).UTC()
 	if now := time.Now(); !expires.After(now) || expires.Sub(now) > maxGrantDuration {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("expiresAt must be in the future and at most a year away"))
@@ -119,7 +140,17 @@ func handleGrant(w http.ResponseWriter, r *http.Request) {
 		feeLimit = sdk.NewCoins(sdk.NewCoin("uaeth", fl))
 	}
 	withAccount(w, req.From, func(acc wallet.Account, client *wallet.Client) ([]sdk.Msg, error) {
-		grant, err := wallet.SendGrantMsg(acc.Address, req.Grantee, sdk.NewCoins(sdk.NewCoin("uaeth", limit)), req.AllowList, expires)
+		if (!perPayment.IsNil() || !daily.IsNil()) && !cappedGrantsActive(client) {
+			return nil, badRequest{errors.New("per-payment and daily caps are not active on this chain yet")}
+		}
+		var perCoins, dailyCoins sdk.Coins
+		if !perPayment.IsNil() {
+			perCoins = sdk.NewCoins(sdk.NewCoin("uaeth", perPayment))
+		}
+		if !daily.IsNil() {
+			dailyCoins = sdk.NewCoins(sdk.NewCoin("uaeth", daily))
+		}
+		grant, err := wallet.CappedSendGrantMsg(acc.Address, req.Grantee, sdk.NewCoins(sdk.NewCoin("uaeth", limit)), perCoins, dailyCoins, req.AllowList, expires)
 		if err != nil {
 			return nil, badRequest{err}
 		}
@@ -191,6 +222,45 @@ func handleRevokeGrant(w http.ResponseWriter, r *http.Request) {
 		}
 		return msgs, nil
 	})
+}
+
+// optionalUaeth parses a uaeth amount, or nil when s is empty.
+func optionalUaeth(name, s string) (sdkmath.Int, error) {
+	if s == "" {
+		return sdkmath.Int{}, nil
+	}
+	v, err := parseUaeth(s)
+	if err != nil {
+		return sdkmath.Int{}, fmt.Errorf("%s: %w", name, err)
+	}
+	return v, nil
+}
+
+// capOrder requires per-payment ≤ daily ≤ total wherever both sides are set.
+func capOrder(total, per, daily sdkmath.Int) error {
+	if !per.IsNil() && !daily.IsNil() && per.GT(daily) {
+		return fmt.Errorf("perPayment must be at most daily")
+	}
+	if !per.IsNil() && per.GT(total) {
+		return fmt.Errorf("perPayment must be at most limit")
+	}
+	if !daily.IsNil() && daily.GT(total) {
+		return fmt.Errorf("daily must be at most limit")
+	}
+	return nil
+}
+
+// cappedGrantsActive reports whether this node would accept a capped
+// grant right now. A status query that fails does not block the grant:
+// the chain still refuses it.
+func cappedGrantsActive(c *wallet.Client) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	st, err := c.ChainStatus(ctx)
+	if err != nil {
+		return true
+	}
+	return gates.AfterLaunchAt(st.ChainID, st.Height, app.CappedSendAuthzHeight)
 }
 
 type badRequest struct{ error }

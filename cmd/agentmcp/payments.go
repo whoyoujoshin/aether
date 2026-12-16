@@ -214,13 +214,53 @@ func checkGrant(c chain, grantee, to string, asset wallet.Asset, amount math.Int
 	if g.Expiration != nil && !g.Expiration.After(now) {
 		return newError(codeGrantExpired, fmt.Sprintf("the grant from %s expired at %s", granter, g.Expiration.UTC().Format(time.RFC3339)))
 	}
-	if !g.Unlimited {
+	if len(g.AllowList) > 0 && !slices.Contains(g.AllowList, to) {
+		return newError(codeGrantRecipient, fmt.Sprintf("the grant from %s only allows paying %v", granter, g.AllowList))
+	}
+	if g.Capped {
+		if err := cappedDenom(g, asset); err != nil {
+			return err
+		}
+		if per, ok := coinAmount(g.PerPayment, asset.Denom); ok && amount.GT(per) {
+			return newError(codeGrantPerPayment, fmt.Sprintf("%s exceeds the on-chain per-payment cap from %s (%s)", asset.Format(amount), granter, asset.Format(per)))
+		}
+		if _, ok := coinAmount(g.Daily, asset.Denom); ok {
+			left := g.DailyLeft(asset.Denom, now)
+			if amount.GT(left) {
+				when := "00:00 UTC"
+				if g.ResetsAt != nil {
+					when = g.ResetsAt.UTC().Format(time.RFC3339)
+				}
+				return newError(codeGrantDaily, fmt.Sprintf("%s exceeds today's on-chain allowance from %s (%s left); it resets at %s", asset.Format(amount), granter, asset.Format(left), when))
+			}
+		}
+	}
+	if !g.Unlimited && (len(g.SpendLimit) > 0 || !g.Capped) {
 		if left := g.SpendLimit.AmountOf(asset.Denom); left.LT(amount) {
 			return newError(codeGrantLimit, fmt.Sprintf("%s exceeds what's left of the on-chain grant from %s (%s)", asset.Format(amount), granter, asset.Format(left)))
 		}
 	}
-	if len(g.AllowList) > 0 && !slices.Contains(g.AllowList, to) {
-		return newError(codeGrantRecipient, fmt.Sprintf("the grant from %s only allows paying %v", granter, g.AllowList))
+	return nil
+}
+
+func coinAmount(coins sdk.Coins, denom string) (math.Int, bool) {
+	for _, c := range coins {
+		if c.Denom == denom {
+			return c.Amount, true
+		}
+	}
+	return math.Int{}, false
+}
+
+// cappedDenom refuses a denom a non-empty cap does not list. An empty
+// cap is off and does not constrain the denom.
+func cappedDenom(g *wallet.SendGrant, asset wallet.Asset) error {
+	for _, limit := range []sdk.Coins{g.PerPayment, g.Daily, g.SpendLimit} {
+		if len(limit) > 0 {
+			if _, ok := coinAmount(limit, asset.Denom); !ok {
+				return newError(codeGrantDenom, fmt.Sprintf("the grant from %s does not cover %s", granter, asset.Symbol))
+			}
+		}
 	}
 	return nil
 }

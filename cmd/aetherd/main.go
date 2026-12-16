@@ -33,6 +33,7 @@ import (
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/mainnet"
 	accountauthcli "github.com/whoyoujoshin/aether/x/accountauth/client/cli"
+	agentauthcli "github.com/whoyoujoshin/aether/x/agentauth/client/cli"
 	escrowcli "github.com/whoyoujoshin/aether/x/escrow/client/cli"
 	governancecli "github.com/whoyoujoshin/aether/x/governance/client/cli"
 	inflowcapcli "github.com/whoyoujoshin/aether/x/inflowcap/client/cli"
@@ -122,6 +123,7 @@ func main() {
 		ibctransfercli.NewTxCmd(),
 		icacli.NewTxCmd(),
 		accountauthcli.NewTxCmd(),
+		agentauthcli.NewTxCmd(),
 		escrowcli.NewTxCmd(),
 		inflowcapcli.NewTxCmd(),
 	)

@@ -158,6 +158,9 @@ func TestRotationFilteredRouter_ICA(t *testing.T) {
 		keeper := k.keeper
 		f := reflect.ValueOf(keeper).FieldByName(k.field)
 		require.True(t, f.IsValid(), "%s keeper has no msgRouter field: check ibc-go's struct", name)
-		require.Equal(t, reflect.TypeOf(rotationFilteredRouter{}), f.Elem().Type(), name)
+		require.Equal(t, reflect.TypeOf(cappedGrantRouter{}), f.Elem().Type(), name)
+		inner := f.Elem().FieldByName("rotationFilteredRouter")
+		require.True(t, inner.IsValid(), "%s router is not wrapped around the rotation filter", name)
+		require.Equal(t, reflect.TypeOf(rotationFilteredRouter{}), inner.Type(), name)
 	}
 }
