@@ -123,17 +123,20 @@ enable = true
 rpc_servers = "https://rpc.aethchain.org:443,https://rpc.aethchain.org:443"
 trust_height = <TRUST_HEIGHT>
 trust_hash = "<TRUST_HASH>"
-trust_period = "168h0m0s"
+trust_period = "24h0m0s"
 ```
 
-`trust_period` has to be well under Aether's unbonding period. That
-period is the bond cooldown of 43,200 blocks in the aether-1 genesis
-(`mainnet/genesis.json`): 60 hours at a 5-second block
-([MAINNET.md](MAINNET.md)), and 64 h 27 min at the block time measured
-when the Osmosis path opened ([OSMOSIS-MAINNET.md](OSMOSIS-MAINNET.md)).
-`168h0m0s` is fine with the trust height above, which is 2,000 blocks
-behind the tip, a few hours old and inside that period. Don't point
-`trust_height` further back than the unbonding period.
+`trust_period` has to be well under the window in which a misbehaving
+validator can still be punished. In the aether-1 genesis
+(`mainnet/genesis.json`) evidence expires after 28,800 blocks or 48 hours,
+and the bond cooldown is 43,200 blocks: 60 hours at a 5-second block
+([MAINNET.md](MAINNET.md)), 64 h 27 min at the block time measured when
+the Osmosis path opened ([OSMOSIS-MAINNET.md](OSMOSIS-MAINNET.md)).
+`24h0m0s` leaves margin under both and still covers the trust height
+above, which is 2,000 blocks (a few hours) behind the tip. Don't point
+`trust_height` further back than the trust period, and don't raise
+`trust_period` to the common `168h0m0s`: on Aether that is longer than
+the evidence window.
 
 seed2 takes a new snapshot about every 2 hours (every 1,440 blocks) and
 keeps the latest two.
