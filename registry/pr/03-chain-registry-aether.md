@@ -104,7 +104,7 @@ Both commits come out Verified when made on the website.
 > proof-of-work mining, so `chain.json` has no `staking` block.
 >
 > **Endpoints.** Public RPC and gRPC (`rpc.aethchain.org`,
-> `grpc.aethchain.org:443`); no REST yet. Bech32 prefix `aether` is
+> `grpc.aethchain.org:443`); no REST yet (added later in its own PR, once `rest.aethchain.org` was live on 2026-12-15). Bech32 prefix `aether` is
 > registered in SLIP-0173 (satoshilabs/slips#2118).
 
 ## After it merges
