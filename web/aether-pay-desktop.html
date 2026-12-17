@@ -1270,6 +1270,7 @@
 
     // Native scrypt on this computer, for one of this wallet's accounts:
     // walletapi hashes, signs each find and sends it (cmd/walletapi/mine.go).
+    const MINE_THREADS_KEY = "aether-mine-threads";
     function Mine({ owner, onReward }) {
       const [st, setSt] = useState(null);
       const [threads, setThreads] = useState(0);
@@ -1283,7 +1284,16 @@
             const s = await api("/api/mine/status");
             if (!live) return;
             setSt(s);
-            setThreads((t) => t || Math.max(1, Math.floor(s.maxThreads / 2)));
+            // A running miner shows the threads it runs on; otherwise the
+            // last choice on this computer, else half the cores.
+            setThreads((t) => {
+              if (s.running && s.threads) return s.threads;
+              if (t) return t;
+              let saved = 0;
+              try { saved = Number(localStorage.getItem(MINE_THREADS_KEY)) || 0; } catch {}
+              const pick = saved || s.threads || Math.floor(s.maxThreads / 2);
+              return Math.min(Math.max(1, pick), Math.max(1, s.maxThreads));
+            });
             if (s.accepted > accepted.current) { accepted.current = s.accepted; onReward(); }
           } catch (e) { if (live) setErr(e.message); }
         };
@@ -1365,7 +1375,7 @@
             <div className="actions" style={{ alignItems: "center" }}>
               <label className="faint" style={{ display: "flex", gap: 10, alignItems: "center" }}>
                 Threads
-                <input type="range" min="1" max={st ? st.maxThreads : 1} value={threads || 1} disabled={running} onChange={(e) => setThreads(Number(e.target.value))} />
+                <input type="range" min="1" max={st ? st.maxThreads : 1} value={threads || 1} disabled={running} onChange={(e) => { const n = Number(e.target.value); setThreads(n); try { localStorage.setItem(MINE_THREADS_KEY, String(n)); } catch {} }} />
                 <span className="mono">{threads || 1} of {st ? st.maxThreads : "…"}</span>
               </label>
               {!running
