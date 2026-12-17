@@ -49,7 +49,10 @@ transaction times out, look the hash up again later; don't send again.
   `--daily-limit`), and can hold back bigger payments for the owner to approve.
 - With `--granter <your address>` it pays from your account under an x/authz
   grant: the chain enforces the limit, expiry and allowed recipients, and
-  you can revoke it any time.
+  you can revoke it any time. A capped grant can also limit each payment
+  and each UTC day; see
+  [agent spend caps](https://github.com/whoyoujoshin/aether/blob/main/docs/AGENT-SPEND-CAPS.md).
+  Until that is active on aether-1, a grant is the total, the expiry and the allow-list.
 - Session keys with spend limits and guardians: see
   [account abstraction](https://github.com/whoyoujoshin/aether/blob/main/docs/ACCOUNT_ABSTRACTION.md).
 

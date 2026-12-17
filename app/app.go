@@ -52,6 +52,7 @@ import (
 	"github.com/whoyoujoshin/aether/gates"
 	"github.com/whoyoujoshin/aether/ligase"
 	"github.com/whoyoujoshin/aether/x/accountauth"
+	"github.com/whoyoujoshin/aether/x/agentauth"
 	"github.com/whoyoujoshin/aether/x/escrow"
 	"github.com/whoyoujoshin/aether/x/governance"
 	"github.com/whoyoujoshin/aether/x/inflowcap"
@@ -166,6 +167,7 @@ func MakeEncodingConfig() EncodingConfig {
 	}
 	std.RegisterInterfaces(interfaceRegistry)
 	mldsa.RegisterInterfaces(interfaceRegistry)
+	agentauth.RegisterInterfaces(interfaceRegistry)
 	ModuleBasics.RegisterInterfaces(interfaceRegistry)
 
 	appCodec := codec.NewProtoCodec(interfaceRegistry)
@@ -314,6 +316,7 @@ func New(
 	}
 	std.RegisterInterfaces(interfaceRegistry)
 	mldsa.RegisterInterfaces(interfaceRegistry)
+	agentauth.RegisterInterfaces(interfaceRegistry)
 	appCodec := codec.NewProtoCodec(interfaceRegistry)
 
 	bApp := baseapp.NewBaseApp(Name, logger, db, nil, baseAppOptions...)
@@ -453,7 +456,7 @@ func New(
 		oldStore: consensusParamsStore{storeKey: app.keys["consensus"]},
 	})
 
-	app.GovernanceKeeper = governance.NewKeeper(appCodec, app.keys[governance.StoreKey], app.BankKeeper, app.PowKeeper, app.TreasuryKeeper, rotationFilteredRouter{bApp.MsgServiceRouter()})
+	app.GovernanceKeeper = governance.NewKeeper(appCodec, app.keys[governance.StoreKey], app.BankKeeper, app.PowKeeper, app.TreasuryKeeper, newMsgRouter(bApp.MsgServiceRouter()))
 
 	// SetBankKeeper is the SDK's own (self-described "ugly") v0.50
 	// compatibility hook; both keepers need it for SendAuthorization
@@ -463,7 +466,7 @@ func New(
 		app.AuthzKeeper = authzkeeper.NewKeeper(
 			runtime.NewKVStoreService(app.keys[authzkeeper.StoreKey]),
 			appCodec,
-			rotationFilteredRouter{bApp.MsgServiceRouter()},
+			newMsgRouter(bApp.MsgServiceRouter()),
 			app.AccountKeeper,
 		).SetBankKeeper(app.BankKeeper)
 		app.FeeGrantKeeper = feegrantkeeper.NewKeeper(
@@ -521,7 +524,7 @@ func New(
 			app.IBCKeeper.ChannelKeeper,
 			app.IBCKeeper.PortKeeper,
 			app.ScopedICAControllerKeeper,
-			rotationFilteredRouter{app.MsgServiceRouter()},
+			newMsgRouter(app.MsgServiceRouter()),
 			authtypes.NewModuleAddress(governance.ModuleName).String(),
 		)
 		app.ICAHostKeeper = icahostkeeper.NewKeeper(
@@ -533,7 +536,7 @@ func New(
 			app.IBCKeeper.PortKeeper,
 			app.AccountKeeper,
 			app.ScopedICAHostKeeper,
-			rotationFilteredRouter{app.MsgServiceRouter()},
+			newMsgRouter(app.MsgServiceRouter()),
 			authtypes.NewModuleAddress(governance.ModuleName).String(),
 		)
 		// Needed for the host's own module-safe query passthrough
@@ -566,7 +569,7 @@ func New(
 	// (see app/accountauth.go for why: same reasoning as authz/feegrant
 	// and IBC above).
 	if accountAuthCutover.wire {
-		app.AccountAuthKeeper = accountauth.NewKeeper(appCodec, app.keys[accountauth.StoreKey], rotationFilteredRouter{app.MsgServiceRouter()}).WithAccountKeeper(app.AccountKeeper).WithBankKeeper(app.BankKeeper)
+		app.AccountAuthKeeper = accountauth.NewKeeper(appCodec, app.keys[accountauth.StoreKey], newMsgRouter(app.MsgServiceRouter())).WithAccountKeeper(app.AccountKeeper).WithBankKeeper(app.BankKeeper)
 	}
 	if escrowCutover.wire {
 		app.EscrowKeeper = escrow.NewKeeper(appCodec, app.keys[escrow.StoreKey], app.BankKeeper, logger).WithPayeeCheck(app.checkRecipient)
@@ -684,6 +687,9 @@ func New(
 		// ML-DSA-44.
 		if app.helicaseActive(ctx.BlockHeight()) && isHelicaseTx(tx) {
 			return helicaseAnteHandle(ctx, tx, simulate)
+		}
+		if err := app.checkCappedGrants(ctx, tx); err != nil {
+			return ctx, err
 		}
 		if err := app.checkRotationMsgs(ctx, tx); err != nil {
 			return ctx, err

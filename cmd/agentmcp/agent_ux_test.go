@@ -126,6 +126,9 @@ func TestChainErrorCode(t *testing.T) {
 		{"authz", 2, "authorization not found", codeGrantNotFound},
 		{"authz", 6, "authorization expired", codeGrantExpired},
 		{"feegrant", 2, "fee limit exceeded", codeFeeGrantRejected},
+		{"agentauth", 2, "per-payment limit exceeded", codeGrantPerPayment},
+		{"agentauth", 3, "daily limit exceeded for uaeth: resets at 2026-12-17T00:00:00Z", codeGrantDaily},
+		{"agentauth", 4, "denom uaeth is not covered by this allowance", codeGrantDenom},
 		{"sdk", 11, "out of gas", codeTxFailed},
 	} {
 		require.Equal(t, c.want, chainErrorCode(c.codespace, c.code, c.log, codeTxFailed), c.log)
@@ -228,6 +231,9 @@ func TestGrantMode_RefusesWhatTheChainWould(t *testing.T) {
 		{"expired", &wallet.SendGrant{Unlimited: true, Expiration: &past}, nil, codeGrantExpired},
 		{"over what's left", &wallet.SendGrant{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("uaeth", 999_999)), Expiration: &future}, nil, codeGrantLimit},
 		{"recipient not allowed", &wallet.SendGrant{Unlimited: true, AllowList: []string{other}}, nil, codeGrantRecipient},
+		{"over the per-payment cap", &wallet.SendGrant{Capped: true, SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("uaeth", 5_000_000)), PerPayment: sdk.NewCoins(sdk.NewInt64Coin("uaeth", 100_000)), Expiration: &future}, nil, codeGrantPerPayment},
+		{"over the daily cap", &wallet.SendGrant{Capped: true, SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("uaeth", 5_000_000)), Daily: sdk.NewCoins(sdk.NewInt64Coin("uaeth", 500_000)), SpentToday: sdk.NewCoins(sdk.NewInt64Coin("uaeth", 400_000)), Day: uint64(time.Now().Unix() / 86400), Expiration: &future}, nil, codeGrantDaily},
+		{"denom the cap does not list", &wallet.SendGrant{Capped: true, SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("uusd", 5)), Expiration: &future}, nil, codeGrantDenom},
 	} {
 		f.grant, f.grantErr = c.grant, c.err
 		_, err := send(t, "k-"+c.name, "1 AETH", "")

@@ -11,6 +11,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/whoyoujoshin/aether/app"
+	"github.com/whoyoujoshin/aether/gates"
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
@@ -74,5 +76,10 @@ func handleChain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, nodeError(err))
 		return
 	}
-	writeJSON(w, http.StatusOK, st)
+	writeJSON(w, http.StatusOK, struct {
+		*wallet.ChainStatus
+		// CappedGrants is whether a per-payment or daily cap can be
+		// granted yet. The wallet hides those fields until it is.
+		CappedGrants bool `json:"cappedGrants"`
+	}{st, gates.AfterLaunchAt(st.ChainID, st.Height, app.CappedSendAuthzHeight)})
 }

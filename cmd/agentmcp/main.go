@@ -34,6 +34,7 @@
 // top. Requires x/authz, live from app.AuthzFeegrantActivationHeight.
 //
 //	aetherd tx authz grant <agent> send --spend-limit 5000000uaeth --expiration <unix-time> --from <you>
+//	aetherd tx agentauth grant-capped <agent> --total 5aeth --per-payment 0.5aeth --daily 2aeth --expiration <unix-time> --from <you>
 //	aetherd tx authz revoke <agent> /cosmos.bank.v1beta1.MsgSend --from <you>
 //
 // Usage (stdio transport, for a local MCP client; the default):
@@ -263,6 +264,13 @@ type grantDTO struct {
 	AllowList  []string   `json:"allowList,omitempty" jsonschema:"if set, the only recipients the grant allows"`
 	Expiration string     `json:"expiration,omitempty"`
 	Balance    *amountDTO `json:"granterBalance,omitempty"`
+	// Set when the grant is a capped send allowance. Amounts are AETH.
+	// A day is a UTC calendar day and resets at resetsAt.
+	PerPaymentLimit *amountDTO `json:"perPaymentLimit,omitempty"`
+	DailyLimit      *amountDTO `json:"dailyLimit,omitempty"`
+	SpentToday      *amountDTO `json:"spentToday,omitempty"`
+	RemainingToday  *amountDTO `json:"remainingToday,omitempty"`
+	ResetsAt        string     `json:"resetsAt,omitempty" jsonschema:"when the daily cap resets, 00:00 UTC"`
 }
 
 type getSpendingStatusOutput struct {
@@ -364,9 +372,29 @@ func grantStatus() (*grantDTO, error) {
 		return nil, err
 	}
 	out.Status, out.Unlimited, out.AllowList = "active", g.Unlimited, g.AllowList
-	if !g.Unlimited {
+	if !g.Unlimited && (len(g.SpendLimit) > 0 || !g.Capped) {
 		r := newAmountDTO(g.SpendLimit.AmountOf(baseDenom))
 		out.Remaining = &r
+	}
+	if g.Capped {
+		if per, ok := uaethCoin(g.PerPayment); ok {
+			v := newAmountDTO(per)
+			out.PerPaymentLimit = &v
+		}
+		if daily, ok := uaethCoin(g.Daily); ok {
+			v := newAmountDTO(daily)
+			out.DailyLimit = &v
+			left := g.DailyLeft(baseDenom, time.Now())
+			spent := daily.Sub(left)
+			if spent.IsNegative() {
+				spent = math.ZeroInt()
+			}
+			s, r := newAmountDTO(spent), newAmountDTO(left)
+			out.SpentToday, out.RemainingToday = &s, &r
+			if g.ResetsAt != nil {
+				out.ResetsAt = g.ResetsAt.UTC().Format(time.RFC3339)
+			}
+		}
 	}
 	if g.Expiration != nil {
 		out.Expiration = g.Expiration.UTC().Format(time.RFC3339)
@@ -379,6 +407,15 @@ func grantStatus() (*grantDTO, error) {
 		out.Balance = &b
 	}
 	return out, nil
+}
+
+func uaethCoin(coins sdk.Coins) (math.Int, bool) {
+	for _, c := range coins {
+		if c.Denom == baseDenom {
+			return c.Amount, true
+		}
+	}
+	return math.Int{}, false
 }
 
 type getTransactionHistoryInput struct {

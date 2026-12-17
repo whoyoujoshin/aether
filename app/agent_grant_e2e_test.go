@@ -35,17 +35,31 @@ type noAppOptions struct{}
 func (noAppOptions) Get(string) interface{} { return nil }
 
 type e2eChain struct {
-	t      *testing.T
-	app    *app.App
-	w      *wallet.Wallet
-	height int64
+	t       *testing.T
+	app     *app.App
+	w       *wallet.Wallet
+	height  int64
+	chainID string
+	// clock, when set, is the timestamp of every subsequent block.
+	clock time.Time
+	gas   uint64
 }
 
 func (c *e2eChain) ctx() sdk.Context {
 	return c.app.NewUncachedContext(false, cmtproto.Header{Height: c.height, Time: c.blockTime(c.height)})
 }
 
+func (c *e2eChain) id() string {
+	if c.chainID != "" {
+		return c.chainID
+	}
+	return e2eChainID
+}
+
 func (c *e2eChain) blockTime(h int64) time.Time {
+	if !c.clock.IsZero() {
+		return c.clock
+	}
 	return e2eGenesisTime.Add(time.Duration(h) * time.Minute)
 }
 
@@ -58,11 +72,15 @@ func (c *e2eChain) deliver(signer string, msg sdk.Msg, feeGranter sdk.AccAddress
 	info := c.app.AccountKeeper.GetAccount(c.ctx(), sdk.MustAccAddressFromBech32(acc.Address))
 	require.NotNil(c.t, info, "%s has no on-chain account", signer)
 
+	gas := c.gas
+	if gas == 0 {
+		gas = 400_000
+	}
 	signed, err := c.w.BuildAndSignMsgTx(signer, msg, wallet.TxParams{
-		ChainID:       e2eChainID,
+		ChainID:       c.id(),
 		AccountNumber: info.GetAccountNumber(),
 		Sequence:      info.GetSequence(),
-		GasLimit:      400_000,
+		GasLimit:      gas,
 		Fees:          sdk.NewCoins(sdk.NewCoin("uaeth", sdkmath.ZeroInt())),
 		FeeGranter:    feeGranter,
 	})

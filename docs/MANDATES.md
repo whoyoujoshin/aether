@@ -17,8 +17,14 @@ but the owner's address.
 - **A statement, not a lock.** The chain doesn't enforce a mandate. What
   binds the agent is still its owner's own controls: agentmcp's
   `--per-tx-limit` and `--daily-limit`, approvals, or an on-chain grant.
+  A capped grant can also limit each payment and each UTC day
+  ([agent spend caps](AGENT-SPEND-CAPS.md)); that is enforced by the
+  chain, and it is not active on aether-1 until a height is chosen.
   A mandate gives the seller an accountable owner and the scope that
-  owner signed.
+  owner signed. `get_mandate`, in grant mode, says whether
+  `maxPerPayment` is within the on-chain per-payment cap when the grant
+  has one. `agentmcp mandate --grpc <node> --grantee <agent key>` can
+  use that uaeth cap as `--max-per-payment` when the flag is left out.
 - **Per payment, checkable by anyone.** `maxPerPayment`, `payTo`,
   `notBefore` and `expires` can be checked by every seller on every
   request. `maxTotal` is stated for the record: one seller sees only its

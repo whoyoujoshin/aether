@@ -16,6 +16,8 @@ import (
 	"github.com/cosmos/gogoproto/proto"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/whoyoujoshin/aether/x/agentauth"
 )
 
 // Listing, creating and revoking the two kinds of permission an
@@ -36,6 +38,17 @@ type Grant struct {
 	SpendLimit sdk.Coins  `json:"spendLimit,omitempty"`
 	AllowList  []string   `json:"allowList,omitempty"`
 	Expiration *time.Time `json:"expiration,omitempty"`
+	// Capped grants add per-payment and daily limits. The numbers are
+	// as of the node's latest block: a stored day other than that
+	// block's UTC day is reported as nothing spent, and resetsAt is
+	// the next 00:00 UTC.
+	Capped         bool       `json:"capped,omitempty"`
+	PerPayment     sdk.Coins  `json:"perPayment,omitempty"`
+	Daily          sdk.Coins  `json:"daily,omitempty"`
+	SpentToday     sdk.Coins  `json:"spentToday,omitempty"`
+	Day            uint64     `json:"day,omitempty"`
+	RemainingToday sdk.Coins  `json:"remainingToday,omitempty"`
+	ResetsAt       *time.Time `json:"resetsAt,omitempty"`
 }
 
 // FeeAllowance is one account's permission to have its fees paid by
@@ -67,7 +80,7 @@ func (c *Client) GrantsGiven(address string) ([]Grant, error) {
 	if err != nil {
 		return nil, authzErr(err)
 	}
-	return grantsFrom(resp.Grants)
+	return grantsFrom(resp.Grants, c.latestBlockTime())
 }
 
 // GrantsReceived lists the authz grants address has received.
@@ -78,7 +91,7 @@ func (c *Client) GrantsReceived(address string) ([]Grant, error) {
 	if err != nil {
 		return nil, authzErr(err)
 	}
-	return grantsFrom(resp.Grants)
+	return grantsFrom(resp.Grants, c.latestBlockTime())
 }
 
 func authzErr(err error) error {
@@ -88,7 +101,7 @@ func authzErr(err error) error {
 	return err
 }
 
-func grantsFrom(in []*authz.GrantAuthorization) ([]Grant, error) {
+func grantsFrom(in []*authz.GrantAuthorization, blockTime time.Time) ([]Grant, error) {
 	out := make([]Grant, 0, len(in))
 	for _, g := range in {
 		if g.Authorization == nil {
@@ -107,7 +120,10 @@ func grantsFrom(in []*authz.GrantAuthorization) ([]Grant, error) {
 			}
 		}
 		if send, err := decodeSendGrant(g.Authorization, g.Expiration); err == nil {
+			send.ApplyBlockTime(blockTime)
 			grant.Kind, grant.Unlimited, grant.SpendLimit, grant.AllowList = "send", send.Unlimited, send.SpendLimit, send.AllowList
+			grant.Capped, grant.PerPayment, grant.Daily = send.Capped, send.PerPayment, send.Daily
+			grant.SpentToday, grant.Day, grant.RemainingToday, grant.ResetsAt = send.SpentToday, send.Day, send.RemainingToday, send.ResetsAt
 		}
 		out = append(out, grant)
 	}
@@ -193,19 +209,28 @@ func describeAllowance(any *codectypes.Any, a *FeeAllowance) error {
 // expiration, only to allowList if it's non-empty. Granting again to
 // the same grantee replaces the previous grant (and its limit).
 func SendGrantMsg(granter, grantee string, limit sdk.Coins, allowList []string, expiration time.Time) (*authz.MsgGrant, error) {
+	return CappedSendGrantMsg(granter, grantee, limit, nil, nil, allowList, expiration)
+}
+
+// CappedSendGrantMsg is SendGrantMsg plus optional per-payment and
+// daily caps, in the same coins as limit (any denom the chain accepts;
+// the wallet UI sends uaeth). Both empty writes a plain
+// SendAuthorization, so existing grants and clients are unchanged.
+// Granting again replaces the grant and does not carry "spent today":
+// the new grant starts at zero, which the owner chose by granting again.
+func CappedSendGrantMsg(granter, grantee string, total, perPayment, daily sdk.Coins, allowList []string, expiration time.Time) (*authz.MsgGrant, error) {
 	granterAddr, granteeAddr, err := pair(granter, grantee)
 	if err != nil {
 		return nil, err
 	}
-	if !limit.IsAllPositive() {
+	if len(perPayment) == 0 && len(daily) == 0 && !total.IsAllPositive() {
 		return nil, errors.New("a send grant needs a positive spend limit")
 	}
-	for _, a := range allowList {
-		if _, err := sdk.AccAddressFromBech32(a); err != nil {
-			return nil, fmt.Errorf("invalid allowed recipient %q: %w", a, err)
-		}
+	auth, err := agentauth.NewSendGrant(total, perPayment, daily, allowList)
+	if err != nil {
+		return nil, err
 	}
-	return authz.NewMsgGrant(granterAddr, granteeAddr, banktypes.NewSendAuthorization(limit, addrs(allowList)), &expiration)
+	return authz.NewMsgGrant(granterAddr, granteeAddr, auth, &expiration)
 }
 
 // RevokeSendMsg withdraws grantee's permission to send from granter.
@@ -266,14 +291,6 @@ func pair(a, b string) (sdk.AccAddress, sdk.AccAddress, error) {
 		return nil, nil, errors.New("granter and grantee must be different accounts")
 	}
 	return aa, ba, nil
-}
-
-func addrs(in []string) []sdk.AccAddress {
-	out := make([]sdk.AccAddress, len(in))
-	for i, a := range in {
-		out[i] = sdk.MustAccAddressFromBech32(a)
-	}
-	return out
 }
 
 // Permission is everything one account lets another do: its send

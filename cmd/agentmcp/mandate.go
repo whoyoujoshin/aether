@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"cosmossdk.io/math"
 	"github.com/cosmos/cosmos-sdk/codec"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -126,7 +127,12 @@ type getMandateOutput struct {
 	Expires       string   `json:"expires,omitempty"`
 	Purpose       string   `json:"purpose,omitempty"`
 	Sent          bool     `json:"sent" jsonschema:"whether paid requests carry it now"`
-	Message       string   `json:"message"`
+	// Set in grant mode when the granter's send grant has a per-payment
+	// cap. False means maxPerPayment is above that cap (or a denom the
+	// cap does not cover); the chain would refuse the larger payment.
+	WithinChainPerPayment *bool  `json:"withinChainPerPayment,omitempty"`
+	ChainPerPayment       string `json:"chainPerPayment,omitempty"`
+	Message               string `json:"message"`
 }
 
 func toolGetMandate(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, getMandateOutput, error) {
@@ -150,7 +156,100 @@ func toolGetMandate(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallT
 	default:
 		out.Message = "sent with every paid request; sellers that check mandates see the owner and these limits"
 	}
+	if within, text, note := mandateChainCap(m); note != "" || text != "" {
+		out.WithinChainPerPayment = &within
+		out.ChainPerPayment = text
+		if !within && note != "" {
+			out.Message = strings.TrimSpace(out.Message + " " + note)
+		}
+	}
 	return nil, out, nil
+}
+
+// mandateChainCap compares the mandate's maxPerPayment with the
+// granter's on-chain per-payment cap, when this agent pays from a
+// grant. A node that can't be asked is not an error: the mandate is
+// still reported.
+func mandateChainCap(m *paywall.Mandate) (within bool, capText, note string) {
+	if granter == "" || m == nil || m.MaxPerPayment == "" {
+		return false, "", ""
+	}
+	c, err := dialChain()
+	if err != nil {
+		return false, "", ""
+	}
+	defer c.close()
+	w, err := newWallet()
+	if err != nil {
+		return false, "", ""
+	}
+	acc, err := getOrCreateAgentAccount(w)
+	if err != nil {
+		return false, "", ""
+	}
+	g, err := c.sendGrant(granter, acc.Address)
+	if err != nil || g == nil || len(g.PerPayment) == 0 {
+		return false, "", ""
+	}
+	return compareMandateCap(m.MaxPerPayment, g.PerPayment)
+}
+
+// compareMandateCap reports whether maxPerPayment, written as a receipt
+// amount, is within per. comparable is false when maxPerPayment does
+// not parse or per has no cap to compare.
+func compareMandateCap(maxPer string, per sdk.Coins) (within bool, capText, note string) {
+	denom, amt, ok := parseReceiptAmount(maxPer)
+	if !ok || len(per) == 0 {
+		return false, "", ""
+	}
+	cap, ok := coinAmount(per, denom)
+	if !ok {
+		return false, "", "warning: the on-chain per-payment cap does not cover this mandate's asset, so the chain would refuse that payment"
+	}
+	capText = cap.String()
+	if denom != "" && denom != "uaeth" {
+		capText += denom
+	}
+	if amt.GT(cap) {
+		return false, capText, fmt.Sprintf("warning: maxPerPayment is above the on-chain per-payment cap (%s); the chain will refuse a larger payment", capText)
+	}
+	return true, capText, ""
+}
+
+// onChainPerPayment reads the granter's per-payment cap for grantee.
+func onChainPerPayment(grpc, granter, grantee string) (sdk.Coins, error) {
+	c, err := wallet.NewClient(grpc)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	g, err := c.GetSendGrant(granter, grantee)
+	if err != nil {
+		return nil, fmt.Errorf("reading the send grant: %w", err)
+	}
+	if len(g.PerPayment) == 0 {
+		return nil, errors.New("that grant has no per-payment cap; pass --max-per-payment")
+	}
+	return g.PerPayment, nil
+}
+
+func parseReceiptAmount(s string) (denom string, amount math.Int, ok bool) {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i == 0 {
+		return "", math.Int{}, false
+	}
+	amount, ok = math.NewIntFromString(s[:i])
+	if !ok || !amount.IsPositive() {
+		return "", math.Int{}, false
+	}
+	denom = s[i:]
+	if denom == "" {
+		denom = "uaeth"
+	}
+	return denom, amount, true
 }
 
 // runMandateCommand is `agentmcp mandate`: the owner signs a mandate with
@@ -161,7 +260,9 @@ func runMandateCommand(args []string) error {
 	dir := fs.String("keyring-dir", "", "keyring directory holding --owner-key")
 	backend := fs.String("keyring-backend", "test", "keyring backend holding --owner-key")
 	agent := fs.String("agent", "", "the agent's paying address (get_agent_address; in grant mode, the granter)")
-	maxPer := fs.String("max-per-payment", "", `the most one payment may be, with its unit, e.g. "0.01 AETH" or "0.05 USDC"`)
+	maxPer := fs.String("max-per-payment", "", `the most one payment may be, with its unit, e.g. "0.01 AETH" or "0.05 USDC". Omit it with --grpc and --grantee to use the on-chain uaeth per-payment cap`)
+	grpcAddr := fs.String("grpc", "", "optional node gRPC (host:port), to read an on-chain per-payment cap")
+	grantee := fs.String("grantee", "", "optional agent key address whose send grant --grpc reads")
 	maxTotal := fs.String("max-total", "", "optional: the most in all, with its unit (stated for sellers; agentmcp's --daily-limit is what binds)")
 	payTo := fs.String("pay-to", "", "optional: the only payees allowed (comma-separated addresses)")
 	validFor := fs.Duration("valid-for", 30*24*time.Hour, "how long the mandate lasts from now")
@@ -170,11 +271,19 @@ func runMandateCommand(args []string) error {
 	out := fs.String("out", "mandate.json", "file to write")
 	usdc := wallet.USDCFlags(fs, wallet.USDCSetting{})
 	_ = fs.Parse(args)
-	if *ownerKey == "" || *dir == "" || *agent == "" || *maxPer == "" {
-		return errors.New("--owner-key, --keyring-dir, --agent and --max-per-payment are required")
+	if *ownerKey == "" || *dir == "" || *agent == "" {
+		return errors.New("--owner-key, --keyring-dir and --agent are required")
+	}
+	if *maxPer == "" && (*grpcAddr == "" || *grantee == "") {
+		return errors.New("--max-per-payment is required (or pass --grpc and --grantee to use the on-chain uaeth per-payment cap)")
 	}
 	if _, err := sdk.AccAddressFromBech32(*agent); err != nil {
 		return fmt.Errorf("--agent: %w", err)
+	}
+	if *grantee != "" {
+		if _, err := sdk.AccAddressFromBech32(*grantee); err != nil {
+			return fmt.Errorf("--grantee: %w", err)
+		}
 	}
 	a, err := wallet.NewAssetsFor(*usdc)
 	if err != nil {
@@ -215,6 +324,27 @@ func runMandateCommand(args []string) error {
 	acc, err := w.GetAccount(*ownerKey)
 	if err != nil {
 		return fmt.Errorf("--owner-key %q: %w", *ownerKey, err)
+	}
+	if *grpcAddr != "" && *grantee != "" {
+		per, ferr := onChainPerPayment(*grpcAddr, acc.Address, *grantee)
+		if *maxPer == "" {
+			if ferr != nil {
+				return ferr
+			}
+			uaethAmt, ok := coinAmount(per, "uaeth")
+			if !ok {
+				return errors.New("the on-chain per-payment cap has no uaeth amount; pass --max-per-payment")
+			}
+			m.MaxPerPayment = paywall.ReceiptAmount(uaethAmt, paywall.Asset)
+			*maxPer = uaethAmt.String() + "uaeth"
+		} else if ferr == nil {
+			if within, _, note := compareMandateCap(m.MaxPerPayment, per); !within && note != "" {
+				fmt.Fprintln(os.Stderr, note)
+			}
+		}
+	}
+	if m.MaxPerPayment == "" {
+		return errors.New("--max-per-payment is required (or pass --grpc and --grantee to use the on-chain uaeth per-payment cap)")
 	}
 	now := time.Now()
 	m.Owner, m.NotBefore, m.Expires = acc.Address, now.Unix(), now.Add(*validFor).Unix()

@@ -143,6 +143,28 @@ func TestMandate_LoadRefusesBadFiles(t *testing.T) {
 	require.False(t, got.Present)
 }
 
+func TestCompareMandateCap(t *testing.T) {
+	per := sdk.NewCoins(sdk.NewInt64Coin("uaeth", 50_000))
+	within, text, note := compareMandateCap("50000", per)
+	require.True(t, within)
+	require.Equal(t, "50000", text)
+	require.Empty(t, note)
+
+	within, text, note = compareMandateCap("50001", per)
+	require.False(t, within)
+	require.Equal(t, "50000", text)
+	require.Contains(t, note, "on-chain per-payment cap")
+
+	within, _, note = compareMandateCap("1ibc/ABC", per)
+	require.False(t, within)
+	require.Contains(t, note, "does not cover")
+
+	within, text, note = compareMandateCap("1", sdk.NewCoins())
+	require.False(t, within)
+	require.Empty(t, text)
+	require.Empty(t, note)
+}
+
 func TestMandateCommand_SignsWithTheOwnersKeyring(t *testing.T) {
 	setupAgent(t)
 	resetMandate(t)

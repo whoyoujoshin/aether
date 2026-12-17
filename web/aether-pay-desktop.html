@@ -263,6 +263,34 @@
       const c = (coins || []).find((x) => x.denom === "uaeth");
       return c ? c.amount : "0";
     }
+    // "at 00:00 UTC (local time)" for a daily cap's next reset.
+    function resetWhen(iso) {
+      const d = iso ? new Date(iso) : null;
+      const local = d && !isNaN(d) ? d.toLocaleString() : "";
+      return "at 00:00 UTC" + (local ? " (" + local + " local)" : "");
+    }
+    function spentTodayOf(send) {
+      const cap = BigInt(coinsU(send.daily));
+      const left = send.remainingToday && send.remainingToday.length ? BigInt(coinsU(send.remainingToday)) : 0n;
+      return cap > left ? cap - left : 0n;
+    }
+    function maySendText(send) {
+      if (send.unlimited) return "anything (no limit)";
+      if (!send.spendLimit || !send.spendLimit.length) return "no total cap";
+      return aeth(coinsU(send.spendLimit)) + " AETH more";
+    }
+    function maySendPhrase(send) {
+      if (send.unlimited) return "without limit";
+      if (!send.spendLimit || !send.spendLimit.length) return "with no total cap";
+      return aeth(coinsU(send.spendLimit)) + " AETH of yours";
+    }
+    function sendExtra(send) {
+      if (!send) return "";
+      const bits = [];
+      if (send.perPayment && send.perPayment.length) bits.push("per payment " + aeth(coinsU(send.perPayment)) + " AETH");
+      if (send.daily && send.daily.length) bits.push("today " + aeth(spentTodayOf(send).toString()) + " of " + aeth(coinsU(send.daily)) + " AETH, resets " + resetWhen(send.resetsAt));
+      return bits.length ? " · " + bits.join(" · ") : "";
+    }
     const MODULES = { pow: "Mining reward", treasury: "Treasury", fee_collector: "Fees", governance: "Governance" };
     // Transactions that move none of this account's money, by message.
     const ACTIONS = {
@@ -462,7 +490,7 @@
                       <div style={{ minWidth: 0 }}>
                         <div className="kicker">{isAgent ? "Agent balance" : "Spendable balance"}{isAgent && <span className="tag">READ-ONLY</span>}</div>
                         <div className="big">{balance === null ? "—" : aeth(balance)}<span className="unit">AETH</span></div>
-                        <div className="sub">{short(address)}{isAgent && view.perm.send && (" · may still spend " + (view.perm.send.unlimited ? "without limit" : aeth(coinsU(view.perm.send.spendLimit)) + " AETH of yours") + (view.perm.send.expiration ? " · until " + new Date(view.perm.send.expiration).toLocaleString() : ""))}</div>
+                        <div className="sub">{short(address)}{isAgent && view.perm.send && (" · may still spend " + maySendPhrase(view.perm.send) + sendExtra(view.perm.send) + (view.perm.send.expiration ? " · until " + new Date(view.perm.send.expiration).toLocaleString() : ""))}</div>
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0 }}>
                         <div className="kicker">{balance === null ? "" : int(balance) + " uaeth"}</div>
@@ -530,7 +558,7 @@
               <div className="content single"><div className="col"><Feed txs={activity} me={isAgent ? "this agent" : "you"} /></div></div>
             )}
             {screen === "agents" && (
-              <div className="content single"><Agents owner={owner} perms={perms} reload={loadPerms} onView={(p) => { setView({ kind: "agent", address: p.account, perm: p }); go("home"); }} /></div>
+              <div className="content single"><Agents owner={owner} perms={perms} caps={!!(chain && chain.cappedGrants)} reload={loadPerms} onView={(p) => { setView({ kind: "agent", address: p.account, perm: p }); go("home"); }} /></div>
             )}
             {screen === "faucet" && (
               <div className="content single"><Faucet address={address} onFunded={() => setTimeout(refresh, 5000)} /></div>
@@ -1373,9 +1401,11 @@
       );
     }
 
-    function Agents({ owner, perms, reload, onView }) {
+    function Agents({ owner, perms, reload, onView, caps }) {
       const [addr, setAddr] = useState("");
       const [limit, setLimit] = useState("");
+      const [perPay, setPerPay] = useState("");
+      const [perDay, setPerDay] = useState("");
       const [days, setDays] = useState("7");
       const [fees, setFees] = useState(true);
       const [feeLimit, setFeeLimit] = useState("1");
@@ -1386,7 +1416,9 @@
       const onlyList = only.split(/[\s,]+/).filter(Boolean);
       const onlyOk = onlyList.every((a) => ADDR_RE.test(a));
       const limitNum = parseFloat(limit) || 0, feeNum = parseFloat(feeLimit) || 0;
-      const formOk = addrOk && limitNum > 0 && onlyOk && (!fees || feeNum > 0);
+      const perNum = parseFloat(perPay) || 0, dayNum = parseFloat(perDay) || 0;
+      const capsOk = !caps || ((perNum === 0 || perNum <= limitNum) && (dayNum === 0 || dayNum <= limitNum) && (perNum === 0 || dayNum === 0 || perNum <= dayNum));
+      const formOk = addrOk && limitNum > 0 && onlyOk && (!fees || feeNum > 0) && capsOk;
 
       function after(d, text) {
         if (!d.success) { setMsg({ ok: false, text: d.message || d.error || "the chain rejected it" }); return; }
@@ -1397,11 +1429,13 @@
         setBusy("grant"); setMsg(null);
         try {
           const body = { from: owner.name, grantee: addr, limit: Math.round(limitNum * 1e6).toString(), expiresAt: Math.floor(Date.now() / 1000) + Number(days) * 86400 };
+          if (caps && perNum > 0) body.perPayment = Math.round(perNum * 1e6).toString();
+          if (caps && dayNum > 0) body.daily = Math.round(dayNum * 1e6).toString();
           if (onlyList.length) body.allowList = onlyList;
           if (fees) body.feeLimit = Math.round(feeNum * 1e6).toString();
           const d = await api("/api/grants", body);
           after(d, "Granted. It shows here within a block");
-          if (d.success) { setAddr(""); setLimit(""); setOnly(""); }
+          if (d.success) { setAddr(""); setLimit(""); setPerPay(""); setPerDay(""); setOnly(""); }
         } catch (e) { setMsg({ ok: false, text: e.message }); }
         setBusy("");
       }
@@ -1416,7 +1450,7 @@
         <div className="col">
           <div className="card">
             <h2>Give an agent a spending allowance</h2>
-            <p className="note">The agent can send up to the limit from <b>{owner.name}</b> until the date you pick. The chain enforces both, and you can revoke it any time. Granting the same agent again replaces its limit.</p>
+            <p className="note">The agent can send up to the limit from <b>{owner.name}</b> until the date you pick. The chain enforces it, and you can revoke it any time. Granting the same agent again replaces its limit{caps ? ", and starts today's spending back at zero" : ""}.</p>
             <label className="f">Agent address</label>
             <input className="field" value={addr} onChange={(e) => setAddr(e.target.value.trim())} placeholder="aether1…" />
             <div className={"hint " + (addr === "" ? "" : addrOk ? "ok" : "bad")}>{addr === "" ? "" : addrOk ? "✓ valid aether1 address" : addr === owner.address ? "✕ that's this account" : "✕ not an aether1 address"}</div>
@@ -1427,6 +1461,13 @@
                   {[["1", "1 day"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
                 </select></div>
             </div>
+            {caps && (
+              <div style={{ display: "flex", gap: 14 }}>
+                <div style={{ flex: 1 }}><label className="f">Per payment (AETH)</label><input className="field" value={perPay} onChange={(e) => setPerPay(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="optional" /></div>
+                <div style={{ flex: 1 }}><label className="f">Per day (AETH)</label><input className="field" value={perDay} onChange={(e) => setPerDay(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="optional" /></div>
+              </div>
+            )}
+            {caps && <div className={"hint" + (capsOk ? "" : " bad")}>{capsOk ? "Optional. Blank leaves that cap off, the same as today. A day resets at 00:00 UTC. Fees paid for the agent are not part of these caps." : "✕ per payment must be within the day, and both within the total"}</div>}
             <label className="check"><input type="checkbox" checked={fees} onChange={(e) => setFees(e.target.checked)} />Also pay its transaction fees, up to</label>
             {fees && <input className="field" value={feeLimit} onChange={(e) => setFeeLimit(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="1 AETH" />}
             <label className="f">Only let it pay these addresses (optional)</label>
@@ -1463,7 +1504,9 @@
               <button className="btn sm danger" disabled={busy} onClick={onRevoke}>{busy ? "REVOKING…" : "REVOKE"}</button>
             </div>}
           </div>
-          {p.send && line("May send", p.send.unlimited ? "anything (no limit)" : aeth(coinsU(p.send.spendLimit)) + " AETH more")}
+          {p.send && p.send.perPayment && p.send.perPayment.length ? line("Per payment", aeth(coinsU(p.send.perPayment)) + " AETH") : null}
+          {p.send && p.send.daily && p.send.daily.length ? line("Today", aeth(spentTodayOf(p.send).toString()) + " of " + aeth(coinsU(p.send.daily)) + " AETH, resets " + resetWhen(p.send.resetsAt)) : null}
+          {p.send && line("May send", maySendText(p.send))}
           {p.send && line("To", p.send.allowList && p.send.allowList.length ? p.send.allowList.map(short).join(", ") : "anyone")}
           {p.send && line("Until", when(p.send.expiration))}
           {p.fees && line("Fees", "paid" + (p.fees.spendLimit && p.fees.spendLimit.length ? ", up to " + aeth(coinsU(p.fees.spendLimit)) + " AETH more" : ", no limit") + " · " + when(p.fees.expiration))}

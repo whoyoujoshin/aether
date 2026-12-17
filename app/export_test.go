@@ -8,3 +8,11 @@ func SetAuthzFeegrantActivationHeight(h int64) (restore func()) {
 	authzFeegrantActivationHeight = h
 	return func() { authzFeegrantActivationHeight = orig }
 }
+
+// SetCappedSendAuthzHeight lets tests open the capped-grant gate at a
+// small aether-1 height. The shipped constant stays unset.
+func SetCappedSendAuthzHeight(h int64) (restore func()) {
+	orig := cappedSendAuthzHeight
+	cappedSendAuthzHeight = h
+	return func() { cappedSendAuthzHeight = orig }
+}

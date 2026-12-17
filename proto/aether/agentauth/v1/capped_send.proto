@@ -1,0 +1,53 @@
+syntax = "proto3";
+package aether.agentauth.v1;
+
+import "cosmos/base/v1beta1/coin.proto";
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+
+option go_package = "github.com/whoyoujoshin/aether/x/agentauth";
+
+// CappedSendAuthorization is a bank SendAuthorization plus optional
+// per-payment and daily caps. It authorizes /cosmos.bank.v1beta1.MsgSend.
+// Empty per_payment_limit and daily_limit are not how a wallet grants
+// "no extra caps": that grant is a plain SendAuthorization, so older
+// clients keep working. This type is used when at least one of those
+// caps, or a total with the daily counter, is wanted.
+message CappedSendAuthorization {
+  option (cosmos_proto.implements_interface) = "cosmos.authz.v1beta1.Authorization";
+
+  // spend_limit is the total still allowed. It counts down. Empty means
+  // there is no total cap. When it reaches zero the grant is deleted.
+  repeated cosmos.base.v1beta1.Coin spend_limit = 1 [
+    (gogoproto.nullable)     = false,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+
+  // allow_list, if non-empty, is the only recipients a payment may name.
+  repeated string allow_list = 2;
+
+  // per_payment_limit is the most one MsgSend may move. Empty means no
+  // per-payment cap. A denom missing from a non-empty limit is refused.
+  repeated cosmos.base.v1beta1.Coin per_payment_limit = 3 [
+    (gogoproto.nullable)     = false,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+
+  // daily_limit is the most that may move in one UTC day (block time).
+  // Empty means no daily cap.
+  repeated cosmos.base.v1beta1.Coin daily_limit = 4 [
+    (gogoproto.nullable)     = false,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+
+  // spent_today is how much has moved on day. Accept maintains it.
+  // A granter may submit anything here; it only reduces what is left.
+  repeated cosmos.base.v1beta1.Coin spent_today = 5 [
+    (gogoproto.nullable)     = false,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+
+  // day is the UTC day number (unix seconds / 86400) that spent_today
+  // belongs to. A different day is treated as nothing spent yet.
+  uint64 day = 6;
+}

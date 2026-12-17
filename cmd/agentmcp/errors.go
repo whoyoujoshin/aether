@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/whoyoujoshin/aether/wallet"
+	"github.com/whoyoujoshin/aether/x/agentauth"
 )
 
 // Every tool failure is a JSON object with a stable code, so an agent
@@ -35,6 +36,9 @@ const (
 	codeGrantNotFound        = "GRANT_NOT_FOUND"
 	codeGrantExpired         = "GRANT_EXPIRED"
 	codeGrantLimit           = "GRANT_LIMIT_EXCEEDED"
+	codeGrantPerPayment      = "GRANT_PER_PAYMENT_EXCEEDED"
+	codeGrantDaily           = "GRANT_DAILY_LIMIT_EXCEEDED"
+	codeGrantDenom           = "GRANT_DENOM_NOT_ALLOWED"
 	codeGrantRecipient       = "GRANT_RECIPIENT_NOT_ALLOWED"
 	codeFeeGrantRejected     = "FEE_GRANT_REJECTED"
 	codeNodeUnreachable      = "NODE_UNREACHABLE"
@@ -164,6 +168,12 @@ func chainErrorCode(codespace string, code uint32, rawLog, fallback string) stri
 		return codeGrantNotFound
 	case codespace == "authz" && code == 6:
 		return codeGrantExpired
+	case codespace == agentauth.ModuleName && code == agentauth.CodePerPaymentExceeded:
+		return codeGrantPerPayment
+	case codespace == agentauth.ModuleName && code == agentauth.CodeDailyLimitExceeded:
+		return codeGrantDaily
+	case codespace == agentauth.ModuleName && code == agentauth.CodeDenomNotAllowed:
+		return codeGrantDenom
 	case codespace == "feegrant":
 		return codeFeeGrantRejected
 	case codespace == "escrow":
