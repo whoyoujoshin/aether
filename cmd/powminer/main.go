@@ -8,8 +8,8 @@
 // By default, prints a ready-to-run `aetherd tx pow submit` CLI command
 // (the original behavior). With --auto-submit, signs and broadcasts the
 // submission directly via the wallet library instead -- no CLI subprocess,
-// and no risk of forgetting the ML-DSA-44 --gas 400000 requirement, since
-// that's hardcoded here. With --loop (requires --auto-submit), mines and
+// and no risk of a gas limit too low for the find (--gas, 1,000,000 by
+// default). With --loop (requires --auto-submit), mines and
 // submits continuously, waiting for each submission to be confirmed before
 // starting the next, until interrupted (Ctrl+C). With --duty below 1,
 // it rests after each round in proportion to the time it spent hashing,
@@ -270,8 +270,13 @@ func searchBatch(h header, base, tries uint64, threads int, hashes *atomic.Uint6
 	return 0, false
 }
 
-// ML-DSA-44 signatures need more than the SDK's 200,000 default.
-const submitGas = 400_000
+// submitGas is the gas limit of a submission (--gas). A find pays a
+// share of its reward to every active validator, so its gas grows with
+// the validator set: at six validators it passed 400,000 (aether-1 from
+// about block 207,000, refused "out of gas"). 1,000,000 is the most a
+// lone native submission may ask for and still need no fee
+// (app/mining_fee.go's miningSubmissionMaxGas).
+var submitGas uint64 = 1_000_000
 
 // feesFlag renders fees for aetherd's --fees, which needs a value even
 // when they're zero (sdk.Coins drops zero amounts).
@@ -361,8 +366,15 @@ func main() {
 	loop := flag.Bool("loop", false, "keep mining and submitting continuously (requires --auto-submit); runs until interrupted")
 	threads := flag.Int("threads", 1, "CPU threads to hash on. On a machine that also runs a validator, leave cores for it (on a 4-vCPU validator, at most 2) and run the miner at low priority (nice, or systemd Nice=19)")
 	duty := flag.Float64("duty", 1, "with --loop: the fraction of the time to spend hashing, above 0 and at most 1. After each round it rests for the hashing time x (1-duty)/duty, so it mines at about duty of its full rate. Seat work, and so voting power, follows its share of all the work: 0.6 takes a miner doing 42% of the work to about 30%")
+	gas := flag.Uint64("gas", submitGas, "gas limit per submission. A find pays a share of its reward to every active validator, so its gas grows with the set; at most 1000000 to stay fee-free (a node refuses a fee-free submission asking for more)")
 	feesStr := flag.String("fees", "0uaeth", "fee per submission; leave it at 0uaeth: a lone native submission needs no fee in any node's mempool (app/mining_fee.go), and any fee is taken from the miner's balance, which a new miner doesn't have")
 	flag.Parse()
+
+	if *gas == 0 {
+		fmt.Fprintln(os.Stderr, "error: --gas must be positive")
+		os.Exit(1)
+	}
+	submitGas = *gas
 
 	fees, err := sdk.ParseCoinsNormalized(*feesStr)
 	if err != nil {

@@ -37,7 +37,11 @@ export interface MineAccount {
 }
 
 const WORK_POLL_MS = 5000;
-const GAS_LIMIT = 400_000;
+// A find pays a share of its reward to every active validator, so its gas
+// grows with the set: at six validators on aether-1 it passed 400,000.
+// 1,000,000 is the most a lone native find may ask for and stay fee-free
+// (app/mining_fee.go).
+const GAS_LIMIT = 1_000_000;
 
 export async function fetchWork(): Promise<Work> {
   const res = await fetch("/api/mine/work");

@@ -27,6 +27,13 @@ import (
 )
 
 // Config is what a session needs.
+// DefaultGas is a find's gas limit unless Config says otherwise. A find
+// pays a share of its reward to every active validator, so its gas grows
+// with the set: at six validators on aether-1 it passed 400,000 (about
+// block 207,000). 1,000,000 is the most a lone native submission may ask
+// for and still need no fee (app/mining_fee.go's miningSubmissionMaxGas).
+const DefaultGas = 1_000_000
+
 type Config struct {
 	Name    string // the account's name in Wallet
 	Address string // its bech32 address
@@ -39,7 +46,7 @@ type Config struct {
 	ReadWork func(context.Context) (miner.Work, error)
 
 	WorkEvery   time.Duration   // how often to read the work again; 5 s by default
-	Gas         uint64          // gas limit of a submission; 400,000 by default
+	Gas         uint64          // gas limit of a submission; DefaultGas when 0
 	LookupWaits []time.Duration // pauses before asking again for the account; LookupWaits by default
 	NoAccount   string          // why a find can't be sent from an account the chain doesn't have
 	NodeError   func(error) error
@@ -150,7 +157,7 @@ func Start(cfg Config, work miner.Work) (*Session, error) {
 		cfg.WorkEvery = 5 * time.Second
 	}
 	if cfg.Gas == 0 {
-		cfg.Gas = 400_000
+		cfg.Gas = DefaultGas
 	}
 	if cfg.LookupWaits == nil {
 		cfg.LookupWaits = LookupWaits
