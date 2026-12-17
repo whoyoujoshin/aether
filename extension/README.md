@@ -7,7 +7,15 @@ The browser extension of Aether Pay (Chrome, Brave, Edge). The design is in
 - **`window.aether` for websites:** connect, send a payment, pay an x402 402.
   Every payment opens a window for your approval.
 
-## Install (until the stores list it)
+## Install
+
+From the Chrome Web Store (Chrome, Brave, Edge):
+<https://chromewebstore.google.com/detail/aether-pay/loignmfakhphihfikkclaokhihaifoej>
+
+Check that the publisher is `whoyoujoshin`; lookalike extensions are the usual
+way wallets get phished.
+
+### From a release instead
 
 1. Download `Aether-Pay-Extension-<version>.zip` from a release. Check its
    sha256 against the release's `SHA256SUMS`.
