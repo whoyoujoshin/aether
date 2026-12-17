@@ -73,7 +73,7 @@ func run(args []string) error {
 	from := fs.String("from", "", "keyring name of the bridge's ML-DSA key, which signs submissions (required)")
 	feesStr := fs.String("fees", "", "fee per submission, paid by --from; empty: --gas-price (the node's minimum by default) times --gas")
 	feeSetting := wallet.FeeFlags(fs)
-	gas := fs.Uint64("gas", 400_000, "gas limit per submission")
+	gas := fs.Uint64("gas", 1_000_000, "gas limit per submission (a find pays every active validator a share, so its gas grows with the set)")
 	rewardStr := fs.String("reward-address", "", "aether1... address getauxblock (no arguments) pays; createauxblock names its own")
 	rpcUser := fs.String("rpc-user", "", "JSON-RPC username (required)")
 	rpcPassword := fs.String("rpc-password", "", "JSON-RPC password; prefer --rpc-password-file")
