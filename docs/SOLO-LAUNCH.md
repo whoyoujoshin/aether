@@ -432,6 +432,29 @@ made while it's down, its own recent signatures are always there, and
 with 10 it would refuse to start. (Corrected 2026-12-08; the earlier
 wording said "once a second validator is active".)
 
+### London's peers: Tokyo and sync4 (2026-12-17)
+
+On 2026-12-17 blocks stopped for 24 minutes at 210,653. No node was down.
+Tokyo's main node was the only path between London and the other
+validators, and it slowed while reclaiming memory: its `GOMEMLIMIT` was set
+equal to its service's memory limit, and the host's swap was full. Neither
+side, London (44.5%) or the other five, saw the other's proposals in time,
+so no round reached two thirds. Blocks resumed when Tokyo's main node
+restarted with a lower cap.
+
+**London now has two peers.** sync4 (seed2) lists London in
+`persistent_peers`, `unconditional_peer_ids` and `private_peer_ids`, and
+London's firewall rules (ufw and DigitalOcean's cloud firewall) allow
+26656 from Tokyo and sync4 only. London wasn't restarted. `private_peer_ids`
+keeps sync4 from passing London's address on, so the address is still
+known only to Tokyo's main node and sync4. Gitty's health check expects
+two peers on London and flags London's address if it ever shows up in
+sync4's address book or on the public node.
+
+**Memory caps:** keep each node's `GOMEMLIMIT` 300 to 600 MiB under its
+unit's `MemoryHigh`. Go can then collect its garbage before systemd
+squeezes the process.
+
 ## The first outside validator (2026-12-07)
 
 An outside miner, `aether12kucq8…dsvsrn` (validator `32487CC2`),
