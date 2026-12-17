@@ -331,9 +331,28 @@ function LocationOptIn({ keyObj }: { keyObj: Key }) {
   );
 }
 
+const THREADS_KEY = "aether-mine-threads";
+
 function MinerPanel({ keyObj, account, onForget, onRefresh }: { keyObj: Key; account: MineAccount; onForget: () => void; onRefresh: () => void }) {
   const [state, setState] = useState<MinerState | null>(null);
-  const [threads, setThreads] = useState(() => Math.max(1, Math.floor(cores() / 2)));
+  // The last choice in this browser, else half the cores.
+  const [threads, setThreads] = useState(() => {
+    let saved = 0;
+    try {
+      saved = Number(localStorage.getItem(THREADS_KEY)) || 0;
+    } catch {
+      /* storage blocked: use the default */
+    }
+    return Math.min(Math.max(1, saved || Math.floor(cores() / 2)), cores());
+  });
+  const pickThreads = (n: number) => {
+    setThreads(n);
+    try {
+      localStorage.setItem(THREADS_KEY, String(n));
+    } catch {
+      /* storage blocked: remembered for this visit only */
+    }
+  };
   const [reward, setReward] = useState<string | null>(null);
   const miner = useMemo(() => new Miner(keyObj, setState), [keyObj]);
   useEffect(() => () => miner.stop(), [miner]);
@@ -369,7 +388,7 @@ function MinerPanel({ keyObj, account, onForget, onRefresh }: { keyObj: Key; acc
         <div className="mine-controls">
           <label className="mine-threads">
             <span>Threads</span>
-            <input type="range" min={1} max={cores()} value={threads} disabled={running} onChange={(e) => setThreads(Number(e.target.value))} />
+            <input type="range" min={1} max={cores()} value={threads} disabled={running} onChange={(e) => pickThreads(Number(e.target.value))} />
             <span className="mono">
               {threads} of {cores()}
             </span>
