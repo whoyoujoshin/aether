@@ -11,8 +11,9 @@ MetaMask Snap, Keplr/Leap) are route 2, a later extension of the same work.
   - recovery, send, connect, payments and rejections;
   - refused addresses, x402 and a locked approval;
   - the explorer's Services page.
-- **Ships** as a zip with each plain release tag. The browser stores list it
-  once the developer account exists.
+- **Ships** as a zip with each plain release tag, and in the Chrome Web
+  Store (published 2026-12-16, version 1.0.18, publisher `whoyoujoshin`):
+  <https://chromewebstore.google.com/detail/aether-pay/loignmfakhphihfikkclaokhihaifoej>. Firefox and Edge listings are later.
 - **Phases 2 to 5** are designs.
 
 ## Why an extension
@@ -175,8 +176,9 @@ they've approved it.
   - a `SECURITY.md` route for reports, and the same "no professional audit"
     notice as the release notes.
 - **Store review.** Chrome Web Store and Firefox Add-ons allow crypto wallets
-  but review them, and can take days or reject a listing over wording. Until
-  then, users install the GitHub zip, which is less convenient.
+  but review them, and can take days or reject a listing over wording. The
+  Chrome listing passed its in-depth review (published 2026-12-16); each
+  update is reviewed again, and the GitHub zip stays available meanwhile.
 - **Chrome stops idle service workers.** Signing must survive that, which is
   why the vault key is in session storage. Long operations, like following an
   IBC transfer to its acknowledgement, keep their state in storage and
