@@ -7,6 +7,10 @@ from Joshua's fork.
 - Drafted 2026-12-12.
 - Re-checked 2026-12-14 against `main` at `8f95751`, whose chain-registry
   submodule is `e9e9013`, the merge of PR 3.
+- Opened 2026-12-14 as osmosis-labs/assetlists#3944; review (JohnnyWyles)
+  asked for `external_transfers_only`, a public REST and an update from
+  main, all done by `c17b163`. **Merged 2026-12-16.** AETH is listed
+  unverified, so Osmosis Zone shows it only with unverified assets on.
 
 **Prerequisite met:** the chain, asset and IBC path are in the chain
 registry ([cosmos/chain-registry#8198](https://github.com/cosmos/chain-registry/pull/8198),
