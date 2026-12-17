@@ -49,7 +49,8 @@ sending chain. It is live on aether-1 since 63,360.
   genesis URL, the public RPC, REST (`https://rest.aethchain.org`, since
   2026-12-15: Tokyo's public RPC node on `v1.0.19`, transaction searches
   refused) and gRPC. The upstream entry (#8198) had no `apis.rest`;
-  cosmos/chain-registry#8215 adds it. One peer, Tokyo's main node
+  cosmos/chain-registry#8215 added it (merged 2026-12-17 by CryptoAssassin1 as
+  `9c668ce`). One peer, Tokyo's main node
   (`efdb9767…86c8@104.105.139.18:26656`; London, the validator, is never
   listed). No `staking`: seats are mined, there's no staking token.
 - `chain-registry/aether/assetlist.json`: AETH, `uaeth` with 6 decimals.
