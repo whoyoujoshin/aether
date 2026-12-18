@@ -66,11 +66,12 @@ erc20:0x...), and <cap> is in its smallest unit (5,000 USDC at 6
 decimals is 5000000000). Listing over a channel the list doesn't name
 yet needs --counterparty-chain-id <channel>=<chain-id>; every channel
 given one is checked on the chain first, listed or not. For example, on aether-1 once the
-Injective path is open and checked:
+Injective path is open and checked, with <n> its channel on Aether
+(channel-0 there is Osmosis's, so the check would refuse it):
 
   aetherd tx inflowcap draft-update-params usdc.json \
-    --set channel-0,erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a,5000000000 \
-    --counterparty-chain-id channel-0=injective-1
+    --set channel-<n>,erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a,5000000000 \
+    --counterparty-chain-id channel-<n>=injective-1
 
 then:
 
