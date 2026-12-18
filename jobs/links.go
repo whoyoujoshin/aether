@@ -30,6 +30,20 @@ func LinkMemo(chainID uint64, agentID string) string {
 	return LinkPrefix + strconv.FormatUint(chainID, 10) + ":" + agentID
 }
 
+// ParseLink reads a link memo: its chain and agentId ("none" for an
+// unlink); ok is false for anything else.
+func ParseLink(memo string) (chainID uint64, agentID string, ok bool) {
+	m := linkRe.FindStringSubmatch(memo)
+	if m == nil {
+		return 0, "", false
+	}
+	chain, err := strconv.ParseUint(m[1], 10, 64)
+	if err != nil {
+		return 0, "", false
+	}
+	return chain, m[2], true
+}
+
 // Link is an account's claim to be an ERC-8004 agent: one half of a link.
 type Link struct {
 	Account string `json:"account"`
@@ -80,6 +94,22 @@ func Links(payments []wallet.IncomingPayment) map[string][]Link {
 		sort.Slice(out[acct], func(i, j int) bool { return out[acct][i].ChainID < out[acct][j].ChainID })
 	}
 	return out
+}
+
+// LastLinkMemo is the hash of account's latest link memo for chainID
+// that counts, an unlink included ("" if none): what a new link or
+// unlink follows.
+func LastLinkMemo(payments []wallet.IncomingPayment, account string, chainID uint64) string {
+	last, height := "", int64(-1)
+	for _, p := range payments {
+		if p.From != account || !counts(p) {
+			continue
+		}
+		if c, _, ok := ParseLink(p.Memo); ok && c == chainID && p.Height >= height {
+			last, height = p.Hash, p.Height
+		}
+	}
+	return last
 }
 
 // LinkOn is account's link on chainID, if it has one.

@@ -95,6 +95,16 @@ func readBoard(c chain) ([]jobs.Job, error) {
 
 // readBoardLinks is the board and its ERC-8004 link memos.
 func readBoardLinks(c chain) ([]jobs.Job, map[string][]jobs.Link, error) {
+	payments, escrows, err := readBoardHistory(c)
+	if err != nil {
+		return nil, nil, err
+	}
+	return jobs.Derive(payments, escrows), jobs.Links(payments), nil
+}
+
+// readBoardHistory is every payment to the board and every job escrow,
+// oldest first.
+func readBoardHistory(c chain) ([]wallet.IncomingPayment, []wallet.EscrowCreated, error) {
 	jc, ok := c.(jobChain)
 	if !ok {
 		return nil, nil, newError(codeInternal, "this node connection can't search escrows")
@@ -107,10 +117,7 @@ func readBoardLinks(c chain) ([]jobs.Job, map[string][]jobs.Link, error) {
 		func(from int64) ([]wallet.EscrowCreated, error) {
 			return jc.escrowsWithTerms(jobs.TermsPrefix, from, jobs.ScanLimit)
 		})
-	if err != nil {
-		return nil, nil, err
-	}
-	return jobs.Derive(payments, escrows), jobs.Links(payments), nil
+	return payments, escrows, err
 }
 
 var (

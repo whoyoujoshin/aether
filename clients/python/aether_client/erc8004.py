@@ -108,6 +108,24 @@ def parse_links(payments: List[dict]) -> Dict[str, List[dict]]:
     return {acct: sorted(by.values(), key=lambda l: l["chainId"]) for acct, by in latest.items() if by}
 
 
+def parse_link_memo(memo: str):
+    """A link memo's (chain id, agentId) ("none" for an unlink), or None."""
+    m = _LINK_RE.match(memo)
+    return (int(m.group(1)), m.group(2)) if m else None
+
+
+def last_link_memo(payments: List[dict], account: str, chain_id: int) -> str:
+    """The hash of account's latest link memo for chain_id that counts, an unlink included ("" if none)."""
+    last, height = "", -1
+    for p in payments:
+        if p.get("from") != account or p.get("code", 0) != 0 or int(p.get("amountUaeth", 0)) < _ACTION_AMOUNT:
+            continue
+        lk = parse_link_memo(p.get("memo", ""))
+        if lk and lk[0] == chain_id and p["height"] >= height:
+            last, height = p["hash"], p["height"]
+    return last
+
+
 def link_on(links: Dict[str, List[dict]], account: str, chain_id: int) -> Optional[dict]:
     return next((l for l in links.get(account, []) if l["chainId"] == chain_id), None)
 
@@ -282,6 +300,13 @@ class AgentReader:
         with self._lock:
             self._cache[key] = (info, self._clock(), ok)
         return {**info, "linkTx": link_tx}
+
+    def check(self, account: str, agent_id: str) -> dict:
+        """account's claim to agent_id read now, bypassing (and refreshing) the cache: for an account about to link."""
+        info, ok = self._read(account, agent_id)
+        with self._lock:
+            self._cache[f"{account}|{agent_id}"] = (info, self._clock(), ok)
+        return dict(info)
 
     def _call(self, to: str, data: str) -> str:
         self._id += 1

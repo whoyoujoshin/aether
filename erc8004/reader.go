@@ -90,6 +90,20 @@ func (r *Reader) Agent(ctx context.Context, account, agentID, linkTx string) Age
 	return info
 }
 
+// Check reads account's claim to agentID now, bypassing the cache (and
+// refreshing it): for an account about to link, which may have just
+// changed its registration.
+func (r *Reader) Check(ctx context.Context, account, agentID string) AgentInfo {
+	info, ok := r.read(ctx, account, agentID)
+	r.mu.Lock()
+	if r.cache == nil {
+		r.cache = map[string]cachedInfo{}
+	}
+	r.cache[account+"|"+agentID] = cachedInfo{info: info, at: time.Now(), ok: ok}
+	r.mu.Unlock()
+	return info
+}
+
 func (r *Reader) read(ctx context.Context, account, agentIDs string) (AgentInfo, bool) {
 	info := AgentInfo{ChainID: r.ChainID, AgentID: agentIDs}
 	agentID, ok := new(big.Int).SetString(agentIDs, 10)
