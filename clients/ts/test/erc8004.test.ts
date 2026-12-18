@@ -123,3 +123,65 @@ test("erc8004: aether_get_job shows a linked seller's agent", async () => {
   const off = new JobTools({} as never, undefined, { ...board, agents: null } as unknown as JobBoard, {} as never);
   assert.equal((await off.getJob({ job_id: job.id }) as Record<string, unknown>).sellerAgents, undefined);
 });
+
+test("erc8004: aether_link_erc8004_agent checks Base first and sends only what changes", async () => {
+  const me = "aether1seller0000000000000000000000000000000000000000000000000a";
+  let file = JSON.stringify({ name: "Seller", services: [{ name: "aether", endpoint: "aether1someoneelse" }] });
+  const base = fakeBase("");
+  const reader = new AgentReader({ fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input) === "https://agent.example/registration.json") return new Response(file, { status: 200 });
+    const req = JSON.parse(String(init?.body));
+    const data = (req.params[0] as { data: string }).data.slice(2);
+    if (data.startsWith(tokenURICall(0n).slice(0, 8)) && data !== tokenURICall(BigInt(v.agentId))) {
+      return Response.json({ jsonrpc: "2.0", id: req.id, error: { code: 3, message: "execution reverted" } });
+    }
+    return base.fetchImpl(input, init);
+  }) as typeof fetch });
+
+  // The board: the memos this account sent, read back as payments.
+  const pays: BoardPayment[] = [];
+  const board = {
+    agents: reader,
+    linkState: async (account: string, chain: number) => {
+      const { lastLinkMemo } = await import("../src/erc8004.js");
+      return { current: linkOn(parseLinks(pays), account, chain), lastMemoTx: lastLinkMemo(pays, account, chain) };
+    },
+  } as unknown as JobBoard;
+  let n = 0;
+  const sent: string[] = [];
+  const client = {
+    send: async (_k: unknown, to: string, amount: string, o: { memo: string }) => {
+      assert.equal(amount, "1uaeth");
+      const hash = `TX${++n}`;
+      sent.push(o.memo);
+      pays.push({ hash, height: 100 + n, code: 0, from: me, amountUaeth: 1n, memo: o.memo });
+      return { hash, status: "pending", code: 0, log: "", signed: {} };
+    },
+    waitForTransaction: async () => ({ status: "confirmed" }),
+  };
+  const spending = { asset: { denom: "uaeth" }, reserve: () => ({ entry: { at: 0, amount: 1n } }), settle: () => {} };
+  const tools = new JobTools(client as never, { address: me } as never, board, spending as never);
+  const link = (a: Record<string, unknown>) => tools.linkERC8004Agent(a) as Promise<Record<string, any>>;
+
+  assert.equal((await link({ agent_id: "0" + v.agentId })).error.code, "INVALID_ARGUMENT");
+  const refused = await link({ agent_id: v.agentId });
+  assert.equal(refused.error.code, "ERC8004_NOT_LINKED");
+  assert.ok(refused.error.message.includes(`{"name": "aether", "endpoint": "${me}"}`), refused.error.message);
+  assert.equal((await link({ agent_id: "43" })).error.message.includes("no agent 43"), true);
+  assert.equal(sent.length, 0, "nothing sent while the registration doesn't name the account");
+
+  file = JSON.stringify({ name: "Seller", services: [{ name: "aether", endpoint: me }] });
+  const linked = await link({ agent_id: v.agentId });
+  assert.equal(linked.status, "confirmed", JSON.stringify(linked));
+  assert.equal(linked.agent.linked, true);
+  assert.deepEqual(sent, [`erc8004:8453:${v.agentId}`]);
+  assert.equal((await link({ agent_id: v.agentId })).status, "already_linked");
+
+  assert.equal((await link({ agent_id: "none" })).status, "confirmed");
+  assert.equal((await link({ agent_id: "none" })).status, "not_linked");
+  file = JSON.stringify({ name: "Seller", services: [] });
+  const one = await link({ agent_id: v.agentId, allow_one_sided: true });
+  assert.equal(one.status, "confirmed");
+  assert.match(one.message, /one-sided/);
+  assert.deepEqual(sent, [`erc8004:8453:${v.agentId}`, "erc8004:8453:none", `erc8004:8453:${v.agentId}`], "a relink after an unlink is a new memo");
+});

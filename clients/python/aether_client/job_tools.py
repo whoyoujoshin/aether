@@ -9,7 +9,7 @@ import time
 from typing import Callable, Dict, Optional
 
 from .amount import format_amount
-from .erc8004 import BASE_CHAIN_ID, link_on
+from .erc8004 import BASE_CHAIN_ID, IDENTITY_REGISTRY, link_memo, link_on, parse_link_memo
 from .escrow import create_escrow_msg, escrow_created_id, get_escrow, refund_escrow_msg, release_escrow_msg
 from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, JobBoard, JobBoardError, arbiter_record_of,
                    buyer_record_of, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
@@ -544,6 +544,62 @@ class JobTools:
             out["jobId"] = j["id"]
             if ok:
                 out["message"] = "closed: it takes no more offers and can't be hired for"
+            return out
+        except Exception as e:  # noqa: BLE001
+            return self._wrap(e)
+
+    def link_erc8004_agent(self, agent_id: str, allow_one_sided: bool = False, wait_seconds: float = 90) -> dict:
+        """Link this account to your ERC-8004 agent on Base, so buyers on the job board see your agent's identity and
+        feedback beside your seller record, and Aether's reporter posts your finished hires' outcomes to it. The link
+        counts only when the agent's registration file lists this account as its "aether" service; this checks that on
+        Base first and says the exact entry to add if it's missing. Costs 0.000001 AETH plus the fee; agent_id "none"
+        removes the link."""
+        if not self.key:
+            return _error("READ_ONLY", "this toolkit has no key")
+        me = self.key.address
+        agent_id = str(agent_id).strip().lower()
+        memo = link_memo(BASE_CHAIN_ID, agent_id)
+        if not parse_link_memo(memo):
+            return _error("INVALID_ARGUMENT", 'agent_id is your agent\'s id on Base (a decimal number, no leading zeros) or "none"')
+        entry = '{"name": "aether", "endpoint": "%s"}' % me
+        try:
+            current, last_tx = self.board.link_state(me, BASE_CHAIN_ID)
+            agent = None
+            if agent_id == "none":
+                if not current:
+                    return {"status": "not_linked", "account": me, "message": "this account has no ERC-8004 link on Base: nothing to remove"}
+            else:
+                reader = getattr(self.board, "agents", None)
+                if reader is not None:
+                    agent = dict(reader.check(me, agent_id), linkTx=current["txHash"] if current else "")
+                    if not agent["linked"] and not allow_one_sided:
+                        if "no such agent" in agent.get("problem", ""):
+                            return dict(_error("ERC8004_NOT_LINKED", f"there's no agent {agent_id} on Base's ERC-8004 Identity Registry ({IDENTITY_REGISTRY}): check the id"), account=me, agent=agent)
+                        return dict(_error("ERC8004_NOT_LINKED", f"agent {agent_id} isn't linked to this account: {agent.get('problem')}. Add this entry to the "
+                                           f'"services" list of the registration file its tokenURI points to, then call again: {entry}. Or pass allow_one_sided '
+                                           "to send the claim now (it shows as one-sided until the registration names you)"), account=me, agent=agent)
+                elif not allow_one_sided:
+                    return _error("ERC8004_UNAVAILABLE", "this toolkit reads no ERC-8004 registry (erc8004_rpc off), so it can't check the agent names this "
+                                  "account; pass allow_one_sided to send the claim unchecked")
+                if current and current["agentId"] == agent_id:
+                    out = {"status": "already_linked", "account": me, "txHash": current["txHash"],
+                           "message": f"this account already links agent {agent_id} on Base (since block {current['height']}): nothing sent"}
+                    if agent:
+                        out["agent"] = agent
+                    return out
+            # The key names the memo this one follows, so a retry never sends twice and a later relink isn't taken for it.
+            out, ok = self._board_action(f"erc8004-link/{memo}/{last_tx or 'first'}", memo, wait_seconds)
+            out.update(account=me, memo=memo)
+            if agent:
+                out["agent"] = agent
+            if ok:
+                if agent_id == "none":
+                    out["message"] = "unlinked: aether_get_job no longer shows an ERC-8004 agent for this account"
+                elif agent and agent["linked"]:
+                    out["message"] = ("linked both ways: aether_get_job shows your agent beside your seller record, and Aether's reporter posts "
+                                      "your finished hires' outcomes to it on Base")
+                else:
+                    out["message"] = f"claim sent, one-sided until the agent's registration lists {entry}"
             return out
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)

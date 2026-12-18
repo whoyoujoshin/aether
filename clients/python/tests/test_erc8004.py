@@ -148,3 +148,68 @@ def test_get_job_shows_a_linked_sellers_agent():
     assert a["linked"] and a["agentId"] == V["agentId"] and a["aetherOutcomes"] == {"count": 3, "average": "66.67"}
     off = JobTools(None, None, FakeBoard(job, None), None, None, None)
     assert "sellerAgents" not in off.get_job(job["id"])
+
+
+class FakeSend:
+    def __init__(self, status="pending", h="", log=""):
+        self.status, self.hash, self.log, self.signed = status, h, log, {}
+
+
+def test_link_erc8004_agent_checks_base_and_sends_only_changes():
+    me = "aether1seller0000000000000000000000000000000000000000000000000a"
+    state = {"file": json.dumps({"name": "Seller", "services": [{"name": "aether", "endpoint": "aether1someoneelse"}]})}
+    post, _, _ = fake_base("")
+    agent = int(V["agentId"])
+
+    def post2(url, body, timeout):
+        data = body["params"][0]["data"][2:]
+        if data.startswith(token_uri_call(0)[:8]) and data != token_uri_call(agent):
+            return {"error": {"code": 3, "message": "execution reverted"}}
+        return post(url, body, timeout)
+
+    reader = AgentReader(http_post=post2, http_get=lambda url, t: state["file"].encode())
+    pays, sent = [], []
+
+    class Board:
+        agents = reader
+
+        def link_state(self, account, chain):
+            from aether_client.erc8004 import last_link_memo
+            return link_on(parse_links(pays), account, chain), last_link_memo(pays, account, chain)
+
+    class Client:
+        def send(self, key, to, amount, memo=""):
+            assert amount == "1uaeth"
+            h = f"TX{len(pays) + 1}"
+            sent.append(memo)
+            pays.append({"hash": h, "height": 100 + len(pays), "code": 0, "from": me, "amountUaeth": 1, "memo": memo})
+            return FakeSend("pending", h)
+
+        def wait_for_transaction(self, h, timeout=90):
+            return FakeSend("confirmed", h)
+
+    class Key:
+        address = me
+
+    class Asset:
+        denom = "uaeth"
+
+    tools = JobTools(Client(), Key(), Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+
+    assert tools.link_erc8004_agent("0" + V["agentId"])["error"]["code"] == "INVALID_ARGUMENT"
+    r = tools.link_erc8004_agent(V["agentId"])
+    assert r["error"]["code"] == "ERC8004_NOT_LINKED"
+    assert '{"name": "aether", "endpoint": "%s"}' % me in r["error"]["message"]
+    assert "no agent 43" in tools.link_erc8004_agent("43")["error"]["message"]
+    assert sent == []
+
+    state["file"] = json.dumps({"name": "Seller", "services": [{"name": "aether", "endpoint": me}]})
+    r = tools.link_erc8004_agent(V["agentId"])
+    assert r["status"] == "confirmed" and r["agent"]["linked"], r
+    assert tools.link_erc8004_agent(V["agentId"])["status"] == "already_linked"
+    assert tools.link_erc8004_agent("none")["status"] == "confirmed"
+    assert tools.link_erc8004_agent("none")["status"] == "not_linked"
+    state["file"] = json.dumps({"name": "Seller", "services": []})
+    r = tools.link_erc8004_agent(V["agentId"], allow_one_sided=True)
+    assert r["status"] == "confirmed" and "one-sided" in r["message"]
+    assert sent == [f"erc8004:8453:{V['agentId']}", "erc8004:8453:none", f"erc8004:8453:{V['agentId']}"]

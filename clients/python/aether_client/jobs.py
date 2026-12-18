@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 from typing import Callable, Dict, List, Optional
 
-from .erc8004 import AgentReader, parse_links
+from .erc8004 import AgentReader, last_link_memo, link_on, parse_links
 from .escrow import EscrowCreated, escrow_state, escrows_created_with_terms, on_expiry_of
 from .networks import MAINNET
 
@@ -503,6 +503,12 @@ class JobBoard:
             jobs = derive_board(self._payments, self._escrows)
             self._cached = (time.monotonic(), jobs)
             return jobs
+
+    def link_state(self, account: str, chain_id: int):
+        """account's ERC-8004 link on chain_id (or None) and its latest link memo's hash, read fresh."""
+        self.jobs(0)
+        with self._lock:
+            return link_on(parse_links(self._payments), account, chain_id), last_link_memo(self._payments, account, chain_id)
 
     def links(self, max_age: Optional[float] = None) -> Dict[str, List[dict]]:
         """Each account's latest ERC-8004 link per chain, from the board's memos (docs/ERC-8004.md)."""

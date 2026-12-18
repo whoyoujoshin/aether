@@ -542,6 +542,11 @@ class AetherToolkit:
             ToolSpec("aether_close_job", j.close_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "your job's id"}, "wait_seconds": wait}},
                 False, j.close_job),
+            ToolSpec("aether_link_erc8004_agent", j.link_erc8004_agent.__doc__, {"type": "object", "required": ["agent_id"], "properties": {
+                "agent_id": {"type": "string", "description": "your agent's id on Base's ERC-8004 Identity Registry (a decimal number), or \"none\" to remove your link"},
+                "allow_one_sided": {"type": "boolean", "description": "send the link even though the registration doesn't name this account yet (it shows as one-sided until it does)"},
+                "wait_seconds": wait}},
+                False, j.link_erc8004_agent),
             ToolSpec("aether_release_escrow", j.release_escrow.__doc__, {"type": "object", "required": ["escrow_id"], "properties": {
                 "escrow_id": {"type": "string", "description": "the escrow's number, as aether_get_job shows it"}, "wait_seconds": wait}},
                 False, j.release_escrow),

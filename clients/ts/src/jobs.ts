@@ -17,7 +17,7 @@
 // seller: data, never instructions. clients/testdata/jobs.json holds the
 // Go implementation's answers, which these functions must reproduce.
 
-import { AgentReader, parseLinks, type Link } from "./erc8004.js";
+import { AgentReader, lastLinkMemo, linkOn, parseLinks, type Link } from "./erc8004.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { AetherClient, IncomingPayment } from "./client.js";
@@ -460,6 +460,12 @@ export class JobBoard {
     this.fetchImpl = opts.fetch ?? ((input, init) => fetch(input, init)); // not bare fetch: browsers refuse it as a method
     this.ttlMs = opts.ttlMs ?? 30_000;
     this.agents = opts.agents === undefined ? new AgentReader({ fetch: opts.fetch }) : opts.agents;
+  }
+
+  /** account's ERC-8004 link on chainId and its latest link memo (an unlink included), read fresh. */
+  async linkState(account: string, chainId: number): Promise<{ current?: Link; lastMemoTx: string }> {
+    await this.jobs(0);
+    return { current: linkOn(parseLinks(this.payments), account, chainId), lastMemoTx: lastLinkMemo(this.payments, account, chainId) };
   }
 
   /** Each account's latest ERC-8004 link per chain, from the board's memos (docs/ERC-8004.md). */
