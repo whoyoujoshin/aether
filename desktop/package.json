@@ -113,7 +113,9 @@
     },
     "@electron/universal": {
       "minimatch": "^11.0.10"
-    }
+    },
+    "semver@^7": "^7.8.6",
+    "semver@^5": "^5.7.3"
   },
   "homepage": "https://github.com/whoyoujoshin/aether"
 }
