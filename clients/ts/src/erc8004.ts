@@ -130,7 +130,11 @@ export function formatDecimal(value: bigint, decimals: number): string {
   let s = (neg ? -value : value).toString();
   if (decimals > 0) {
     s = s.padStart(decimals + 1, "0");
-    const whole = s.slice(0, s.length - decimals), frac = s.slice(s.length - decimals).replace(/0+$/, "");
+    const whole = s.slice(0, s.length - decimals);
+    let frac = s.slice(s.length - decimals);
+    let end = frac.length;
+    while (end > 0 && frac[end - 1] === "0") end--;
+    frac = frac.slice(0, end);
     s = frac ? `${whole}.${frac}` : whole;
   }
   return neg ? "-" + s : s;
