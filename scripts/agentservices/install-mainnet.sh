@@ -33,6 +33,11 @@
 # as the systemd credential CDP_CREDENTIAL (systemd-creds encrypt, never a
 # plain file); base-sepolia uses x402.org's free facilitator and needs none.
 # BASE_FACILITATOR overrides the facilitator's URL.
+#
+# Each service with a description in scripts/agentservices/bazaar/<name>.json
+# gets it in every 402 as x402's bazaar extension (copied to
+# /etc/aether-svc/bazaar/), so the facilitator that settles its Base
+# payments can catalog it. BAZAAR=no leaves them out.
 set -euo pipefail
 REPO=${REPO:-$(pwd)}
 PREBUILT=${PREBUILT:?set PREBUILT to a folder from scripts/prebuild.sh: this script never compiles}
@@ -51,6 +56,9 @@ BASE_PAY_TO=${BASE_PAY_TO:-}
 BASE_NETWORK=${BASE_NETWORK:-base}
 BASE_FACILITATOR=${BASE_FACILITATOR:-}
 CDP_CREDENTIAL=${CDP_CREDENTIAL:-}
+BAZAAR=${BAZAAR:-yes}
+BAZAAR_SRC=$REPO/scripts/agentservices/bazaar
+BAZAAR_DIR=/etc/aether-svc/bazaar
 [ -f "$LIST" ] || { echo "run from the repo checkout (no $LIST)" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || { echo "run as root (it writes systemd units)" >&2; exit 1; }
 case "$PAY_TO" in aether1*) ;; *) echo "PAY_TO=$PAY_TO isn't an aether1 address" >&2; exit 1;; esac
@@ -75,6 +83,11 @@ base_flags() {
       return
     fi
   done
+}
+# bazaar_flag NAME: --bazaar-file for NAME, if it has a description.
+bazaar_flag() {
+  [ "$BAZAAR" = yes ] && [ -f "$BAZAAR_SRC/$1.json" ] && printf ' --bazaar-file %s/%s.json' "$BAZAAR_DIR" "$1"
+  true
 }
 # base_cred NAME: the unit line loading the API key, for a service priced on Base.
 base_cred() {
@@ -116,6 +129,12 @@ Restart=always
 RestartSec=2
 EOF
 }
+
+if [ "$BAZAAR" = yes ] && ls "$BAZAAR_SRC"/*.json >/dev/null 2>&1; then
+  echo "== Discovery descriptions into $BAZAAR_DIR"
+  install -d -m 755 "$BAZAAR_DIR"
+  install -m 644 "$BAZAAR_SRC"/*.json "$BAZAAR_DIR"/
+fi
 
 echo "== Units"
 units=(aether-svc-agentservices)
@@ -159,7 +178,7 @@ Description=Aether paywall: $title (holds no key)
 After=network-online.target aether-svc-agentservices.service
 
 [Service]
-ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:$UPSTREAM_PORT/$name --pay-to $PAY_TO --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --settlement-claims /var/lib/aether-svc/claims$(base_flags "$name")
+ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:$UPSTREAM_PORT/$name --pay-to $PAY_TO --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --settlement-claims /var/lib/aether-svc/claims$(base_flags "$name")$(bazaar_flag "$name")
 $(base_cred "$name")
 $(hardening 64M)
 

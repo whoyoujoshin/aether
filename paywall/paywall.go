@@ -67,6 +67,10 @@ type Config struct {
 	// EVM, if set, also offers the exact scheme in USDC on an EVM network
 	// (Base), settled through a remote facilitator (evm.go).
 	EVM *EVMConfig
+	// Bazaar, if set, describes the endpoint in every PAYMENT-REQUIRED
+	// (the bazaar extension), so a facilitator that catalogs, such as
+	// Coinbase's, can list it.
+	Bazaar *x402.BazaarSpec
 }
 
 // RedeemedStore remembers which invoices have been used.
@@ -140,6 +144,11 @@ func New(cfg Config) (*Paywall, error) {
 	if cfg.EVM != nil {
 		if err := cfg.EVM.check(); err != nil {
 			return nil, err
+		}
+	}
+	if cfg.Bazaar != nil {
+		if _, err := cfg.Bazaar.Extension(); err != nil {
+			return nil, fmt.Errorf("bazaar: %w", err)
 		}
 	}
 	if cfg.Now == nil {

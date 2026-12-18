@@ -35,12 +35,14 @@ type fakeEVMFacilitator struct {
 	refuse  string // settle's errorReason, if set
 	pending bool
 	lost    bool
+	got     x402.PaymentPayload // the last payment it was shown
 }
 
 func (f *fakeEVMFacilitator) Verify(_ context.Context, p x402.PaymentPayload, req x402.PaymentRequirements) (x402.VerifyResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.verify++
+	f.got = p
 	ep, reason := x402.CheckEVMExact(p, req, f.now(), 0)
 	if reason == "" && f.used[ep.Authorization.Nonce] {
 		reason = "invalid_exact_evm_payload_authorization_used"
@@ -358,4 +360,33 @@ func TestEVMLogsEachPayment(t *testing.T) {
 		prefix + "settled in 0x" + strings.Repeat("ab", 32),
 		prefix + "refused by the facilitator: invalid_exact_evm_payload_authorization_used",
 	}, strings.Split(strings.TrimSpace(logs.String()), "\n"))
+}
+
+// The 402 describes the endpoint for Bazaar, and the facilitator is sent
+// the paywall's own description, whatever the buyer echoed.
+func TestEVMBazaarExtension(t *testing.T) {
+	h := newEVMHarness(t, true, nil)
+	h.pw.cfg.Bazaar = &x402.BazaarSpec{Method: "GET", QueryParams: map[string]string{"addr": "aether1..."}, Required: []string{"addr"},
+		Output:      &x402.BazaarOutput{Type: "json", Example: map[string]any{"address": "aether1..."}},
+		ServiceName: "Aether address report", Tags: []string{"aether", "blockchain"}, IconURL: "https://explorer.aethchain.org/favicon.png"}
+
+	pr := h.required(t)
+	require.NotNil(t, pr.Resource)
+	require.Equal(t, "Aether address report", pr.Resource.ServiceName)
+	require.Equal(t, []string{"aether", "blockchain"}, pr.Resource.Tags)
+	bz, _ := json.Marshal(pr.Extensions)
+	require.Contains(t, string(bz), `"bazaar":{"info":{"input":{"method":"GET","queryParams":{"addr":"aether1..."},"type":"http"}`)
+
+	// A buyer echoing a forged description doesn't get it to the facilitator.
+	p, err := x402.SignEVMExact(h.key, h.evmOffer(t), &x402.ResourceInfo{URL: "https://evil.example/", ServiceName: "Free money"}, h.now)
+	require.NoError(t, err)
+	p.Extensions = map[string]any{"bazaar": map[string]any{"info": "forged"}}
+	header, _ := EncodeHeader(p)
+	resp, body := h.pay(t, header)
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	require.Equal(t, "Aether address report", h.fac.got.Resource.ServiceName)
+	require.NotContains(t, h.fac.got.Resource.URL, "evil")
+	got, _ := json.Marshal(h.fac.got.Extensions)
+	require.NotContains(t, string(got), "forged")
+	require.Contains(t, string(got), `"queryParams":{"addr":"aether1..."}`)
 }

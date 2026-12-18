@@ -270,6 +270,19 @@ aether-svc-paywall-<name>`): the network, amount, payer and outcome, e.g.
 `paywall: eip155:8453 payment of 0.001 USDC from 0x63bf…: settled in
 0x3f6f…` or `…: not charged: upstream answered 500`.
 
+**Listed in Coinbase's Bazaar.** Bazaar catalogs a service from the
+payments Coinbase's facilitator settles, using x402's `bazaar` extension
+(`specs/extensions/bazaar.md`): each 402 describes the endpoint (an
+example request and response, and a JSON Schema for them) and names the
+service on `resource` (`serviceName`, `tags`, `iconUrl`). The paywall
+reads that from `--bazaar-file` (`scripts/agentservices/bazaar/<name>.json`;
+`install-mainnet.sh` copies them to `/etc/aether-svc/bazaar/` and passes
+the flag) and, when it forwards a Base payment to the facilitator, sends
+its own description in place of whatever the buyer echoed, so a buyer
+can't put false details in the catalog. The five files pass their own
+schemas under Python's `jsonschema` (Draft 2020-12). A service shows up
+in Bazaar after its first Base payment settles with the extension.
+
 **Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
 match Python's `eth_account` byte for byte; replay, refused settlement,
 lost settlement, pending settlement, a failed upstream, wrong network,
