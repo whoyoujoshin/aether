@@ -41,6 +41,12 @@
 // such as Coinbase's @x402/fetch with aether-chain-client's
 // ExactAetherScheme, pays a request with a signed send of the price,
 // which this proxy checks and broadcasts through --grpc before serving.
+//
+// With --base-usdc-price and --base-pay-to it also takes USDC on Base by
+// the same exact scheme (network eip155:8453, or eip155:84532 with
+// --base-network base-sepolia): the buyer signs an EIP-3009 authorization,
+// and a facilitator (Coinbase's, with --cdp-key-file) settles it once the
+// upstream has answered successfully. A buyer then needs no AETH.
 package main
 
 import (
@@ -49,6 +55,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httputil"
@@ -99,10 +106,19 @@ func main() {
 	receiptDelegation := flag.String("receipt-delegation", "", "file from `paywall delegate-receipts`, letting --receipt-key sign for --pay-to so its key can stay offline")
 	exact := flag.Bool("exact", true, "also accept the standard x402 v2 exact scheme (network cosmos:<chain-id>), from any x402 v2 client, settled through this node")
 	settlementClaims := flag.String("settlement-claims", "", "directory of exact settlement claims (docs/x402/scheme_exact_cosmos.md, Settlement), shared by every paywall on this host paid to the same address: a payment settles for one of them only, and a retry after a restart reconciles instead of re-broadcasting. Empty keeps claims in memory, which is safe only for a lone paywall")
+	baseUSDCPrice := flag.String("base-usdc-price", "", `also accept USDC on Base at this price per request, e.g. "0.001" (x402 v2 exact scheme, EIP-3009, settled by --base-facilitator; buyers need no AETH). Needs --base-pay-to`)
+	basePayTo := flag.String("base-pay-to", "", "0x address that receives the USDC on Base (with --base-usdc-price)")
+	baseNetwork := flag.String("base-network", "base", `"base" (mainnet, eip155:8453) or "base-sepolia" (testnet, eip155:84532)`)
+	baseFacilitator := flag.String("base-facilitator", "", "facilitator that verifies and settles Base payments (default: Coinbase's for base, which needs --cdp-key-file; x402.org's free one for base-sepolia)")
+	cdpKeyFile := flag.String("cdp-key-file", "", "Coinbase Developer Platform API key file for Coinbase's facilitator: the JSON the portal downloads, or two lines (key id, secret); mode 600, e.g. a systemd credential")
 	keyringDir := flag.String("keyring-dir", "", "keyring directory holding --payout-key and --receipt-key")
 	keyringBackend := flag.String("keyring-backend", "test", "keyring backend holding --payout-key and --receipt-key")
 	if len(os.Args) > 1 && os.Args[1] == "list" {
 		listService(os.Args[2:])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "check-cdp-key" {
+		checkCDPKey(os.Args[2:])
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "delegate-receipts" {
@@ -153,21 +169,24 @@ func main() {
 		// rotated account's new key is accepted and its retired key isn't.
 		AccountKeys: wallet.NewCachedAccountKeys(client, wallet.DefaultAccountKeyTTL),
 	}
+	// Which payments were served lives beside the claims, shared by every
+	// paywall on the host: a retry after a restart finds its payment
+	// settled and isn't served a second time, and a Base authorization
+	// buys one response among paywalls paid to the same address.
+	var redeemed paywall.RedeemedStore
+	if *settlementClaims != "" {
+		if redeemed, err = paywall.OpenFileRedeemed(filepath.Join(*settlementClaims, "served")); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if *exact {
 		fac := x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})
-		var redeemed paywall.RedeemedStore
 		if *settlementClaims != "" {
 			claims, err := x402.OpenFileClaims(*settlementClaims)
 			if err != nil {
 				log.Fatal(err)
 			}
 			fac.Claims = claims
-			// Which payments were served lives beside the claims: a retry
-			// after a restart finds its payment settled, and must not be
-			// served a second time.
-			if redeemed, err = paywall.OpenFileRedeemed(filepath.Join(*settlementClaims, "served")); err != nil {
-				log.Fatal(err)
-			}
 		} else {
 			log.Printf("paywall: exact settlement claims are in memory (no --settlement-claims): another paywall paid to %s could settle the same payment, and a restart forgets them", *payTo)
 		}
@@ -179,6 +198,13 @@ func main() {
 			service = *upstream
 		}
 		cfg.Exact = &paywall.ExactConfig{Settler: fac, Service: service, Redeemed: redeemed}
+	}
+	if *baseUSDCPrice != "" {
+		cfg.EVM = baseConfig(*baseUSDCPrice, *basePayTo, *baseNetwork, *baseFacilitator, *cdpKeyFile)
+		cfg.EVM.Redeemed = redeemed
+		log.Printf("paywall: also %s USDC per request on %s to %s, settled by %s", paywall.FormatUSDC(cfg.EVM.Price), cfg.EVM.Network, cfg.EVM.PayTo, cfg.EVM.Facilitator.(*x402.RemoteFacilitator).URL)
+	} else if *basePayTo != "" || *cdpKeyFile != "" || *baseFacilitator != "" {
+		log.Fatal("--base-pay-to, --base-facilitator and --cdp-key-file need --base-usdc-price")
 	}
 	var prepaidFile *paywall.FileLedger
 	if *prepaidLedger != "" {
@@ -400,4 +426,81 @@ func newHandler(upstream, paid http.Handler, freePrefixes []string, manifest, wi
 		}
 		paid.ServeHTTP(w, r)
 	})
+}
+
+// baseConfig is the EVM offer from the --base-* flags.
+func baseConfig(price, payTo, network, facilitator, cdpKeyFile string) *paywall.EVMConfig {
+	amount, err := paywall.ParseUSDC(price)
+	if err != nil {
+		log.Fatalf("--base-usdc-price: %v", err)
+	}
+	net, ok := x402.EVMNetworkByName(network)
+	if !ok {
+		log.Fatalf("--base-network must be base or base-sepolia, not %q", network)
+	}
+	if !x402.ValidEVMAddress(payTo) {
+		log.Fatalf("--base-pay-to %q: want the 0x address that receives the USDC", payTo)
+	}
+	if facilitator == "" {
+		facilitator = x402.CDPFacilitatorURL
+		if net == x402.NetworkBaseSepolia {
+			facilitator = x402.PublicTestFacilitatorURL
+		}
+	}
+	u, err := url.Parse(facilitator)
+	loopback := u != nil && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1")
+	if err != nil || u.Host == "" || !(u.Scheme == "https" || u.Scheme == "http" && loopback) {
+		log.Fatalf("--base-facilitator %q: want an https URL (http only on this machine)", facilitator)
+	}
+	fac := &x402.RemoteFacilitator{URL: facilitator, HTTP: &http.Client{Timeout: 90 * time.Second}}
+	if cdpKeyFile != "" {
+		key, err := x402.LoadCDPKey(cdpKeyFile)
+		if err != nil {
+			log.Fatalf("--cdp-key-file: %v", err)
+		}
+		fac.Authorize = key.Authorize
+	} else if facilitator == x402.CDPFacilitatorURL {
+		log.Fatal("Coinbase's facilitator needs --cdp-key-file (a Coinbase Developer Platform API key)")
+	}
+	return &paywall.EVMConfig{Network: net, PayTo: payTo, Price: amount, Facilitator: fac}
+}
+
+// checkCDPKey asks a facilitator's GET /supported with a Coinbase Developer
+// Platform key and prints what came back: the status and Coinbase's own
+// error text on a refusal (which says why), or the networks it settles.
+// It prints nothing of the key but its id and algorithm.
+func checkCDPKey(args []string) {
+	fs := flag.NewFlagSet("check-cdp-key", flag.ExitOnError)
+	facilitator := fs.String("facilitator", x402.CDPFacilitatorURL, "facilitator base URL")
+	_ = fs.Parse(args)
+	if fs.NArg() != 1 {
+		log.Fatal("usage: paywall check-cdp-key [--facilitator URL] <key file>")
+	}
+	key, err := x402.LoadCDPKey(fs.Arg(0))
+	if err != nil {
+		log.Fatal(err)
+	}
+	alg, _ := key.Algorithm()
+	fmt.Printf("key id %s, %s\n", key.ID, alg)
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(*facilitator, "/")+"/supported", nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := key.Authorize(req); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("GET %s (signed for %q at %s)\n", req.URL, req.Method+" "+req.URL.Host+req.URL.Path, time.Now().UTC().Format(time.RFC3339))
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	fmt.Printf("HTTP %d\n%s\n", resp.StatusCode, strings.TrimSpace(string(body)))
+	if resp.StatusCode != http.StatusOK {
+		if d := resp.Header.Get("Date"); d != "" {
+			fmt.Printf("server Date: %s (a clock off by more than a minute also gets 401)\n", d)
+		}
+		os.Exit(1)
+	}
 }

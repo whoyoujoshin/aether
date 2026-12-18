@@ -19,6 +19,20 @@
 # and checks each service answers through its paywall: /help 200, an
 # unpaid request 402 with the x402 v2 header, and the manifest naming
 # PAY_TO.
+#
+# USDC on Base beside AETH (docs/PAID-SERVICES-MAINNET.md, "USDC on
+# Base"), off unless BASE_PRICES is set:
+#
+#   BASE_PRICES="hello=0.001 verify=0.005" BASE_PAY_TO=0x... \
+#   BASE_NETWORK=base CDP_CREDENTIAL=/etc/credstore.encrypted/cdp-key
+#
+# BASE_PRICES gives each service's price in USDC (services it leaves out
+# take AETH only). BASE_PAY_TO receives the USDC (its key stays off this
+# host). BASE_NETWORK is base (default) or base-sepolia. On base, Coinbase's
+# facilitator settles, with the Coinbase Developer Platform API key sealed
+# as the systemd credential CDP_CREDENTIAL (systemd-creds encrypt, never a
+# plain file); base-sepolia uses x402.org's free facilitator and needs none.
+# BASE_FACILITATOR overrides the facilitator's URL.
 set -euo pipefail
 REPO=${REPO:-$(pwd)}
 PREBUILT=${PREBUILT:?set PREBUILT to a folder from scripts/prebuild.sh: this script never compiles}
@@ -32,9 +46,41 @@ UPSTREAM_PORT=${UPSTREAM_PORT:-8500}
 JOBBOARD=${JOBBOARD:-yes}
 JOBBOARD_PORT=${JOBBOARD_PORT:-8404}
 LIST=${LIST:-$REPO/scripts/agentservices/services-mainnet.txt}
+BASE_PRICES=${BASE_PRICES:-}
+BASE_PAY_TO=${BASE_PAY_TO:-}
+BASE_NETWORK=${BASE_NETWORK:-base}
+BASE_FACILITATOR=${BASE_FACILITATOR:-}
+CDP_CREDENTIAL=${CDP_CREDENTIAL:-}
 [ -f "$LIST" ] || { echo "run from the repo checkout (no $LIST)" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || { echo "run as root (it writes systemd units)" >&2; exit 1; }
 case "$PAY_TO" in aether1*) ;; *) echo "PAY_TO=$PAY_TO isn't an aether1 address" >&2; exit 1;; esac
+if [ -n "$BASE_PRICES" ]; then
+  [[ "$BASE_PAY_TO" =~ ^0x[0-9a-fA-F]{40}$ ]] || { echo "BASE_PRICES needs BASE_PAY_TO, the 0x address that receives the USDC" >&2; exit 1; }
+  case "$BASE_NETWORK" in
+    base) [ -n "$CDP_CREDENTIAL" ] || [ -n "$BASE_FACILITATOR" ] || { echo "BASE_NETWORK=base settles through Coinbase's facilitator: set CDP_CREDENTIAL to the sealed API key (systemd-creds encrypt)" >&2; exit 1; } ;;
+    base-sepolia) ;;
+    *) echo "BASE_NETWORK must be base or base-sepolia" >&2; exit 1 ;;
+  esac
+  [ -z "$CDP_CREDENTIAL" ] || [ -f "$CDP_CREDENTIAL" ] || { echo "CDP_CREDENTIAL=$CDP_CREDENTIAL doesn't exist" >&2; exit 1; }
+fi
+
+# base_flags NAME: the paywall flags for NAME's USDC price on Base, if any.
+base_flags() {
+  local kv
+  for kv in $BASE_PRICES; do
+    if [ "${kv%%=*}" = "$1" ]; then
+      printf ' --base-usdc-price %s --base-pay-to %s --base-network %s' "${kv#*=}" "$BASE_PAY_TO" "$BASE_NETWORK"
+      [ -z "$BASE_FACILITATOR" ] || printf ' --base-facilitator %s' "$BASE_FACILITATOR"
+      [ -z "$CDP_CREDENTIAL" ] || printf ' --cdp-key-file %%d/cdp-key'
+      return
+    fi
+  done
+}
+# base_cred NAME: the unit line loading the API key, for a service priced on Base.
+base_cred() {
+  [ -n "$CDP_CREDENTIAL" ] && [ -n "$(base_flags "$1")" ] && echo "LoadCredentialEncrypted=cdp-key:$CDP_CREDENTIAL"
+  true
+}
 
 . "$(dirname "$0")/../lib/prebuilt.sh"
 prebuilt_check
@@ -113,7 +159,8 @@ Description=Aether paywall: $title (holds no key)
 After=network-online.target aether-svc-agentservices.service
 
 [Service]
-ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:$UPSTREAM_PORT/$name --pay-to $PAY_TO --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --settlement-claims /var/lib/aether-svc/claims
+ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:$UPSTREAM_PORT/$name --pay-to $PAY_TO --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --settlement-claims /var/lib/aether-svc/claims$(base_flags "$name")
+$(base_cred "$name")
 $(hardening 64M)
 
 [Install]
@@ -140,7 +187,12 @@ while IFS='|' read -r name port _; do
   v2=$(hdr "http://127.0.0.1:$port/")
   man=$(code "http://127.0.0.1:$port/.well-known/x402")
   payee=$(names "http://127.0.0.1:$port/.well-known/x402")
-  printf '%-8s help %s  unpaid %s  v2 header %s  manifest %s  names payee %s\n' "$name" "$help" "$paid" "$v2" "$man" "$([ "$payee" -ge 1 ] && echo yes || echo NO)"
+  base=-
+  if [ -n "$(base_flags "$name")" ]; then
+    base=$(curl -s --max-time 5 "http://127.0.0.1:$port/.well-known/x402" | grep -ci "\"payTo\":\"$BASE_PAY_TO\"" || true)
+    [ "$base" -ge 1 ] && base=yes || { base=NO; fail=1; }
+  fi
+  printf '%-8s help %s  unpaid %s  v2 header %s  manifest %s  names payee %s  Base offer %s\n' "$name" "$help" "$paid" "$v2" "$man" "$([ "$payee" -ge 1 ] && echo yes || echo NO)" "$base"
   [ "$help" = 200 ] && [ "$paid" = 402 ] && [ "$v2" = 1 ] && [ "$man" = 200 ] && [ "$payee" -ge 1 ] || fail=1
 done <<< "$ALL"
 if [ "$JOBBOARD" = yes ]; then

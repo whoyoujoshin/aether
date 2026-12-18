@@ -232,6 +232,100 @@ points at `https://explorer.aethchain.org/jobs`. The explorer shows jobs'
 titles with `--job-board http://127.0.0.1:8404/jobs`, and the hosted MCP
 reads specs with the same flag.
 
+## USDC on Base
+
+Step 1 of the agent strategy: the services also take USDC on Base, so an
+agent with an x402 client and USDC on Base (most of the agents that pay
+by x402 today) can buy without holding AETH. AETH keeps working as
+before.
+
+**How it works.** Each paywall's 402 carries, beside the `cosmos:aether-1`
+offer, a second `exact` offer on `eip155:8453`: Base's USDC
+(`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, EIP-712 domain "USD Coin",
+version 2), the price in USDC's 6-decimal units, and the 0x address that
+receives it. The buyer signs an EIP-3009 `transferWithAuthorization`
+(gasless for the buyer). The paywall checks the authorization itself
+(amount, payee, validity, signature), asks the facilitator to verify it,
+serves the request, and only then has the facilitator settle it, as the
+spec's default flow for EVM has it: a request that fails costs the buyer
+nothing. Each authorization buys one response, among all the paywalls on
+the host (the `served` folder in `--settlement-claims`). If the settle
+answer is lost, the response isn't served and that authorization is never
+accepted again; if the facilitator reports `settlement_pending` (sent, not
+yet confirmed), the response is served.
+
+Coinbase's facilitator settles on Base and pays the gas. It needs a
+Coinbase Developer Platform API key; payments it settles are also what
+Coinbase's Bazaar lists. For testing, Base Sepolia (`eip155:84532`, USDC
+`0x036CbD53842c5426634e7929541eC2318f3dCF7e`) settles through x402.org's
+free facilitator with no key.
+
+Manifests list the offer under `offers`, `find_services` shows it as
+`otherNetworks`, and the explorer's Services page adds "or 0.001 USDC on
+Base" for the two USDC contracts above. Payers show up to the upstream
+(`X-Aether-Payer`) as their 0x address.
+
+Each Base payment leaves one line in the paywall's log (`journalctl -u
+aether-svc-paywall-<name>`): the network, amount, payer and outcome, e.g.
+`paywall: eip155:8453 payment of 0.001 USDC from 0x63bf…: settled in
+0x3f6f…` or `…: not charged: upstream answered 500`.
+
+**Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
+match Python's `eth_account` byte for byte; replay, refused settlement,
+lost settlement, pending settlement, a failed upstream, wrong network,
+amount, payee and expiry; one authorization across two paywalls sharing
+`served`. End to end: the `paywall` binary, paid by Coinbase's own client
+(`@x402/fetch` 2.34.0 with `@x402/evm` and viem), against a stand-in
+facilitator that checks signatures with viem; with both offers in the
+402, the Base-only client picked Base.
+
+**Flags.** `--base-usdc-price 0.001 --base-pay-to 0x...` turn it on;
+`--base-network base|base-sepolia` (default `base`);
+`--base-facilitator` (default Coinbase's for `base`, x402.org's for
+`base-sepolia`); `--cdp-key-file` (the JSON the CDP portal downloads, or
+two lines: key id, then secret; mode 600). `paywall check-cdp-key <key
+file>` asks Coinbase's facilitator `/supported` with the key and prints
+the status and Coinbase's own error text, so a 401 says why; it prints
+nothing of the key but its id and algorithm, and refuses an Ed25519
+secret whose two halves don't belong together (a damaged copy).
+
+**On Tokyo (Gitty, once Joshua has decided the three things below).**
+Seal the API key as a systemd credential on Tokyo, typed in there and
+never pasted into a chat:
+
+```sh
+systemd-creds encrypt --name=cdp-key /path/to/cdp_api_key.json /etc/credstore.encrypted/cdp-key
+shred -u /path/to/cdp_api_key.json
+```
+
+Then rerun the installer with the prices:
+
+```sh
+PREBUILT=/opt/aether/prebuilt-<commit> PAY_TO=aether106zzj5... GRPC=localhost:9190 \
+BASE_PRICES="hello=0.001 address=0.01 verify=0.005 pulse=0.005 miners=0.005" \
+BASE_PAY_TO=0x... CDP_CREDENTIAL=/etc/credstore.encrypted/cdp-key \
+  bash scripts/agentservices/install-mainnet.sh
+```
+
+Its checks then also say `Base offer yes` for each service priced on
+Base. A dry run first on Base Sepolia needs no key:
+`BASE_NETWORK=base-sepolia` and no `CDP_CREDENTIAL`.
+
+**Live (2026-12-18, 6:51 AM CST).** Gitty deployed `ee4f20b` on Tokyo
+(backup `/opt/aether/bin/paywall.pre-ee4f20b`); the first mainnet purchase
+settled at 12:51:27 UTC in Base tx
+`0xc8fa288c7e0f19fd45463b5e0b7f444cdd213a7969b2d31c41374b19e0c61ac1`.
+
+| | |
+|---|---|
+| Payee (`BASE_PAY_TO`) | `0x224F319286af68cb958918CA423f6A7a76c77302`, its key off the servers |
+| Prices (`BASE_PRICES`) | hello 0.001, address 0.01, verify 0.005, pulse 0.005, miners 0.005 USDC |
+| Facilitator | Coinbase's, with a CDP Secret API key sealed on Tokyo; the key's IP allowlist holds Tokyo's IPv4 and IPv6 |
+
+If Coinbase answers 401, run `paywall check-cdp-key` first. A key that
+gets 401 from Coinbase's own SDK too is a portal-side problem (key type,
+allowlist, x402 access), not ours: make a new Secret API key.
+
 ## Not in this plan
 
 - Selling for others: `docs/SELL.md` already lets anyone list a paywalled

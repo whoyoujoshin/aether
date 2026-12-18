@@ -64,6 +64,9 @@ type Config struct {
 	Mandates *MandateConfig
 	// Exact, if set, also offers the standard x402 v2 exact scheme.
 	Exact *ExactConfig
+	// EVM, if set, also offers the exact scheme in USDC on an EVM network
+	// (Base), settled through a remote facilitator (evm.go).
+	EVM *EVMConfig
 }
 
 // RedeemedStore remembers which invoices have been used.
@@ -134,6 +137,11 @@ func New(cfg Config) (*Paywall, error) {
 	if cfg.Exact != nil && cfg.Exact.Settler == nil {
 		return nil, errors.New("exact needs a settler")
 	}
+	if cfg.EVM != nil {
+		if err := cfg.EVM.check(); err != nil {
+			return nil, err
+		}
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -161,7 +169,7 @@ func New(cfg Config) (*Paywall, error) {
 // Middleware serves next only to requests that paid.
 func (p *Paywall) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if v2 := r.Header.Get(HeaderPaymentSignature); v2 != "" && p.cfg.Exact != nil {
+		if v2 := r.Header.Get(HeaderPaymentSignature); v2 != "" && (p.cfg.Exact != nil || p.cfg.EVM != nil) {
 			p.serveExact(w, r, v2, next)
 			return
 		}
@@ -310,7 +318,7 @@ func (p *Paywall) schemes() []string {
 	if p.cfg.Pull != nil {
 		out = append(out, SchemePull)
 	}
-	if p.cfg.Exact != nil {
+	if p.cfg.Exact != nil || p.cfg.EVM != nil {
 		out = append(out, x402.SchemeExact)
 	}
 	return out
@@ -392,7 +400,7 @@ func (p *Paywall) paymentRequiredFor(w http.ResponseWriter, r *http.Request, cod
 		}
 		body.Accepts = append(body.Accepts, pull)
 	}
-	if p.cfg.Exact != nil {
+	if p.cfg.Exact != nil || p.cfg.EVM != nil {
 		w.Header().Set(HeaderPaymentRequired, p.exactPaymentRequired(r, code))
 	}
 	w.Header().Set("Content-Type", "application/json")

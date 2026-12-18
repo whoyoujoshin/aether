@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/whoyoujoshin/aether/wallet"
+	"github.com/whoyoujoshin/aether/x402"
 )
 
 // ManifestPath is where a paid service describes itself, so agents
@@ -32,6 +33,20 @@ type Manifest struct {
 	// Mandates is "required" or "checked" when the service checks owners'
 	// spending mandates (mandate.go), sent in HeaderMandate.
 	Mandates string `json:"mandates,omitempty"`
+	// Offers are other ways to pay, on other networks: USDC on Base by the
+	// exact scheme (EVMConfig).
+	Offers []ManifestOffer `json:"offers,omitempty"`
+}
+
+// ManifestOffer is a way to pay on another network.
+type ManifestOffer struct {
+	Scheme      string `json:"scheme"`
+	Network     string `json:"network"` // CAIP-2, e.g. eip155:8453
+	Asset       string `json:"asset"`   // token contract
+	PayTo       string `json:"payTo"`
+	Price       string `json:"price"` // per request, in the asset's base unit
+	Symbol      string `json:"symbol"`
+	PriceAmount string `json:"priceAmount"`
 }
 
 // Denom is the denom the manifest's amounts are in: uaeth for a
@@ -58,6 +73,13 @@ func (p *Paywall) Manifest(name, description string) Manifest {
 		if p.cfg.Prepaid.Payout != nil {
 			m.WithdrawPath = WithdrawPath
 		}
+	}
+	if c := p.cfg.EVM; c != nil {
+		asset, _ := x402.EVMUSDC(c.Network)
+		m.Offers = append(m.Offers, ManifestOffer{
+			Scheme: x402.SchemeExact, Network: c.Network, Asset: asset.Address, PayTo: c.PayTo,
+			Price: c.Price.String(), Symbol: asset.Symbol, PriceAmount: FormatUSDC(c.Price),
+		})
 	}
 	if c := p.cfg.Mandates; c != nil {
 		m.Mandates = "checked"

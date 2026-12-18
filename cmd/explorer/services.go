@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/whoyoujoshin/aether/directory"
+	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
@@ -38,6 +39,9 @@ type serviceDTO struct {
 	Height      int64        `json:"listedAtHeight"`
 	TxHash      string       `json:"txHash"`
 	Activity    *activityDTO `json:"activity,omitempty"`
+	// Offers are other ways to pay, such as USDC on Base, as the
+	// service's manifest states them (not verified).
+	Offers []paywall.ManifestOffer `json:"offers,omitempty"`
 }
 
 // activityDTO is what the chain shows of a service's use. A seller can
@@ -102,6 +106,7 @@ func handleServices(w http.ResponseWriter, r *http.Request) {
 			Price: l.Manifest.Price, PriceAeth: l.Manifest.PriceAeth, Schemes: l.Manifest.Schemes,
 			Asset: l.Manifest.Denom(), Symbol: l.Manifest.Symbol, PriceAmount: l.Manifest.PriceAmount,
 			MinDeposit: l.Manifest.MinDeposit, PayTo: l.Announcer, Height: l.Height, TxHash: l.TxHash,
+			Offers: l.Manifest.Offers,
 		}
 		if r := l.Reputation; r != nil {
 			sum := directory.Summarize(r.Ratings, nil)

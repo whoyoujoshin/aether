@@ -354,6 +354,8 @@ export interface ServiceListing {
   payTo: string;
   listedAtHeight: number;
   txHash: string;
+  // Other ways to pay, as the service's manifest states them (unverified).
+  offers?: { scheme: string; network: string; asset: string; payTo: string; price: string; symbol: string; priceAmount: string }[];
   activity?: {
     windowBlocks: number;
     payments: number;
