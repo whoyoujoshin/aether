@@ -88,7 +88,7 @@ func TestAgentCard(t *testing.T) {
 func TestAgentCard_ListsEveryAgentmcpTool(t *testing.T) {
 	files, err := filepath.Glob("../agentmcp/*.go")
 	require.NoError(t, err)
-	re := regexp.MustCompile(`Name:\s+"([a-z_]+)"`)
+	re := regexp.MustCompile(`Name:\s+"([a-z0-9_]+)"`)
 	// The hosted test wallet (sandbox.go, jobs_sandbox.go) is its own
 	// server with its own list; every other file registers the wallet's
 	// tools.

@@ -37,6 +37,7 @@ var agentmcpTools = []string{
 	"get_miner_status", "open_account", "start_mining", "stop_mining", "get_mining_status",
 	"create_escrow", "release_escrow", "refund_escrow", "get_escrow", "list_escrows",
 	"post_job", "find_jobs", "get_job", "offer_on_job", "hire_for_job", "deliver_job", "close_job", "run_job_check",
+	"link_erc8004_agent", "post_bond",
 }
 
 // testWalletTools are the hosted test wallet's tools (agentmcp

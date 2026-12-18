@@ -196,6 +196,12 @@ class JobTools:
             out["sellerRecords"] = sellers
             if arbiter:
                 out["arbiterRecord"] = arbiter_record_of(board, arbiter, state_of)
+            try:
+                bonds = self.board.seller_bonds(list(sellers))
+            except Exception:  # noqa: BLE001 - bonds are extra; the job still reads
+                bonds = {}
+            if bonds:
+                out["sellerBonds"] = bonds
             reader = getattr(self.board, "agents", None)
             if reader is not None:
                 links = self.board.links()
@@ -600,6 +606,70 @@ class JobTools:
                                       "your finished hires' outcomes to it on Base")
                 else:
                     out["message"] = f"claim sent, one-sided until the agent's registration lists {entry}"
+            return out
+        except Exception as e:  # noqa: BLE001
+            return self._wrap(e)
+
+    def post_bond(self, amount: str, idempotency_key: str, lock_for: str = "720h", wait_seconds: float = 90) -> dict:
+        """Lock AETH as a seller's bond, so buyers on the job board see what you have at stake: aether_get_job shows
+        each seller's bonds and until when they're locked. It's an escrow to the job board's keyless address that
+        comes back to you after lock_for (default 30 days, at least 7) and can't be taken back sooner; releasing it
+        early would destroy it. Nothing takes a bond from a seller who cheats: it's a signal, not insurance. Counts
+        against this toolkit's spending limits."""
+        from .bonds import BOND_MAX_SECONDS, BOND_MIN_SECONDS, bond_terms
+        if not self.key:
+            return _error("READ_ONLY", "this toolkit has no key")
+        me = self.key.address
+        idem = (idempotency_key or "").strip()
+        if not idem:
+            return _error("INVALID_ARGUMENT", "idempotency_key is required")
+        try:
+            asset, base = self.client.assets.parse(amount)
+        except ValueError as e:
+            return _error("INVALID_AMOUNT", str(e))
+        if asset.denom != "uaeth":
+            return _error("INVALID_ARGUMENT", "a bond is in AETH: buyers read it as what the seller has at stake on Aether")
+        if base <= 0:
+            return _error("INVALID_AMOUNT", "the amount must be more than zero")
+        lock = (lock_for or "").strip() or "720h"
+        secs = duration_seconds(lock)
+        if not (BOND_MIN_SECONDS <= secs <= BOND_MAX_SECONDS):
+            return _error("INVALID_ARGUMENT", f'lock_for must be a duration from 168h to 8760h, e.g. "720h"; got "{lock}"')
+        try:
+            key, what = "bond/" + idem, f"{base}|{lock}"
+            entry = [None]
+
+            def send():
+                refused, entry[0] = self._reserve(asset, base)
+                if refused:
+                    return refused
+                msg = create_escrow_msg(me, JOB_BOARD_ADDRESS, base, asset.denom, int(self._clock()) + round(secs), "refund",
+                                        bond_terms(me), "")
+                res = self.client.sign_and_broadcast(self.key, [msg])
+                if res.status == "failed" and entry[0]:
+                    self._settle(entry[0], 0)
+                return res
+
+            r = self._once(key, what, wait_seconds, send)
+            if "result" in r:
+                return r["result"]
+            out = {"status": r["status"], "txHash": r.get("hash"), "amount": format_amount(asset, base), "lockFor": lock}
+            if r["status"] == "pending":
+                out["message"] = ("not in a block yet: call again with the same arguments and idempotency_key to keep "
+                                  "waiting (it won't lock money twice)")
+            if r["status"] == "failed":
+                out.update(_error("TX_FAILED", r.get("log") or "the bond wasn't created"))
+            if r["status"] == "confirmed":
+                out["escrowId"] = escrow_created_id(self.client, r["hash"])
+                try:
+                    rec = self.board.seller_bonds([me]).get(me)
+                except Exception:  # noqa: BLE001
+                    rec = None
+                if rec:
+                    out["bond"] = rec
+                out["message"] = (f"bonded: {format_amount(asset, base)} locked for {lock}, shown beside your seller record "
+                                  "in aether_get_job. It comes back to you then, and nobody can take it sooner; releasing "
+                                  "it early would destroy it")
             return out
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)

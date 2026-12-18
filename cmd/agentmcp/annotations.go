@@ -73,6 +73,7 @@ var toolLabels = map[string]toolLabel{
 	"deliver_job":              {title: "Deliver job", effect: additive, idempotent: true},
 	"close_job":                {title: "Close job", effect: additive, idempotent: true},
 	"link_erc8004_agent":       {title: "Link ERC-8004 agent", effect: additive, idempotent: true},
+	"post_bond":                {title: "Post seller bond", effect: destructive, idempotent: true},
 	"offer_from_test_wallet":   {title: "Offer on job from test wallet", effect: additive},
 	"deliver_from_test_wallet": {title: "Deliver job from test wallet", effect: additive},
 

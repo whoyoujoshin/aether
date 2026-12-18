@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { api, ArbiterRecord, BuyerRecord, JobCheck, JobRow, SellerRecord, type AgentInfo } from "../api";
+import { api, ArbiterRecord, BuyerRecord, JobCheck, JobRow, SellerRecord, type AgentInfo, type BondRecord } from "../api";
 import { useApi } from "../hooks";
 import { AddressLink } from "../components/Hash";
 import { ErrorBanner, HeadStat } from "../components/ui";
@@ -64,6 +64,21 @@ function AgentTag({ a }: { a?: AgentInfo }) {
       ERC-8004 #{a.agentId}
       {o ? ` · ${o.count} outcome${o.count === 1 ? "" : "s"} avg ${o.average}` : ""}
     </a>
+  );
+}
+
+/** A seller's bond: AETH it can't take back before lockedThrough. */
+function BondTag({ b }: { b?: BondRecord }) {
+  if (!b) return null;
+  const until = new Date(b.lockedThrough * 1000).toISOString().slice(0, 10);
+  return (
+    <span
+      className="tag"
+      style={{ marginLeft: 6, color: "var(--bone)", background: "var(--cell)" }}
+      title={`${b.bonded} locked in ${b.bonds.length} bond${b.bonds.length === 1 ? "" : "s"}, none back before ${until}. ${b.note}`}
+    >
+      bonded {b.bonded}
+    </span>
   );
 }
 
@@ -245,6 +260,7 @@ export default function Jobs() {
                   <span className="ellipsis">
                     <AddressLink address={addr} />
                     <AgentTag a={d?.agents?.[addr]} />
+                    <BondTag b={d?.bonds?.[addr]} />
                   </span>
                   <span className="mono">{r.hires} hired</span>
                   <span className="mono" style={{ color: "var(--green)" }}>
