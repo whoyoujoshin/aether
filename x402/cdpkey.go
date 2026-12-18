@@ -1,6 +1,7 @@
 package x402
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -71,8 +72,19 @@ type jwtSigner struct {
 	sign func([]byte) ([]byte, error)
 }
 
+// Algorithm is the key's JWT algorithm, ES256 or EdDSA, or an error if
+// the secret is neither.
+func (k CDPKey) Algorithm() (string, error) {
+	s, err := k.signer()
+	return s.alg, err
+}
+
 func (k CDPKey) signer() (jwtSigner, error) {
-	if block, _ := pem.Decode([]byte(k.Secret)); block != nil {
+	secret := k.Secret
+	if strings.Contains(secret, `\n`) { // a PEM pasted with its line breaks escaped, as Coinbase's SDKs allow
+		secret = strings.ReplaceAll(secret, `\n`, "\n")
+	}
+	if block, _ := pem.Decode([]byte(secret)); block != nil {
 		var key *ecdsa.PrivateKey
 		if ec, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
 			key = ec
@@ -94,11 +106,17 @@ func (k CDPKey) signer() (jwtSigner, error) {
 			return out, nil
 		}}, nil
 	}
-	raw, err := base64.StdEncoding.DecodeString(k.Secret)
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(secret))
 	if err != nil || len(raw) != ed25519.PrivateKeySize {
 		return jwtSigner{}, errors.New("the private key is neither a PEM EC key nor base64 of a 64-byte Ed25519 key")
 	}
-	key := ed25519.PrivateKey(raw)
+	// Signed from the seed (the first 32 bytes), as Coinbase's SDKs do. The
+	// rest should be its public key; if it isn't, the secret was mangled
+	// in copying and every request would come back 401.
+	key := ed25519.NewKeyFromSeed(raw[:ed25519.SeedSize])
+	if !bytes.Equal(key[ed25519.SeedSize:], raw[ed25519.SeedSize:]) {
+		return jwtSigner{}, errors.New("the Ed25519 secret's second half isn't the public key of its first: the secret is damaged or incomplete; copy it again from the key file Coinbase gave you")
+	}
 	return jwtSigner{alg: "EdDSA", sign: func(msg []byte) ([]byte, error) { return ed25519.Sign(key, msg), nil }}, nil
 }
 

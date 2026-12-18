@@ -283,7 +283,11 @@ facilitator that checks signatures with viem; with both offers in the
 `--base-network base|base-sepolia` (default `base`);
 `--base-facilitator` (default Coinbase's for `base`, x402.org's for
 `base-sepolia`); `--cdp-key-file` (the JSON the CDP portal downloads, or
-two lines: key id, then secret; mode 600).
+two lines: key id, then secret; mode 600). `paywall check-cdp-key <key
+file>` asks Coinbase's facilitator `/supported` with the key and prints
+the status and Coinbase's own error text, so a 401 says why; it prints
+nothing of the key but its id and algorithm, and refuses an Ed25519
+secret whose two halves don't belong together (a damaged copy).
 
 **On Tokyo (Gitty, once Joshua has decided the three things below).**
 Seal the API key as a systemd credential on Tokyo, typed in there and

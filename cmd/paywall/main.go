@@ -55,6 +55,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httputil"
@@ -114,6 +115,10 @@ func main() {
 	keyringBackend := flag.String("keyring-backend", "test", "keyring backend holding --payout-key and --receipt-key")
 	if len(os.Args) > 1 && os.Args[1] == "list" {
 		listService(os.Args[2:])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "check-cdp-key" {
+		checkCDPKey(os.Args[2:])
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "delegate-receipts" {
@@ -458,4 +463,44 @@ func baseConfig(price, payTo, network, facilitator, cdpKeyFile string) *paywall.
 		log.Fatal("Coinbase's facilitator needs --cdp-key-file (a Coinbase Developer Platform API key)")
 	}
 	return &paywall.EVMConfig{Network: net, PayTo: payTo, Price: amount, Facilitator: fac}
+}
+
+// checkCDPKey asks a facilitator's GET /supported with a Coinbase Developer
+// Platform key and prints what came back: the status and Coinbase's own
+// error text on a refusal (which says why), or the networks it settles.
+// It prints nothing of the key but its id and algorithm.
+func checkCDPKey(args []string) {
+	fs := flag.NewFlagSet("check-cdp-key", flag.ExitOnError)
+	facilitator := fs.String("facilitator", x402.CDPFacilitatorURL, "facilitator base URL")
+	_ = fs.Parse(args)
+	if fs.NArg() != 1 {
+		log.Fatal("usage: paywall check-cdp-key [--facilitator URL] <key file>")
+	}
+	key, err := x402.LoadCDPKey(fs.Arg(0))
+	if err != nil {
+		log.Fatal(err)
+	}
+	alg, _ := key.Algorithm()
+	fmt.Printf("key id %s, %s\n", key.ID, alg)
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(*facilitator, "/")+"/supported", nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := key.Authorize(req); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("GET %s (signed for %q at %s)\n", req.URL, req.Method+" "+req.URL.Host+req.URL.Path, time.Now().UTC().Format(time.RFC3339))
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	fmt.Printf("HTTP %d\n%s\n", resp.StatusCode, strings.TrimSpace(string(body)))
+	if resp.StatusCode != http.StatusOK {
+		if d := resp.Header.Get("Date"); d != "" {
+			fmt.Printf("server Date: %s (a clock off by more than a minute also gets 401)\n", d)
+		}
+		os.Exit(1)
+	}
 }

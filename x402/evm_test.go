@@ -229,6 +229,15 @@ func TestCDPKeyJWT(t *testing.T) {
 	if got, err := LoadCDPKey(lines); err != nil || got.ID != "key-id" {
 		t.Fatalf("two-line key: %+v %v", got, err)
 	}
+	// A damaged secret (its second half not its first's public key) is
+	// refused at load, not left to come back 401 from Coinbase.
+	bad := append([]byte{}, priv...)
+	bad[40] ^= 1
+	damaged := filepath.Join(dir, "damaged.txt")
+	_ = os.WriteFile(damaged, []byte("key-id\n\n"+base64.StdEncoding.EncodeToString(bad)+"\n"), 0o600)
+	if _, err := LoadCDPKey(damaged); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Fatalf("damaged key: %v", err)
+	}
 	_ = os.Chmod(lines, 0o644)
 	if _, err := LoadCDPKey(lines); err == nil {
 		t.Fatal("a world-readable key file should be refused")
