@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { api, ArbiterRecord, BuyerRecord, JobCheck, JobRow, SellerRecord } from "../api";
+import { api, ArbiterRecord, BuyerRecord, JobCheck, JobRow, SellerRecord, type AgentInfo } from "../api";
 import { useApi } from "../hooks";
 import { AddressLink } from "../components/Hash";
 import { ErrorBanner, HeadStat } from "../components/ui";
@@ -38,6 +38,33 @@ function Outcome({ j }: { j: JobRow }) {
       </span>
     );
   return <span className="tag" style={tag("var(--green)", "var(--green-10)")}>PAID · {j.settledBy ?? "released"}</span>;
+}
+
+/** A seller's ERC-8004 agent on Base: shown as linked only when the agent names the account back. */
+function AgentTag({ a }: { a?: AgentInfo }) {
+  if (!a) return null;
+  const scan = `https://basescan.org/nft/0x8004A169FB4a3325136EB29fA0ceB6D2e539a432/${a.agentId}`;
+  if (!a.linked) {
+    return (
+      <span className="tag" style={{ marginLeft: 6, color: "var(--muted)", background: "var(--cell)" }} title={a.problem ?? "not confirmed on Base"}>
+        claims ERC-8004 #{a.agentId}
+      </span>
+    );
+  }
+  const o = a.aetherOutcomes;
+  return (
+    <a
+      className="tag"
+      href={scan}
+      target="_blank"
+      rel="noopener noreferrer nofollow"
+      style={{ marginLeft: 6, color: "var(--green)", background: "oklch(0.75 0.15 150 / 14%)" }}
+      title={`ERC-8004 agent ${a.agentId} on Base names this account back. ${o ? `Aether's reporter posted ${o.count} job outcome${o.count === 1 ? "" : "s"}, average ${o.average} (100 paid, 0 refunded).` : "No Aether outcomes posted yet."}${a.feedbackGivers !== undefined ? ` ${a.feedbackGivers} address${a.feedbackGivers === 1 ? "" : "es"} rated it in all, which anyone can inflate.` : ""}`}
+    >
+      ERC-8004 #{a.agentId}
+      {o ? ` · ${o.count} outcome${o.count === 1 ? "" : "s"} avg ${o.average}` : ""}
+    </a>
+  );
 }
 
 /** A seller's record in one line: accepted vs. paid only by the deadline. */
@@ -217,6 +244,7 @@ export default function Jobs() {
                 <div key={addr} className="row" style={{ gridTemplateColumns: "minmax(0,1.4fr) repeat(4, 110px)" }}>
                   <span className="ellipsis">
                     <AddressLink address={addr} />
+                    <AgentTag a={d?.agents?.[addr]} />
                   </span>
                   <span className="mono">{r.hires} hired</span>
                   <span className="mono" style={{ color: "var(--green)" }}>

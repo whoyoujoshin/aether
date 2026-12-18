@@ -15,6 +15,7 @@ import (
 	"cosmossdk.io/math"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/whoyoujoshin/aether/erc8004"
 	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/wallet"
 )
@@ -88,9 +89,15 @@ func historyKey(c chain) any {
 }
 
 func readBoard(c chain) ([]jobs.Job, error) {
+	board, _, err := readBoardLinks(c)
+	return board, err
+}
+
+// readBoardLinks is the board and its ERC-8004 link memos.
+func readBoardLinks(c chain) ([]jobs.Job, map[string][]jobs.Link, error) {
 	jc, ok := c.(jobChain)
 	if !ok {
-		return nil, newError(codeInternal, "this node connection can't search escrows")
+		return nil, nil, newError(codeInternal, "this node connection can't search escrows")
 	}
 	v, _ := boardHistories.LoadOrStore(historyKey(c), &jobs.History{})
 	payments, escrows, err := v.(*jobs.History).Read(
@@ -101,9 +108,20 @@ func readBoard(c chain) ([]jobs.Job, error) {
 			return jc.escrowsWithTerms(jobs.TermsPrefix, from, jobs.ScanLimit)
 		})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return jobs.Derive(payments, escrows), nil
+	return jobs.Derive(payments, escrows), jobs.Links(payments), nil
+}
+
+var (
+	erc8004RPC        string
+	erc8004ReaderOnce sync.Once
+	erc8004ReaderVal  *erc8004.Reader
+)
+
+func agentReader() *erc8004.Reader {
+	erc8004ReaderOnce.Do(func() { erc8004ReaderVal = erc8004.NewReader(erc8004RPC) })
+	return erc8004ReaderVal
 }
 
 func jobByID(c chain, id string) (*jobs.Job, error) {
@@ -522,6 +540,7 @@ type getJobOutput struct {
 	// What the board's history says about the people on this job.
 	PosterRecord  *jobs.BuyerRecord             `json:"posterRecord,omitempty" jsonschema:"the poster's past hires: how many it released itself, and how many delivered hires it left to their deadline"`
 	SellerRecords map[string]*jobs.SellerRecord `json:"sellerRecords,omitempty" jsonschema:"each offering or hired seller's past hires, by address: releasedByBuyer is accepted work; paidByDeadline means its buyers never released, the sign of work they didn't accept; paidUndelivered, nothing delivered at all. Read it before you hire"`
+	SellerAgents  map[string]*erc8004.AgentInfo `json:"sellerAgents,omitempty" jsonschema:"sellers that linked an ERC-8004 agent on Base, by address, as Base reports them: linked true means the agent's registration names the account back (a false link is anyone's claim); aetherOutcomes summarises job outcomes Aether's reporter posted (100 paid, 0 refunded); feedbackGivers counts every address that rated it, which anyone can inflate"`
 	ArbiterRecord *jobs.ArbiterRecord           `json:"arbiterRecord,omitempty" jsonschema:"the hire's arbiter, if it names one: who uses it and how it rules. posters 1 with topPosterHires equal to named means one poster is all that uses it (likely the buyer's own account); ownHires, hires where it was also a party; refundedDelivered, refunds after a delivery. Read it before deliver_job with trustArbiter"`
 	Next          string                        `json:"next" jsonschema:"what this agent can do next on this job"`
 	Note          string                        `json:"note"`
@@ -576,8 +595,26 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 		}
 		out.Deliveries = append(out.Deliveries, dto)
 	}
-	if board, err := readBoard(c); err == nil {
+	if board, links, err := readBoardLinks(c); err == nil {
 		rec := newRecords(c, board)
+		if r := agentReader(); r != nil {
+			sellers := map[string]bool{}
+			for _, o := range j.Offers {
+				sellers[o.Seller] = true
+			}
+			if j.Hire != nil {
+				sellers[j.Hire.Seller] = true
+			}
+			for s := range sellers {
+				if l, ok := jobs.LinkOn(links, s, erc8004.ChainBase); ok {
+					if out.SellerAgents == nil {
+						out.SellerAgents = map[string]*erc8004.AgentInfo{}
+					}
+					info := r.Agent(ctx, s, l.AgentID, l.TxHash)
+					out.SellerAgents[s] = &info
+				}
+			}
+		}
 		out.PosterRecord = rec.buyer(j.Poster)
 		out.SellerRecords = map[string]*jobs.SellerRecord{}
 		for _, o := range j.Offers {

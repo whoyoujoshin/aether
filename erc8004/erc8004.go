@@ -26,6 +26,11 @@ const (
 	TestReputationRegistry = "0x8004B663056A597Dffe9eCcC1965A193B7388713"
 )
 
+// AetherReporter is the address Aether's reporter (cmd/erc8004attest)
+// posts job outcomes from on Base: the feedback giver whose entries the
+// job board summarises (decided 2026-12-18).
+const AetherReporter = "0x912D1E390B04Ed0bCD1CEc59E3935F4169fbb2f7"
+
 // Chain IDs.
 const (
 	ChainBase        = 8453
@@ -100,6 +105,14 @@ func encodeCall(sig string, args ...any) []byte {
 			tail = append(tail, wordString(v)...)
 		case []byte: // a 32-byte static word
 			head = append(head, v...)
+		case addressList:
+			head = append(head, wordUint(big.NewInt(int64(32*len(args)+len(tail))))...)
+			tail = append(tail, wordUint(big.NewInt(int64(len(v))))...)
+			for _, a := range v {
+				w := make([]byte, 32)
+				copy(w[12:], a[:])
+				tail = append(tail, w...)
+			}
 		default:
 			panic(fmt.Sprintf("erc8004: can't encode %T", a))
 		}
@@ -157,4 +170,88 @@ func IsAuthorizedOrOwnerCall(spender string, agentID *big.Int) ([]byte, error) {
 	w := make([]byte, 32)
 	copy(w[12:], a[:])
 	return encodeCall("isAuthorizedOrOwner(address,uint256)", w, wordUint(agentID)), nil
+}
+
+// addressList is an ABI address[] argument.
+type addressList [][20]byte
+
+// GetClientsCall reads who has given agentID feedback.
+func GetClientsCall(agentID *big.Int) []byte {
+	return encodeCall("getClients(uint256)", wordUint(agentID))
+}
+
+// GetSummaryCall reads the count and average of agentID's feedback from
+// clients, filtered by tag1 and tag2 ("" for any).
+func GetSummaryCall(agentID *big.Int, clients []string, tag1, tag2 string) ([]byte, error) {
+	list := make(addressList, len(clients))
+	for i, c := range clients {
+		a, err := decodeAddress(c)
+		if err != nil {
+			return nil, err
+		}
+		list[i] = a
+	}
+	return encodeCall("getSummary(uint256,address[],string,string)", wordUint(agentID), list, tag1, tag2), nil
+}
+
+// decodeAddressList reads an ABI-encoded address[] return value.
+func decodeAddressList(b []byte) ([]string, error) {
+	if len(b) < 64 {
+		return nil, fmt.Errorf("short address[] return (%d bytes)", len(b))
+	}
+	off := new(big.Int).SetBytes(b[:32])
+	if !off.IsInt64() || off.Int64()+32 > int64(len(b)) {
+		return nil, fmt.Errorf("bad array offset")
+	}
+	o := off.Int64()
+	n := new(big.Int).SetBytes(b[o : o+32])
+	if !n.IsInt64() || o+32+32*n.Int64() > int64(len(b)) {
+		return nil, fmt.Errorf("bad array length")
+	}
+	out := make([]string, n.Int64())
+	for i := range out {
+		w := b[o+32+32*int64(i) : o+64+32*int64(i)]
+		out[i] = "0x" + hex.EncodeToString(w[12:])
+	}
+	return out, nil
+}
+
+// decodeSummary reads getSummary's (uint64 count, int128 value, uint8
+// decimals).
+func decodeSummary(b []byte) (count uint64, value *big.Int, decimals uint8, err error) {
+	if len(b) != 96 {
+		return 0, nil, 0, fmt.Errorf("getSummary returned %d bytes", len(b))
+	}
+	c := new(big.Int).SetBytes(b[:32])
+	v := new(big.Int).SetBytes(b[32:64])
+	if b[32] >= 0x80 { // negative: two's complement over 256 bits
+		v.Sub(v, new(big.Int).Lsh(big.NewInt(1), 256))
+	}
+	d := new(big.Int).SetBytes(b[64:96])
+	if !c.IsUint64() || d.Cmp(big.NewInt(18)) > 0 {
+		return 0, nil, 0, fmt.Errorf("getSummary out of range")
+	}
+	return c.Uint64(), v, uint8(d.Uint64()), nil
+}
+
+// FormatDecimal renders value with decimals places, without trailing
+// zeros: (6667, 2) -> "66.67".
+func FormatDecimal(value *big.Int, decimals uint8) string {
+	neg := value.Sign() < 0
+	abs := new(big.Int).Abs(value)
+	s := abs.String()
+	if decimals > 0 {
+		for len(s) <= int(decimals) {
+			s = "0" + s
+		}
+		whole, frac := s[:len(s)-int(decimals)], strings.TrimRight(s[len(s)-int(decimals):], "0")
+		s = whole
+		if frac != "" {
+			s += "." + frac
+		}
+	}
+	if neg {
+		s = "-" + s
+	}
+	return s
 }
