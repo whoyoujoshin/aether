@@ -311,14 +311,20 @@ Its checks then also say `Base offer yes` for each service priced on
 Base. A dry run first on Base Sepolia needs no key:
 `BASE_NETWORK=base-sepolia` and no `CDP_CREDENTIAL`.
 
-**Joshua decides.**
+**Live (2026-12-18, 6:51 AM CST).** Gitty deployed `ee4f20b` on Tokyo
+(backup `/opt/aether/bin/paywall.pre-ee4f20b`); the first mainnet purchase
+settled at 12:51:27 UTC in Base tx
+`0xc8fa288c7e0f19fd45463b5e0b7f444cdd213a7969b2d31c41374b19e0c61ac1`.
 
-1. The 0x address that receives the USDC: a new one whose key stays off
-   the servers (a hardware or desktop wallet).
-2. A Coinbase Developer Platform API key for the facilitator (a free
-   account at portal.cdp.coinbase.com; the key goes to Tokyo as above).
-3. The prices. Proposed: hello 0.001, verify, pulse and miners 0.005,
-   address 0.01 USDC.
+| | |
+|---|---|
+| Payee (`BASE_PAY_TO`) | `0x224F319286af68cb958918CA423f6A7a76c77302`, its key off the servers |
+| Prices (`BASE_PRICES`) | hello 0.001, address 0.01, verify 0.005, pulse 0.005, miners 0.005 USDC |
+| Facilitator | Coinbase's, with a CDP Secret API key sealed on Tokyo; the key's IP allowlist holds Tokyo's IPv4 and IPv6 |
+
+If Coinbase answers 401, run `paywall check-cdp-key` first. A key that
+gets 401 from Coinbase's own SDK too is a portal-side problem (key type,
+allowlist, x402 access), not ours: make a new Secret API key.
 
 ## Not in this plan
 
