@@ -85,13 +85,21 @@ func (p *Paywall) exactRequirement() x402.PaymentRequirements {
 	}
 }
 
-// exactPaymentRequired is the PAYMENT-REQUIRED header for a 402.
+// exactPaymentRequired is the PAYMENT-REQUIRED header for a 402: the
+// exact scheme on Aether and, if offered, in USDC on an EVM network.
 func (p *Paywall) exactPaymentRequired(r *http.Request, code string) string {
+	var accepts []x402.PaymentRequirements
+	if p.cfg.Exact != nil {
+		accepts = append(accepts, p.exactRequirement())
+	}
+	if p.cfg.EVM != nil {
+		accepts = append(accepts, p.evmRequirement())
+	}
 	h, _ := EncodeHeader(x402.PaymentRequired{
 		X402Version: x402.Version,
 		Error:       code,
 		Resource:    &x402.ResourceInfo{URL: resourceURL(r), Description: p.cfg.Description, MimeType: p.cfg.MimeType},
-		Accepts:     []x402.PaymentRequirements{p.exactRequirement()},
+		Accepts:     accepts,
 	})
 	return h
 }
@@ -100,6 +108,18 @@ func (p *Paywall) serveExact(w http.ResponseWriter, r *http.Request, header stri
 	var pay x402.PaymentPayload
 	if err := DecodeHeader(header, &pay); err != nil {
 		p.paymentRequired(w, r, ErrInvalidPayment, "PAYMENT-SIGNATURE must be base64-encoded JSON", "")
+		return
+	}
+	if x402.IsEVMNetwork(pay.Accepted.Network) {
+		if p.cfg.EVM == nil || pay.Accepted.Network != p.cfg.EVM.Network {
+			p.paymentRequired(w, r, x402.ReasonNetwork, "this server doesn't accept payment on "+pay.Accepted.Network, "")
+			return
+		}
+		p.serveEVM(w, r, pay, next)
+		return
+	}
+	if p.cfg.Exact == nil {
+		p.paymentRequired(w, r, x402.ReasonNetwork, "this server accepts exact payments only on "+p.cfg.EVM.Network, "")
 		return
 	}
 	req := p.exactRequirement()

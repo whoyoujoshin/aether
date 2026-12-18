@@ -145,6 +145,15 @@ function ServiceCard({ s, pay }: { s: ServiceListing; pay?: AetherProvider }) {
             {schemeLabel[x] ?? x}
           </span>
         ))}
+        {(s.offers ?? []).flatMap((o) => {
+          const net = baseUSDC[`${o.network} ${o.asset.toLowerCase()}`];
+          if (!net || o.scheme !== "exact" || !/^[0-9]+$/.test(o.price)) return [];
+          return [
+            <span key={o.network} className="tag" style={{ color: "var(--text-2)", background: "var(--cell)" }} title={`x402 exact on ${o.network}, paid to ${o.payTo} (as the service states it)`}>
+              or {usdc(o.price)} USDC on {net}
+            </span>,
+          ];
+        })}
         {s.minDeposit && (
           <span className="tag" style={{ color: "var(--muted)", background: "var(--cell)" }}>
             min deposit {amountIn(s.minDeposit, s.asset || "uaeth")}
@@ -184,6 +193,19 @@ function ServiceCard({ s, pay }: { s: ServiceListing; pay?: AetherProvider }) {
       </div>
     </div>
   );
+}
+
+// USDC on the Base networks a service may also take: shown only for these
+// contracts, since a manifest's own symbol is untrusted.
+const baseUSDC: Record<string, string> = {
+  "eip155:8453 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "Base",
+  "eip155:84532 0x036cbd53842c5426634e7929541ec2318f3dcf7e": "Base Sepolia",
+};
+
+function usdc(units: string): string {
+  const v = units.padStart(7, "0");
+  const frac = v.slice(-6).replace(/0+$/, "");
+  return v.slice(0, -6) + (frac ? "." + frac : "");
 }
 
 export default function Services() {

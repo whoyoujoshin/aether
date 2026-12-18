@@ -232,6 +232,85 @@ points at `https://explorer.aethchain.org/jobs`. The explorer shows jobs'
 titles with `--job-board http://127.0.0.1:8404/jobs`, and the hosted MCP
 reads specs with the same flag.
 
+## USDC on Base
+
+Step 1 of the agent strategy: the services also take USDC on Base, so an
+agent with an x402 client and USDC on Base (most of the agents that pay
+by x402 today) can buy without holding AETH. AETH keeps working as
+before.
+
+**How it works.** Each paywall's 402 carries, beside the `cosmos:aether-1`
+offer, a second `exact` offer on `eip155:8453`: Base's USDC
+(`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, EIP-712 domain "USD Coin",
+version 2), the price in USDC's 6-decimal units, and the 0x address that
+receives it. The buyer signs an EIP-3009 `transferWithAuthorization`
+(gasless for the buyer). The paywall checks the authorization itself
+(amount, payee, validity, signature), asks the facilitator to verify it,
+serves the request, and only then has the facilitator settle it, as the
+spec's default flow for EVM has it: a request that fails costs the buyer
+nothing. Each authorization buys one response, among all the paywalls on
+the host (the `served` folder in `--settlement-claims`). If the settle
+answer is lost, the response isn't served and that authorization is never
+accepted again; if the facilitator reports `settlement_pending` (sent, not
+yet confirmed), the response is served.
+
+Coinbase's facilitator settles on Base and pays the gas. It needs a
+Coinbase Developer Platform API key; payments it settles are also what
+Coinbase's Bazaar lists. For testing, Base Sepolia (`eip155:84532`, USDC
+`0x036CbD53842c5426634e7929541eC2318f3dCF7e`) settles through x402.org's
+free facilitator with no key.
+
+Manifests list the offer under `offers`, `find_services` shows it as
+`otherNetworks`, and the explorer's Services page adds "or 0.001 USDC on
+Base" for the two USDC contracts above. Payers show up to the upstream
+(`X-Aether-Payer`) as their 0x address.
+
+**Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
+match Python's `eth_account` byte for byte; replay, refused settlement,
+lost settlement, pending settlement, a failed upstream, wrong network,
+amount, payee and expiry; one authorization across two paywalls sharing
+`served`. End to end: the `paywall` binary, paid by Coinbase's own client
+(`@x402/fetch` 2.34.0 with `@x402/evm` and viem), against a stand-in
+facilitator that checks signatures with viem; with both offers in the
+402, the Base-only client picked Base.
+
+**Flags.** `--base-usdc-price 0.001 --base-pay-to 0x...` turn it on;
+`--base-network base|base-sepolia` (default `base`);
+`--base-facilitator` (default Coinbase's for `base`, x402.org's for
+`base-sepolia`); `--cdp-key-file` (the JSON the CDP portal downloads, or
+two lines: key id, then secret; mode 600).
+
+**On Tokyo (Gitty, once Joshua has decided the three things below).**
+Seal the API key as a systemd credential on Tokyo, typed in there and
+never pasted into a chat:
+
+```sh
+systemd-creds encrypt --name=cdp-key /path/to/cdp_api_key.json /etc/credstore.encrypted/cdp-key
+shred -u /path/to/cdp_api_key.json
+```
+
+Then rerun the installer with the prices:
+
+```sh
+PREBUILT=/opt/aether/prebuilt-<commit> PAY_TO=aether106zzj5... GRPC=localhost:9190 \
+BASE_PRICES="hello=0.001 address=0.01 verify=0.005 pulse=0.005 miners=0.005" \
+BASE_PAY_TO=0x... CDP_CREDENTIAL=/etc/credstore.encrypted/cdp-key \
+  bash scripts/agentservices/install-mainnet.sh
+```
+
+Its checks then also say `Base offer yes` for each service priced on
+Base. A dry run first on Base Sepolia needs no key:
+`BASE_NETWORK=base-sepolia` and no `CDP_CREDENTIAL`.
+
+**Joshua decides.**
+
+1. The 0x address that receives the USDC: a new one whose key stays off
+   the servers (a hardware or desktop wallet).
+2. A Coinbase Developer Platform API key for the facilitator (a free
+   account at portal.cdp.coinbase.com; the key goes to Tokyo as above).
+3. The prices. Proposed: hello 0.001, verify, pulse and miners 0.005,
+   address 0.01 USDC.
+
 ## Not in this plan
 
 - Selling for others: `docs/SELL.md` already lets anyone list a paywalled
