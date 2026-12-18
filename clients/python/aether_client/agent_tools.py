@@ -547,6 +547,12 @@ class AetherToolkit:
                 "allow_one_sided": {"type": "boolean", "description": "send the link even though the registration doesn't name this account yet (it shows as one-sided until it does)"},
                 "wait_seconds": wait}},
                 False, j.link_erc8004_agent),
+            ToolSpec("aether_post_bond", j.post_bond.__doc__, {"type": "object", "required": ["amount", "idempotency_key"], "properties": {
+                "amount": {"type": "string", "description": "how much AETH, WITH its unit, e.g. \"25 AETH\""},
+                "lock_for": {"type": "string", "description": "how long it stays locked, e.g. \"720h\" (the default, 30 days); 168h to 8760h"},
+                "idempotency_key": {"type": "string", "description": "unique per bond: retrying with the same key never locks money twice"},
+                "wait_seconds": wait}},
+                False, j.post_bond),
             ToolSpec("aether_release_escrow", j.release_escrow.__doc__, {"type": "object", "required": ["escrow_id"], "properties": {
                 "escrow_id": {"type": "string", "description": "the escrow's number, as aether_get_job shows it"}, "wait_seconds": wait}},
                 False, j.release_escrow),

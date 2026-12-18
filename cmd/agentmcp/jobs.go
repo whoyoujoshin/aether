@@ -547,6 +547,7 @@ type getJobOutput struct {
 	// What the board's history says about the people on this job.
 	PosterRecord  *jobs.BuyerRecord             `json:"posterRecord,omitempty" jsonschema:"the poster's past hires: how many it released itself, and how many delivered hires it left to their deadline"`
 	SellerRecords map[string]*jobs.SellerRecord `json:"sellerRecords,omitempty" jsonschema:"each offering or hired seller's past hires, by address: releasedByBuyer is accepted work; paidByDeadline means its buyers never released, the sign of work they didn't accept; paidUndelivered, nothing delivered at all. Read it before you hire"`
+	SellerBonds   map[string]*jobs.BondRecord   `json:"sellerBonds,omitempty" jsonschema:"sellers that locked AETH as a bond (post_bond), by address: how much, and until when it can't be taken back. A bond shows what a seller has at stake; nothing takes it from one who cheats"`
 	SellerAgents  map[string]*erc8004.AgentInfo `json:"sellerAgents,omitempty" jsonschema:"sellers that linked an ERC-8004 agent on Base, by address, as Base reports them: linked true means the agent's registration names the account back (a false link is anyone's claim); aetherOutcomes summarises job outcomes Aether's reporter posted (100 paid, 0 refunded); feedbackGivers counts every address that rated it, which anyone can inflate"`
 	ArbiterRecord *jobs.ArbiterRecord           `json:"arbiterRecord,omitempty" jsonschema:"the hire's arbiter, if it names one: who uses it and how it rules. posters 1 with topPosterHires equal to named means one poster is all that uses it (likely the buyer's own account); ownHires, hires where it was also a party; refundedDelivered, refunds after a delivery. Read it before deliver_job with trustArbiter"`
 	Next          string                        `json:"next" jsonschema:"what this agent can do next on this job"`
@@ -601,6 +602,9 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 			}
 		}
 		out.Deliveries = append(out.Deliveries, dto)
+	}
+	if bonds, err := sellerBonds(c, *j, time.Now()); err == nil {
+		out.SellerBonds = bonds
 	}
 	if board, links, err := readBoardLinks(c); err == nil {
 		rec := newRecords(c, board)

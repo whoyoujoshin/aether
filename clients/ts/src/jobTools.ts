@@ -19,6 +19,7 @@ import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
 import { CHECK_SCRIPT_PATH } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
+import { BOND_MAX_SECONDS, BOND_MIN_SECONDS, bondTerms } from "./bonds.js";
 import { BASE_CHAIN_ID, IDENTITY_REGISTRY, linkMemo, linkOn, parseLinkMemo, type AgentInfo } from "./erc8004.js";
 
 const INLINE_DELIVERY = 32 << 10;
@@ -180,6 +181,8 @@ export class JobTools {
       if (j.hire) sellers[j.hire.seller] = sellerRecordOf(board, j.hire.seller, stateOf);
       out.sellerRecords = sellers;
       if (arbiter) out.arbiterRecord = arbiterRecordOf(board, arbiter, stateOf);
+      const bonds = await this.board.sellerBonds(Object.keys(sellers)).catch(() => undefined);
+      if (bonds && Object.keys(bonds).length) out.sellerBonds = bonds;
       if (this.board.agents) {
         const links = await this.board.links();
         const agents: Record<string, AgentInfo> = {};
@@ -381,6 +384,54 @@ export class JobTools {
         out.message = agentId === "none" ? "unlinked: aether_get_job no longer shows an ERC-8004 agent for this account"
           : agent?.linked ? "linked both ways: aether_get_job shows your agent beside your seller record, and Aether's reporter posts your finished hires' outcomes to it on Base"
           : `claim sent, one-sided until the agent's registration lists ${entry}`;
+      }
+      return out;
+    } catch (e) {
+      return this.wrap(e);
+    }
+  }
+
+  /** Locks AETH as this seller's bond (docs/JOBS.md, "Bonds"): back to it at the deadline, not before. */
+  async postBond(args: Record<string, unknown>): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key");
+    const me = this.key.address;
+    const idem = str(args.idempotency_key).trim();
+    if (!idem) return error("INVALID_ARGUMENT", "idempotency_key is required");
+    let parsed: { asset: Asset; amount: bigint };
+    try {
+      parsed = this.client.assets.parse(str(args.amount));
+    } catch (e) {
+      return error("INVALID_AMOUNT", (e as Error).message);
+    }
+    if (parsed.asset.denom !== "uaeth") return error("INVALID_ARGUMENT", "a bond is in AETH: buyers read it as what the seller has at stake on Aether");
+    if (parsed.amount <= 0n) return error("INVALID_AMOUNT", "the amount must be more than zero");
+    const lock = str(args.lock_for).trim() || "720h";
+    const secs = durationSeconds(lock);
+    if (!(secs >= BOND_MIN_SECONDS && secs <= BOND_MAX_SECONDS)) return error("INVALID_ARGUMENT", `lock_for must be a duration from 168h to 8760h, e.g. "720h"; got "${lock}"`);
+    try {
+      const key = "bond/" + idem;
+      const what = [parsed.amount, lock].join("|");
+      let entry: { at: number; amount: bigint } | undefined;
+      const k = this.key;
+      const r = await this.once(key, what, args.wait_seconds, async () => {
+        const c = this.spending.reserve(parsed.asset, parsed.amount);
+        if (c.refused) return c.refused;
+        entry = c.entry;
+        const msg = createEscrowMsg({ payer: me, payee: JOB_BOARD_ADDRESS, amount: parsed.amount, denom: parsed.asset.denom,
+          expiresAt: Math.floor(this.now() / 1000) + Math.round(secs), onExpiry: "refund", terms: bondTerms(me) });
+        const res = await this.client.signAndBroadcast(k, [msg]);
+        if (res.status === "failed" && entry) this.spending.settle(entry, 0n);
+        return res;
+      });
+      if (r.result) return r.result;
+      const out: ToolResult = { status: r.status, txHash: r.hash, amount: formatAmount(parsed.asset, parsed.amount), lockFor: lock };
+      if (r.status === "pending") out.message = "not in a block yet: call again with the same arguments and idempotency_key to keep waiting (it won't lock money twice)";
+      if (r.status === "failed") Object.assign(out, error("TX_FAILED", r.log ?? "the bond wasn't created"));
+      if (r.status === "confirmed") {
+        out.escrowId = Number(await escrowCreatedId(this.client, r.hash!));
+        const bonds = await this.board.sellerBonds([me]).catch(() => undefined);
+        if (bonds?.[me]) out.bond = bonds[me];
+        out.message = `bonded: ${formatAmount(parsed.asset, parsed.amount)} locked for ${lock}, shown beside your seller record in aether_get_job. It comes back to you then, and nobody can take it sooner; releasing it early would destroy it`;
       }
       return out;
     } catch (e) {
@@ -663,6 +714,16 @@ export class JobTools {
         parameters: { type: "object", required: ["agent_id"], properties: {
           agent_id: { type: "string", description: "your agent's id on Base's ERC-8004 Identity Registry (a decimal number), or \"none\" to remove your link" },
           allow_one_sided: { type: "boolean", description: "send the link even though the registration doesn't name this account yet (it shows as one-sided until it does)" },
+          wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
+        } },
+      },
+      {
+        name: "aether_post_bond", readOnly: false, run: (a) => this.postBond(a),
+        description: "Lock AETH as a seller's bond, so buyers on the job board see what you have at stake: aether_get_job shows each seller's bonds and until when they're locked. It's an escrow to the job board's keyless address that comes back to you after lock_for (default 30 days, at least 7) and can't be taken back sooner; releasing it early would destroy it. Nothing takes a bond from a seller who cheats: it's a signal, not insurance. Counts against this toolkit's spending limits.",
+        parameters: { type: "object", required: ["amount", "idempotency_key"], properties: {
+          amount: { type: "string", description: "how much AETH, WITH its unit, e.g. \"25 AETH\"" },
+          lock_for: { type: "string", description: "how long it stays locked, e.g. \"720h\" (the default, 30 days); 168h to 8760h" },
+          idempotency_key: { type: "string", description: "unique per bond: retrying with the same key never locks money twice" },
           wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
         } },
       },

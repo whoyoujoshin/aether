@@ -477,6 +477,7 @@ class JobBoard:
         self.timeout = timeout
         self._payments: List[dict] = []
         self._escrows: List[EscrowCreated] = []
+        self._bond_escrows: List[EscrowCreated] = []
         self._cached = None  # (time, jobs)
         self._lock = threading.Lock()
         self._specs: Dict[str, Optional[dict]] = {}
@@ -599,6 +600,25 @@ class JobBoard:
                                 f"job board host refused the text ({status}): {body[:1024].decode('utf-8', 'replace').strip()}")
         raise JobBoardError("JOB_BOARD_UNAVAILABLE", f"job board host didn't take the text: {last}; call again with the "
                                                      "same arguments to retry (nothing is paid twice)")
+
+    def seller_bonds(self, sellers, now: Optional[int] = None) -> Dict[str, dict]:
+        """The open bonds (docs/JOBS.md, "Bonds") of each of sellers that has one."""
+        from .bonds import BOND_TERMS_PREFIX, bond_record_of, bonds_of  # bonds imports this module
+        sellers = list(dict.fromkeys(sellers))
+        if not sellers:
+            return {}
+        now = int(time.time()) if now is None else now
+        with self._lock:
+            start = self._bond_escrows[-1].height if self._bond_escrows else 1
+            got = escrows_created_with_terms(self.client, BOND_TERMS_PREFIX, start, 20000)
+            self._bond_escrows = [e for e in self._bond_escrows if e.height < start] + got
+            escrows = list(self._bond_escrows)
+        out = {}
+        for s in sellers:
+            rec = bond_record_of(bonds_of(escrows, s, now, lambda i: self.escrow_state(i)["status"] == "open"))
+            if rec:
+                out[s] = rec
+        return out
 
     def escrow_state(self, escrow_id: int) -> dict:
         """Where a hire's money is now; a settled escrow is read from the node once."""

@@ -239,6 +239,19 @@ const DEFS: ActionDef[] = [
     examples: [["Withdraw job 0a1b2c3d4e5f6071", "Closing it."]],
   },
   {
+    tool: "aether_link_erc8004_agent", action: "AETHER_LINK_ERC8004_AGENT",
+    similes: ["LINK_ERC8004_AGENT", "LINK_MY_AGENT", "CONNECT_ERC8004"],
+    reply: (r) => r.status === "already_linked" || r.status === "not_linked" ? String(r.message)
+      : `ERC-8004 link ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}. ${r.message ?? ""}`.trim(),
+    examples: [["Link my Aether account to ERC-8004 agent 1234 on Base", "Checking the agent's registration on Base, then linking."]],
+  },
+  {
+    tool: "aether_post_bond", action: "AETHER_POST_BOND",
+    similes: ["POST_BOND", "LOCK_A_BOND", "BOND_AETH"],
+    reply: (r) => `Bond ${r.status}${r.escrowId ? ` (escrow ${r.escrowId})` : ""}: ${r.amount ?? ""} locked for ${r.lockFor ?? ""}. ${r.message ?? ""}`.trim(),
+    examples: [["Post a 25 AETH bond for 30 days so buyers can see I'm committed", "Locking 25 AETH as your bond."]],
+  },
+  {
     tool: "aether_release_escrow", action: "AETHER_RELEASE_ESCROW",
     similes: ["RELEASE_ESCROW", "PAY_THE_SELLER", "APPROVE_DELIVERY"],
     reply: (r) => `Escrow ${r.escrowId} is ${r.status === "confirmed" ? "released: the seller is paid" : r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}.`,

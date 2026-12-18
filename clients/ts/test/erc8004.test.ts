@@ -112,6 +112,7 @@ test("erc8004: aether_get_job shows a linked seller's agent", async () => {
     host: null, agents: new AgentReader({ fetch: base.fetchImpl }),
     job: async () => job, jobs: async () => [job], statesFor: async () => () => undefined, escrowState: async () => undefined,
     links: async () => parseLinks(payments()),
+    sellerBonds: async () => ({}),
   } as unknown as JobBoard;
   const tools = new JobTools({} as never, undefined, board, {} as never);
   const out = await tools.getJob({ job_id: job.id }) as Record<string, any>;

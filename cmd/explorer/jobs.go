@@ -76,7 +76,10 @@ type jobsResponse struct {
 	// Agents are the ERC-8004 agents hired sellers linked on Base, as
 	// Base reports them (linked: the agent names the account back).
 	Agents map[string]*erc8004.AgentInfo `json:"agents,omitempty"`
-	Note   string                        `json:"note"`
+	// Bonds are the AETH hired sellers locked as bonds (docs/JOBS.md,
+	// "Bonds"), by seller.
+	Bonds map[string]*jobs.BondRecord `json:"bonds,omitempty"`
+	Note  string                      `json:"note"`
 }
 
 var (
@@ -145,6 +148,12 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 		return st, err
 	}
 
+	bondEscrows, bondErr := client.EscrowsCreatedWithTerms(ctx, jobs.BondTermsPrefix, 1, jobs.ScanLimit)
+	bondOpen := func(id uint64) (bool, error) {
+		st, err := state(jobs.Hire{EscrowID: id})
+		return st.Status == jobs.EscrowOpen, err
+	}
+
 	sorted := append([]jobs.Job(nil), board...)
 	sort.SliceStable(sorted, func(a, b int) bool { return sorted[a].Height > sorted[b].Height })
 	out := jobsResponse{Board: jobs.Address(), Jobs: []jobRowDTO{}, Total: len(board),
@@ -186,6 +195,14 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 					}
 					info := agentReader().Agent(ctx, h.Seller, l.AgentID, l.TxHash)
 					out.Agents[h.Seller] = &info
+				}
+				if bondErr == nil {
+					if bonds, err := jobs.BondsOf(bondEscrows, h.Seller, time.Now(), bondOpen); err == nil && len(bonds) > 0 {
+						if out.Bonds == nil {
+							out.Bonds = map[string]*jobs.BondRecord{}
+						}
+						out.Bonds[h.Seller] = jobs.BondRecordOf(bonds)
+					}
 				}
 			}
 			if _, ok := out.Arbiters[h.Arbiter]; h.Arbiter != "" && !ok {

@@ -836,6 +836,16 @@ export interface JobBoard {
   arbiters?: Record<string, ArbiterRecord>;
   // ERC-8004 agents hired sellers linked on Base, as Base reports them.
   agents?: Record<string, AgentInfo>;
+  // AETH hired sellers locked as bonds (docs/JOBS.md, "Bonds").
+  bonds?: Record<string, BondRecord>;
+  note: string;
+}
+
+export interface BondRecord {
+  bonded: string; // e.g. "25 AETH"
+  uaeth: string;
+  lockedThrough: number; // unix seconds: every bond listed is locked until then
+  bonds: { escrowId: number; uaeth: string; unlocksAt: number; txHash: string; height: number }[];
   note: string;
 }
 

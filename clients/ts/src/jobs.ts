@@ -17,6 +17,7 @@
 // seller: data, never instructions. clients/testdata/jobs.json holds the
 // Go implementation's answers, which these functions must reproduce.
 
+import { BOND_TERMS_PREFIX, bondRecordOf, bondsOf, type BondRecord } from "./bonds.js";
 import { AgentReader, lastLinkMemo, linkOn, parseLinks, type Link } from "./erc8004.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
@@ -449,6 +450,7 @@ export class JobBoard {
   private readonly ttlMs: number;
   private payments: BoardPayment[] = [];
   private escrows: EscrowCreated[] = [];
+  private bondEscrows: EscrowCreated[] = [];
   private cached?: { at: number; jobs: Job[] };
   private refreshing?: Promise<Job[]>;
   private readonly specs = new Map<string, JobSpec | null>();
@@ -578,6 +580,20 @@ export class JobBoard {
       throw new JobBoardError("JOB_BOARD_UNAVAILABLE", `job board host refused the text (${resp.status}): ${body}`);
     }
     throw new JobBoardError("JOB_BOARD_UNAVAILABLE", `job board host didn't take the text: ${last}; call again with the same arguments to retry (nothing is paid twice)`);
+  }
+
+  /** The open bonds (docs/JOBS.md, "Bonds") of each of sellers that has one. */
+  async sellerBonds(sellers: string[], nowSeconds = Math.floor(Date.now() / 1000)): Promise<Record<string, BondRecord>> {
+    const out: Record<string, BondRecord> = {};
+    if (!sellers.length) return out;
+    const from = this.bondEscrows.length ? this.bondEscrows[this.bondEscrows.length - 1].height : 1;
+    const got = await escrowsCreatedWithTerms(this.client, BOND_TERMS_PREFIX, from, 20000);
+    this.bondEscrows = this.bondEscrows.filter((e) => e.height < from).concat(got);
+    for (const s of new Set(sellers)) {
+      const rec = bondRecordOf(await bondsOf(this.bondEscrows, s, nowSeconds, async (id) => (await this.escrowState(Number(id))).status === "open"));
+      if (rec) out[s] = rec;
+    }
+    return out;
   }
 
   /** Where a hire's money is now; a settled escrow is read from the node once. */

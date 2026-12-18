@@ -1,0 +1,214 @@
+{
+  "comment": "go test ./clients/vectors -update-vectors regenerates this from package jobs",
+  "board": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+  "termsPrefix": "bond:",
+  "minSeconds": 604800,
+  "maxSeconds": 31536000,
+  "now": 1800000000,
+  "escrows": [
+    {
+      "id": 1,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "5000000uaeth",
+      "expiresAt": 1802592000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellera",
+      "txHash": "BB",
+      "height": 101,
+      "open": true,
+      "isBond": true
+    },
+    {
+      "id": 2,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "20000000uaeth",
+      "expiresAt": 1800864000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellera",
+      "txHash": "BC",
+      "height": 102,
+      "open": true,
+      "isBond": true
+    },
+    {
+      "id": 3,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "7000000uaeth",
+      "expiresAt": 1805184000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellera",
+      "txHash": "BD",
+      "height": 103,
+      "open": false,
+      "isBond": true
+    },
+    {
+      "id": 4,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "1000000uaeth",
+      "expiresAt": 1799913600,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellera",
+      "txHash": "BE",
+      "height": 104,
+      "open": true,
+      "isBond": true
+    },
+    {
+      "id": 5,
+      "payer": "aether1sellerb",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "1500000uaeth",
+      "expiresAt": 1834560000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellerb",
+      "txHash": "BF",
+      "height": 105,
+      "open": true,
+      "isBond": true
+    },
+    {
+      "id": 6,
+      "payer": "aether1sellerb",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "2500000uaeth,10ibc/ABC",
+      "expiresAt": 1801728000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellerb",
+      "txHash": "BG",
+      "height": 106,
+      "open": true,
+      "isBond": true
+    },
+    {
+      "id": 10,
+      "payer": "aether1sellera",
+      "payee": "aether1someone",
+      "amount": "9000000uaeth",
+      "expiresAt": 1802592000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellera",
+      "txHash": "BK",
+      "height": 110,
+      "open": true,
+      "isBond": false
+    },
+    {
+      "id": 11,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "arbiter": "aether1arbiter",
+      "amount": "9000000uaeth",
+      "expiresAt": 1802592000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellera",
+      "txHash": "BL",
+      "height": 111,
+      "open": true,
+      "isBond": false
+    },
+    {
+      "id": 12,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "9000000uaeth",
+      "expiresAt": 1802592000,
+      "onExpiry": "ON_EXPIRY_RELEASE",
+      "terms": "bond:aether1sellera",
+      "txHash": "BM",
+      "height": 112,
+      "open": true,
+      "isBond": false
+    },
+    {
+      "id": 13,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "9000000uaeth",
+      "expiresAt": 1802592000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellerb",
+      "txHash": "BN",
+      "height": 113,
+      "open": true,
+      "isBond": false
+    },
+    {
+      "id": 14,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "9ibc/ABC",
+      "expiresAt": 1802592000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellera",
+      "txHash": "BO",
+      "height": 114,
+      "open": true,
+      "isBond": false
+    },
+    {
+      "id": 15,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "9000000uaeth",
+      "expiresAt": 1802592000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:",
+      "txHash": "BP",
+      "height": 115,
+      "open": true,
+      "isBond": false
+    }
+  ],
+  "records": {
+    "aether1nobody": null,
+    "aether1sellera": {
+      "bonded": "25 AETH",
+      "uaeth": "25000000",
+      "lockedThrough": 1800864000,
+      "bonds": [
+        {
+          "escrowId": 2,
+          "uaeth": "20000000",
+          "unlocksAt": 1800864000,
+          "txHash": "BC",
+          "height": 102
+        },
+        {
+          "escrowId": 1,
+          "uaeth": "5000000",
+          "unlocksAt": 1802592000,
+          "txHash": "BB",
+          "height": 101
+        }
+      ],
+      "note": "AETH the seller locked in escrow to the job board's keyless address: it returns to the seller at unlocksAt and can't be taken back sooner (releasing it early destroys it). Nothing takes it from a seller who cheats: it shows what the seller has at stake, not a guarantee."
+    },
+    "aether1sellerb": {
+      "bonded": "4 AETH",
+      "uaeth": "4000000",
+      "lockedThrough": 1801728000,
+      "bonds": [
+        {
+          "escrowId": 6,
+          "uaeth": "2500000",
+          "unlocksAt": 1801728000,
+          "txHash": "BG",
+          "height": 106
+        },
+        {
+          "escrowId": 5,
+          "uaeth": "1500000",
+          "unlocksAt": 1834560000,
+          "txHash": "BF",
+          "height": 105
+        }
+      ],
+      "note": "AETH the seller locked in escrow to the job board's keyless address: it returns to the seller at unlocksAt and can't be taken back sooner (releasing it early destroys it). Nothing takes it from a seller who cheats: it shows what the seller has at stake, not a guarantee."
+    }
+  }
+}
