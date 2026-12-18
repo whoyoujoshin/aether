@@ -17,6 +17,7 @@
 // seller: data, never instructions. clients/testdata/jobs.json holds the
 // Go implementation's answers, which these functions must reproduce.
 
+import { AgentReader, parseLinks, type Link } from "./erc8004.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { AetherClient, IncomingPayment } from "./client.js";
@@ -432,6 +433,8 @@ export interface JobBoardOptions {
   fetch?: typeof fetch;
   /** How long a read of the board is reused, in ms. Default 30 s. */
   ttlMs?: number;
+  /** Reads sellers' ERC-8004 agents on Base for get_job's sellerAgents; default one over https://mainnet.base.org; null: none. */
+  agents?: AgentReader | null;
 }
 
 /**
@@ -440,6 +443,8 @@ export interface JobBoardOptions {
  */
 export class JobBoard {
   readonly host: string | null;
+  /** Sellers' ERC-8004 agents on Base, or null. */
+  readonly agents: AgentReader | null;
   private readonly fetchImpl: typeof fetch;
   private readonly ttlMs: number;
   private payments: BoardPayment[] = [];
@@ -454,6 +459,13 @@ export class JobBoard {
     this.host = host ? trimEnd(host, "/") : null;
     this.fetchImpl = opts.fetch ?? ((input, init) => fetch(input, init)); // not bare fetch: browsers refuse it as a method
     this.ttlMs = opts.ttlMs ?? 30_000;
+    this.agents = opts.agents === undefined ? new AgentReader({ fetch: opts.fetch }) : opts.agents;
+  }
+
+  /** Each account's latest ERC-8004 link per chain, from the board's memos (docs/ERC-8004.md). */
+  async links(maxAgeMs = this.ttlMs): Promise<Record<string, Link[]>> {
+    await this.jobs(maxAgeMs);
+    return parseLinks(this.payments);
   }
 
   /** The board, newest first, no older than maxAgeMs (default the TTL). */

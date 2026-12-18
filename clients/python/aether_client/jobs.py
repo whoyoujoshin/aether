@@ -26,6 +26,7 @@ import urllib.error
 import urllib.request
 from typing import Callable, Dict, List, Optional
 
+from .erc8004 import AgentReader, parse_links
 from .escrow import EscrowCreated, escrow_state, escrows_created_with_terms, on_expiry_of
 from .networks import MAINNET
 
@@ -462,12 +463,15 @@ class JobBoard:
     only for what is new.
 
     host: the board host's /jobs URL; by default the network's (https://explorer.aethchain.org/jobs on
-    aether-1), None for none (texts can't be read or stored)."""
+    aether-1), None for none (texts can't be read or stored).
+    agents: reads sellers' ERC-8004 agents on Base for get_job's sellerAgents (docs/ERC-8004.md); by default an
+    AgentReader over https://mainnet.base.org, None for none."""
 
-    def __init__(self, client, host=_NETWORK_HOST, ttl: float = 30, timeout: float = 20):
+    def __init__(self, client, host=_NETWORK_HOST, ttl: float = 30, timeout: float = 20, agents=_NETWORK_HOST):
         if host is _NETWORK_HOST:
             host = MAINNET.job_board if getattr(client, "chain_id", None) == MAINNET.chain_id else None
         self.client = client
+        self.agents = AgentReader() if agents is _NETWORK_HOST else agents
         self.host = host.rstrip("/") if host else None
         self.ttl = ttl
         self.timeout = timeout
@@ -499,6 +503,12 @@ class JobBoard:
             jobs = derive_board(self._payments, self._escrows)
             self._cached = (time.monotonic(), jobs)
             return jobs
+
+    def links(self, max_age: Optional[float] = None) -> Dict[str, List[dict]]:
+        """Each account's latest ERC-8004 link per chain, from the board's memos (docs/ERC-8004.md)."""
+        self.jobs(max_age)
+        with self._lock:
+            return parse_links(self._payments)
 
     def job(self, job_id: str, max_age: Optional[float] = None) -> Optional[dict]:
         return next((j for j in self.jobs(max_age) if j["id"] == job_id), None)

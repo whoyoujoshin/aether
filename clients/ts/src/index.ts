@@ -55,4 +55,10 @@ export {
   checkError, CHECK_DELIVERY_PATH, CHECK_SCRIPT_PATH, MAX_CHECK_SCRIPT, MAX_CHECK_TIMEOUT,
 } from "./jobs.js";
 export { runDockerCheck, dockerArgs, type CheckResult } from "./jobCheck.js";
+export {
+  AgentReader, parseLinks, linkOn, linkMemo, listsAetherAccount, fetchRegistration, tokenURICall, getClientsCall, getSummaryCall,
+  decodeString as decodeAbiString, decodeAddressList, decodeSummary, formatDecimal,
+  BASE_CHAIN_ID, IDENTITY_REGISTRY, REPUTATION_REGISTRY, AETHER_REPORTER, DEFAULT_BASE_RPC, LINK_PREFIX,
+} from "./erc8004.js";
+export type { AgentInfo, AgentReaderOptions, Link as ERC8004Link, Registration as ERC8004Registration } from "./erc8004.js";
 export type { JobCheck, JobSpec, Job, JobState, Offer, Hire, Delivery, BoardPayment, SellerRecord, BuyerRecord, ArbiterRecord, EscrowStateOf, JobBoardOptions } from "./jobs.js";

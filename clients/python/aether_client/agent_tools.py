@@ -37,6 +37,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from .amount import AETH, Asset, decimal_of, format_amount
 from .client import AetherClient
 from .directory import find_services
+from .erc8004 import DEFAULT_BASE_RPC, AgentReader
 from .job_tools import JobTools
 from .jobs import JobBoard
 from .keys import Key, is_address
@@ -88,7 +89,7 @@ class AetherToolkit:
                  clock: Callable[[], float] = time.time, osmosis_rest: Optional[List[str]] = None,
                  osmosis_pool: int = TESTNET_OSMOSIS_POOL, osmosis_fetch=None,
                  opener_url=_NETWORK_OPENER, mining: bool = True, job_board=_NETWORK_OPENER,
-                 job_checks: Optional[str] = None):
+                 job_checks: Optional[str] = None, erc8004_rpc: Optional[str] = DEFAULT_BASE_RPC):
         """faucet_url: a devnet faucet's /request URL for aether_request_testnet_funds; None (the default):
         none, as aether-1 has no faucet and the public testnet was retired on 2026-12-05.
         osmosis_rest: the Osmosis REST endpoints aether_quote_swap reads, in order; None or [] (the
@@ -100,7 +101,9 @@ class AetherToolkit:
         network's (https://explorer.aethchain.org/jobs on aether-1), None for none (the board's chain side
         still reads, without texts).
         job_checks: "docker" lets the job tools run a job's check (docs/VERIFIED-WORK.md): the poster's program, in a
-        locked-down container on this computer. None (the default) leaves it off: it runs someone else's code."""
+        locked-down container on this computer. None (the default) leaves it off: it runs someone else's code.
+        erc8004_rpc: the Base JSON-RPC aether_get_job reads sellers' ERC-8004 agents from (sellerAgents,
+        docs/ERC-8004.md); default https://mainnet.base.org; None or "off": none."""
         self.client = client
         if opener_url is _NETWORK_OPENER:
             opener_url = MAINNET.opener if getattr(client, "chain_id", None) == MAINNET.chain_id else None
@@ -121,7 +124,8 @@ class AetherToolkit:
         self._sends: Dict[str, dict] = {}  # idempotency key -> result
         self._sending: set = set()  # idempotency keys being sent now
         self._quoter = SwapQuoter(osmosis_rest, osmosis_pool, osmosis_fetch, clock) if osmosis_rest else None
-        board = JobBoard(client) if job_board is _NETWORK_OPENER else JobBoard(client, host=job_board)
+        agents = AgentReader(erc8004_rpc) if erc8004_rpc and erc8004_rpc != "off" else None
+        board = JobBoard(client, agents=agents) if job_board is _NETWORK_OPENER else JobBoard(client, host=job_board, agents=agents)
         # The job board tools (aether_find_jobs and the rest), under this toolkit's spending limits.
         if job_checks not in (None, "docker"):
             raise ValueError('job_checks is None or "docker"')

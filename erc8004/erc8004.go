@@ -255,3 +255,12 @@ func FormatDecimal(value *big.Int, decimals uint8) string {
 	}
 	return s
 }
+
+// DecodeString, DecodeAddressList and DecodeSummary read the return values
+// of tokenURI, getClients and getSummary (for the clients' shared vectors,
+// clients/testdata/erc8004.json).
+func DecodeString(b []byte) (string, error)        { return decodeString(b) }
+func DecodeAddressList(b []byte) ([]string, error) { return decodeAddressList(b) }
+func DecodeSummary(b []byte) (count uint64, value *big.Int, decimals uint8, err error) {
+	return decodeSummary(b)
+}

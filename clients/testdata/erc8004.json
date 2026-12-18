@@ -1,0 +1,223 @@
+{
+  "comment": "go test ./clients/vectors -update-vectors regenerates this from packages erc8004 and jobs",
+  "chainId": 8453,
+  "identity": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+  "reputation": "0x8004BAa17C55a88189AE136b182e5fdA19dE9b63",
+  "reporter": "0x912D1E390B04Ed0bCD1CEc59E3935F4169fbb2f7",
+  "tag1": "aether-job",
+  "agentId": "1237117",
+  "calls": {
+    "tokenURI": "c87b56dd000000000000000000000000000000000000000000000000000000000012e07d",
+    "getClients": "42dd519c000000000000000000000000000000000000000000000000000000000012e07d",
+    "getSummary": "81bbba58000000000000000000000000000000000000000000000000000000000012e07d000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000c000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000912d1e390b04ed0bcd1cec59e3935f4169fbb2f7000000000000000000000000000000000000000000000000000000000000000a6165746865722d6a6f62000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "returns": {
+    "tokenURI": "0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000004268747470733a2f2f6578706c6f7265722e61657468636861696e2e6f72672f2e77656c6c2d6b6e6f776e2f6167656e742d726567697374726174696f6e2e6a736f6e000000000000000000000000000000000000000000000000000000000000",
+    "uri": "https://explorer.aethchain.org/.well-known/agent-registration.json",
+    "clients": "00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000002000000000000000000000000912d1e390b04ed0bcd1cec59e3935f4169fbb2f7000000000000000000000000224f319286af68cb958918ca423f6a7a76c77302",
+    "clientList": [
+      "0x912d1e390b04ed0bcd1cec59e3935f4169fbb2f7",
+      "0x224f319286af68cb958918ca423f6a7a76c77302"
+    ],
+    "summary": "00000000000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000000000000000000001a0b0000000000000000000000000000000000000000000000000000000000000002",
+    "summaryCount": 3,
+    "summaryAverage": "66.67",
+    "summaryNegative": "0000000000000000000000000000000000000000000000000000000000000001fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb0000000000000000000000000000000000000000000000000000000000000000",
+    "summaryNegativeAverage": "-5"
+  },
+  "decimals": [
+    {
+      "value": "100",
+      "decimals": 0,
+      "text": "100"
+    },
+    {
+      "value": "5",
+      "decimals": 3,
+      "text": "0.005"
+    },
+    {
+      "value": "0",
+      "decimals": 0,
+      "text": "0"
+    },
+    {
+      "value": "1050",
+      "decimals": 2,
+      "text": "10.5"
+    },
+    {
+      "value": "-1250",
+      "decimals": 3,
+      "text": "-1.25"
+    },
+    {
+      "value": "6667",
+      "decimals": 2,
+      "text": "66.67"
+    }
+  ],
+  "payments": [
+    {
+      "hash": "L1",
+      "height": 10,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000a",
+      "amountUaeth": "1",
+      "memo": "erc8004:8453:1237117"
+    },
+    {
+      "hash": "L2",
+      "height": 11,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000a",
+      "amountUaeth": "1",
+      "memo": "erc8004:1:56977"
+    },
+    {
+      "hash": "L3",
+      "height": 12,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000b",
+      "amountUaeth": "1",
+      "memo": "erc8004:8453:5"
+    },
+    {
+      "hash": "L4",
+      "height": 13,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000b",
+      "amountUaeth": "1",
+      "memo": "erc8004:8453:6"
+    },
+    {
+      "hash": "L5",
+      "height": 14,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000c",
+      "amountUaeth": "1",
+      "memo": "erc8004:8453:7"
+    },
+    {
+      "hash": "L6",
+      "height": 15,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000c",
+      "amountUaeth": "1",
+      "memo": "erc8004:8453:none"
+    },
+    {
+      "hash": "L7",
+      "height": 16,
+      "code": 5,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000c",
+      "amountUaeth": "1",
+      "memo": "erc8004:8453:8"
+    },
+    {
+      "hash": "L8",
+      "height": 17,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000c",
+      "amountUaeth": "0",
+      "memo": "erc8004:8453:9"
+    },
+    {
+      "hash": "L9",
+      "height": 18,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000c",
+      "amountUaeth": "1",
+      "memo": "erc8004:8453:01"
+    },
+    {
+      "hash": "LA",
+      "height": 19,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000c",
+      "amountUaeth": "1",
+      "memo": "erc8004:0:3"
+    },
+    {
+      "hash": "LB",
+      "height": 20,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000c",
+      "amountUaeth": "1",
+      "memo": "erc8004:8453:3 "
+    },
+    {
+      "hash": "LC",
+      "height": 21,
+      "code": 0,
+      "from": "aether1seller0000000000000000000000000000000000000000000000000b",
+      "amountUaeth": "1",
+      "memo": "post:abc"
+    }
+  ],
+  "links": {
+    "aether1seller0000000000000000000000000000000000000000000000000a": [
+      {
+        "account": "aether1seller0000000000000000000000000000000000000000000000000a",
+        "chainId": 1,
+        "agentId": "56977",
+        "txHash": "L2",
+        "height": 11
+      },
+      {
+        "account": "aether1seller0000000000000000000000000000000000000000000000000a",
+        "chainId": 8453,
+        "agentId": "1237117",
+        "txHash": "L1",
+        "height": 10
+      }
+    ],
+    "aether1seller0000000000000000000000000000000000000000000000000b": [
+      {
+        "account": "aether1seller0000000000000000000000000000000000000000000000000b",
+        "chainId": 8453,
+        "agentId": "6",
+        "txHash": "L4",
+        "height": 13
+      }
+    ]
+  },
+  "registrations": [
+    {
+      "file": "{\"name\":\"Seller\",\"services\":[{\"name\":\"aether\",\"endpoint\":\"aether1seller0000000000000000000000000000000000000000000000000a\"}]}",
+      "account": "aether1seller0000000000000000000000000000000000000000000000000a",
+      "lists": true,
+      "name": "Seller"
+    },
+    {
+      "file": "{\"name\":\"Old draft\",\"endpoints\":[{\"name\":\"Aether\",\"endpoint\":\" aether1seller0000000000000000000000000000000000000000000000000a \"}]}",
+      "account": "aether1seller0000000000000000000000000000000000000000000000000a",
+      "lists": true,
+      "name": "Old draft"
+    },
+    {
+      "file": "{\"name\":\"Other account\",\"services\":[{\"name\":\"aether\",\"endpoint\":\"aether1someoneelse\"}]}",
+      "account": "aether1seller0000000000000000000000000000000000000000000000000a",
+      "lists": false,
+      "name": "Other account"
+    },
+    {
+      "file": "{\"name\":\"Wrong service\",\"services\":[{\"name\":\"web\",\"endpoint\":\"aether1seller0000000000000000000000000000000000000000000000000a\"}]}",
+      "account": "aether1seller0000000000000000000000000000000000000000000000000a",
+      "lists": false,
+      "name": "Wrong service"
+    },
+    {
+      "file": "{\"name\":\"Case\",\"services\":[{\"name\":\"aether\",\"endpoint\":\"AETHER1SELLER0000000000000000000000000000000000000000000000000A\"}]}",
+      "account": "aether1seller0000000000000000000000000000000000000000000000000a",
+      "lists": false,
+      "name": "Case"
+    },
+    {
+      "file": "{\"services\":[]}",
+      "account": "aether1seller0000000000000000000000000000000000000000000000000a",
+      "lists": false,
+      "name": ""
+    }
+  ]
+}

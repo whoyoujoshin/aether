@@ -153,6 +153,8 @@ export interface McpServerOptions {
   usdcPath?: string;
   usdcBaseDenom?: string;
   usdcIssuer?: string;
+  /** Base JSON-RPC for sellers' ERC-8004 agents in get_job; default https://mainnet.base.org; "off": none. */
+  erc8004Rpc?: string;
   version?: string;
   input?: NodeJS.ReadableStream;
   output?: NodeJS.WritableStream;
@@ -170,7 +172,7 @@ export async function serveMcp(opts: McpServerOptions = {}): Promise<void> {
   if (!rpc) throw new Error(network ? `no public RPC for ${network.name} yet: set AETHER_RPC_URL to your node` : `${chainId} has no public network: set AETHER_RPC_URL to your node`);
   const given = { usdcPath: opts.usdcPath, usdcBaseDenom: opts.usdcBaseDenom, usdcIssuer: opts.usdcIssuer };
   const client = new AetherClient({ rpc, chainId, ...(network ? usdcWith(network, given) : given) });
-  const tools = mcpTools(new AetherToolkit(client, undefined, { faucetUrl: null }));
+  const tools = mcpTools(new AetherToolkit(client, undefined, { faucetUrl: null, erc8004Rpc: opts.erc8004Rpc }));
   const input = opts.input ?? process.stdin;
   const output = opts.output ?? process.stdout;
   const version = opts.version ?? "0.0.0";
