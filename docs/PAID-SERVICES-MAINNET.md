@@ -265,6 +265,11 @@ Manifests list the offer under `offers`, `find_services` shows it as
 Base" for the two USDC contracts above. Payers show up to the upstream
 (`X-Aether-Payer`) as their 0x address.
 
+Each Base payment leaves one line in the paywall's log (`journalctl -u
+aether-svc-paywall-<name>`): the network, amount, payer and outcome, e.g.
+`paywall: eip155:8453 payment of 0.001 USDC from 0x63bf…: settled in
+0x3f6f…` or `…: not charged: upstream answered 500`.
+
 **Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
 match Python's `eth_account` byte for byte; replay, refused settlement,
 lost settlement, pending settlement, a failed upstream, wrong network,

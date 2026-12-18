@@ -120,7 +120,7 @@ func ParseUSDC(s string) (math.Int, error) {
 	return math.NewIntFromBigInt(v), nil
 }
 
-// evmPaymentID names a payment in the redeemed store and the log: the
+// evmPaymentID names a payment in the redeemed store: the
 // network, the payer and its authorization's nonce, which the token
 // contract lets be used once.
 func evmPaymentID(network string, a x402.EVMAuthorization) string {
@@ -131,18 +131,21 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 	c := p.cfg.EVM
 	req := p.evmRequirement()
 	ep, reason := x402.CheckEVMExact(pay, req, p.cfg.Now(), evmMinValidity)
+	payer := strings.ToLower(ep.Authorization.From)
 	if reason != "" {
+		logEVM(req, payer, "refused: "+reason)
 		p.paymentRequired(w, r, reason, "payment not accepted: "+reason, "")
 		return
 	}
 	v, err := c.Facilitator.Verify(r.Context(), pay, req)
 	if err != nil {
-		log.Printf("paywall: verifying a %s payment: %v", req.Network, err)
+		logEVM(req, payer, fmt.Sprintf("not verified, facilitator unreachable: %v", err))
 		w.Header().Set("Retry-After", "10")
 		http.Error(w, "could not reach the payment facilitator; retry with the same PAYMENT-SIGNATURE", http.StatusServiceUnavailable)
 		return
 	}
 	if !v.IsValid {
+		logEVM(req, payer, "refused by the facilitator: "+v.InvalidReason)
 		p.paymentRequired(w, r, v.InvalidReason, "payment not accepted: "+v.InvalidReason, "")
 		return
 	}
@@ -155,6 +158,7 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 	}
 	before, _ := strconv.ParseInt(ep.Authorization.ValidBefore, 10, 64)
 	if !store.Redeem("evm:"+id, time.Unix(before, 0).Add(time.Hour)) {
+		logEVM(req, payer, "refused: authorization already used")
 		p.paymentRequired(w, r, ErrAlreadyRedeemed, "this payment has already been used for a response", "")
 		return
 	}
@@ -165,7 +169,6 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 		}
 	}()
 
-	payer := strings.ToLower(ep.Authorization.From)
 	buf := &heldResponse{header: http.Header{}, status: http.StatusOK}
 	// Payer(w) names who pays while the upstream runs; the header is
 	// replaced by the settlement's, or removed if nothing settles.
@@ -177,10 +180,12 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 	next.ServeHTTP(rec, r)
 	status := rec.status
 	if buf.overflow {
+		logEVM(req, payer, "not charged: response too large to hold")
 		http.Error(w, "the response is too large to sell this way; nothing was charged", http.StatusBadGateway)
 		return
 	}
 	if status >= 400 {
+		logEVM(req, payer, fmt.Sprintf("not charged: upstream answered %d", status))
 		buf.header.Del(HeaderPaymentResponseV2)
 		buf.writeTo(w) // the request failed: nothing is settled, nothing charged
 		return
@@ -192,17 +197,19 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 		// The answer was lost, so the authorization may have been used:
 		// it is never accepted here again, and the response isn't served.
 		keep = true
-		log.Printf("paywall: settling %s: %v", id, err)
+		logEVM(req, payer, fmt.Sprintf("not served, settle answer lost (authorization retired): %v", err))
 		http.Error(w, "the payment facilitator didn't answer; this payment won't be accepted again, so sign a new one if it didn't settle", http.StatusBadGateway)
 		return
 	case s.Success:
 		keep = true
+		logEVM(req, payer, "settled in "+s.Transaction)
 	case s.ErrorReason == x402.SettlementPending && s.Transaction != "":
 		// Broadcast; it may still confirm (the spec's non-terminal case).
 		// Served: a buyer who paid isn't left without the response.
 		keep = true
-		log.Printf("paywall: %s settlement pending in %s; served", id, s.Transaction)
+		logEVM(req, payer, "settlement pending in "+s.Transaction+"; served")
 	default:
+		logEVM(req, payer, "not settled: "+s.ErrorReason)
 		p.paymentRequired(w, r, s.ErrorReason, "payment not settled: "+s.ErrorReason, "")
 		return
 	}
@@ -216,6 +223,22 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 	settlement, _ := EncodeHeader(s)
 	buf.header.Set(HeaderPaymentResponseV2, settlement)
 	buf.writeTo(w)
+}
+
+// logEVM writes one line per EVM payment the paywall was shown: who paid,
+// how much, and what became of it (settled with its transaction, not
+// charged, refused), so an operator can tell from the log alone that a
+// failed request cost the buyer nothing. Nothing secret is in it: the
+// payer's address and the transaction are public on chain.
+func logEVM(req x402.PaymentRequirements, payer, outcome string) {
+	if payer == "" {
+		payer = "unknown payer"
+	}
+	amount := req.Amount
+	if a, ok := math.NewIntFromString(req.Amount); ok {
+		amount = FormatUSDC(a) + " USDC"
+	}
+	log.Printf("paywall: %s payment of %s from %s: %s", req.Network, amount, payer, outcome)
 }
 
 // heldResponse keeps a response until its payment has settled.

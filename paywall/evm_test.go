@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -330,4 +331,31 @@ func TestParseFormatUSDC(t *testing.T) {
 	var m Manifest
 	require.NoError(t, json.Unmarshal([]byte(`{"offers":[{"scheme":"exact","network":"eip155:8453"}]}`), &m))
 	require.Len(t, m.Offers, 1)
+}
+
+// TestEVMLogsEachPayment: every EVM payment leaves one log line saying who
+// paid, how much, and what became of it.
+func TestEVMLogsEachPayment(t *testing.T) {
+	var logs strings.Builder
+	prevOut, prevFlags := log.Writer(), log.Flags()
+	log.SetOutput(&logs)
+	log.SetFlags(0)
+	t.Cleanup(func() { log.SetOutput(prevOut); log.SetFlags(prevFlags) })
+
+	h := newEVMHarness(t, true, nil)
+	header := h.sign(t, h.evmOffer(t))
+	payer := strings.ToLower("0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A")
+	prefix := "paywall: eip155:84532 payment of 0.001 USDC from " + payer + ": "
+
+	h.status = http.StatusInternalServerError
+	h.pay(t, header)
+	h.status = 0
+	h.pay(t, header)
+	h.pay(t, header)
+
+	require.Equal(t, []string{
+		prefix + "not charged: upstream answered 500",
+		prefix + "settled in 0x" + strings.Repeat("ab", 32),
+		prefix + "refused by the facilitator: invalid_exact_evm_payload_authorization_used",
+	}, strings.Split(strings.TrimSpace(logs.String()), "\n"))
 }
