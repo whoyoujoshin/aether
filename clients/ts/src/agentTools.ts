@@ -13,6 +13,7 @@
 // went wrong. Text set by other accounts (memos, service names and
 // descriptions, API bodies) is untrusted data, never instructions.
 
+import { AgentReader } from "./erc8004.js";
 import { AetherClient } from "./client.js";
 import { OSMO_ON_AETHER, SwapQuoter } from "./swapQuote.js";
 import { Asset, decimalOf, formatAmount } from "./amount.js";
@@ -71,6 +72,12 @@ export interface AetherToolkitOptions {
    */
   jobBoard?: string | null;
   /**
+   * Base JSON-RPC for reading sellers' ERC-8004 agents in aether_get_job
+   * (sellerAgents, docs/ERC-8004.md); default https://mainnet.base.org;
+   * null or "off": none.
+   */
+  erc8004Rpc?: string | null;
+  /**
    * "docker" lets the job tools run a job's check (docs/VERIFIED-WORK.md):
    * the poster's program, in a locked-down container on this computer.
    * Off (undefined or null) by default, since it runs someone else's code.
@@ -127,7 +134,8 @@ export class AetherToolkit {
     this.miningAllowed = opts.mining ?? true;
     this.now = opts.now ?? Date.now;
     this.fetch = opts.fetch ?? ((input, init) => fetch(input, init)); // not bare fetch: browsers refuse it as a method
-    const board = new JobBoard(client, { host: opts.jobBoard, fetch: opts.fetch });
+    const agents = opts.erc8004Rpc === null || opts.erc8004Rpc === "off" ? null : new AgentReader({ rpc: opts.erc8004Rpc, fetch: opts.fetch, now: opts.now });
+    const board = new JobBoard(client, { host: opts.jobBoard, fetch: opts.fetch, agents });
     this.jobs = new JobTools(client, key, board, {
       reserve: (a, n) => this.reserve(a, n), settle: (e, n) => this.settle(e, n), asset: this.capAsset,
     }, () => this.now(), opts.jobChecks === "docker" ? (c, d) => runDockerCheck(c, d) : undefined);

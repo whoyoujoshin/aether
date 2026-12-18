@@ -28,6 +28,7 @@ serveMcp({
   usdcPath: env("AETHER_USDC_PATH"),
   usdcBaseDenom: env("AETHER_USDC_BASE_DENOM"),
   usdcIssuer: env("AETHER_USDC_ISSUER"),
+  erc8004Rpc: env("AETHER_ERC8004_RPC"),
   version,
 }).catch((e) => {
   process.stderr.write(`aether-mcp: ${(e as Error).message}\n`);
