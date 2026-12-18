@@ -834,7 +834,20 @@ export interface JobBoard {
   posters: Record<string, BuyerRecord>;
   sellers: Record<string, SellerRecord>;
   arbiters?: Record<string, ArbiterRecord>;
+  // ERC-8004 agents hired sellers linked on Base, as Base reports them.
+  agents?: Record<string, AgentInfo>;
   note: string;
+}
+
+export interface AgentInfo {
+  chainId: number;
+  agentId: string;
+  linkTx: string;
+  linked: boolean; // the agent's registration names the account back
+  problem?: string;
+  name?: string; // the agent owner's: untrusted
+  feedbackGivers?: number;
+  aetherOutcomes?: { count: number; average: string };
 }
 
 export const api = {

@@ -38,6 +38,7 @@ type Board struct {
 	mu      sync.Mutex
 	at      time.Time
 	cached  []Job
+	links   map[string][]Link
 	refresh sync.Mutex
 	history History
 }
@@ -150,10 +151,22 @@ func (b *Board) within(ctx context.Context, maxAge time.Duration) ([]Job, error)
 		return nil, err
 	}
 	jobs := Derive(payments, escrows)
+	links := Links(payments)
 	b.mu.Lock()
-	b.cached, b.at = jobs, time.Now()
+	b.cached, b.links, b.at = jobs, links, time.Now()
 	b.mu.Unlock()
 	return jobs, nil
+}
+
+// Links are the board's ERC-8004 link memos (links.go), as of the same
+// read as the jobs, no older than maxAge.
+func (b *Board) Links(ctx context.Context, maxAge time.Duration) (map[string][]Link, error) {
+	if _, err := b.within(ctx, maxAge); err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.links, nil
 }
 
 func (b *Board) cachedWithin(maxAge time.Duration) ([]Job, bool) {

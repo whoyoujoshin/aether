@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/whoyoujoshin/aether/erc8004"
 	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/wallet"
 )
@@ -24,6 +25,18 @@ var jobBoardURL string
 
 func registerJobFlags(fs *flag.FlagSet) {
 	fs.StringVar(&jobBoardURL, "job-board", "", "a job board host's /jobs URL, to show jobs' titles (default: none, so jobs show by id)")
+	fs.StringVar(&erc8004RPC, "erc8004-rpc", erc8004.DefaultRPC, `Base JSON-RPC used to check hired sellers' ERC-8004 links (docs/ERC-8004.md); "off" shows none`)
+}
+
+var (
+	erc8004RPC        string
+	erc8004ReaderOnce sync.Once
+	erc8004ReaderVal  *erc8004.Reader
+)
+
+func agentReader() *erc8004.Reader {
+	erc8004ReaderOnce.Do(func() { erc8004ReaderVal = erc8004.NewReader(erc8004RPC) })
+	return erc8004ReaderVal
 }
 
 const jobsListed = 100
@@ -60,7 +73,10 @@ type jobsResponse struct {
 	Sellers map[string]*jobs.SellerRecord `json:"sellers"`
 	// Arbiters named by the listed hires.
 	Arbiters map[string]*jobs.ArbiterRecord `json:"arbiters"`
-	Note     string                         `json:"note"`
+	// Agents are the ERC-8004 agents hired sellers linked on Base, as
+	// Base reports them (linked: the agent names the account back).
+	Agents map[string]*erc8004.AgentInfo `json:"agents,omitempty"`
+	Note   string                        `json:"note"`
 }
 
 var (
@@ -106,6 +122,10 @@ func handleJobs(w http.ResponseWriter, r *http.Request) {
 
 func readJobs(ctx context.Context) (jobsResponse, error) {
 	board, err := jobBoard().Fresh(ctx, 20*time.Second)
+	if err != nil {
+		return jobsResponse{}, err
+	}
+	links, err := jobBoard().Links(ctx, time.Minute)
 	if err != nil {
 		return jobsResponse{}, err
 	}
@@ -160,6 +180,13 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 			if _, ok := out.Sellers[h.Seller]; !ok {
 				rec := jobs.SellerRecordOf(board, h.Seller, state)
 				out.Sellers[h.Seller] = &rec
+				if l, ok := jobs.LinkOn(links, h.Seller, erc8004.ChainBase); ok && agentReader() != nil {
+					if out.Agents == nil {
+						out.Agents = map[string]*erc8004.AgentInfo{}
+					}
+					info := agentReader().Agent(ctx, h.Seller, l.AgentID, l.TxHash)
+					out.Agents[h.Seller] = &info
+				}
 			}
 			if _, ok := out.Arbiters[h.Arbiter]; h.Arbiter != "" && !ok {
 				rec := jobs.ArbiterRecordOf(board, h.Arbiter, state)
