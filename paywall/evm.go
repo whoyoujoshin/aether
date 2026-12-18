@@ -137,6 +137,15 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 		p.paymentRequired(w, r, reason, "payment not accepted: "+reason, "")
 		return
 	}
+	// The facilitator catalogs what the payment carries (the bazaar
+	// extension), and the buyer only echoes it: send this paywall's own
+	// resource and description, never what a buyer wrote.
+	pay.Resource = p.resourceInfo(r)
+	if ext := p.extensions(); ext != nil {
+		pay.Extensions = ext
+	} else {
+		delete(pay.Extensions, x402.BazaarExtension)
+	}
 	v, err := c.Facilitator.Verify(r.Context(), pay, req)
 	if err != nil {
 		logEVM(req, payer, fmt.Sprintf("not verified, facilitator unreachable: %v", err))

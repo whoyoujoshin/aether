@@ -31,6 +31,11 @@ type ResourceInfo struct {
 	URL         string `json:"url"`
 	Description string `json:"description,omitempty"`
 	MimeType    string `json:"mimeType,omitempty"`
+	// Service metadata (the bazaar extension): a name, topical tags and
+	// an icon for discovery catalogs.
+	ServiceName string   `json:"serviceName,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	IconURL     string   `json:"iconUrl,omitempty"`
 }
 
 // PaymentRequirements is one way a resource accepts payment. On Aether,

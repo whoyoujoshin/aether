@@ -1,0 +1,8 @@
+{
+  "method": "GET",
+  "queryParams": {"top": "10"},
+  "output": {"type": "json", "example": {"height": 214000, "epoch": 148, "topKSize": 21, "selectionRule": "seat_work_power", "entries": [{"rank": 1, "address": "aether12kucq8...", "work": 42, "seatWork": "3700000000", "activeValidator": true, "votingPower": 25600000}]}},
+  "serviceName": "Aether miner leaderboard",
+  "tags": ["aether", "proof of work", "mining", "validators"],
+  "iconUrl": "https://explorer.aethchain.org/favicon.png"
+}

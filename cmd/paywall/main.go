@@ -110,6 +110,7 @@ func main() {
 	basePayTo := flag.String("base-pay-to", "", "0x address that receives the USDC on Base (with --base-usdc-price)")
 	baseNetwork := flag.String("base-network", "base", `"base" (mainnet, eip155:8453) or "base-sepolia" (testnet, eip155:84532)`)
 	baseFacilitator := flag.String("base-facilitator", "", "facilitator that verifies and settles Base payments (default: Coinbase's for base, which needs --cdp-key-file; x402.org's free one for base-sepolia)")
+	bazaarFile := flag.String("bazaar-file", "", "JSON file describing the endpoint for discovery catalogs (x402's bazaar extension): method, example query or body, required fields, example output, serviceName, tags, iconUrl. Sent in every PAYMENT-REQUIRED, so the facilitator that settles a payment (Coinbase's, for Base) can list the service")
 	cdpKeyFile := flag.String("cdp-key-file", "", "Coinbase Developer Platform API key file for Coinbase's facilitator: the JSON the portal downloads, or two lines (key id, secret); mode 600, e.g. a systemd credential")
 	keyringDir := flag.String("keyring-dir", "", "keyring directory holding --payout-key and --receipt-key")
 	keyringBackend := flag.String("keyring-backend", "test", "keyring backend holding --payout-key and --receipt-key")
@@ -198,6 +199,11 @@ func main() {
 			service = *upstream
 		}
 		cfg.Exact = &paywall.ExactConfig{Settler: fac, Service: service, Redeemed: redeemed}
+	}
+	if *bazaarFile != "" {
+		if cfg.Bazaar, err = x402.LoadBazaarSpec(*bazaarFile); err != nil {
+			log.Fatalf("--bazaar-file: %v", err)
+		}
 	}
 	if *baseUSDCPrice != "" {
 		cfg.EVM = baseConfig(*baseUSDCPrice, *basePayTo, *baseNetwork, *baseFacilitator, *cdpKeyFile)

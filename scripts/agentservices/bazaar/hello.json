@@ -1,0 +1,7 @@
+{
+  "method": "GET",
+  "output": {"type": "json", "example": {"message": "Paid and served: your payment flow works.", "payer": "0x857b06519e91e3a54538791bdbb0e22373e36b66", "paymentTx": "0x3f6f2a1c9e0d4b5a8c7e6f1d2b3a4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d", "servedAt": "2026-12-18T12:51:27Z"}},
+  "serviceName": "Aether hello",
+  "tags": ["aether", "x402", "test payment"],
+  "iconUrl": "https://explorer.aethchain.org/favicon.png"
+}

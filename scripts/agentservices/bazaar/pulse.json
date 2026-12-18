@@ -1,0 +1,7 @@
+{
+  "method": "GET",
+  "output": {"type": "json", "example": {"chainId": "aether-1", "height": 214000, "blockTime": "2026-12-18T12:51:27Z", "avgBlockSeconds": 5.2, "epoch": 148, "epochLength": 1440, "selectionHeight": 214559, "blocksUntilSelection": 559, "difficulty": "88900000", "blockReward": "5 AETH", "activeValidators": 6, "topKSize": 21, "treasury": "1214.37 AETH"}},
+  "serviceName": "Aether chain pulse",
+  "tags": ["aether", "blockchain", "chain status"],
+  "iconUrl": "https://explorer.aethchain.org/favicon.png"
+}

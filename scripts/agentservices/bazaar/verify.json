@@ -1,0 +1,10 @@
+{
+  "method": "POST",
+  "bodyType": "json",
+  "body": {"publicKey": "<1312-byte ML-DSA-44 public key, hex or base64>", "signature": "<2420-byte signature, hex or base64>", "message": "hello", "messageEncoding": "utf8"},
+  "required": ["publicKey", "signature", "message"],
+  "output": {"type": "json", "example": {"valid": true, "address": "aether1vmafl8f3s6uuzwnxkqz0eza47v6ecn0tdhs46k"}},
+  "serviceName": "ML-DSA-44 signature check",
+  "tags": ["post-quantum", "ML-DSA", "FIPS 204", "signature", "aether"],
+  "iconUrl": "https://explorer.aethchain.org/favicon.png"
+}

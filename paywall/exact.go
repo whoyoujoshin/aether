@@ -98,10 +98,33 @@ func (p *Paywall) exactPaymentRequired(r *http.Request, code string) string {
 	h, _ := EncodeHeader(x402.PaymentRequired{
 		X402Version: x402.Version,
 		Error:       code,
-		Resource:    &x402.ResourceInfo{URL: resourceURL(r), Description: p.cfg.Description, MimeType: p.cfg.MimeType},
+		Resource:    p.resourceInfo(r),
 		Accepts:     accepts,
+		Extensions:  p.extensions(),
 	})
 	return h
+}
+
+// resourceInfo is the 402's resource: the URL and description, and the
+// bazaar spec's service name, tags and icon when there is one.
+func (p *Paywall) resourceInfo(r *http.Request) *x402.ResourceInfo {
+	ri := &x402.ResourceInfo{URL: resourceURL(r), Description: p.cfg.Description, MimeType: p.cfg.MimeType}
+	if b := p.cfg.Bazaar; b != nil {
+		ri.ServiceName, ri.Tags, ri.IconURL = b.ServiceName, b.Tags, b.IconURL
+	}
+	return ri
+}
+
+// extensions are the 402's extensions: bazaar, if configured.
+func (p *Paywall) extensions() map[string]any {
+	if p.cfg.Bazaar == nil {
+		return nil
+	}
+	ext, err := p.cfg.Bazaar.Extension()
+	if err != nil {
+		return nil // checked in New
+	}
+	return map[string]any{x402.BazaarExtension: ext}
 }
 
 func (p *Paywall) serveExact(w http.ResponseWriter, r *http.Request, header string, next http.Handler) {
