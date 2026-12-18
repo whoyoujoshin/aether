@@ -1,6 +1,7 @@
 # aether-1 ↔ Injective, and USDC on Aether (plan)
 
-> **Status: plan, 2026-12-15. Nothing here has run, and opening it isn't
+> **Status: plan, 2026-12-15; tooling and a devnet rehearsal added
+> 2026-12-18. Nothing here has run on aether-1, and opening it isn't
 > decided.** `docs/MAINNET.md` already names Injective-issued USDC as
 > Aether's one USDC path, capped at 5,000 USDC chain-wide. Gitty's
 > research (2026-12-15) compared a direct channel with listing Osmosis's
@@ -73,27 +74,63 @@ undo. The direct channel is the one to open.
   and its v1.21.0 (Cosmos SDK 0.50) puts no extra gate on opening
   channels; it has 515 channels and new ones keep opening. No Injective
   governance or allowlist is needed.
-- Check from Tokyo that each endpoint answers an exact `tx_search`, as
-  Helicase and `outbound` make (range searches time out on public nodes).
+- **`relayer -preflight`** checks all of it from Tokyo in one run and
+  signs nothing (no keyring is opened):
+
+  ```bash
+  /opt/aether/bin/relayer -preflight \
+    -aether-rpc http://127.0.0.1:26657 -aether-chain-id aether-1 \
+    -cparty-rpc <Injective RPC> -cparty-grpc <Injective gRPC> \
+    -cparty-chain-id injective-1 -cparty-bech32-prefix inj
+  ```
+
+  For each chain it reports the chain ID the endpoint serves, how old its
+  newest block is, and whether an exact `tx_search` (`tx.height=<a
+  recent block with transactions>`) finds anything: Helicase, `inbound`
+  and `outbound` find packets that way, and a node without a
+  transaction index answers none. For Injective it adds the unbonding
+  period (Aether's client of it trusts for two thirds), how far back the
+  endpoint keeps blocks and validator sets (a `warn` under the trusting
+  period: after an outage that long the client may not be updatable from
+  it), whether `07-tendermint` clients are allowed, whether transfers
+  are on, and whether the gRPC endpoint answers (with the node's minimum
+  gas price when it publishes one). On Aether it lists any client of
+  `injective-1` that already exists, with its open transfer channels and
+  what the inflow cap lets in on each: anything there means a handshake
+  would open a **second** path. It exits 1 if any check fails; read
+  every `warn`. Send the output to Claude before step 2.
 
 ### 1. Keys (Gitty, Joshua)
 
 - **Aether:** a new `relayer-inj` key in its own encrypted `file`
   keyring on Tokyo ([SERVICE-KEYS.md](SERVICE-KEYS.md)), funded with 1
-  AETH from the founder.
+  AETH from the founder. Never the Osmosis relayer's key: two services
+  signing from one account collide on sequence numbers.
 - **Injective:** a new eth_secp256k1 key (coin type 60), made on Tokyo
-  in an encrypted `file` keyring, as the testnet's was
-  ([INJECTIVE-TESTNET.md](INJECTIVE-TESTNET.md) step 3). Joshua sends it
-  about 1 INJ. Check the address with `relayer -show-addresses
-  -cparty-bech32-prefix inj` before funding.
+  by the relayer itself, so neither `injectived` nor `counterpartyd` is
+  needed there:
+
+  ```bash
+  /opt/aether/bin/relayer -new-cparty-key -cparty-key-algo eth_secp256k1 \
+    -cparty-key relayer -cparty-home <Injective keyring home> \
+    -cparty-bech32-prefix inj -keyring-backend file \
+    -cparty-keyring-passphrase-file <file>
+  ```
+
+  It refuses a name that exists, prints the `inj1…` address and its
+  Ethereum form, and never shows the key's words: the encrypted keyring
+  directory is the backup (copy it with the other encrypted backups).
+  Joshua sends about 1 INJ to the `inj1…` address. Check it again any
+  time with `relayer -show-addresses -cparty-bech32-prefix inj`.
 
 ### 2. Open the path (Gitty, Tokyo)
 
-`cmd/relayer` from a prebuild (`v1.0.6` or later, with the passphrase-file
-flags), against Tokyo's main node:
+`cmd/relayer` from a prebuild (`prebuild.sh` builds `relayer` and
+`ibcwatch` since the commit that added `-preflight`), against Tokyo's
+main node, **after `-preflight` passes**:
 
 ```bash
-aether-relayer \
+/opt/aether/bin/relayer \
   -aether-rpc http://127.0.0.1:26657 -aether-grpc 127.0.0.1:9090 \
   -aether-chain-id aether-1 \
   -aether-key relayer-inj -aether-home <relayer-inj keyring home> \
@@ -109,25 +146,104 @@ aether-relayer \
 
 It ends with `round trip complete`. Record both clients, the connection
 and both channel IDs. If it fails partway, send Claude the log before
-running it again: a second run opens a second set.
+running it again: a second run opens a second set. Run `-preflight`
+again afterwards: Aether's line now names the new client and channel
+("the inflow cap lets nothing in on it").
 
 ### 3. Relay onto Injective (Gitty, Tokyo)
 
-A second `cmd/outbound` unit (its own name and health port), `--client-id
-<Injective's client of Aether>`, `--refresh-after 1h`, the Injective key.
+A second `cmd/outbound` service beside `aether-outbound-osmosis`, with
+its own name, health port and the Injective key. Its passphrase as a
+sealed credential, as for the Osmosis key
+([SERVICE-KEYS.md](SERVICE-KEYS.md)):
+
+```bash
+read -rsp 'Injective relayer passphrase: ' PASS && printf '%s' "$PASS" | systemd-creds encrypt --name=keyring - /etc/credstore.encrypted/aether-injective-relayer; unset PASS; echo
+```
+
+`/etc/systemd/system/aether-outbound-injective.service`:
+
+```ini
+[Unit]
+Description=Aether outbound relayer (Aether -> Injective)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=<the user that owns the Injective keyring>
+LoadCredentialEncrypted=keyring:/etc/credstore.encrypted/aether-injective-relayer
+Environment=AETHER_KEYRING_PASSPHRASE_FILE=%d/keyring
+ExecStart=/opt/aether/bin/outbound \
+  --aether-rpc http://127.0.0.1:26657 \
+  --cparty-rpc <Injective RPC> --cparty-grpc <Injective gRPC> \
+  --cparty-chain-id injective-1 --cparty-bech32-prefix inj \
+  --cparty-home <Injective keyring home> --cparty-key relayer \
+  --cparty-gas-prices <live minimum>inj \
+  --keyring-backend file \
+  --client-id <Injective's client of Aether> \
+  --interval 30s --refresh-after 1h --listen 127.0.0.1:8097
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`systemctl daemon-reload && systemctl enable --now aether-outbound-injective`,
+then `curl -s 127.0.0.1:8097/healthz`: `ok: true` and `client_expires`
+about 41 hours out (two thirds of Aether's ~62-hour unbonding analog at
+~5.2 s blocks). It refreshes that client hourly; if it stops for more
+than about a day and a half the client expires and reopening needs
+Injective governance or a new path. Add `8097` to the 30-minute watch.
 
 ### 4. Relay onto Aether (Gitty, Tokyo)
 
-A second `cmd/inbound` unit ([INBOUND.md](INBOUND.md)): `--cparty-chain-id
-injective-1 --cparty-bech32-prefix inj --client-id <Aether's client of
-Injective>`, its own `--listen` port, the `relayer-inj` key. Helicase on
-London can follow Injective too, at a planned restart; inbound alone is
-enough.
+A second `cmd/inbound` service ([INBOUND.md](INBOUND.md)), with the new
+`relayer-inj` key, never the Osmosis inbound's
+(`aether1pq8cf9je…lusxp`). Its passphrase sealed as
+`/etc/credstore.encrypted/aether-inbound-injective`, then
+`/etc/systemd/system/aether-inbound-injective.service`:
+
+```ini
+[Unit]
+Description=Aether inbound relayer (Injective -> Aether)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=<the user that owns the relayer-inj keyring>
+LoadCredentialEncrypted=keyring:/etc/credstore.encrypted/aether-inbound-injective
+Environment=AETHER_KEYRING_PASSPHRASE_FILE=%d/keyring
+ExecStart=/opt/aether/bin/inbound \
+  --aether-rpc http://127.0.0.1:26657 --aether-grpc 127.0.0.1:9090 --aether-chain-id aether-1 \
+  --aether-home <relayer-inj keyring home> --aether-key relayer-inj --keyring-backend file \
+  --cparty-rpc <Injective RPC> --cparty-chain-id injective-1 --cparty-bech32-prefix inj \
+  --client-id <Aether's client of Injective> --interval 30s --refresh-after 1h --listen 127.0.0.1:8098
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`curl -s 127.0.0.1:8098/healthz`: `ok: true`, `client_expires` about
+14 days out. Add `8098` and the `relayer-inj` balance (alert under 0.1
+AETH) to the 30-minute watch. Helicase on London can follow Injective
+too, at a planned restart; inbound alone is enough.
 
 ### 5. Watch (Gitty, Tokyo)
 
-Add both new clients to ibcwatch: under 24 h left on Injective's client
-of Aether is the alert that matters.
+Add both new clients to ibcwatch's unit, beside the Osmosis ones:
+
+```text
+--watch "aether's client of injective,http://127.0.0.1:26657,<Aether's client of Injective>"
+--watch "injective's client of aether,<Injective RPC>,<Injective's client of Aether>"
+```
+
+`ibcwatch -once` with the same `--watch` lines prints both and posts
+nothing. Under 24 h left on Injective's client of Aether is the alert
+that matters: it means `aether-outbound-injective` has stopped
+refreshing it.
 
 ### 6. Check end to end (Gitty)
 
@@ -149,9 +265,8 @@ aetherd tx governance submit-param-change-proposal usdc.json 25000000uaeth --fro
 ```
 
 `draft-update-params` checks the channel is an open transfer channel
-whose client follows `injective-1`, and writes the proposal file (the
-command's own help still shows `channel-0` as its example, which is
-Osmosis's on aether-1: the check would refuse it). It's a
+whose client follows `injective-1`, and writes the proposal file (on
+aether-1 `channel-0` is Osmosis's, so use the new channel's number). It's a
 7-day vote: quorum is 60% of the active set's weight, so it can't pass
 without the largest validators voting. Raise it in #aether-signers
 first.
@@ -191,3 +306,25 @@ Nothing already built needs undoing. In order of what it touches:
 - **Spread lock:** lifted 2026-12-13, so the listing is allowed.
 - **USDC from Base** (what merktop asked about) still needs bridging to
   Injective first: Aether has no route to Base or Ethereum.
+
+## Rehearsed on a devnet
+
+`scripts/rc/injective-path.sh` runs steps 0 to 6 on two local chains: a
+one-validator `aether-rc-inj` (fresh-chain rules, the inflow cap
+listing nothing, as aether-1) and `counterpartyd` as `injective-1`
+(21-day unbonding, an eth_secp256k1 relayer key, a USDC-like
+`erc20:0xa00C…235a` token in genesis). The relayer keys are in
+encrypted file keyrings opened from passphrase files, as on Tokyo, and
+nothing is relayed by hand after the handshake.
+
+Result (2026-12-18, a clean run):
+
+| step | result |
+|---|---|
+| 0, preflight | passed on both chains; Aether: "no client of injective-1 yet" (the counterparty's tx index was a `warn` only because the fresh devnet had no transactions to test it with) |
+| 1, keys | `-new-cparty-key` made an eth_secp256k1 key (`/injective.crypto.v1beta1.ethsecp256k1.PubKey`) and printed its address and Ethereum form; a second run with the same name was refused |
+| 2, handshake | `round trip complete`; a second `-preflight` named the new client and channel, "the inflow cap lets nothing in on it" |
+| 3–4, outbound and inbound | both `ok: true`; at the end 10 cycles each, none failed |
+| 5, ibcwatch | both clients read (Aether's of the counterparty 14 days, the counterparty's of Aether 16 h: 2 s blocks make Aether's unbonding analog 24 h here, about 62 h on aether-1) |
+| 6, AETH | 2 AETH out in 7 s, the acknowledgement back and Aether's commitment cleared; 1 AETH home in 5 s |
+| 6, USDC | `erc20:0xa00C…235a` from the counterparty refused on Aether (nothing minted) and refunded there in 6 s |

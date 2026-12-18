@@ -62,8 +62,32 @@ func main() {
 		relayOnto      = flag.String("relay-onto-aether", "", "instead of opening a path: relay everything pending from the counterparty onto Aether over this Aether client of it (e.g. 07-tendermint-0) -- a client update, then packets, acknowledgements and timeouts, each with its proof -- signed with -aether-key as an ordinary transaction, then exit. What Helicase does, from any machine with a funded Aether key, whoever proposes the blocks. Needs no counterparty key; -cparty-grpc and -cparty-key are unused")
 		relayDryRun    = flag.Bool("relay-dry-run", false, "with -relay-onto-aether: say what would be relayed, and sign and send nothing")
 		relayMaxMsgs   = flag.Int("relay-max-msgs", 60, "with -relay-onto-aether: most packets, acknowledgements and timeouts per transaction")
+		preflightOnly  = flag.Bool("preflight", false, "instead of opening a path: read both chains and report whether the path can be opened (the right chain IDs, caught up, history kept, transactions indexed, IBC clients and transfers allowed on the counterparty, its gas price, and any path to it Aether already has), then exit; signs nothing and opens no keyring. Exits 1 if any check fails")
+		newCpartyKey   = flag.Bool("new-cparty-key", false, "instead of opening a path: make -cparty-key in -cparty-home's -keyring-backend keyring (refusing one that exists), print its address and exit. Its words are never shown: back up the keyring directory, which is encrypted")
+		cpartyKeyAlgo  = flag.String("cparty-key-algo", "secp256k1", "with -new-cparty-key: secp256k1 (coin type 118: Osmosis and most Cosmos chains) or eth_secp256k1 (coin type 60: Injective)")
 	)
 	flag.Parse()
+
+	if *preflightOnly {
+		runPreflight(*aetherRPC, *aetherChainID, *cpartyRPC, *cpartyGRPC, *cpartyChainID, *cpartyBech32)
+		return
+	}
+	if *newCpartyKey {
+		cpartyIn, err := keyringInput(*keyringBackend, *cpartyPassFile)
+		if err != nil {
+			log.Fatalf("counterparty keyring: %v", err)
+		}
+		cpartyEnc := counterparty.MakeEncodingConfig(*cpartyBech32)
+		kr, err := relayer.OpenCounterpartyKeyring(*keyringBackend, *cpartyHome, cpartyIn, cpartyEnc.Codec)
+		if err != nil {
+			log.Fatalf("opening counterparty keyring: %v", err)
+		}
+		if _, err := newCounterpartyKey(kr, *cpartyKey, *cpartyKeyAlgo); err != nil {
+			log.Fatalf("new-cparty-key: %v", err)
+		}
+		printAddress("counterparty", kr, *cpartyKey, *cpartyBech32)
+		return
+	}
 
 	aetherEnc := app.MakeEncodingConfig()
 	aetherIn, err := keyringInput(*keyringBackend, *aetherPassFile)
