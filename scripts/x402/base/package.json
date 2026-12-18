@@ -1,0 +1,11 @@
+{
+  "name": "aether-x402-base-check",
+  "private": true,
+  "description": "Checks Aether's paywall against Coinbase's x402 client on Base (docs/PAID-SERVICES-MAINNET.md, USDC on Base)",
+  "type": "module",
+  "dependencies": {
+    "@x402/evm": "2.34.0",
+    "@x402/fetch": "2.34.0",
+    "viem": "2.58.14"
+  }
+}
