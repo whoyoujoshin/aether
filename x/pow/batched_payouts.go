@@ -4,6 +4,7 @@ import (
 	"cosmossdk.io/math"
 	storetypes "cosmossdk.io/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 
 	"github.com/whoyoujoshin/aether/gates"
 )
@@ -69,9 +70,26 @@ func (k Keeper) GetOwed(ctx sdk.Context, addr sdk.AccAddress) math.Int {
 	return amount
 }
 
+// EventTypePayout records, in the transaction that earned it, a payout
+// owed to recipient and paid by this block's EndBlock. The bank transfer
+// itself happens in EndBlock, where a transaction search can't find it,
+// so wallets find the payout by this event (wallet.historyLine). It has
+// the attributes of a bank transfer: sender (pow's module account),
+// recipient and amount.
+//
+// An event is not part of the app hash or of CometBFT's results hash
+// (only a transaction's code, data and gas are), and emitting one costs
+// no gas, so a node with this and one without agree on every block.
+const EventTypePayout = "pow_payout"
+
 func (k Keeper) addOwed(ctx sdk.Context, addr sdk.AccAddress, amount math.Int) {
 	bz, _ := k.GetOwed(ctx, addr).Add(amount).Marshal()
 	ctx.KVStore(k.storeKey).Set(owedKey(addr), bz)
+	ctx.EventManager().EmitEvent(sdk.NewEvent(EventTypePayout,
+		sdk.NewAttribute("sender", authtypes.NewModuleAddress(ModuleName).String()),
+		sdk.NewAttribute("recipient", addr.String()),
+		sdk.NewAttribute("amount", sdk.NewCoin("uaeth", amount).String()),
+	))
 }
 
 // OwedTotal is everything owed this block (the pow module holds it).

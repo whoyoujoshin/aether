@@ -156,6 +156,10 @@ func moduleAccountName(address string) string {
 	return ""
 }
 
+// payoutEvent is a validator's reward owed in a transaction and paid by
+// that block's EndBlock (x/pow/batched_payouts.go).
+const payoutEvent = pow.EventTypePayout
+
 // historyLine reads a transaction's transfer events from
 // address's side: what it received, or else what it sent, and from or to
 // whom. queryDirection is the history query that found the transaction.
@@ -166,7 +170,10 @@ func moduleAccountName(address string) string {
 // shows as 4.575 AETH rather than whichever transfer came last (0.325).
 // Received money wins over the fee the same transaction paid: a miner
 // submitting a find is both its signer and a recipient of the reward, and
-// the reward is the useful line.
+// the reward is the useful line. From x/pow's PayoutBatchHeight a
+// validator's reward above its bond floor is paid by EndBlock instead of
+// in the transaction: the transaction's pow_payout events name each one
+// and count as received here, as the transfer used to.
 //
 // Sent: the last transfer from address, as before (after the fee to the
 // fee collector, so an ordinary send shows its amount, not its fee). A
@@ -178,7 +185,8 @@ func historyLine(address, queryDirection string, events []abci.Event) (amount, d
 	var receivedFrom, sentAmount, sentTo, firstTransfer, firstRecipient string
 	unparsed := false
 	for _, event := range events {
-		if event.Type != "transfer" {
+		payout := event.Type == payoutEvent
+		if event.Type != "transfer" && !payout {
 			continue
 		}
 		var eventSender, eventRecipient, eventAmount string
@@ -191,6 +199,9 @@ func historyLine(address, queryDirection string, events []abci.Event) (amount, d
 			case "amount":
 				eventAmount = attr.Value
 			}
+		}
+		if payout && eventRecipient != address {
+			continue // another validator's payout: not a transfer of address's
 		}
 		if firstTransfer == "" {
 			firstTransfer, firstRecipient = eventAmount, eventRecipient
@@ -241,6 +252,10 @@ func (c *Client) GetTransactionHistory(address string, limit uint64) ([]Transact
 	}{
 		{fmt.Sprintf("message.sender='%s'", address), "sent"},
 		{fmt.Sprintf("transfer.recipient='%s'", address), "received"},
+		// A validator's reward above its bond floor, paid by EndBlock
+		// from x/pow's PayoutBatchHeight (no transfer in the find's
+		// transaction): the find's pow_payout event names it.
+		{fmt.Sprintf("%s.recipient='%s'", payoutEvent, address), "received"},
 	} {
 		resp, err := txClient.GetTxsEvent(context.Background(), &txtypes.GetTxsEventRequest{
 			Query:   q.query,
