@@ -147,6 +147,7 @@ func (am AppModule) endBlockUpdates(sdkCtx sdk.Context) []abci.ValidatorUpdate {
 
 	am.keeper.applyRescue(sdkCtx)
 	am.keeper.ReleaseMaturedEscrows(sdkCtx)
+	am.keeper.PayOwed(sdkCtx)
 	am.keeper.SweepToKeyHeirs(sdkCtx)
 	am.keeper.RecordRecentBlock(sdkCtx)
 

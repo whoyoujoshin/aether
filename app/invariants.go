@@ -74,9 +74,10 @@ func invPowEscrow(app *App, ctx sdk.Context) string {
 	for _, addr := range app.PowKeeper.IterateEscrows(ctx) {
 		owed = owed.Add(app.PowKeeper.GetEscrowBalance(ctx, addr))
 	}
+	owed = owed.Add(app.PowKeeper.OwedTotal(ctx)) // batched payouts not yet paid this block
 	held := moduleBalance(app, ctx, pow.ModuleName).AmountOf("uaeth")
 	if held.LT(owed) {
-		return fmt.Sprintf("module holds %suaeth, escrows owe %suaeth", held, owed)
+		return fmt.Sprintf("module holds %suaeth, escrows and payouts owe %suaeth", held, owed)
 	}
 	return ""
 }
