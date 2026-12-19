@@ -156,6 +156,23 @@ running it again: a second run opens a second set. Run `-preflight`
 again afterwards: Aether's line now names the new client and channel
 ("the inflow cap lets nothing in on it").
 
+**Done 2026-12-19 (Gitty, Tokyo, relayer from `42ac31f`; log
+`/var/lib/aether/injective-mainnet-handshake.log`):** one run, the
+built-in 12,345 uaeth round trip passed with the escrow back at 0.
+
+| | Aether (`aether-1`) | Injective (`injective-1`) |
+|---|---|---|
+| Client of the other chain | `07-tendermint-1` (trusts 14 days) | `07-tendermint-374` (trusts ~47.5 h) |
+| Connection | `connection-1` | `connection-395` |
+| Transfer channel | `transfer/channel-1` | `transfer/channel-516` |
+
+AETH on Injective is `ibc/` + upper-case hex sha256 of
+`transfer/channel-516/uaeth`. The inflow cap lists nothing on
+`channel-1`, so every token from Injective is refused until step 7.
+Left after the handshake: 0.9984 AETH on `relayer-inj`, 1.98544 INJ on
+`relayer`. **Injective's client of Aether expires about 47.5 hours after
+its last update**: step 3 is the urgent one.
+
 ### 3. Relay onto Injective (Gitty, Tokyo)
 
 A second `cmd/outbound` service beside `aether-outbound-osmosis`, with
@@ -176,17 +193,17 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=<the user that owns the Injective keyring>
+User=aether
 LoadCredentialEncrypted=keyring:/etc/credstore.encrypted/aether-injective-relayer
 Environment=AETHER_KEYRING_PASSPHRASE_FILE=%d/keyring
-ExecStart=/opt/aether/bin/outbound \
+ExecStart=/opt/aether/bin/outbound-42ac31f \
   --aether-rpc http://127.0.0.1:26657 \
-  --cparty-rpc <Injective RPC> --cparty-grpc <Injective gRPC> \
+  --cparty-rpc https://injective-rpc.polkachu.com --cparty-grpc injective.lavenderfive.com:443 \
   --cparty-chain-id injective-1 --cparty-bech32-prefix inj \
-  --cparty-home <Injective keyring home> --cparty-key relayer \
-  --cparty-gas-prices <live minimum>inj \
+  --cparty-home /var/lib/aether/.injectived-relayer --cparty-key relayer \
+  --cparty-gas-prices 160000000inj \
   --keyring-backend file \
-  --client-id <Injective's client of Aether> \
+  --client-id 07-tendermint-374 \
   --interval 30s --refresh-after 1h --listen 127.0.0.1:8097
 Restart=always
 RestartSec=30
@@ -197,10 +214,13 @@ WantedBy=multi-user.target
 
 `systemctl daemon-reload && systemctl enable --now aether-outbound-injective`,
 then `curl -s 127.0.0.1:8097/healthz`: `ok: true` and `client_expires`
-about 41 hours out (two thirds of Aether's ~62-hour unbonding analog at
-~5.2 s blocks). It refreshes that client hourly; if it stops for more
-than about a day and a half the client expires and reopening needs
-Injective governance or a new path. Add `8097` to the 30-minute watch.
+about 47 hours out (the trusting period Injective's client of Aether got
+at the handshake). It refreshes that client hourly; if it stops for
+more than about a day and a half the client expires and reopening needs
+Injective governance or a new path. The units name `outbound-42ac31f`
+and `inbound-42ac31f`, copied from the `42ac31f` prebuild with its sums
+checked, so the Osmosis services' `outbound` and `inbound` stay as they
+are. Add `8097` to the 30-minute watch.
 
 ### 4. Relay onto Aether (Gitty, Tokyo)
 
@@ -217,14 +237,14 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=<the user that owns the relayer-inj keyring>
+User=aether
 LoadCredentialEncrypted=keyring:/etc/credstore.encrypted/aether-inbound-injective
 Environment=AETHER_KEYRING_PASSPHRASE_FILE=%d/keyring
-ExecStart=/opt/aether/bin/inbound \
+ExecStart=/opt/aether/bin/inbound-42ac31f \
   --aether-rpc http://127.0.0.1:26657 --aether-grpc 127.0.0.1:9090 --aether-chain-id aether-1 \
-  --aether-home <relayer-inj keyring home> --aether-key relayer-inj --keyring-backend file \
-  --cparty-rpc <Injective RPC> --cparty-chain-id injective-1 --cparty-bech32-prefix inj \
-  --client-id <Aether's client of Injective> --interval 30s --refresh-after 1h --listen 127.0.0.1:8098
+  --aether-home /var/lib/aether/relayer-inj-keys --aether-key relayer-inj --keyring-backend file \
+  --cparty-rpc https://injective-rpc.polkachu.com --cparty-chain-id injective-1 --cparty-bech32-prefix inj \
+  --client-id 07-tendermint-1 --interval 30s --refresh-after 1h --listen 127.0.0.1:8098
 Restart=always
 RestartSec=30
 
@@ -242,8 +262,8 @@ too, at a planned restart; inbound alone is enough.
 Add both new clients to ibcwatch's unit, beside the Osmosis ones:
 
 ```text
---watch "aether's client of injective,http://127.0.0.1:26657,<Aether's client of Injective>"
---watch "injective's client of aether,<Injective RPC>,<Injective's client of Aether>"
+--watch "aether's client of injective,http://127.0.0.1:26657,07-tendermint-1"
+--watch "injective's client of aether,https://injective-rpc.polkachu.com,07-tendermint-374"
 ```
 
 `ibcwatch -once` with the same `--watch` lines prints both and posts
