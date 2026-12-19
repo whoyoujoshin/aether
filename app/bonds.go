@@ -13,10 +13,12 @@ import (
 // arbiter, and pays it to the buyer. Version A bonds (terms naming no
 // arbiter) are never taken from.
 //
-// It writes state only in blocks where an arbiter refunds a hire with
-// such a bond, and adds no store, so the height needs no halt and no
-// restart. A binary without it agrees on every block until the first
-// such refund at or after the height, where it splits: every node runs
+// From the height x/escrow keeps an index of each seller's bonds by the
+// arbiters they name, so a refund reads only those (not every escrow the
+// seller is party to, which anyone could inflate), and in the first block
+// at the height indexes the bonds already open. It adds no store, so the
+// height needs no halt and no restart, but that first block writes state:
+// a binary without it splits at the height itself, so every node runs
 // this binary before then. Rehearsal chains (aether-rc-*) have it from
 // block 1; the retired testnet, other devnets and an empty chain ID
 // never do.

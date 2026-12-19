@@ -909,8 +909,10 @@ func newServerFor(mainnet bool) *mcp.Server {
 	}), coded(toolReleaseEscrow))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
-		Name:        "refund_escrow",
-		Description: "Return an escrow to its payer. Only its payee (declining or unable to do the work) or arbiter may. Final.",
+		Name: "refund_escrow",
+		Description: "Return an escrow to its payer. Only its payee (declining or unable to do the work) or arbiter may. Final. " +
+			"As the arbiter of a hire (job: terms) whose seller has bonds naming you, the refund also pays the buyer from those bonds; " +
+			"it is refused (BOND_TAKE_UNCHECKED) unless the job board shows the seller agreed to this hire, or you pass confirmBondTake.",
 	}), coded(toolRefundEscrow))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{

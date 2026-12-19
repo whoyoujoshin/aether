@@ -79,3 +79,37 @@ func TestBatchedPayouts_OffSendsAtOnce(t *testing.T) {
 	require.Len(t, bank.SendCalls, 1, "from it: owed")
 	require.Equal(t, math.NewInt(1_000_000), k.GetOwed(ctx, v))
 }
+
+// Each payout owed in a transaction is named there by a pow_payout event
+// (recipient, amount), so a wallet's transaction search still finds the
+// money EndBlock pays (wallet.historyLine). Events are outside the app
+// hash and the results hash: this changes no block.
+func TestBatchedPayouts_EventNamesEachPayout(t *testing.T) {
+	k, ctx, _ := setupKeeper(t)
+	ctx = ctx.WithChainID(gates.RehearsalPrefix + "payouts").WithBlockHeight(pow.SeatRuleActivationHeight).
+		WithEventManager(sdk.NewEventManager())
+	floor := math.NewInt(pow.ValidatorBondFloor)
+	vals := []sdk.AccAddress{sdk.AccAddress("batched_payout_evt_a"), sdk.AccAddress("batched_payout_evt_b")}
+	for _, v := range vals {
+		k.SetActiveValidator(ctx, v)
+		k.AddEscrow(ctx.WithBlockHeight(1), v, floor)
+	}
+	k.CreditTreasuryShareToValidators(ctx, math.NewInt(2_000_000))
+
+	got := map[string]string{}
+	for _, e := range ctx.EventManager().Events() {
+		if e.Type != pow.EventTypePayout {
+			continue
+		}
+		attrs := map[string]string{}
+		for _, a := range e.Attributes {
+			attrs[a.Key] = a.Value
+		}
+		require.NotEmpty(t, attrs["sender"])
+		got[attrs["recipient"]] = attrs["amount"]
+	}
+	require.Len(t, got, len(vals))
+	for _, v := range vals {
+		require.Equal(t, sdk.NewCoin("uaeth", k.GetOwed(ctx, v)).String(), got[v.String()])
+	}
+}

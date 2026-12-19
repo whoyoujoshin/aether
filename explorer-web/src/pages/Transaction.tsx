@@ -96,17 +96,36 @@ function attr(events: TxEvent[], type: string, key: string): string {
   return "";
 }
 
-/** Net uaeth change per address, from the chain's coin_spent / coin_received events. */
+/** uaeth in an amount attribute such as "325000uaeth", or null. */
+function uaethOf(amt: string): bigint | null {
+  const m = /^(\d+)uaeth$/.exec(amt.split(",").find((c) => c.endsWith("uaeth")) ?? "");
+  return m ? BigInt(m[1]) : null;
+}
+
+/**
+ * Net uaeth change per address, from the chain's coin_spent / coin_received events.
+ * A validator's reward above its bond floor is paid by the block's EndBlock
+ * (x/pow's batched payouts), not inside the transaction: the transaction names
+ * each one in a pow_payout event (sender pow, recipient, amount), counted here as
+ * paid, since it lands in the same block.
+ */
 function balanceChanges(events: TxEvent[]): [string, bigint][] {
   const net = new Map<string, bigint>();
   for (const e of events) {
+    if (e.type === "pow_payout") {
+      const get = (k: string) => e.attributes.find((a) => a.key === k)?.value ?? "";
+      const u = uaethOf(get("amount"));
+      if (u === null || !get("sender") || !get("recipient")) continue;
+      net.set(get("sender"), (net.get(get("sender")) ?? 0n) - u);
+      net.set(get("recipient"), (net.get(get("recipient")) ?? 0n) + u);
+      continue;
+    }
     const sign = e.type === "coin_spent" ? -1n : e.type === "coin_received" ? 1n : 0n;
     if (!sign) continue;
     const who = e.attributes.find((a) => a.key === (sign < 0n ? "spender" : "receiver"))?.value;
-    const amt = e.attributes.find((a) => a.key === "amount")?.value ?? "";
-    const m = /^(\d+)uaeth$/.exec(amt.split(",").find((c) => c.endsWith("uaeth")) ?? "");
-    if (!who || !m) continue;
-    net.set(who, (net.get(who) ?? 0n) + sign * BigInt(m[1]));
+    const u = uaethOf(e.attributes.find((a) => a.key === "amount")?.value ?? "");
+    if (!who || u === null) continue;
+    net.set(who, (net.get(who) ?? 0n) + sign * u);
   }
   return [...net.entries()].filter(([, v]) => v !== 0n);
 }

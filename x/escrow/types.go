@@ -67,6 +67,12 @@ var (
 	KeyPartyPrefix = []byte{0x04}
 	// 0x05 | len-prefixed payer -> open escrows it has (big-endian uint64).
 	KeyOpenCountPrefix = []byte{0x05}
+	// 0x06 | len-prefixed seller | len-prefixed arbiter | id -> nothing:
+	// the seller's bonds naming that arbiter (bonds.go). Written only
+	// while the bond rule is on.
+	KeyBondPrefix = []byte{0x06}
+	// 0x07 -> set once the bonds open when the rule came on are indexed.
+	KeyBondsIndexed = []byte{0x07}
 )
 
 func u64(v uint64) []byte {
@@ -96,6 +102,10 @@ func partyPrefix(addr sdk.AccAddress) []byte {
 }
 
 func partyKey(addr sdk.AccAddress, id uint64) []byte { return join(partyPrefix(addr), u64(id)) }
+
+func bondPrefix(seller, arbiter sdk.AccAddress) []byte {
+	return join(KeyBondPrefix, address.MustLengthPrefix(seller), address.MustLengthPrefix(arbiter))
+}
 
 func openCountKey(payer sdk.AccAddress) []byte {
 	return join(KeyOpenCountPrefix, address.MustLengthPrefix(payer))
