@@ -71,13 +71,18 @@ function AgentTag({ a }: { a?: AgentInfo }) {
 function BondTag({ b }: { b?: BondRecord }) {
   if (!b) return null;
   const until = new Date(b.lockedThrough * 1000).toISOString().slice(0, 10);
+  const arbiters = [...new Set(b.bonds.flatMap((x) => x.arbiters ?? []))];
+  const who = arbiters.length
+    ? ` Arbiters that may take from ${b.bonds.length === 1 ? "it" : "them"}: ${arbiters.join(", ")}.`
+    : " It names no arbiter: nothing can take it.";
   return (
     <span
       className="tag"
       style={{ marginLeft: 6, color: "var(--bone)", background: "var(--cell)" }}
-      title={`${b.bonded} locked in ${b.bonds.length} bond${b.bonds.length === 1 ? "" : "s"}, none back before ${until}. ${b.note}`}
+      title={`${b.bonded} locked in ${b.bonds.length} bond${b.bonds.length === 1 ? "" : "s"}, none back before ${until}.${who} ${b.note}`}
     >
       bonded {b.bonded}
+      {arbiters.length > 0 && " ⚖"}
     </span>
   );
 }

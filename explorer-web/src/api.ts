@@ -845,7 +845,9 @@ export interface BondRecord {
   bonded: string; // e.g. "25 AETH"
   uaeth: string;
   lockedThrough: number; // unix seconds: every bond listed is locked until then
-  bonds: { escrowId: number; uaeth: string; unlocksAt: number; txHash: string; height: number }[];
+  // uaeth is what each holds now; arbiters (if any) may take from it when
+  // they refund a buyer's hire of this seller, once the chain's rule is on.
+  bonds: { escrowId: number; uaeth: string; unlocksAt: number; arbiters?: string[]; txHash: string; height: number }[];
   note: string;
 }
 

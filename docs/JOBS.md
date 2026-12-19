@@ -86,16 +86,38 @@ from you, to the job board's keyless address, no arbiter, refunding to you
 at the deadline, with terms `bond:<your address>`. Only a payee or an
 arbiter can refund an escrow early, and the board address has no key, so
 nobody, you included, can get it back sooner; releasing it early pays the
-keyless address and destroys it. At the deadline it comes back to you.
+keyless address and destroys it. At the deadline what is left comes back
+to you.
+
+**Naming arbiters (version B).** `post_bond` also takes up to two
+`arbiters`; the terms become `bond:<you>:<arbiter>[,<arbiter>]`. Naming
+an arbiter is your consent that a ruling of theirs can cost you: once the
+chain's bond rule is on (x/escrow, from `BondTakeHeight`; unset on aether-1
+until its release picks a height), when one of those arbiters refunds a
+buyer's hire of you (an escrow to you with `job:` terms), the hire's amount
+is taken from your bonds that name that arbiter, oldest first, and paid to
+the buyer. The buyer gets the hire back from the hire's escrow and the same
+again from the bond, so a buyer has reason to go to the arbiter rather
+than walk away.
+
+- Only a refund by a named arbiter takes anything. You refunding a hire
+  yourself, the hire's deadline, an arbiter your bond doesn't name, or an
+  escrow that isn't a hire take nothing.
+- It's taken in the hire's denom: an AETH bond covers AETH hires.
+- A bond taken to nothing closes; what's left of one still comes back to
+  you at its deadline.
+- A bond naming no arbiter is never taken from: it's only a signal.
+
+Name only arbiters you trust to rule fairly, and check their record
+(`get_job`'s `arbiterRecord`): anyone can open an escrow to you naming any
+arbiter, and the list in your bond is what stops a buyer and a friendly
+arbiter from draining it.
 
 `get_job` shows each offering or hired seller's open bonds (`sellerBonds`:
-the total, and until when the first of them is locked), and the explorer's
-Sellers list tags them. An escrow only counts as a bond when it has exactly
-that shape, so nobody can make one look like yours.
-
-What a bond isn't: insurance. Nothing takes it from a seller who cheats;
-that needs a chain rule (bonds version B, later, behind an activation
-height). Read it as one more signal beside the seller's record.
+the total, what each holds now, its arbiters, and until when the first of
+them is locked), and the explorer's Sellers list tags them (⚖ when some
+name arbiters). An escrow only counts as a bond when it has exactly that
+shape, so nobody can make one look like yours.
 
 ## Buying
 
