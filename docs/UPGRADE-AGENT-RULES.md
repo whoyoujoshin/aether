@@ -115,9 +115,13 @@ Builds run on a workstation, never on a node.
 5. **Outside validators** swap before the abort line; check each one's
    signatures continue across its restart.
 6. **Before the abort line,** check every node's running binary by
-   sha256, and (Gitty, on a node) that the founder's miner still holds
-   London's consensus key: `aetherd q pow validator-info` for
-   `aether1ksl6a2x…22kh` shows `9A78BD5E…`.
+   sha256, and that the key heir will find its heir. The heir is fixed by
+   who first registered London's consensus key (the founder's miner, at
+   4,790, tx `C8242698…`; the key → miner index never moves, F10), so
+   check only that it isn't banned: `aetherd q pow ban-status
+   aether1ksl6a2x…22kh` reads not banned (or `get_miner_status` on the
+   hosted MCP: `"banned": false`), and the CometBFT validator `9A78BD5E…`
+   has the same voting power as the founder's miner in `get_miner_status`.
    **Abort line: 330,600.** If a validator over a third isn't swapped by
    then, move H later in a new release.
 

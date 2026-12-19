@@ -96,11 +96,12 @@ applies send restrictions.
 ## Steps (once Joshua picks H)
 
 1. Pick H a day or more out, after the founder's miner is confirmed as
-   the heir: `aetherd q pow validator-info` (or the hosted MCP's
-   `get_miner_status` for `aether1ksl6a…22kh`) shows the founder's miner
-   holding London's consensus key (`9A78BD5E…`), and the genesis
-   address's balance is what `scripts/recipientguard` reported. Abort
-   line H − 600.
+   the heir: it registered London's consensus key (`9A78BD5E…`) first, at
+   4,790, and that index never moves (F10), so check it isn't banned
+   (`aetherd q pow ban-status aether1ksl6a…22kh`, or the hosted MCP's
+   `get_miner_status`), that `9A78BD5E…`'s voting power equals the
+   founder's miner's, and that the genesis address's balance is what
+   `scripts/recipientguard` reported. Abort line H − 600.
 2. Set `KeyHeirHeight` to H in `x/pow/key_heir.go`, update this file and
    `TestKeyHeir_HeightNotSetYet` (which then checks H), merge, and tag a
    release.
