@@ -87,6 +87,22 @@ func moneySeeds() [][]byte {
 			opBlock, 0xA0, 1, opBlock, 0xA0, 1, opBlock, 0xA0, 1, opBlock, 0x00, 3, opBlock, 0x00, 5, opBlock, 0x00, 7},
 		// Sends to a 20-byte address (refused), then a reward and a block.
 		{opSendShort, 0, 9, opSendShort, 1, 0, opReward, 2, 40, opBlock, 0x00, 1},
+		// Bonds version B: seller 1 bonds naming arbiter 2 (escrow 1), buyer
+		// 0 hires seller 1 with arbiter 2 (escrow 2), the arbiter refunds:
+		// the buyer is paid from the bond.
+		{opBond, 1, 1, 30, 200, 2, opHire, 0, 1, 2, 20, 0, 200, opRefund, 2, 2},
+		// The same, but the bond names arbiter 3: nothing is taken. Then
+		// the seller declines a second hire itself: nothing is taken.
+		{opBond, 1, 1, 30, 200, 3, opHire, 0, 1, 2, 20, 0, 200, opRefund, 2, 2,
+			opHire, 0, 1, 3, 20, 0, 200, opRefund, 1, 3},
+		// Two bonds of seller 1 naming arbiter 3, a hire bigger than the
+		// first: the oldest is taken whole, the next in part.
+		{opBond, 1, 1, 30, 200, 3, opBond, 1, 1, 10, 200, 3, opHire, 2, 1, 3, 20, 0, 200, opRefund, 3, 3},
+		// Near misses that look like bonds naming arbiter 2: one releasing
+		// at its deadline (k = 10: one arbiter, bit 8), one with an
+		// arbiter on the escrow (k = 16: one arbiter, bit 16). A hire
+		// refunded by arbiter 2 takes nothing from either.
+		{opBond, 1, 10, 30, 200, 2, opBond, 1, 16, 30, 200, 2, 3, opHire, 0, 1, 2, 20, 0, 200, opRefund, 2, 3},
 	}
 }
 
@@ -102,6 +118,8 @@ const (
 	opReward
 	opBlock     // a block: each person's vote in its last commit, seat work
 	opSendShort // a send to a 20-byte address: the recipient guard must refuse it
+	opBond      // a seller's bond (or a near miss of one) to the job board's address
+	opHire      // a hire: an escrow to a seller with "job:" terms (or other terms)
 	opCount
 )
 
@@ -262,7 +280,18 @@ func (w *moneyWorld) runCtx(t *testing.T, program []byte) ([]string, sdk.Context
 			if op == opRelease {
 				step = "release " + exec(&escrow.MsgReleaseEscrow{Sender: sender.String(), Id: id})
 			} else {
+				hire, found := w.app.EscrowKeeper.GetEscrow(ctx, id)
+				bondsBefore := w.boardEscrows(ctx)
+				var payerBefore sdk.Coins
+				if found {
+					payerBefore = w.app.BankKeeper.GetAllBalances(ctx, sdk.MustAccAddressFromBech32(hire.Payer))
+				}
 				step = "refund " + exec(&escrow.MsgRefundEscrow{Sender: sender.String(), Id: id})
+				if found && strings.HasSuffix(step, " ok") {
+					if taken := w.checkBondTake(t, ctx, hire, sender.String(), bondsBefore, payerBefore, trace); !taken.IsZero() {
+						step += " took " + taken.String()
+					}
+				}
 			}
 		case opPropose:
 			proposer, recipient := w.person(r.byte()), w.target(r.byte())
@@ -320,6 +349,50 @@ func (w *moneyWorld) runCtx(t *testing.T, program []byte) ([]string, sdk.Context
 				t.Fatalf("EndBlocker after %s: %v", strings.Join(trace, "; "), err)
 			}
 			step = fmt.Sprintf("block %d votes %02x ok", ctx.BlockHeight(), flags)
+		case opBond:
+			// A bond: payer the seller, payee the board, no arbiter,
+			// refund at the deadline, terms naming 0 to 2 arbiters. k's
+			// bits make near misses: 8 release at the deadline, 16 an
+			// arbiter on the escrow, 32 the other denom.
+			seller, k, amt, minutes := w.person(r.byte()), r.byte(), amount(r.byte()), int64(r.byte())
+			var arbiters []string
+			for i := 0; i < int(k%3); i++ {
+				arbiters = append(arbiters, w.person(r.byte()).String())
+			}
+			denom := "uaeth"
+			if k&32 != 0 {
+				denom = seqDenom2
+			}
+			msg := &escrow.MsgCreateEscrow{
+				Payer: seller.String(), Payee: jobBoardAddress().String(), Amount: sdk.NewCoins(sdk.NewCoin(denom, amt)),
+				OnExpiry:  escrow.ON_EXPIRY_REFUND,
+				ExpiresAt: ctx.BlockTime().Add(escrow.MinDuration + time.Duration(minutes)*time.Minute).Unix(),
+				Terms:     escrow.BondTerms(seller.String(), arbiters...),
+			}
+			if k&8 != 0 {
+				msg.OnExpiry = escrow.ON_EXPIRY_RELEASE
+			}
+			if k&16 != 0 {
+				msg.Arbiter = w.person(r.byte()).String()
+			}
+			step = "bond " + exec(msg)
+		case opHire:
+			// A hire of seller with an arbiter; t's low bits pick other
+			// terms (1: not a hire) or the other denom (2).
+			buyer, seller, arb, amt, kind, minutes := w.person(r.byte()), w.person(r.byte()), w.person(r.byte()), amount(r.byte()), r.byte(), int64(r.byte())
+			terms, denom := "job:"+strconv.Itoa(int(amt.Int64()%997)), "uaeth"
+			if kind&1 != 0 {
+				terms = "work:" + strconv.Itoa(int(kind))
+			}
+			if kind&2 != 0 {
+				denom = seqDenom2
+			}
+			step = "hire " + exec(&escrow.MsgCreateEscrow{
+				Payer: buyer.String(), Payee: seller.String(), Arbiter: arb.String(), Amount: sdk.NewCoins(sdk.NewCoin(denom, amt)),
+				OnExpiry:  escrow.ON_EXPIRY_REFUND,
+				ExpiresAt: ctx.BlockTime().Add(escrow.MinDuration + time.Duration(minutes)*time.Minute).Unix(),
+				Terms:     terms,
+			})
 		case opSendShort:
 			from, amt := w.person(r.byte()), amount(r.byte())
 			step = "send to 20-byte " + exec(&banktypes.MsgSend{FromAddress: from.String(), ToAddress: w.short.String(), Amount: sdk.NewCoins(sdk.NewCoin("uaeth", amt))})
@@ -414,4 +487,73 @@ func TestMoneySequences_BlocksCountVotes(t *testing.T) {
 	if absentSigned != 0 {
 		t.Fatalf("absent votes counted as signed: %d", absentSigned)
 	}
+}
+
+// boardEscrows is every open escrow paying the job board's address (every
+// bond, and the near misses), by id.
+func (w *moneyWorld) boardEscrows(ctx sdk.Context) map[uint64]escrow.Escrow {
+	out := map[uint64]escrow.Escrow{}
+	var after uint64
+	for {
+		page, next := w.app.EscrowKeeper.OpenEscrowsOf(ctx, jobBoardAddress(), after, 100)
+		for _, e := range page {
+			if e.Payee == jobBoardAddress().String() {
+				out[e.Id] = e
+			}
+		}
+		if next == 0 {
+			return out
+		}
+		after = next
+	}
+}
+
+// checkBondTake holds a refund of hire by sender to the bond rule
+// (x/escrow/bonds.go): only the hire's arbiter refunding a "job:" hire
+// takes anything; only from the seller's bonds (payer the seller, payee
+// the board, no arbiter, refund at the deadline) that name that arbiter;
+// never more than the hire's amount; and the buyer gets back exactly the
+// hire plus what was taken. It returns what was taken.
+func (w *moneyWorld) checkBondTake(t *testing.T, ctx sdk.Context, hire escrow.Escrow, sender string, before map[uint64]escrow.Escrow, payerBefore sdk.Coins, trace []string) sdk.Coins {
+	t.Helper()
+	fail := func(format string, args ...any) {
+		t.Helper()
+		t.Fatalf("bond rule after %s: %s", strings.Join(trace, "; "), fmt.Sprintf(format, args...))
+	}
+	after := w.boardEscrows(ctx)
+	var taken sdk.Coins
+	for id, b := range before {
+		left := sdk.Coins{}
+		if a, ok := after[id]; ok {
+			left = a.Amount
+		}
+		lost, negative := b.Amount.SafeSub(left...)
+		if negative {
+			fail("board escrow %d grew from %s to %s", id, b.Amount, left)
+		}
+		if lost.IsZero() {
+			continue
+		}
+		seller, arbiters, ok := escrow.ParseBondTerms(b.Terms)
+		named := false
+		for _, a := range arbiters {
+			named = named || a == sender
+		}
+		if !ok || seller != hire.Payee || b.Payer != hire.Payee || b.Arbiter != "" || b.OnExpiry != escrow.ON_EXPIRY_REFUND || !named {
+			fail("refund of escrow %d by %s took %s from escrow %d (payer %s, arbiter %q, on expiry %s, terms %q), which isn't the seller's bond naming that arbiter", hire.Id, sender, lost, id, b.Payer, b.Arbiter, b.OnExpiry, b.Terms)
+		}
+		taken = taken.Add(lost...)
+	}
+	isHire := strings.HasPrefix(hire.Terms, escrow.HireTermsPrefix)
+	if !taken.IsZero() && (sender != hire.Arbiter || !isHire) {
+		fail("refund of escrow %d (terms %q, arbiter %s) by %s took %s", hire.Id, hire.Terms, hire.Arbiter, sender, taken)
+	}
+	if !taken.IsAllLTE(hire.Amount) {
+		fail("took %s on a hire of %s", taken, hire.Amount)
+	}
+	got, _ := w.app.BankKeeper.GetAllBalances(ctx, sdk.MustAccAddressFromBech32(hire.Payer)).SafeSub(payerBefore...)
+	if want := hire.Amount.Add(taken...); !got.Equal(want) {
+		fail("buyer got %s back, want the hire %s plus %s taken", got, hire.Amount, taken)
+	}
+	return taken
 }
