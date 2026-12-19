@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/whoyoujoshin/aether/jobs"
@@ -26,9 +28,19 @@ func readBonds(c chain) ([]wallet.EscrowCreated, error) {
 }
 
 func bondsOf(c chain, escrows []wallet.EscrowCreated, seller string, now time.Time) (*jobs.BondRecord, error) {
-	bonds, err := jobs.BondsOf(escrows, seller, now, func(id uint64) (bool, error) {
-		st, err := hireEscrowState(c, id)
-		return st.Status == jobs.EscrowOpen, err
+	ec, err := asEscrowChain(c)
+	if err != nil {
+		return nil, err
+	}
+	bonds, err := jobs.BondsOf(escrows, seller, now, func(id uint64) (sdk.Coins, bool, error) {
+		e, err := ec.escrow(id)
+		if errors.Is(err, wallet.ErrEscrowNotFound) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		return e.Amount, true, nil
 	})
 	if err != nil {
 		return nil, err
@@ -70,10 +82,11 @@ func sellerBonds(c chain, j jobs.Job, now time.Time) (map[string]*jobs.BondRecor
 }
 
 type postBondInput struct {
-	Amount         string `json:"amount" jsonschema:"how much AETH to lock, WITH its unit, e.g. \"25 AETH\""`
-	LockFor        string `json:"lockFor,omitempty" jsonschema:"how long it stays locked, e.g. \"720h\" (30 days, the default); at least 168h, at most 8760h. It can't be taken back sooner"`
-	IdempotencyKey string `json:"idempotencyKey" jsonschema:"unique per bond: retrying with the same key never locks money twice"`
-	WaitSeconds    int    `json:"waitSeconds,omitempty" jsonschema:"how long to wait for its block (default 90, max 300)"`
+	Amount         string   `json:"amount" jsonschema:"how much AETH to lock, WITH its unit, e.g. \"25 AETH\""`
+	Arbiters       []string `json:"arbiters,omitempty" jsonschema:"up to 2 arbiters that may take from this bond: once the chain's bond rule is on, when one of them refunds a buyer's hire of you, the buyer is paid the hire's amount from it. Name only arbiters you trust to rule fairly. None: nothing can take it, and it only shows what you have at stake"`
+	LockFor        string   `json:"lockFor,omitempty" jsonschema:"how long it stays locked, e.g. \"720h\" (30 days, the default); at least 168h, at most 8760h. It can't be taken back sooner"`
+	IdempotencyKey string   `json:"idempotencyKey" jsonschema:"unique per bond: retrying with the same key never locks money twice"`
+	WaitSeconds    int      `json:"waitSeconds,omitempty" jsonschema:"how long to wait for its block (default 90, max 300)"`
 }
 
 type postBondOutput struct {
@@ -102,9 +115,22 @@ func toolPostBond(ctx context.Context, req *mcp.CallToolRequest, in postBondInpu
 	if err != nil {
 		return nil, out, err
 	}
+	if len(in.Arbiters) > jobs.MaxBondArbiters {
+		return nil, out, newError(codeInvalidArgument, fmt.Sprintf("a bond names at most %d arbiters", jobs.MaxBondArbiters))
+	}
+	seen := map[string]bool{}
+	for _, a := range in.Arbiters {
+		if _, err := sdk.AccAddressFromBech32(a); err != nil {
+			return nil, out, newError(codeInvalidArgument, fmt.Sprintf("arbiter %q isn't an Aether address: %v", a, err))
+		}
+		if a == self || seen[a] {
+			return nil, out, newError(codeInvalidArgument, "an arbiter can't be you, and each is named once")
+		}
+		seen[a] = true
+	}
 	_, tx, err := toolCreateEscrow(ctx, req, createEscrowInput{
 		Payee: jobs.Address(), Amount: in.Amount, ExpiresIn: lock, OnExpiry: "refund",
-		Terms: jobs.BondTerms(self), IdempotencyKey: "bond/" + in.IdempotencyKey, WaitSeconds: in.WaitSeconds,
+		Terms: jobs.BondTerms(self, in.Arbiters...), IdempotencyKey: "bond/" + in.IdempotencyKey, WaitSeconds: in.WaitSeconds,
 	})
 	out.escrowTxOutput = tx
 	if err != nil {
@@ -117,7 +143,10 @@ func toolPostBond(ctx context.Context, req *mcp.CallToolRequest, in postBondInpu
 			}
 			c.close()
 		}
-		out.Message = fmt.Sprintf("bonded: %s locked until %s, shown beside your seller record in get_job. It comes back to you then, and nobody can take it sooner; releasing it early would destroy it", in.Amount, time.Now().Add(d).UTC().Format(time.RFC3339))
+		out.Message = fmt.Sprintf("bonded: %s locked until %s, shown beside your seller record in get_job. What is left comes back to you then, and you can't take it sooner; releasing it early would destroy it", in.Amount, time.Now().Add(d).UTC().Format(time.RFC3339))
+		if len(in.Arbiters) > 0 {
+			out.Message += fmt.Sprintf(". Once the chain's bond rule is on, a refund by %s of a buyer's hire of you pays that buyer the hire's amount from it", strings.Join(in.Arbiters, " or "))
+		}
 	}
 	return nil, out, nil
 }

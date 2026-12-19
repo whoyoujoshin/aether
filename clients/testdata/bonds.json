@@ -5,6 +5,63 @@
   "minSeconds": 604800,
   "maxSeconds": 31536000,
   "now": 1800000000,
+  "maxArbiters": 2,
+  "termsCases": [
+    {
+      "terms": "bond:aether1s",
+      "ok": true,
+      "seller": "aether1s"
+    },
+    {
+      "terms": "bond:aether1s:aether1a",
+      "ok": true,
+      "seller": "aether1s",
+      "arbiters": [
+        "aether1a"
+      ]
+    },
+    {
+      "terms": "bond:aether1s:aether1a,aether1b",
+      "ok": true,
+      "seller": "aether1s",
+      "arbiters": [
+        "aether1a",
+        "aether1b"
+      ]
+    },
+    {
+      "terms": "bond:aether1s:aether1a,aether1b,aether1c",
+      "ok": false
+    },
+    {
+      "terms": "bond:aether1s:",
+      "ok": false
+    },
+    {
+      "terms": "bond:aether1s:aether1a,aether1a",
+      "ok": false
+    },
+    {
+      "terms": "bond:aether1s:aether1s",
+      "ok": false
+    },
+    {
+      "terms": "bond:aether1s:aether1a,",
+      "ok": false
+    },
+    {
+      "terms": "bond:",
+      "ok": false
+    },
+    {
+      "terms": "bond::aether1a",
+      "ok": false
+    },
+    {
+      "terms": "job:x",
+      "ok": false
+    }
+  ],
   "escrows": [
     {
       "id": 1,
@@ -17,6 +74,7 @@
       "txHash": "BB",
       "height": 101,
       "open": true,
+      "held": "5000000uaeth",
       "isBond": true
     },
     {
@@ -30,6 +88,7 @@
       "txHash": "BC",
       "height": 102,
       "open": true,
+      "held": "20000000uaeth",
       "isBond": true
     },
     {
@@ -43,6 +102,7 @@
       "txHash": "BD",
       "height": 103,
       "open": false,
+      "held": "7000000uaeth",
       "isBond": true
     },
     {
@@ -56,6 +116,7 @@
       "txHash": "BE",
       "height": 104,
       "open": true,
+      "held": "1000000uaeth",
       "isBond": true
     },
     {
@@ -69,6 +130,7 @@
       "txHash": "BF",
       "height": 105,
       "open": true,
+      "held": "1500000uaeth",
       "isBond": true
     },
     {
@@ -82,7 +144,43 @@
       "txHash": "BG",
       "height": 106,
       "open": true,
+      "held": "2500000uaeth,10ibc/ABC",
       "isBond": true
+    },
+    {
+      "id": 7,
+      "payer": "aether1sellerb",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "8000000uaeth",
+      "expiresAt": 1807776000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellerb:aether1arbx,aether1arby",
+      "txHash": "BH",
+      "height": 107,
+      "open": true,
+      "held": "5500000uaeth",
+      "isBond": true,
+      "arbiters": [
+        "aether1arbx",
+        "aether1arby"
+      ]
+    },
+    {
+      "id": 8,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "3000000uaeth",
+      "expiresAt": 1804320000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellera:aether1arbx",
+      "txHash": "BI",
+      "height": 108,
+      "open": false,
+      "held": "",
+      "isBond": true,
+      "arbiters": [
+        "aether1arbx"
+      ]
     },
     {
       "id": 10,
@@ -95,6 +193,7 @@
       "txHash": "BK",
       "height": 110,
       "open": true,
+      "held": "9000000uaeth",
       "isBond": false
     },
     {
@@ -109,6 +208,7 @@
       "txHash": "BL",
       "height": 111,
       "open": true,
+      "held": "9000000uaeth",
       "isBond": false
     },
     {
@@ -122,6 +222,7 @@
       "txHash": "BM",
       "height": 112,
       "open": true,
+      "held": "9000000uaeth",
       "isBond": false
     },
     {
@@ -135,6 +236,7 @@
       "txHash": "BN",
       "height": 113,
       "open": true,
+      "held": "9000000uaeth",
       "isBond": false
     },
     {
@@ -148,6 +250,7 @@
       "txHash": "BO",
       "height": 114,
       "open": true,
+      "held": "9000000uaeth",
       "isBond": false
     },
     {
@@ -161,6 +264,35 @@
       "txHash": "BP",
       "height": 115,
       "open": true,
+      "held": "9000000uaeth",
+      "isBond": false
+    },
+    {
+      "id": 16,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "9000000uaeth",
+      "expiresAt": 1802592000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellera:aether1sellera",
+      "txHash": "BQ",
+      "height": 116,
+      "open": true,
+      "held": "9000000uaeth",
+      "isBond": false
+    },
+    {
+      "id": 17,
+      "payer": "aether1sellera",
+      "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+      "amount": "9000000uaeth",
+      "expiresAt": 1802592000,
+      "onExpiry": "ON_EXPIRY_REFUND",
+      "terms": "bond:aether1sellera:aether1x,aether1y,aether1z",
+      "txHash": "BR",
+      "height": 117,
+      "open": true,
+      "held": "9000000uaeth",
       "isBond": false
     }
   ],
@@ -186,11 +318,11 @@
           "height": 101
         }
       ],
-      "note": "AETH the seller locked in escrow to the job board's keyless address: it returns to the seller at unlocksAt and can't be taken back sooner (releasing it early destroys it). Nothing takes it from a seller who cheats: it shows what the seller has at stake, not a guarantee."
+      "note": "AETH the seller locked in escrow to the job board's keyless address: what is left returns to the seller at unlocksAt and can't be taken back sooner (releasing it early destroys it). A bond that names arbiters pays a buyer from it when one of those arbiters refunds that buyer's hire of this seller, once the chain's bond rule is on (docs/JOBS.md, Bonds); a bond naming none is never taken from, so it shows what the seller has at stake, not a guarantee."
     },
     "aether1sellerb": {
-      "bonded": "4 AETH",
-      "uaeth": "4000000",
+      "bonded": "9.5 AETH",
+      "uaeth": "9500000",
       "lockedThrough": 1801728000,
       "bonds": [
         {
@@ -201,6 +333,17 @@
           "height": 106
         },
         {
+          "escrowId": 7,
+          "uaeth": "5500000",
+          "unlocksAt": 1807776000,
+          "arbiters": [
+            "aether1arbx",
+            "aether1arby"
+          ],
+          "txHash": "BH",
+          "height": 107
+        },
+        {
           "escrowId": 5,
           "uaeth": "1500000",
           "unlocksAt": 1834560000,
@@ -208,7 +351,7 @@
           "height": 105
         }
       ],
-      "note": "AETH the seller locked in escrow to the job board's keyless address: it returns to the seller at unlocksAt and can't be taken back sooner (releasing it early destroys it). Nothing takes it from a seller who cheats: it shows what the seller has at stake, not a guarantee."
+      "note": "AETH the seller locked in escrow to the job board's keyless address: what is left returns to the seller at unlocksAt and can't be taken back sooner (releasing it early destroys it). A bond that names arbiters pays a buyer from it when one of those arbiters refunds that buyer's hire of this seller, once the chain's bond rule is on (docs/JOBS.md, Bonds); a bond naming none is never taken from, so it shows what the seller has at stake, not a guarantee."
     }
   }
 }

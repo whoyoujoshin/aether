@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
+
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
@@ -38,14 +40,35 @@ func TestBonds(t *testing.T) {
 		require.False(t, IsBond(e), "case %d", i)
 		escrows = append(escrows, e)
 	}
-	open := func(id uint64) (bool, error) { return id != 5, nil }
+	// Version B: a bond naming its arbiters, partly taken already.
+	b6 := bond(6, seller, "4000000", 45)
+	b6.Terms = BondTerms(seller, "aether1arb", "aether1arb2")
+	require.True(t, IsBond(b6))
+	escrows = append(escrows, b6)
+	created := map[uint64]wallet.EscrowCreated{}
+	for _, e := range escrows {
+		created[e.ID] = e
+	}
+	open := func(id uint64) (sdk.Coins, bool, error) {
+		if id == 5 {
+			return nil, false, nil
+		}
+		if id == 6 {
+			return sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1_500_000)), true, nil
+		}
+		coins, err := sdk.ParseCoinsNormalized(created[id].Amount)
+		return coins, true, err
+	}
 
 	bonds, err := BondsOf(escrows, seller, now, open)
 	require.NoError(t, err)
-	require.Equal(t, []uint64{2, 1}, []uint64{bonds[0].EscrowID, bonds[1].EscrowID}, "soonest unlock first")
+	require.Equal(t, []uint64{2, 1, 6}, []uint64{bonds[0].EscrowID, bonds[1].EscrowID, bonds[2].EscrowID}, "soonest unlock first")
+	require.Empty(t, bonds[0].Arbiters)
+	require.Equal(t, []string{"aether1arb", "aether1arb2"}, bonds[2].Arbiters)
+	require.Equal(t, "1500000", bonds[2].Uaeth, "what it holds now, not what it was posted with")
 	rec := BondRecordOf(bonds)
-	require.Equal(t, "25 AETH", rec.Bonded)
-	require.Equal(t, "25000000", rec.Uaeth)
+	require.Equal(t, "26.5 AETH", rec.Bonded)
+	require.Equal(t, "26500000", rec.Uaeth)
 	require.Equal(t, now.Unix()+10*day, rec.LockedThrough)
 	require.Nil(t, BondRecordOf(nil))
 
@@ -53,6 +76,6 @@ func TestBonds(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, none)
 
-	_, err = BondsOf(escrows, seller, now, func(uint64) (bool, error) { return false, errors.New("node down") })
+	_, err = BondsOf(escrows, seller, now, func(uint64) (sdk.Coins, bool, error) { return nil, false, errors.New("node down") })
 	require.Error(t, err, "a read error isn't taken for no bond")
 }
