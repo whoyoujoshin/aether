@@ -550,6 +550,7 @@ class AetherToolkit:
             ToolSpec("aether_post_bond", j.post_bond.__doc__, {"type": "object", "required": ["amount", "idempotency_key"], "properties": {
                 "amount": {"type": "string", "description": "how much AETH, WITH its unit, e.g. \"25 AETH\""},
                 "lock_for": {"type": "string", "description": "how long it stays locked, e.g. \"720h\" (the default, 30 days); 168h to 8760h"},
+                "arbiters": {"type": "string", "description": "up to 2 arbiters (aether1 addresses, comma-separated) that may take from the bond when they refund a buyer's hire of you; name only arbiters you trust to rule fairly"},
                 "idempotency_key": {"type": "string", "description": "unique per bond: retrying with the same key never locks money twice"},
                 "wait_seconds": wait}},
                 False, j.post_bond),

@@ -445,12 +445,21 @@ func (k Keeper) escrowReward(ctx sdk.Context, addr sdk.AccAddress, amount math.I
 		k.AddEscrow(ctx, addr, amount)
 		return
 	}
-	room := math.NewInt(ValidatorBondFloor).Sub(k.GetEscrowBalance(ctx, addr))
+	balance := k.GetEscrowBalance(ctx, addr)
+	room := math.NewInt(ValidatorBondFloor).Sub(balance)
 	if room.IsNegative() {
 		room = math.ZeroInt()
 	}
 	held := math.MinInt(amount, room)
-	if paid := amount.Sub(held); paid.IsPositive() {
+	if paid := amount.Sub(held); paid.IsPositive() && payoutsBatched(ctx) {
+		k.addOwed(ctx, addr, paid) // paid by this block's EndBlock (batched_payouts.go)
+		if held.IsZero() && balance.IsPositive() {
+			// At the floor already: the balance doesn't change, so only
+			// the unlock moves forward (what AddEscrow would leave).
+			k.setEscrowUnlock(ctx, addr)
+			return
+		}
+	} else if paid.IsPositive() {
 		if err := k.bankKeeper.SendCoinsFromModuleToAccount(ctx, ModuleName, addr, sdk.NewCoins(sdk.NewCoin("uaeth", paid))); err != nil {
 			k.logger.Error("failed to pay a validator's reward above the bond floor; escrowed it", "validator", addr.String(), "error", err)
 			held = amount

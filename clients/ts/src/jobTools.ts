@@ -19,7 +19,7 @@ import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
 import { CHECK_SCRIPT_PATH } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
-import { BOND_MAX_SECONDS, BOND_MIN_SECONDS, bondTerms } from "./bonds.js";
+import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, bondTerms } from "./bonds.js";
 import { BASE_CHAIN_ID, IDENTITY_REGISTRY, linkMemo, linkOn, parseLinkMemo, type AgentInfo } from "./erc8004.js";
 
 const INLINE_DELIVERY = 32 << 10;
@@ -408,9 +408,12 @@ export class JobTools {
     const lock = str(args.lock_for).trim() || "720h";
     const secs = durationSeconds(lock);
     if (!(secs >= BOND_MIN_SECONDS && secs <= BOND_MAX_SECONDS)) return error("INVALID_ARGUMENT", `lock_for must be a duration from 168h to 8760h, e.g. "720h"; got "${lock}"`);
+    const arbiters = (Array.isArray(args.arbiters) ? args.arbiters.map(str) : str(args.arbiters).split(",")).map((a) => a.trim()).filter(Boolean);
+    if (arbiters.length > BOND_MAX_ARBITERS) return error("INVALID_ARGUMENT", `a bond names at most ${BOND_MAX_ARBITERS} arbiters`);
+    if (arbiters.some((a, i) => !/^aether1[02-9ac-hj-np-z]{38,}$/.test(a) || a === me || arbiters.indexOf(a) !== i)) return error("INVALID_ARGUMENT", "each arbiter is an Aether address, not you, named once");
     try {
       const key = "bond/" + idem;
-      const what = [parsed.amount, lock].join("|");
+      const what = [parsed.amount, lock, ...arbiters].join("|");
       let entry: { at: number; amount: bigint } | undefined;
       const k = this.key;
       const r = await this.once(key, what, args.wait_seconds, async () => {
@@ -418,7 +421,7 @@ export class JobTools {
         if (c.refused) return c.refused;
         entry = c.entry;
         const msg = createEscrowMsg({ payer: me, payee: JOB_BOARD_ADDRESS, amount: parsed.amount, denom: parsed.asset.denom,
-          expiresAt: Math.floor(this.now() / 1000) + Math.round(secs), onExpiry: "refund", terms: bondTerms(me) });
+          expiresAt: Math.floor(this.now() / 1000) + Math.round(secs), onExpiry: "refund", terms: bondTerms(me, ...arbiters) });
         const res = await this.client.signAndBroadcast(k, [msg]);
         if (res.status === "failed" && entry) this.spending.settle(entry, 0n);
         return res;
@@ -431,7 +434,8 @@ export class JobTools {
         out.escrowId = Number(await escrowCreatedId(this.client, r.hash!));
         const bonds = await this.board.sellerBonds([me]).catch(() => undefined);
         if (bonds?.[me]) out.bond = bonds[me];
-        out.message = `bonded: ${formatAmount(parsed.asset, parsed.amount)} locked for ${lock}, shown beside your seller record in aether_get_job. It comes back to you then, and nobody can take it sooner; releasing it early would destroy it`;
+        out.message = `bonded: ${formatAmount(parsed.asset, parsed.amount)} locked for ${lock}, shown beside your seller record in aether_get_job. What is left comes back to you then, and you can't take it sooner; releasing it early would destroy it`;
+        if (arbiters.length) out.message += `. Once the chain's bond rule is on, a refund by ${arbiters.join(" or ")} of a buyer's hire of you pays that buyer the hire's amount from it`;
       }
       return out;
     } catch (e) {
@@ -719,10 +723,11 @@ export class JobTools {
       },
       {
         name: "aether_post_bond", readOnly: false, run: (a) => this.postBond(a),
-        description: "Lock AETH as a seller's bond, so buyers on the job board see what you have at stake: aether_get_job shows each seller's bonds and until when they're locked. It's an escrow to the job board's keyless address that comes back to you after lock_for (default 30 days, at least 7) and can't be taken back sooner; releasing it early would destroy it. Nothing takes a bond from a seller who cheats: it's a signal, not insurance. Counts against this toolkit's spending limits.",
+        description: "Lock AETH as a seller's bond, so buyers on the job board see what you have at stake: aether_get_job shows each seller's bonds and until when they're locked. It's an escrow to the job board's keyless address that comes back to you after lock_for (default 30 days, at least 7) and can't be taken back sooner; releasing it early would destroy it. Name up to 2 arbiters to let them take from it: once the chain's bond rule is on, a refund by one of them of a buyer's hire of you pays that buyer the hire's amount from the bond. With none, nothing can take it: a signal, not insurance. Counts against this toolkit's spending limits.",
         parameters: { type: "object", required: ["amount", "idempotency_key"], properties: {
           amount: { type: "string", description: "how much AETH, WITH its unit, e.g. \"25 AETH\"" },
           lock_for: { type: "string", description: "how long it stays locked, e.g. \"720h\" (the default, 30 days); 168h to 8760h" },
+          arbiters: { type: "string", description: "up to 2 arbiters (aether1 addresses, comma-separated) that may take from the bond when they refund a buyer's hire of you; name only arbiters you trust to rule fairly" },
           idempotency_key: { type: "string", description: "unique per bond: retrying with the same key never locks money twice" },
           wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
         } },

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/whoyoujoshin/aether/erc8004"
 	"github.com/whoyoujoshin/aether/jobs"
@@ -149,9 +152,15 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 	}
 
 	bondEscrows, bondErr := client.EscrowsCreatedWithTerms(ctx, jobs.BondTermsPrefix, 1, jobs.ScanLimit)
-	bondOpen := func(id uint64) (bool, error) {
-		st, err := state(jobs.Hire{EscrowID: id})
-		return st.Status == jobs.EscrowOpen, err
+	bondOpen := func(id uint64) (sdk.Coins, bool, error) {
+		e, err := client.Escrow(ctx, id)
+		if errors.Is(err, wallet.ErrEscrowNotFound) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		return e.Amount, true, nil
 	}
 
 	sorted := append([]jobs.Job(nil), board...)

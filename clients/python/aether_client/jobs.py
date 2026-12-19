@@ -27,7 +27,7 @@ import urllib.request
 from typing import Callable, Dict, List, Optional
 
 from .erc8004 import AgentReader, last_link_memo, link_on, parse_links
-from .escrow import EscrowCreated, escrow_state, escrows_created_with_terms, on_expiry_of
+from .escrow import EscrowCreated, escrow_state, get_escrow, escrows_created_with_terms, on_expiry_of
 from .networks import MAINNET
 
 JOB_BOARD_ADDRESS = "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl"
@@ -615,10 +615,15 @@ class JobBoard:
             escrows = list(self._bond_escrows)
         out = {}
         for s in sellers:
-            rec = bond_record_of(bonds_of(escrows, s, now, lambda i: self.escrow_state(i)["status"] == "open"))
+            rec = bond_record_of(bonds_of(escrows, s, now, self._bond_held))
             if rec:
                 out[s] = rec
         return out
+
+    def _bond_held(self, escrow_id: int) -> Optional[int]:
+        """The uaeth a bond holds on chain now, or None once it is closed."""
+        e = get_escrow(self.client, escrow_id)
+        return None if e is None else sum(n for d, n in e.amount if d == "uaeth")
 
     def escrow_state(self, escrow_id: int) -> dict:
         """Where a hire's money is now; a settled escrow is read from the node once."""

@@ -798,6 +798,12 @@ func (k Keeper) AddEscrow(ctx sdk.Context, minerAddr sdk.AccAddress, amount math
 	bz, _ := newBalance.Marshal()
 	ctx.KVStore(k.storeKey).Set(append(KeyEscrowPrefix, minerAddr.Bytes()...), bz)
 
+	k.setEscrowUnlock(ctx, minerAddr)
+}
+
+// setEscrowUnlock moves minerAddr's escrow unlock to a bond cooldown from
+// this block.
+func (k Keeper) setEscrowUnlock(ctx sdk.Context, minerAddr sdk.AccAddress) {
 	unlockHeight := ctx.BlockHeight() + k.GetBondCooldown(ctx)
 	unlockBz := sdk.Uint64ToBigEndian(uint64(unlockHeight))
 	ctx.KVStore(k.storeKey).Set(append(KeyEscrowUnlockPrefix, minerAddr.Bytes()...), unlockBz)

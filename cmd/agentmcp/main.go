@@ -987,7 +987,7 @@ func newServerFor(mainnet bool) *mcp.Server {
 		Name: "post_bond",
 		Description: "Lock AETH as a seller's bond, so buyers on the job board see what you have at stake: get_job shows each seller's bonds and until when they're locked. " +
 			"It's an escrow to the job board's keyless address that returns to you at the end of lockFor (default 30 days, at least 7) and can't be taken back sooner; " +
-			"releasing it early would destroy it. Nothing takes a bond from a seller who cheats: it's a signal of commitment, not insurance. Counts against the same limits as create_escrow.",
+			"releasing it early would destroy it. Name up to 2 arbiters to let them take from it: once the chain's bond rule is on, a refund by one of them of a buyer's hire of you pays that buyer the hire's amount from the bond. With none, nothing can take it: a signal of commitment, not insurance. Counts against the same limits as create_escrow.",
 	}), coded(toolPostBond))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
