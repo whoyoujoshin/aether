@@ -11,6 +11,7 @@ import (
 
 	"github.com/whoyoujoshin/aether/gates"
 	"github.com/whoyoujoshin/aether/x/escrow"
+	"github.com/whoyoujoshin/aether/x/pow"
 )
 
 // On at BondTakeHeight on aether-1 (unset: never, until its release picks
@@ -68,4 +69,12 @@ func TestBondTake_RealKeepers(t *testing.T) {
 	require.True(t, ok)
 	require.EqualValues(t, 14_000_000, left.Amount.AmountOf("uaeth").Int64())
 	require.NoError(t, app.CheckInvariants(ctx))
+}
+
+// Bonds version B, batched payouts and capped send grants share one
+// release and one height (docs/UPGRADE-AGENT-RULES.md): one validator
+// swap before it, one height to watch.
+func TestAgentRules_OneHeight(t *testing.T) {
+	require.Equal(t, CappedSendAuthzHeight, BondTakeHeight)
+	require.Equal(t, CappedSendAuthzHeight, pow.PayoutBatchHeight)
 }
