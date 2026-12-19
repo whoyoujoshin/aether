@@ -523,6 +523,9 @@ func (w *moneyWorld) checkBondTake(t *testing.T, ctx sdk.Context, hire escrow.Es
 	after := w.boardEscrows(ctx)
 	var taken sdk.Coins
 	for id, b := range before {
+		if id == hire.Id {
+			continue // the refunded escrow itself (a board escrow with an arbiter): settled, not taken
+		}
 		left := sdk.Coins{}
 		if a, ok := after[id]; ok {
 			left = a.Amount
