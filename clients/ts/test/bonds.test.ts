@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TERMS_PREFIX, JOB_BOARD_ADDRESS, bondRecordOf, bondsOf, isBond, type EscrowCreated, type JobBoard, Key } from "../src/index.js";
+import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TERMS_PREFIX, JOB_BOARD_ADDRESS, bondRecordOf, bondsOf, isBond, parseBondTerms, type EscrowCreated, type JobBoard, Key } from "../src/index.js";
 import { JobTools } from "../src/jobTools.js";
 
 // clients/testdata/bonds.json: Go's package jobs (clients/vectors/bonds_vectors_test.go).
 const v = JSON.parse(readFileSync(new URL("../../../testdata/bonds.json", import.meta.url), "utf8"));
-type VE = EscrowCreated & { open: boolean; isBond: boolean };
+type VE = EscrowCreated & { open: boolean; held: string; isBond: boolean };
 const escrows: VE[] = v.escrows.map((e: Record<string, unknown>) => ({ ...e, id: BigInt(e.id as number), arbiter: (e.arbiter as string) ?? "" }));
 
 test("bonds: constants are Go's", () => {
@@ -14,13 +14,23 @@ test("bonds: constants are Go's", () => {
   assert.equal(BOND_TERMS_PREFIX, v.termsPrefix);
   assert.equal(BOND_MIN_SECONDS, v.minSeconds);
   assert.equal(BOND_MAX_SECONDS, v.maxSeconds);
+  assert.equal(BOND_MAX_ARBITERS, v.maxArbiters);
+});
+
+test("bonds: terms parse as x/escrow parses them", () => {
+  for (const c of v.termsCases) {
+    const got = parseBondTerms(c.terms);
+    assert.equal(!!got, c.ok, c.terms);
+    if (got) assert.deepEqual(got, { seller: c.seller, arbiters: c.arbiters ?? [] }, c.terms);
+  }
 });
 
 test("bonds: which escrows are bonds, and each seller's record, as Go reads them", async () => {
   for (const e of escrows) assert.equal(isBond(e), e.isBond, `escrow ${e.id}`);
-  const open = new Map(escrows.map((e) => [e.id, e.open]));
+  const uaeth = (coins: string) => coins.split(",").reduce((t, c) => { const m = /^([0-9]+)uaeth$/.exec(c); return m ? t + BigInt(m[1]) : t; }, 0n);
+  const held = new Map(escrows.map((e) => [e.id, e.open ? uaeth(e.held) : undefined]));
   for (const [seller, want] of Object.entries(v.records)) {
-    const got = bondRecordOf(await bondsOf(escrows, seller, v.now, (id) => open.get(id)!));
+    const got = bondRecordOf(await bondsOf(escrows, seller, v.now, (id) => held.get(id)));
     assert.deepEqual(got ?? null, want, seller);
   }
 });

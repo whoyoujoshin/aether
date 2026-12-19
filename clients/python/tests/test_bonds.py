@@ -3,7 +3,8 @@
 import json
 import pathlib
 
-from aether_client.bonds import (BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TERMS_PREFIX, bond_record_of, bonds_of,
+from aether_client.bonds import (BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TERMS_PREFIX,
+                                 bond_record_of, bonds_of, parse_bond_terms,
                                  is_bond)
 from aether_client.job_tools import JobTools
 from aether_client.jobs import JOB_BOARD_ADDRESS
@@ -21,9 +22,12 @@ def test_bonds_as_go_reads_them():
     escrows = [dict(e, arbiter=e.get("arbiter", "")) for e in V["escrows"]]
     for e in escrows:
         assert is_bond(e) == e["isBond"], e["id"]
-    is_open = {e["id"]: e["open"] for e in escrows}
+    def uaeth(coins):
+        return sum(int(c[:-5]) for c in coins.split(",") if c.endswith("uaeth") and c[:-5].isdigit())
+
+    held = {e["id"]: (uaeth(e["held"]) if e["open"] else None) for e in escrows}
     for seller, want in V["records"].items():
-        assert bond_record_of(bonds_of(escrows, seller, V["now"], lambda i: is_open[i])) == want, seller
+        assert bond_record_of(bonds_of(escrows, seller, V["now"], lambda i: held[i])) == want, seller
 
 
 class _Res:
@@ -81,3 +85,12 @@ def test_post_bond_locks_aeth_to_the_board():
     assert key.address in text and JOB_BOARD_ADDRESS in text and "bond:" + key.address in text
     tools.post_bond("0.5 AETH", "first")
     assert len(sent) == 1, "the same key never locks twice"
+
+
+def test_terms_parse_as_x_escrow_parses_them():
+    assert BOND_MAX_ARBITERS == V["maxArbiters"]
+    for c in V["termsCases"]:
+        got = parse_bond_terms(c["terms"])
+        assert (got is not None) == c["ok"], c["terms"]
+        if got:
+            assert got == (c["seller"], c.get("arbiters") or []), c["terms"]

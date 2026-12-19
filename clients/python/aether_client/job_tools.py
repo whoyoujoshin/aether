@@ -610,13 +610,15 @@ class JobTools:
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 
-    def post_bond(self, amount: str, idempotency_key: str, lock_for: str = "720h", wait_seconds: float = 90) -> dict:
+    def post_bond(self, amount: str, idempotency_key: str, lock_for: str = "720h", wait_seconds: float = 90,
+                  arbiters=None) -> dict:
         """Lock AETH as a seller's bond, so buyers on the job board see what you have at stake: aether_get_job shows
         each seller's bonds and until when they're locked. It's an escrow to the job board's keyless address that
         comes back to you after lock_for (default 30 days, at least 7) and can't be taken back sooner; releasing it
-        early would destroy it. Nothing takes a bond from a seller who cheats: it's a signal, not insurance. Counts
-        against this toolkit's spending limits."""
-        from .bonds import BOND_MAX_SECONDS, BOND_MIN_SECONDS, bond_terms
+        early would destroy it. Name up to 2 arbiters to let them take from it: once the chain's bond rule is on, a
+        refund by one of them of a buyer's hire of you pays that buyer the hire's amount from the bond. With none,
+        nothing can take it: a signal, not insurance. Counts against this toolkit's spending limits."""
+        from .bonds import BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, bond_terms
         if not self.key:
             return _error("READ_ONLY", "this toolkit has no key")
         me = self.key.address
@@ -635,8 +637,15 @@ class JobTools:
         secs = duration_seconds(lock)
         if not (BOND_MIN_SECONDS <= secs <= BOND_MAX_SECONDS):
             return _error("INVALID_ARGUMENT", f'lock_for must be a duration from 168h to 8760h, e.g. "720h"; got "{lock}"')
+        if isinstance(arbiters, str):
+            arbiters = arbiters.split(",")
+        arbiters = [a.strip() for a in (arbiters or []) if a and a.strip()]
+        if len(arbiters) > BOND_MAX_ARBITERS:
+            return _error("INVALID_ARGUMENT", f"a bond names at most {BOND_MAX_ARBITERS} arbiters")
+        if len(set(arbiters)) != len(arbiters) or any(a == me or not a.startswith("aether1") for a in arbiters):
+            return _error("INVALID_ARGUMENT", "each arbiter is an Aether address, not you, named once")
         try:
-            key, what = "bond/" + idem, f"{base}|{lock}"
+            key, what = "bond/" + idem, "|".join([str(base), lock, *arbiters])
             entry = [None]
 
             def send():
@@ -644,7 +653,7 @@ class JobTools:
                 if refused:
                     return refused
                 msg = create_escrow_msg(me, JOB_BOARD_ADDRESS, base, asset.denom, int(self._clock()) + round(secs), "refund",
-                                        bond_terms(me), "")
+                                        bond_terms(me, *arbiters), "")
                 res = self.client.sign_and_broadcast(self.key, [msg])
                 if res.status == "failed" and entry[0]:
                     self._settle(entry[0], 0)
@@ -668,8 +677,11 @@ class JobTools:
                 if rec:
                     out["bond"] = rec
                 out["message"] = (f"bonded: {format_amount(asset, base)} locked for {lock}, shown beside your seller record "
-                                  "in aether_get_job. It comes back to you then, and nobody can take it sooner; releasing "
-                                  "it early would destroy it")
+                                  "in aether_get_job. What is left comes back to you then, and you can't take it sooner; "
+                                  "releasing it early would destroy it")
+                if arbiters:
+                    out["message"] += (f". Once the chain's bond rule is on, a refund by {' or '.join(arbiters)} of a "
+                                       "buyer's hire of you pays that buyer the hire's amount from it")
             return out
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)

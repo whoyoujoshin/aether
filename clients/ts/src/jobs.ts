@@ -22,7 +22,7 @@ import { AgentReader, lastLinkMemo, linkOn, parseLinks, type Link } from "./erc8
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { AetherClient, IncomingPayment } from "./client.js";
-import { escrowsCreatedWithTerms, escrowState, onExpiryOf, type EscrowCreated, type EscrowState } from "./escrow.js";
+import { escrowsCreatedWithTerms, escrowState, getEscrow, onExpiryOf, type EscrowCreated, type EscrowState } from "./escrow.js";
 import { MAINNET } from "./networks.js";
 import { trimEnd } from "./util.js";
 
@@ -590,7 +590,10 @@ export class JobBoard {
     const got = await escrowsCreatedWithTerms(this.client, BOND_TERMS_PREFIX, from, 20000);
     this.bondEscrows = this.bondEscrows.filter((e) => e.height < from).concat(got);
     for (const s of new Set(sellers)) {
-      const rec = bondRecordOf(await bondsOf(this.bondEscrows, s, nowSeconds, async (id) => (await this.escrowState(Number(id))).status === "open"));
+      const rec = bondRecordOf(await bondsOf(this.bondEscrows, s, nowSeconds, async (id) => {
+        const e = await getEscrow(this.client, id);
+        return e ? e.amount.filter((c) => c.denom === "uaeth").reduce((t, c) => t + c.amount, 0n) : undefined;
+      }));
       if (rec) out[s] = rec;
     }
     return out;
