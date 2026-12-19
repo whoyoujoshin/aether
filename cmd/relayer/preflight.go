@@ -11,6 +11,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -170,15 +172,31 @@ func historyCheck(ctx context.Context, c *relayer.Chain, now time.Time, trusting
 	if earliest < 1 {
 		earliest = 1
 	}
+	earliestTime := st.SyncInfo.EarliestBlockTime
 	// The earliest block's own validator set may already be pruned on
 	// some nodes; the next one is what a client update would ask for.
 	probe := earliest + 1
 	page, per := 1, 1
 	if _, err := node.Validators(ctx, &probe, &page, &per); err != nil {
-		return check{c.Name, "history", statusWarn, fmt.Sprintf("earliest block %d, but its validator set doesn't answer: %v", earliest, err)}
+		// Some pruned nodes (Polkachu's Injective RPC, 2026-12-19) report
+		// earliest_block_height 1 in /status while their store starts much
+		// later; the error names the real lowest height, so read from there.
+		lowest, ok := lowestHeightFromErr(err)
+		if !ok || lowest <= earliest {
+			return check{c.Name, "history", statusWarn, fmt.Sprintf("earliest block %d, but its validator set doesn't answer: %v", earliest, err)}
+		}
+		earliest, probe = lowest, lowest+1
+		if _, err := node.Validators(ctx, &probe, &page, &per); err != nil {
+			return check{c.Name, "history", statusWarn, fmt.Sprintf("status says block %d, but the store starts at %d and its validator set doesn't answer: %v", st.SyncInfo.EarliestBlockHeight, lowest, err)}
+		}
+		b, err := node.Block(ctx, &probe)
+		if err != nil || b.Block == nil {
+			return check{c.Name, "history", statusWarn, fmt.Sprintf("status says block %d, but the store starts at %d and block %d doesn't answer: %v", st.SyncInfo.EarliestBlockHeight, lowest, probe, err)}
+		}
+		earliestTime = b.Block.Time
 	}
-	kept := now.Sub(st.SyncInfo.EarliestBlockTime)
-	detail := fmt.Sprintf("from block %d (%s, %s back)", earliest, st.SyncInfo.EarliestBlockTime.UTC().Format(time.RFC3339), roundDuration(kept))
+	kept := now.Sub(earliestTime)
+	detail := fmt.Sprintf("from block %d (%s, %s back)", earliest, earliestTime.UTC().Format(time.RFC3339), roundDuration(kept))
 	if earliest <= 1 {
 		detail = "the whole chain (from block 1)"
 	}
@@ -186,6 +204,22 @@ func historyCheck(ctx context.Context, c *relayer.Chain, now time.Time, trusting
 		return check{c.Name, "history", statusWarn, detail + fmt.Sprintf(": less than the %s a client of it trusts for; after an outage that long it may not be updatable from this endpoint", roundDuration(trusting))}
 	}
 	return check{c.Name, "history", statusOK, detail}
+}
+
+// lowestHeightRe matches CometBFT's "height N is not available, lowest
+// height is M" (rpc/core/env.go getHeight).
+var lowestHeightRe = regexp.MustCompile(`lowest height is (\d+)`)
+
+func lowestHeightFromErr(err error) (int64, bool) {
+	if err == nil {
+		return 0, false
+	}
+	m := lowestHeightRe.FindStringSubmatch(err.Error())
+	if m == nil {
+		return 0, false
+	}
+	h, perr := strconv.ParseInt(m[1], 10, 64)
+	return h, perr == nil && h > 0
 }
 
 func clientParamsCheck(ctx context.Context, c *relayer.Chain) check {
