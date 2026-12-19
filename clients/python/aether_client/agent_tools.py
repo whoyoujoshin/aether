@@ -558,7 +558,12 @@ class AetherToolkit:
                 "escrow_id": {"type": "string", "description": "the escrow's number, as aether_get_job shows it"}, "wait_seconds": wait}},
                 False, j.release_escrow),
             ToolSpec("aether_refund_escrow", j.refund_escrow.__doc__, {"type": "object", "required": ["escrow_id"], "properties": {
-                "escrow_id": {"type": "string", "description": "the escrow's number"}, "wait_seconds": wait}},
+                "escrow_id": {"type": "string", "description": "the escrow's number"},
+                "confirm_bond_take": {"type": "boolean", "description": (
+                    "refund as arbiter even though the board doesn't show the seller agreed to this hire (it still pays "
+                    "the buyer from the seller's bonds that name you); only when you know the seller took the hire on "
+                    "and failed it")},
+                "wait_seconds": wait}},
                 False, j.refund_escrow),
         ]
 
