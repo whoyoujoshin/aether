@@ -73,6 +73,9 @@ func (k msgServer) RefundEscrow(goCtx context.Context, msg *MsgRefundEscrow) (*M
 	if err := k.settle(ctx, e, false, msg.Sender); err != nil {
 		return nil, err
 	}
+	if err := k.takeBonds(ctx, e, msg.Sender); err != nil {
+		return nil, err
+	}
 	return &MsgRefundEscrowResponse{}, nil
 }
 

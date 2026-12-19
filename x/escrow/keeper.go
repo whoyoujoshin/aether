@@ -28,6 +28,9 @@ type Keeper struct {
 	// released, and at its deadline it would sit at the front of the
 	// expiry queue, retried every block.
 	payeeCheck func(sdk.Context, sdk.AccAddress) error
+	// bonds, when set, takes from a seller's bonds when an arbiter
+	// refunds a hire (bonds.go).
+	bonds *bondRule
 }
 
 func NewKeeper(cdc codec.BinaryCodec, storeKey storetypes.StoreKey, bank BankKeeper, logger log.Logger) Keeper {

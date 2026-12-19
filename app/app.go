@@ -572,7 +572,7 @@ func New(
 		app.AccountAuthKeeper = accountauth.NewKeeper(appCodec, app.keys[accountauth.StoreKey], newMsgRouter(app.MsgServiceRouter())).WithAccountKeeper(app.AccountKeeper).WithBankKeeper(app.BankKeeper)
 	}
 	if escrowCutover.wire {
-		app.EscrowKeeper = escrow.NewKeeper(appCodec, app.keys[escrow.StoreKey], app.BankKeeper, logger).WithPayeeCheck(app.checkRecipient)
+		app.EscrowKeeper = escrow.NewKeeper(appCodec, app.keys[escrow.StoreKey], app.BankKeeper, logger).WithPayeeCheck(app.checkRecipient).WithBondRule(jobBoardAddress(), bondTakeOn)
 	}
 	if inflowCapCutover.wire {
 		app.InflowCapKeeper = inflowcap.NewKeeper(appCodec, app.keys[inflowcap.StoreKey], app.BankKeeper, authtypes.NewModuleAddress(governance.ModuleName).String()).WithSpreadLock(app.GovernanceKeeper.CheckSpreadInflowCap)

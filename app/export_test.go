@@ -16,3 +16,6 @@ func SetCappedSendAuthzHeight(h int64) (restore func()) {
 	cappedSendAuthzHeight = h
 	return func() { cappedSendAuthzHeight = orig }
 }
+
+// JobBoardAddress is every bond's payee, for external tests.
+func JobBoardAddress() string { return jobBoardAddress().String() }

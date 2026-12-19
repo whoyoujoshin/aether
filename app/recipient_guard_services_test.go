@@ -21,3 +21,8 @@ func TestRecipientGuard_KeylessServiceAddresses(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{directory.Address(), jobs.Address(), quest.Address()}, got)
 }
+
+// Bonds pay the job board's keyless address: the one jobs reads them by.
+func TestBondTake_PayeeIsTheJobBoard(t *testing.T) {
+	require.Equal(t, jobs.Address(), app.JobBoardAddress())
+}
