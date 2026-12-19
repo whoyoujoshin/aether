@@ -273,6 +273,12 @@ refreshing it.
 
 ### 6. Check end to end (Gitty)
 
+**Steps 3–5 done 2026-12-19 (Gitty):** both services `ok: true`,
+ibcwatch watches all four clients, and 0.01 AETH out over `channel-1`
+(tx `21CAC283…076DC`, height 240,851) was delivered by outbound with the
+ack brought back by inbound. The two checks below need a signer on
+Injective, which Tokyo doesn't have yet.
+
 - AETH out to an `inj1…` address and back, relayed only by the new
   services.
 - A small USDC send from Injective to an `aether1…` address. **It is
