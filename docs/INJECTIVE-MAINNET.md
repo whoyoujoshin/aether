@@ -315,7 +315,24 @@ Ubuntu 24.04 has 255) fills in the credential's path inside the run. Then:
 - Both: `channel-516`'s packet commitments on Injective are empty.
 
 Rehearsed by `scripts/rc/injective-path.sh` (a wrong Aether passphrase
-file on purpose: the send never opens that keyring). After this, the
+file on purpose: the send never opens that keyring).
+
+**Done 2026-12-19 (Gitty, `relayer-b63c003`, sha256 `f99debc6…669a87a3`;
+the credential was never decrypted to a file):**
+
+- (a) 0.001 INJ, packet 2: refused on Aether at 241,955
+  (`ibccallbackerror-inflow_cap_refused`), the error ack relayed back and
+  the INJ refunded (the `relayer` key down 0.000372 INJ in fees; inbound
+  paid 49 uaeth). The INJ voucher's supply on Aether is 0.
+- (b) the 0.01 AETH dust, packet 3: delivered at 241,967 (ack
+  `{"result":"AQ=="}`); `relayer-inj` up 9,948 uaeth (10,000 less
+  inbound's 52) to 998,168 uaeth (checked on chain); the dust on
+  Injective is gone.
+- No packet commitments left on `channel-516`; both services `ok`, no
+  failed cycles; nothing restarted.
+
+The path is checked in both directions, relayed only by outbound and
+inbound. After this, the
 same send with Injective USDC is the step 7 check: refused now, and
 arriving once governance lists it.
 
