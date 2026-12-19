@@ -7,6 +7,7 @@ import (
 	sdkmath "cosmossdk.io/math"
 	storetypes "cosmossdk.io/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/address"
 )
 
 // Seller bonds, version B (docs/JOBS.md, "Bonds"): a refund by an
@@ -126,6 +127,82 @@ func (r *bondRule) takesFrom(b Escrow, seller, arbiter string) bool {
 	return false
 }
 
+// bondKeys is e's entries in the bond index: one per arbiter its terms
+// name, if e is shaped like a bond, while the rule is on in ctx's block.
+// Nothing (and so no store access) otherwise, so a binary with the index
+// agrees with one without it before the rule's height.
+//
+// The index holds only escrows the seller signed (a bond's payer is its
+// seller), so nobody else can make a refund read more of them. Before
+// it, takeBonds read every escrow the seller was payer, payee or arbiter
+// of, and anyone could open escrows naming the seller as arbiter to make
+// an arbiter's refund of the seller's hire cost more gas than a block
+// allows (found in review before the rule's height).
+func (k Keeper) bondKeys(ctx sdk.Context, e Escrow) [][]byte {
+	if k.bonds == nil || !k.bonds.on(ctx) {
+		return nil
+	}
+	return k.bonds.indexKeys(e)
+}
+
+// indexKeys is bondKeys without the height check.
+func (r *bondRule) indexKeys(e Escrow) [][]byte {
+	if e.Arbiter != "" || e.OnExpiry != ON_EXPIRY_REFUND {
+		return nil
+	}
+	seller, arbiters, ok := ParseBondTerms(e.Terms)
+	if !ok || seller != e.Payer || len(arbiters) == 0 {
+		return nil
+	}
+	payee, err := sdk.AccAddressFromBech32(e.Payee)
+	if err != nil || !payee.Equals(r.board) {
+		return nil
+	}
+	payer, err := sdk.AccAddressFromBech32(e.Payer)
+	if err != nil {
+		return nil
+	}
+	var keys [][]byte
+	for _, a := range arbiters {
+		arb, err := sdk.AccAddressFromBech32(a)
+		if err != nil || len(arb) > address.MaxAddrLen {
+			continue
+		}
+		keys = append(keys, join(bondPrefix(payer, arb), u64(e.Id)))
+	}
+	return keys
+}
+
+// IndexOpenBonds indexes the bonds already open in the first block the
+// rule is on, once (BeginBlock calls it every block; after the first it
+// reads one key). Bonds opened later are indexed as they open.
+func (k Keeper) IndexOpenBonds(ctx sdk.Context) {
+	if k.bonds == nil || !k.bonds.on(ctx) {
+		return
+	}
+	store := ctx.KVStore(k.storeKey)
+	if store.Has(KeyBondsIndexed) {
+		return
+	}
+	n := 0
+	it := storetypes.KVStorePrefixIterator(store, KeyEscrowPrefix)
+	var keys [][]byte
+	for ; it.Valid(); it.Next() {
+		var e Escrow
+		k.cdc.MustUnmarshal(it.Value(), &e)
+		if ks := k.bonds.indexKeys(e); len(ks) > 0 {
+			keys = append(keys, ks...)
+			n++
+		}
+	}
+	it.Close()
+	for _, key := range keys {
+		store.Set(key, []byte{})
+	}
+	store.Set(KeyBondsIndexed, []byte{1})
+	k.logger.Info("indexed open bonds", "bonds", n, "height", ctx.BlockHeight())
+}
+
 // takeBonds runs the rule for hire, just refunded by by. It does nothing
 // unless the rule is on, by is the hire's arbiter and hire is a hire.
 func (k Keeper) takeBonds(ctx sdk.Context, hire Escrow, by string) error {
@@ -133,11 +210,13 @@ func (k Keeper) takeBonds(ctx sdk.Context, hire Escrow, by string) error {
 		return nil
 	}
 	seller := sdk.MustAccAddressFromBech32(hire.Payee)
+	arbiter := sdk.MustAccAddressFromBech32(hire.Arbiter)
 
-	// The seller's escrows, oldest first. Read the ids before changing
-	// anything: the index is rewritten as bonds are taken.
+	// The seller's bonds naming this arbiter, oldest first. Read the ids
+	// before changing anything: taking a bond to nothing removes its
+	// entry.
 	var ids []uint64
-	it := storetypes.KVStorePrefixIterator(ctx.KVStore(k.storeKey), partyPrefix(seller))
+	it := storetypes.KVStorePrefixIterator(ctx.KVStore(k.storeKey), bondPrefix(seller, arbiter))
 	for ; it.Valid(); it.Next() {
 		key := it.Key()
 		ids = append(ids, sdk.BigEndianToUint64(key[len(key)-8:]))

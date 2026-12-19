@@ -28,26 +28,33 @@ import (
 
 const codeBondTakeUnchecked = "BOND_TAKE_UNCHECKED"
 
+// bondTakeGas is the gas each bond an arbiter's refund takes from adds
+// (about 28,500 measured with 20-byte addresses; Aether's are 32): a
+// seller can name the arbiter in many small bonds, which the refund then
+// works through one by one.
+const bondTakeGas = 40_000
+
 // bondTakeCheck is what an arbiter's refund of e would take from the
-// seller's bonds (zero: nothing to check) and what the board doesn't
+// seller's bonds (zero: nothing to check), how many bonds name the
+// arbiter (the refund's gas grows with them) and what the board doesn't
 // show about the hire.
-func bondTakeCheck(c chain, e *escrow.Escrow, arbiter string) (upTo math.Int, problems []string, err error) {
+func bondTakeCheck(c chain, e *escrow.Escrow, arbiter string) (upTo math.Int, takes int, problems []string, err error) {
 	upTo = math.ZeroInt()
 	jobID, isHire := strings.CutPrefix(e.Terms, escrow.HireTermsPrefix)
 	hire := e.Amount.AmountOf(baseDenom)
 	if !isHire || e.Arbiter != arbiter || !hire.IsPositive() {
-		return upTo, nil, nil
+		return upTo, 0, nil, nil
 	}
 	if tip, err := c.latestHeight(); err == nil && !gates.AfterLaunchAt(chainID, tip+1, app.BondTakeHeight) {
-		return upTo, nil, nil // the rule isn't on yet: the refund takes nothing
+		return upTo, 0, nil, nil // the rule isn't on yet: the refund takes nothing
 	}
 	bonds, err := readBonds(c)
 	if err != nil {
-		return upTo, nil, err
+		return upTo, 0, nil, err
 	}
 	rec, err := bondsOf(c, bonds, e.Payee, time.Now())
 	if err != nil || rec == nil {
-		return upTo, nil, err
+		return upTo, 0, nil, err
 	}
 	held := math.ZeroInt()
 	for _, b := range rec.Bonds {
@@ -55,18 +62,19 @@ func bondTakeCheck(c chain, e *escrow.Escrow, arbiter string) (upTo math.Int, pr
 			if a == arbiter {
 				n, _ := math.NewIntFromString(b.Uaeth)
 				held = held.Add(n)
+				takes++
 				break
 			}
 		}
 	}
 	if !held.IsPositive() {
-		return upTo, nil, nil
+		return upTo, takes, nil, nil
 	}
 	upTo = math.MinInt(hire, held)
 
 	board, err := readBoard(c)
 	if err != nil {
-		return upTo, nil, err
+		return upTo, takes, nil, err
 	}
 	var job *jobs.Job
 	for i := range board {
@@ -88,5 +96,5 @@ func bondTakeCheck(c chain, e *escrow.Escrow, arbiter string) (upTo math.Int, pr
 			problems = append(problems, fmt.Sprintf("the hire (%s AETH) is more than the seller's offer (%s)", wallet.FormatAeth(hire), offer.Price))
 		}
 	}
-	return upTo, problems, nil
+	return upTo, takes, problems, nil
 }

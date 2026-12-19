@@ -1,10 +1,12 @@
 package escrow
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"cosmossdk.io/math"
+	storetypes "cosmossdk.io/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 )
@@ -198,4 +200,84 @@ func TestParseBondTerms(t *testing.T) {
 	// Two of Aether's 32-byte addresses and the seller's fit the limit.
 	long := sdk.MustBech32ifyAddressBytes("aether", make([]byte, 32))
 	require.LessOrEqual(t, len(BondTerms(long, long, long)), MaxTermsLength)
+}
+
+// A bond opened before the rule comes on is indexed in the first block it
+// is on (IndexOpenBonds, from BeginBlock), and only once.
+func TestBonds_ABondOpenedBeforeTheRuleIsTakenAfterIt(t *testing.T) {
+	off := false
+	f := bondFixture(t, &off)
+	b := f.bond(t, aeth(10_000_000), BondTerms(payee, arbiter))
+	f.k.IndexOpenBonds(f.ctx) // off: does nothing
+	require.False(t, f.ctx.KVStore(f.k.storeKey).Has(KeyBondsIndexed))
+
+	off = true // on
+	h := f.hire(t, aeth(4_000_000))
+	before := f.balance(payer)
+	f.refund(t, h, arbiter)
+	require.EqualValues(t, before+4_000_000, f.balance(payer), "not indexed yet: nothing taken")
+	require.EqualValues(t, 10_000_000, f.left(b))
+
+	f.k.IndexOpenBonds(f.ctx)
+	f.k.IndexOpenBonds(f.ctx) // again: nothing more
+	n := 0
+	it := f.ctx.KVStore(f.k.storeKey).Iterator(KeyBondPrefix, []byte{KeyBondPrefix[0] + 1})
+	for ; it.Valid(); it.Next() {
+		n++
+	}
+	it.Close()
+	require.Equal(t, 1, n, "one entry: the bond names one arbiter, the hire isn't a bond")
+
+	h = f.hire(t, aeth(4_000_000))
+	before = f.balance(payer)
+	f.refund(t, h, arbiter)
+	require.EqualValues(t, before+8_000_000, f.balance(payer))
+	require.EqualValues(t, 6_000_000, f.left(b))
+}
+
+// The index follows a bond from open to close: taken to nothing, its
+// entries go with it.
+func TestBonds_IndexFollowsTheBond(t *testing.T) {
+	f := bondFixture(t, nil)
+	b := f.bond(t, aeth(3_000_000), BondTerms(payee, arbiter, arbiter2))
+	entries := func() int {
+		n := 0
+		it := f.ctx.KVStore(f.k.storeKey).Iterator(KeyBondPrefix, []byte{KeyBondPrefix[0] + 1})
+		for ; it.Valid(); it.Next() {
+			n++
+		}
+		it.Close()
+		return n
+	}
+	require.Equal(t, 2, entries(), "one per arbiter named")
+	f.refund(t, f.hire(t, aeth(5_000_000)), arbiter)
+	require.EqualValues(t, -1, f.left(b), "taken to nothing")
+	require.Equal(t, 0, entries())
+}
+
+// Escrows that merely name the seller (as payer, payee or arbiter) cost
+// an arbiter's refund nothing: it reads only the seller's bonds naming
+// that arbiter. Before the index it read every escrow the seller was
+// party to, and anyone could open them (review, 2026-12-19).
+func TestBonds_OthersEscrowsDontRaiseTheRefundsGas(t *testing.T) {
+	refundGas := func(grief int) uint64 {
+		f := bondFixture(t, nil)
+		f.bond(t, aeth(10_000_000), BondTerms(payee, arbiter))
+		for i := 0; i < grief; i++ {
+			from := sdk.AccAddress(fmt.Sprintf("escrow_test_grief%03d", i/MaxOpenPerPayer)).String()
+			f.bank.balances[from] = f.bank.balances[from].Add(aeth(1)...)
+			f.create(t, func(m *MsgCreateEscrow) {
+				m.Payer, m.Payee, m.Arbiter, m.Amount, m.Terms = from, arbiter2, payee, aeth(1), "x"
+			})
+		}
+		h := f.hire(t, aeth(4_000_000))
+		ctx := f.at(time.Minute).WithGasMeter(storetypes.NewInfiniteGasMeter())
+		_, err := f.srv.RefundEscrow(ctx, &MsgRefundEscrow{Sender: arbiter, Id: h})
+		require.NoError(t, err)
+		require.EqualValues(t, 6_000_000, func() int64 { e, _ := f.k.GetEscrow(ctx, 1); return e.Amount.AmountOf("uaeth").Int64() }())
+		return ctx.GasMeter().GasConsumed()
+	}
+	base := refundGas(0)
+	// A few gas apart at most: the later hire's id is longer.
+	require.InDelta(t, base, refundGas(450), 50, "450 escrows naming the seller as arbiter")
 }

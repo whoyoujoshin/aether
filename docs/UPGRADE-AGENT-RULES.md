@@ -8,6 +8,19 @@ on the 25th). **Abort line 330,600**, about an hour earlier. A test,
 `TestAgentRules_OneHeight`, keeps the four constants equal at an epoch
 start. Rehearsal chains (`aether-rc-*`) have all four from block 1.
 
+**`v1.0.22` is not enough (found in review 2026-12-19):** in it an
+arbiter's refund of a hire read every escrow the seller was payer, payee
+or arbiter of, and anyone can open escrows naming the seller as arbiter
+(1 uaeth each, 200 per payer). About 150 of them pushed the refund past
+agentmcp's 400,000 gas, about 110,000 past the block's 200,000,000, so
+a cheating seller could keep the arbiter from refunding at all and be
+paid at the hire's deadline. The release after it keeps an index of each
+seller's bonds by the arbiters they name (only escrows the seller
+signed), and the refund reads only that. It changes what block H writes,
+so a `v1.0.22` node and one on the fixed release split at H: **every
+node that swapped to `v1.0.22` swaps again** to the fixed release before
+the abort line. H is unchanged.
+
 H falls on Christmas Day. Nothing needs anyone at a keyboard at H
 itself (no store is added, no node halts): the swaps are done days
 before, and the checks after H can wait until someone is free.
@@ -62,7 +75,15 @@ before, and the checks after H can wait until someone is free.
   bond's stored amount drops by exactly what is sent. Tested:
   `x/escrow/bonds_test.go` (every case that must take nothing),
   `app/bonds_test.go` (real keepers, every invariant before and after),
-  `scripts/rc/bonds-b.sh` (real transactions on a devnet).
+  `scripts/rc/bonds-b.sh` (real transactions on a devnet). A refund
+  reads only the index of the seller's bonds naming its arbiter
+  (`x/escrow` prefix `0x06`, written from H as bonds open and close;
+  the bonds open before H are indexed once in block H's BeginBlock,
+  `IndexOpenBonds`), so escrows other people open can't raise its gas
+  (`TestBonds_OthersEscrowsDontRaiseTheRefundsGas`, which fails on the
+  `v1.0.22` loop). Its gas grows only with the seller's own bonds naming
+  that arbiter: about 28,500 a bond taken from (199 one-uaeth bonds:
+  5.7M gas, within a block); agentmcp asks 40,000 more a bond.
 - **Payouts.** The same payees get the same amounts in the same block;
   only when moves from inside the find to the block's EndBlock, which no
   transaction pays for. Owed entries are cleared by that EndBlock, and
@@ -86,8 +107,12 @@ app-hash mismatch:
   arbiter;
 - the first capped send grant;
 - block H itself, on aether-1, if the key heir's sweep moves anything
-  (it will: the founder's genesis address holds 31.85 AETH). So in
-  practice **an old binary stops at H**.
+  (it will: the founder's genesis address holds 31.85 AETH);
+- block H itself, everywhere the bond rule is on: its BeginBlock writes
+  the bond index's marker (and an entry for each bond already open),
+  which a `v1.0.22` binary doesn't.
+
+So **an old binary stops at H**, `v1.0.22` included.
 
 So every node, outside validators included, runs the release before H.
 To recover a node that stopped: on the old binary `aetherd rollback

@@ -91,6 +91,9 @@ func (k Keeper) putEscrow(ctx sdk.Context, e Escrow) {
 	for _, p := range e.parties() {
 		store.Set(partyKey(sdk.MustAccAddressFromBech32(p), e.Id), []byte{})
 	}
+	for _, key := range k.bondKeys(ctx, e) {
+		store.Set(key, []byte{})
+	}
 	payer := sdk.MustAccAddressFromBech32(e.Payer)
 	k.setOpenCount(ctx, payer, k.OpenCount(ctx, payer)+1)
 }
@@ -101,6 +104,9 @@ func (k Keeper) deleteEscrow(ctx sdk.Context, e Escrow) {
 	store.Delete(expiryKey(e.ExpiresAt, e.Id))
 	for _, p := range e.parties() {
 		store.Delete(partyKey(sdk.MustAccAddressFromBech32(p), e.Id))
+	}
+	for _, key := range k.bondKeys(ctx, e) {
+		store.Delete(key)
 	}
 	payer := sdk.MustAccAddressFromBech32(e.Payer)
 	if n := k.OpenCount(ctx, payer); n > 0 {

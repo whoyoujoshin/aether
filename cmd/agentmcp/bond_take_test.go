@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -65,6 +66,8 @@ func TestRefundEscrow_ArbiterChecksTheBoardBeforeABondPays(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, statusRefunded, out.Status, out.Message)
 	require.Contains(t, out.Message, "bonds that name you")
+	last := f.broadcasts[len(f.broadcasts)-1]
+	require.EqualValues(t, agentTxGas+bondTakeGas, decodeTx(t, last).(sdk.FeeTx).GetGas(), "gas for the one bond naming the arbiter")
 
 	// An arbiter that has checked the seller agreed may still refund.
 	_, out, err = toolRefundEscrow(ctx, nil, settleEscrowInput{ID: fake.EscrowID, ConfirmBondTake: true, WaitSeconds: 1})

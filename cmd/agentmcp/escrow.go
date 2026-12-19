@@ -335,6 +335,11 @@ func toolCreateEscrow(ctx context.Context, _ *mcp.CallToolRequest, in createEscr
 // anything is sent, with its sequence reserved; spend also counts it
 // against the daily budget.
 func signAndRecord(st *agentState, c chain, w *wallet.Wallet, agent, key string, msg sdk.Msg, rec *sendRecord, spend bool) (*sendRecord, error) {
+	return signAndRecordGas(st, c, w, agent, key, msg, rec, spend, agentTxGas)
+}
+
+// signAndRecordGas is signAndRecord asking for gas instead of agentTxGas.
+func signAndRecordGas(st *agentState, c chain, w *wallet.Wallet, agent, key string, msg sdk.Msg, rec *sendRecord, spend bool, gas uint64) (*sendRecord, error) {
 	accountNumber, chainSeq, err := c.accountInfo(agent)
 	if status.Code(err) == codes.NotFound {
 		return nil, newError(codeAccountNotFound, fmt.Sprintf("the agent account %s doesn't exist on chain yet: send it some AETH first", agent))
@@ -342,13 +347,13 @@ func signAndRecord(st *agentState, c chain, w *wallet.Wallet, agent, key string,
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch agent account info for %s: %w", agent, err)
 	}
-	fees, err := c.fee(agentTxGas, baseDenom)
+	fees, err := c.fee(gas, baseDenom)
 	if err != nil {
 		return nil, err
 	}
 	seq := st.nextSequence(agent, chainSeq)
 	params := wallet.TxParams{
-		ChainID: chainID, AccountNumber: accountNumber, Sequence: seq, GasLimit: agentTxGas,
+		ChainID: chainID, AccountNumber: accountNumber, Sequence: seq, GasLimit: gas,
 		Fees: fees,
 	}
 	if feeGranter != "" {
@@ -509,8 +514,9 @@ func settleEscrow(ctx context.Context, in settleEscrowInput, release bool) (escr
 		if !release && from.Address != e.Payee && from.Address != e.Arbiter {
 			return nil, newError(codeEscrowNotAllowed, fmt.Sprintf("only the payee (%s) or the arbiter may refund escrow %d; this agent is %s", e.Payee, e.Id, roleOf(*e, from.Address)))
 		}
+		gas := uint64(agentTxGas)
 		if !release && from.Address == e.Arbiter {
-			upTo, problems, err := bondTakeCheck(c, e, from.Address)
+			upTo, takes, problems, err := bondTakeCheck(c, e, from.Address)
 			if err != nil {
 				return nil, err
 			}
@@ -524,16 +530,17 @@ func settleEscrow(ctx context.Context, in settleEscrowInput, release bool) (escr
 				}
 				bondNote = fmt.Sprintf("the buyer is also paid up to %s AETH from the seller's bonds that name you", wallet.FormatAeth(upTo))
 			}
+			gas += uint64(takes) * bondTakeGas
 		}
 		var msg sdk.Msg = &escrow.MsgRefundEscrow{Sender: from.Address, Id: e.Id}
 		if release {
 			msg = &escrow.MsgReleaseEscrow{Sender: from.Address, Id: e.Id}
 		}
 		held := escrowAmountDTO(e.Amount)
-		rec, err := signAndRecord(st, c, w, from.Address, key, msg, &sendRecord{
+		rec, err := signAndRecordGas(st, c, w, from.Address, key, msg, &sendRecord{
 			Kind: sendKindEscrowSettle, To: e.Payee, Amount: held.Base, Denom: recordDenom(assetOfDenom(held.Denom)),
 			Escrow: &escrowParams{ID: e.Id, Release: release},
-		}, false)
+		}, false, gas)
 		if err != nil {
 			return nil, err
 		}
