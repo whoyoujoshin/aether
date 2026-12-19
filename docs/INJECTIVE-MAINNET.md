@@ -65,9 +65,15 @@ undo. The direct channel is the one to open.
 ### 0. Endpoints and rules (Gitty)
 
 - Injective mainnet (`injective-1`): an RPC that indexes transactions
-  and keeps months of history (Lavender.Five's, ~98 days), a gRPC
-  endpoint, and the current minimum gas price (the testnet's was
-  `160000000inj`; read it live).
+  and keeps more history than Aether's client trusts (two thirds of
+  Injective's 21-day unbonding, 14 days), a gRPC endpoint, and the
+  current minimum gas price. Gitty's choice from Tokyo (2026-12-19): RPC
+  `https://injective-rpc.polkachu.com` (~32 days, exact `tx_search`
+  consistent; `injective-rpc.lavenderfive.com` doesn't resolve and
+  `rpc.lavenderfive.com/injective` gave inconsistent `tx_search`), gRPC
+  `injective.lavenderfive.com:443` (PublicNode's and Injective's sentry
+  answer too, as backups), minimum gas price `160000000inj` (read live;
+  a client update costs well under 0.001 INJ, so 1 INJ lasts months).
 - **Channel-opening rules: open to anyone** (Gitty, 2026-12-15).
   Injective's IBC params allow `07-tendermint` clients (two public
   endpoints agree), its transfer module has sending and receiving on,
