@@ -1,7 +1,9 @@
 # Upgrade: a takeover carries the genesis validator's earnings (aether-1)
 
-A consensus change after launch, **not scheduled**: `KeyHeirHeight` in
-`x/pow/key_heir.go` is "never" until Joshua picks H and a release sets it.
+A consensus change after launch, **scheduled at H = 331,200** (about
+1:20 PM CST on Fri 2026-12-25; abort line 330,600) with the agent rules
+release: the runbook is [UPGRADE-AGENT-RULES.md](UPGRADE-AGENT-RULES.md),
+which covers the swaps and checks below for all four changes.
 
 From H, on aether-1:
 

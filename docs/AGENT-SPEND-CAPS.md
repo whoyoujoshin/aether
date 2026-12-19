@@ -13,11 +13,11 @@ Both are optional. Leaving them empty writes the same
 `SendAuthorization` as today, so existing grants and clients are
 unchanged. Fees paid through a fee grant are not part of either cap.
 
-This is not active on aether-1 yet. The height is unset
-(`CappedSendAuthzHeight` in `app/agentauth.go` is `math.MaxInt64`), so a
-capped grant is refused there. Rehearsal chains (`aether-rc-*`) allow it
-from block 1. The retired testnet and other devnets never do. Nothing
-here is released or deployed until that height is chosen.
+On aether-1 it is allowed from block **331,200** (`CappedSendAuthzHeight`
+in `app/agentauth.go`, about 1:20 PM CST on Fri 2026-12-25; the agent
+rules release, docs/UPGRADE-AGENT-RULES.md). Before that a capped grant
+is refused there. Rehearsal chains (`aether-rc-*`) allow it from block
+1. The retired testnet and other devnets never do.
 
 ## What the chain stores
 

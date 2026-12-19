@@ -1,16 +1,23 @@
-# Upgrade: bonds version B, batched payouts, capped send grants (aether-1)
+# Upgrade: bonds version B, batched payouts, capped send grants, key heir (aether-1)
 
-Three consensus changes for the agent strategy, in one release and at one
-height **H** (not chosen yet: all three constants are `math.MaxInt64`, so
-the release is off on aether-1 until a later release sets H; a test,
-`TestAgentRules_OneHeight`, keeps the three equal). Rehearsal chains
-(`aether-rc-*`) have all three from block 1.
+Four consensus changes in one release and at one height:
+**H = 331,200** (chosen by Joshua 2026-12-19 at tip 233,348: the start
+of epoch 230, about **1:20 PM CST on Fri 2026-12-25** at 5.88 s blocks;
+at 5.7 s it is about 8:25 AM CST, at 6.0 s about 6:35 PM CST, so it stays
+on the 25th). **Abort line 330,600**, about an hour earlier. A test,
+`TestAgentRules_OneHeight`, keeps the four constants equal at an epoch
+start. Rehearsal chains (`aether-rc-*`) have all four from block 1.
+
+H falls on Christmas Day. Nothing needs anyone at a keyboard at H
+itself (no store is added, no node halts): the swaps are done days
+before, and the checks after H can wait until someone is free.
 
 | Change | Constant | Code |
 |---|---|---|
 | Bonds version B: an arbiter's refund of a hire takes from the seller's bonds that name that arbiter, and pays the buyer | `app.BondTakeHeight` | `x/escrow/bonds.go`, `app/bonds.go` |
 | Batched validator payouts: a validator's share above its bond floor is owed in the store and paid in EndBlock, one send a validator a block | `pow.PayoutBatchHeight` | `x/pow/batched_payouts.go` |
 | Capped send grants: per-payment and daily limits on an agent's allowance (#338) | `app.CappedSendAuthzHeight` | `app/agentauth.go`, `docs/AGENT-SPEND-CAPS.md` |
+| Key heir: a takeover carries the genesis validator's earnings; at H the founder's genesis address (31.85 AETH) moves to the founder's miner (#308) | `pow.KeyHeirHeight` | `x/pow/key_heir.go`, `docs/UPGRADE-KEY-HEIR.md` |
 
 ## Why
 
@@ -38,6 +45,13 @@ the release is off on aether-1 until a later release sets H; a test,
   amounts in the same block.
 - **Capped send grants** were merged on 2026-12-17 with their height
   unset, waiting for a validator swap; this release is that swap.
+- **Key heir** (Joshua, 2026-12-19: join this height). 31.85 AETH sits at
+  the founder's genesis address `aether1nfut6h3w969dtsm64qvfa4j5hmjpgwhq4fp3p9`,
+  which has no key (docs/UPGRADE-KEY-HEIR.md "Why"). At H it moves once
+  to the founder's miner `aether1ksl6a2x…22kh`; checked 2026-12-19 at
+  233,348 through the hosted MCP: the genesis address holds 31.85 AETH,
+  and the founder's miner is an active validator, not banned, with a
+  consensus key registered.
 
 ## Why it's safe
 
@@ -55,6 +69,10 @@ the release is off on aether-1 until a later release sets H; a test,
   the pow invariant counts them while they exist. A payee whose send
   fails is escrowed instead, as before.
 - **Capped grants:** see docs/AGENT-SPEND-CAPS.md.
+- **Key heir:** moves only what a keyless genesis address holds, to the
+  miner that registered that genesis validator's consensus key (the key's
+  own signature was needed to register it), and only if that miner isn't
+  banned. Tested in `x/pow/key_heir_test.go`.
 
 ## What a binary without it does
 
@@ -66,7 +84,10 @@ app-hash mismatch:
   first find after H: several validators are at their floor);
 - the first arbiter refund of a hire whose seller has a bond naming that
   arbiter;
-- the first capped send grant.
+- the first capped send grant;
+- block H itself, on aether-1, if the key heir's sweep moves anything
+  (it will: the founder's genesis address holds 31.85 AETH). So in
+  practice **an old binary stops at H**.
 
 So every node, outside validators included, runs the release before H.
 To recover a node that stopped: on the old binary `aetherd rollback
@@ -76,11 +97,13 @@ To recover a node that stopped: on the old binary `aetherd rollback
 
 Builds run on a workstation, never on a node.
 
-1. **Choose H** (Joshua): an epoch start (a multiple of 1,440) far
-   enough out for the outside validators to swap, announced in
-   #aether-signers with the release link. Set all three constants to H
-   in one PR, with the date, the tip and the abort line (H − 600) beside
-   each, as `RecipientGuardHeight` does.
+1. **Choose H** (Joshua, 2026-12-19): 331,200, Fri 2026-12-25. All four
+   constants are set in one PR, with the date, the tip and the abort line
+   beside each. Announce it in #aether-signers with the release link as
+   soon as the tag is out: outside validators need days, not hours.
+   Re-check the block time midweek; if blocks have slowed so H drifts
+   past the 25th, or a validator over a third can't swap in time, move
+   H later in a new release before the abort line.
 2. **Release.** Joshua tags the merge; check its `aetherd` against a
    clean `scripts/rc/build-aetherd.sh` build, linux and windows.
 3. **Swap the non-validators first, one at a time:** Tokyo's RPC node,
@@ -91,8 +114,11 @@ Builds run on a workstation, never on a node.
    `GOMEMLIMIT=5000MiB`, `MemoryHigh=6000M`, `MemoryMax=6800M`).
 5. **Outside validators** swap before the abort line; check each one's
    signatures continue across its restart.
-6. **Check** every node's running binary by sha256 before the abort line.
-   **Abort line: H − 600.** If a validator over a third isn't swapped by
+6. **Before the abort line,** check every node's running binary by
+   sha256, and (Gitty, on a node) that the founder's miner still holds
+   London's consensus key: `aetherd q pow validator-info` for
+   `aether1ksl6a2x…22kh` shows `9A78BD5E…`.
+   **Abort line: 330,600.** If a validator over a third isn't swapped by
    then, move H later in a new release.
 
 ## After H
@@ -105,6 +131,9 @@ Builds run on a workstation, never on a node.
   seller bonds 1 AETH naming a throwaway arbiter, a throwaway buyer hires
   it for 0.5 AETH, the arbiter refunds; the buyer gets 1 AETH back, the
   bond holds 0.5.
+- Key heir: the genesis address reads 0 and the founder's miner
+  +31.85 AETH (`get_balance` on the hosted MCP), and block H's EndBlock
+  events have `key_heir_swept`.
 - Clients: agentmcp, the explorer and the TS/Python clients read bonds'
   arbiters and what each holds now from the release on; `post_bond`
   takes `arbiters`.
