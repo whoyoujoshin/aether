@@ -10,7 +10,6 @@
 package main
 
 import (
-	"cmp"
 	"flag"
 	"fmt"
 	"io"
@@ -53,9 +52,9 @@ func main() {
 		cpartyPassFile = flag.String("cparty-keyring-passphrase-file", "", "file holding the counterparty file keyring's passphrase (0600, one line); empty: "+wallet.KeyringPassphraseFileEnv+" if set, else typed")
 		keyringBackend = flag.String("keyring-backend", "file", "keyring backend for both chains: file (encrypted, the default), os, or test (unencrypted; throwaway keys only)")
 		showAddresses  = flag.Bool("show-addresses", false, "print the relayer's address on each chain, to fund them, and exit without connecting")
-		send           = flag.String("send", "", "instead of opening a path: send this amount (e.g. 1000000erc20:0x0C38...) from the counterparty key over -send-channel and exit; relaying it is left to Helicase")
+		send           = flag.String("send", "", "instead of opening a path: send this amount (e.g. 1000000erc20:0x0C38... or 1000inj, or an ibc/... voucher of AETH to send it home) from the counterparty key over -send-channel and exit. Relaying it is left to whatever relays onto Aether (cmd/inbound, Helicase, or -relay-onto-aether); needs no Aether connection")
 		sendChannel    = flag.String("send-channel", "", "with -send: the counterparty's channel to Aether, e.g. channel-123")
-		sendTo         = flag.String("send-to", "", "with -send: the Aether address to receive it; empty means the Aether relayer key")
+		sendTo         = flag.String("send-to", "", "with -send: the Aether address to receive it; with it no Aether keyring is opened. Empty means -aether-key's address, read from the Aether keyring")
 		sendTimeout    = flag.Duration("send-timeout", time.Hour, "with -send: refund the transfer if it isn't received on Aether within this long")
 		updateClient   = flag.String("update-client", "", "instead of opening a path: bring this Aether client of the counterparty (e.g. 07-tendermint-2) up to the counterparty's tip, signing each update with -aether-key, and exit. Steps through intermediate heights when the counterparty's validators have changed too much for one jump. Needs no counterparty key; -cparty-grpc and -cparty-key are unused")
 		updateSteps    = flag.Int("update-max-steps", 30, "with -update-client: most updates to send")
@@ -86,6 +85,16 @@ func main() {
 			log.Fatalf("new-cparty-key: %v", err)
 		}
 		printAddress("counterparty", kr, *cpartyKey, *cpartyBech32)
+		return
+	}
+
+	if *send != "" && *sendTo != "" {
+		// Signed on the counterparty only: no Aether keyring or connection.
+		if _, err := checkSendArgs(*send, *sendChannel, *sendTo); err != nil {
+			log.Fatal(err)
+		}
+		sendToAether(connectCounterparty(*keyringBackend, *cpartyPassFile, *cpartyHome, *cpartyBech32,
+			*cpartyRPC, *cpartyGRPC, *cpartyChainID, *cpartyKey, *cpartyGasPrice), *send, *sendChannel, *sendTo, *sendTimeout)
 		return
 	}
 
@@ -137,7 +146,7 @@ func main() {
 		log.Fatalf("connecting to counterparty: %v", err)
 	}
 	if *send != "" {
-		sendToAether(cparty, *send, *sendChannel, cmp.Or(*sendTo, aether.FromAddrStr), *sendTimeout)
+		sendToAether(cparty, *send, *sendChannel, aether.FromAddrStr, *sendTimeout)
 		return
 	}
 
@@ -276,25 +285,59 @@ func printAddress(chain string, kr keyring.Keyring, name, prefix string) {
 	}
 }
 
-// sendToAether sends amount from cparty's key to receiver on Aether over
-// channel, and prints the packet. It doesn't relay it.
-func sendToAether(cparty *relayer.Chain, amount, channel, receiver string, timeout time.Duration) {
+// connectCounterparty opens the counterparty keyring and connects to it,
+// signing with key.
+func connectCounterparty(backend, passFile, home, bech32Prefix, rpc, grpc, chainID, key, gasPrices string) *relayer.Chain {
+	in, err := keyringInput(backend, passFile)
+	if err != nil {
+		log.Fatalf("counterparty keyring: %v", err)
+	}
+	enc := counterparty.MakeEncodingConfig(bech32Prefix)
+	kr, err := relayer.OpenCounterpartyKeyring(backend, home, in, enc.Codec)
+	if err != nil {
+		log.Fatalf("opening counterparty keyring: %v", err)
+	}
+	c, err := relayer.NewChain("counterparty", rpc, grpc, chainID, bech32Prefix, enc.Codec, enc.TxConfig, kr, key, gasPrices)
+	if err != nil {
+		log.Fatalf("connecting to counterparty: %v", err)
+	}
+	return c
+}
+
+// checkSendArgs refuses a -send that can't be what was meant: no channel,
+// an amount that doesn't read back exactly, or a receiver that isn't an
+// Aether address (Aether would refuse the packet, and the coins come back
+// only after the refund is relayed).
+func checkSendArgs(amount, channel, receiver string) (sdk.Coin, error) {
 	if channel == "" {
-		log.Fatal("-send needs -send-channel")
+		return sdk.Coin{}, fmt.Errorf("-send needs -send-channel")
 	}
 	coin, err := sdk.ParseCoinNormalized(amount)
 	if err != nil {
-		log.Fatalf("-send %q: %v", amount, err)
+		return sdk.Coin{}, fmt.Errorf("-send %q: %v", amount, err)
 	}
-	if coin.String() != amount {
-		log.Fatalf("-send %q reads as %s; give the amount and denom exactly, with no spaces or decimals", amount, coin)
+	if coin.String() != amount || !coin.IsPositive() {
+		return sdk.Coin{}, fmt.Errorf("-send %q reads as %s; give a positive amount and the denom exactly, with no spaces or decimals", amount, coin)
+	}
+	if _, err := address.NewBech32Codec(app.Bech32MainPrefix).StringToBytes(receiver); err != nil {
+		return sdk.Coin{}, fmt.Errorf("-send-to %q is not an Aether address: %v", receiver, err)
+	}
+	return coin, nil
+}
+
+// sendToAether sends amount from cparty's key to receiver on Aether over
+// channel, and prints the packet. It doesn't relay it.
+func sendToAether(cparty *relayer.Chain, amount, channel, receiver string, timeout time.Duration) {
+	coin, err := checkSendArgs(amount, channel, receiver)
+	if err != nil {
+		log.Fatal(err)
 	}
 	packet, err := relayer.TransferWithTimeout(cparty, channel, coin, receiver, timeout)
 	if err != nil {
 		log.Fatalf("send: %v", err)
 	}
-	fmt.Printf("sent packet %d over %s/%s: %s from %s to %s; Helicase relays it onto Aether\n",
-		packet.Sequence, transfertypes.PortID, channel, coin, cparty.FromAddrStr, receiver)
+	fmt.Printf("sent packet %d over %s/%s: %s from %s to %s, timing out in %s; whatever relays onto Aether (cmd/inbound, Helicase or -relay-onto-aether) delivers it\n",
+		packet.Sequence, transfertypes.PortID, channel, coin, cparty.FromAddrStr, receiver, timeout)
 }
 
 // updateClientOnAether is -update-client: one Aether client of the
