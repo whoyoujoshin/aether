@@ -30,10 +30,11 @@ func TestCapOrder(t *testing.T) {
 }
 
 func TestCappedGrantsActiveMatchesTheGate(t *testing.T) {
-	// The shipped height is unset, so aether-1 stays off and a rehearsal
-	// chain is on from block 1. Other chain IDs never turn it on.
+	// aether-1 from the shipped height (331,200), a rehearsal chain from
+	// block 1. Other chain IDs never turn it on.
 	h := app.CappedSendAuthzHeight
-	require.False(t, gates.AfterLaunchAt(gates.MainnetChainID, 1_000_000, h))
+	require.False(t, gates.AfterLaunchAt(gates.MainnetChainID, 331_199, h))
+	require.True(t, gates.AfterLaunchAt(gates.MainnetChainID, 331_200, h))
 	require.True(t, gates.AfterLaunchAt(gates.RehearsalPrefix+"dev", 1, h))
 	require.False(t, gates.AfterLaunchAt("aether-testnet-1", 1_000_000, h))
 	require.False(t, gates.AfterLaunchAt("", 1, h))

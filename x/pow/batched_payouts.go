@@ -1,8 +1,6 @@
 package pow
 
 import (
-	stdmath "math"
-
 	"cosmossdk.io/math"
 	storetypes "cosmossdk.io/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -30,11 +28,13 @@ import (
 // before then. Rehearsal chains (aether-rc-*) have it from block 1; the
 // retired testnet, other devnets and an empty chain ID never do.
 
-// PayoutBatchHeight is the aether-1 height payouts are batched from. It
-// is unset on purpose: math.MaxInt64 keeps it off on mainnet until its
-// release picks a height. Record the date, the tip and the abort line
-// here when one is chosen, as NilSignedHeight does.
-const PayoutBatchHeight int64 = stdmath.MaxInt64
+// PayoutBatchHeight is the aether-1 height payouts are batched from
+// (chosen 2026-12-19 at tip 233,348 with the
+// other agent rules and the key heir: the start of epoch 230, about
+// 1:20 PM CST on Fri 2026-12-25 at 5.88 s blocks; abort line 330,600;
+// docs/UPGRADE-AGENT-RULES.md). Every node runs a
+// binary with it before then.
+const PayoutBatchHeight int64 = 331_200
 
 // payoutBatchHeight is what the gate reads, so tests can move it.
 var payoutBatchHeight = PayoutBatchHeight

@@ -92,8 +92,8 @@ to you.
 **Naming arbiters (version B).** `post_bond` also takes up to two
 `arbiters`; the terms become `bond:<you>:<arbiter>[,<arbiter>]`. Naming
 an arbiter is your consent that a ruling of theirs can cost you: once the
-chain's bond rule is on (x/escrow, from `BondTakeHeight`; unset on aether-1
-until its release picks a height), when one of those arbiters refunds a
+chain's bond rule is on (x/escrow, from `BondTakeHeight`: block 331,200 on
+aether-1, about 1:20 PM CST on Fri 2026-12-25), when one of those arbiters refunds a
 buyer's hire of you (an escrow to you with `job:` terms), the hire's amount
 is taken from your bonds that name that arbiter, oldest first, and paid to
 the buyer. The buyer gets the hire back from the hire's escrow and the same
