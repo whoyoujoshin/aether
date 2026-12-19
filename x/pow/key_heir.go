@@ -28,11 +28,14 @@ import (
 // genesis address with no heir is untouched, as is every other account.
 
 // KeyHeirHeight is the aether-1 height a takeover starts carrying the
-// genesis validator's earnings. Not chosen yet: "never" until a release
-// sets it. Rehearsal chains (aether-rc-*) have it from block 1 (where the
+// genesis validator's earnings (chosen 2026-12-19 at tip 233,348 with the
+// other agent rules and the key heir: the start of epoch 230, about
+// 1:20 PM CST on Fri 2026-12-25 at 5.88 s blocks; abort line 330,600;
+// docs/UPGRADE-AGENT-RULES.md).
+// Rehearsal chains (aether-rc-*) have it from block 1 (where the
 // sweep has nothing to move: rewards never reach a genesis address once
 // it has an heir); the retired testnet and other devnets never do.
-const KeyHeirHeight int64 = 1<<63 - 1
+const KeyHeirHeight int64 = 331_200
 
 var keyHeirHeight = KeyHeirHeight
 

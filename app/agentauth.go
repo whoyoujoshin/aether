@@ -29,12 +29,12 @@ import (
 // testnet, other devnets and an empty chain ID never do.
 
 // CappedSendAuthzHeight is the aether-1 height capped send grants are
-// allowed from. It is unset on purpose: math.MaxInt64 keeps the feature
-// off on mainnet until a height is chosen. Pick it only after every
-// node has this binary, with an abort line before it (earlier upgrades
-// used the height minus 600), and record the date, the tip and the abort
-// line here the way RecipientGuardHeight does.
-const CappedSendAuthzHeight int64 = math.MaxInt64
+// allowed from (chosen 2026-12-19 at tip 233,348 with the
+// other agent rules and the key heir: the start of epoch 230, about
+// 1:20 PM CST on Fri 2026-12-25 at 5.88 s blocks; abort line 330,600;
+// docs/UPGRADE-AGENT-RULES.md). Every node runs a
+// binary with it before then.
+const CappedSendAuthzHeight int64 = 331_200
 
 // cappedSendAuthzHeight is what the gate reads, so tests can move it
 // and restore it afterwards.

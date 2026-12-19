@@ -160,9 +160,11 @@ func TestKeyHeir_NoHeirNoChange(t *testing.T) {
 	require.Equal(t, other, k.payee(ctx, other))
 }
 
-// The height is "never" until a release sets it.
-func TestKeyHeir_HeightNotSetYet(t *testing.T) {
-	require.Equal(t, int64(1<<63-1), KeyHeirHeight)
+// The height is the agent rules release's H, an epoch start
+// (docs/UPGRADE-AGENT-RULES.md).
+func TestKeyHeir_Height(t *testing.T) {
+	require.Equal(t, int64(331_200), KeyHeirHeight)
+	require.Zero(t, KeyHeirHeight%1440, "an epoch start")
 }
 
 // A heir that has since registered a new consensus key gives up the

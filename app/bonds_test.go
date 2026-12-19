@@ -14,13 +14,14 @@ import (
 	"github.com/whoyoujoshin/aether/x/pow"
 )
 
-// On at BondTakeHeight on aether-1 (unset: never, until its release picks
-// one), from block 1 on rehearsal chains, never elsewhere.
+// On at BondTakeHeight on aether-1 (331,200), from block 1 on rehearsal
+// chains, never elsewhere.
 func TestBondTake_Heights(t *testing.T) {
 	at := func(chainID string, h int64) sdk.Context {
 		return sdk.Context{}.WithChainID(chainID).WithBlockHeight(h)
 	}
-	require.False(t, bondTakeOn(at(gates.MainnetChainID, 1_000_000_000)), "unset on aether-1")
+	require.False(t, bondTakeOn(at(gates.MainnetChainID, 331_199)), "off before H on aether-1")
+	require.True(t, bondTakeOn(at(gates.MainnetChainID, 331_200)), "on at H")
 	require.True(t, bondTakeOn(at("aether-rc-1", 1)))
 	require.False(t, bondTakeOn(at("aether-testnet-1", 10_000_000)))
 	require.False(t, bondTakeOn(at("", 10_000_000)))
@@ -77,4 +78,7 @@ func TestBondTake_RealKeepers(t *testing.T) {
 func TestAgentRules_OneHeight(t *testing.T) {
 	require.Equal(t, CappedSendAuthzHeight, BondTakeHeight)
 	require.Equal(t, CappedSendAuthzHeight, pow.PayoutBatchHeight)
+	require.Equal(t, CappedSendAuthzHeight, pow.KeyHeirHeight)
+	require.Equal(t, int64(331_200), CappedSendAuthzHeight)
+	require.Zero(t, CappedSendAuthzHeight%1440, "an epoch start")
 }

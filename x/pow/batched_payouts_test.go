@@ -47,13 +47,18 @@ func TestBatchedPayouts_OwedThenPaidOncePerValidator(t *testing.T) {
 	require.Len(t, bank.SendCalls, len(vals), "nothing twice")
 }
 
-// Off where the gate is off: aether-1 until its height is set, the
-// retired testnet, an empty chain ID. Shares above the floor are sent at
-// once as before.
+// Off where the gate is off: aether-1 before its height, the retired
+// testnet, an empty chain ID. Shares above the floor are sent at once as
+// before.
 func TestBatchedPayouts_OffSendsAtOnce(t *testing.T) {
+	require.Equal(t, int64(331_200), pow.PayoutBatchHeight)
 	for _, chainID := range []string{gates.MainnetChainID, "aether-testnet-1", ""} {
 		k, ctx, bank := setupKeeper(t)
-		ctx = ctx.WithChainID(chainID).WithBlockHeight(pow.SeatRuleActivationHeight)
+		h := pow.SeatRuleActivationHeight
+		if chainID == gates.MainnetChainID {
+			h = pow.PayoutBatchHeight - 1
+		}
+		ctx = ctx.WithChainID(chainID).WithBlockHeight(h)
 		v := sdk.AccAddress("batched_payout_off_v")
 		k.SetActiveValidator(ctx, v)
 		k.AddEscrow(ctx, v, math.NewInt(pow.ValidatorBondFloor))

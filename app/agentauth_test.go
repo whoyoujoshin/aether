@@ -23,9 +23,10 @@ func TestCappedSendAuthzOn(t *testing.T) {
 	at := func(id string, h int64) sdk.Context {
 		return sdk.Context{}.WithChainID(id).WithBlockHeight(h)
 	}
-	// The shipped height is unset: mainnet stays off, a rehearsal chain
-	// is on from block 1, and every other chain never turns it on.
-	require.False(t, cappedSendAuthzOn(at(gates.MainnetChainID, 1_000_000)))
+	// The shipped height: mainnet from 331,200, a rehearsal chain from
+	// block 1, and every other chain never.
+	require.False(t, cappedSendAuthzOn(at(gates.MainnetChainID, 331_199)))
+	require.True(t, cappedSendAuthzOn(at(gates.MainnetChainID, 331_200)))
 	require.False(t, cappedSendAuthzOn(at("aether-testnet-1", 50_000_000)))
 	require.False(t, cappedSendAuthzOn(at("", 1)))
 	require.False(t, cappedSendAuthzOn(at("devnet", 1)))
