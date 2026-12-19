@@ -202,6 +202,36 @@ for i in $(seq 1 60); do [ "$(cbal $UA $USDC)" = "$ubefore" ] && break; sleep 1;
 VUSDC=$(python3 -c "import hashlib,sys;print('ibc/'+hashlib.sha256(('transfer/'+sys.argv[1]+'/'+sys.argv[2]).encode()).hexdigest().upper())" $ACH $USDC)
 [ "$(abal $MA $VUSDC)" = 0 ] || fail "USDC was minted on Aether"
 echo "   refused on Aether (nothing minted), refunded on $CCID after ${i}s"
+echo "== step 6: the relayer's own key sends with -send (the live checks on aether-1; no Aether keyring opened)"
+# With -send-to the relayer opens only the counterparty keyring, so a
+# wrong Aether passphrase file must not matter.
+echo wrong-passphrase > $S/wrong-pass; chmod 600 $S/wrong-pass
+SFLAGS="-cparty-rpc http://127.0.0.1:26557 -cparty-grpc 127.0.0.1:9080 -cparty-chain-id $CCID -cparty-gas-prices $CPRICE
+  -cparty-bech32-prefix cparty -cparty-key relayer -cparty-home $S/keys/inj -keyring-backend file
+  -cparty-keyring-passphrase-file $PASS -aether-keyring-passphrase-file $S/wrong-pass -send-channel $CCHAN -send-to $AR"
+# The relayer key also pays outbound's fees, so the refund is checked as
+# "back up by nearly all of it", with nothing minted on Aether.
+sbefore=$(cbal $CR stake)
+$R $SFLAGS -send 10000000stake > $S/send-stake.txt 2>&1 || { cat $S/send-stake.txt; fail "-send 10000000stake"; }
+cat $S/send-stake.txt
+sleep 3
+smid=$(cbal $CR stake)
+# (cbal reads two blocks behind the tip, so wait on the balance itself.)
+for i in $(seq 1 60); do safter=$(cbal $CR stake); [ "$(( safter - smid ))" -gt 9990000 ] && break; sleep 1; done
+[ "$(( safter - smid ))" -gt 9990000 ] || fail "the refused 10000000stake wasn't refunded (before $sbefore, after sending $smid, now $safter)"
+VSTAKE=$(python3 -c "import hashlib,sys;print('ibc/'+hashlib.sha256(('transfer/'+sys.argv[1]+'/stake').encode()).hexdigest().upper())" $ACH)
+[ "$(abal $AR $VSTAKE)" = 0 ] || fail "stake was minted on Aether"
+echo "   10000000stake refused on Aether (nothing minted) and refunded to the relayer key on $CCID after ${i}s"
+HOME=$S/c $C tx bank send user $CR 100000$VOUCHER --chain-id $CCID $KR --home $CH --node tcp://localhost:26557 --gas-prices $CPRICE -y >/dev/null 2>&1
+sleep 4
+abefore=$(abal $AR uaeth)
+$R $SFLAGS -send 100000$VOUCHER > $S/send-voucher.txt 2>&1 || { cat $S/send-voucher.txt; fail "-send the voucher home"; }
+cat $S/send-voucher.txt
+# $AR also pays inbound's fees on Aether: up by nearly all of it.
+for i in $(seq 1 60); do [ "$(abal $AR uaeth)" -gt "$(( abefore + 99000 ))" ] && break; sleep 1; done
+[ "$(abal $AR uaeth)" -gt "$(( abefore + 99000 ))" ] || fail "the voucher sent with -send didn't come home"
+echo "   0.1 AETH sent home with -send arrived on Aether after ${i}s"
+
 grep -c "relayed" $S/inbound.log >/dev/null && echo "   inbound: $(grep -c 'relayed' $S/inbound.log) relay lines; outbound: $(grep -c 'relayed' $S/outbound.log) relay lines"
 for p in 18097 18098; do curl -s 127.0.0.1:$p/healthz | python3 -c 'import json,sys;d=json.load(sys.stdin);r=d.get("relayed",{});print("   healthz", sys.argv[1], "ok" if d.get("ok") else "NOT OK: "+str(d.get("last_error")), r)' $p 2>/dev/null; done
 for p in 18097 18098; do curl -s 127.0.0.1:$p/healthz | grep -q '"ok":true' || fail "health $p not ok"; done

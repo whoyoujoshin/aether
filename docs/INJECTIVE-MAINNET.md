@@ -276,14 +276,48 @@ refreshing it.
 **Steps 3–5 done 2026-12-19 (Gitty):** both services `ok: true`,
 ibcwatch watches all four clients, and 0.01 AETH out over `channel-1`
 (tx `21CAC283…076DC`, height 240,851) was delivered by outbound with the
-ack brought back by inbound. The two checks below need a signer on
-Injective, which Tokyo doesn't have yet.
+ack brought back by inbound. That AETH is on Injective as dust on the
+`relayer` key.
 
-- AETH out to an `inj1…` address and back, relayed only by the new
-  services.
-- A small USDC send from Injective to an `aether1…` address. **It is
-  refused** until governance lists it (an error ack, refunded on
-  Injective): that checks the inflow cap's refusal on the new channel.
+The other direction, Injective onto Aether, is signed by the Injective
+`relayer` key with `relayer -send` (from `c62d5db` on; older builds also
+open the Aether keyring). With `-send-to` it opens only the Injective
+keyring, so it needs only that key's passphrase, the sealed
+`aether-injective-relayer`. It sends and exits; inbound delivers the
+packet and outbound brings the acknowledgement back.
+
+```sh
+CRED=/etc/credstore.encrypted/aether-injective-relayer
+SEND="systemd-run --quiet --pipe --wait --uid=aether --gid=aether --expand-environment=yes \
+  -p LoadCredentialEncrypted=keyring:$CRED \
+  /opt/aether/bin/relayer-<commit> -cparty-keyring-passphrase-file \${CREDENTIALS_DIRECTORY}/keyring \
+  -cparty-rpc https://injective-rpc.polkachu.com -cparty-grpc injective.lavenderfive.com:443 \
+  -cparty-chain-id injective-1 -cparty-bech32-prefix inj -cparty-gas-prices 160000000inj \
+  -cparty-home /var/lib/aether/.injectived-relayer -cparty-key relayer -keyring-backend file \
+  -send-channel channel-516 -send-to aether1kwlxh672num857rp7g84j46umtv5hk4uuncmukfhjshz0p8fj03sw3jeen"
+
+# (a) INJ, which Aether doesn't list: refused, refunded on Injective.
+$SEND -send 1000000000000000inj          # 0.001 INJ
+# (b) the 0.01 AETH dust home: native AETH isn't capped, so it arrives.
+$SEND -send 10000ibc/7C5AD876C3D0606EB5580F6AF0DF135B7E6237E7F1738BDC987E414C1A24EF26
+```
+
+`ibc/7C5AD876…EF26` is AETH on Injective (sha256 of
+`transfer/channel-516/uaeth`; 10000 of it is 0.01 AETH). Each prints its
+packet's sequence. `--expand-environment` (systemd 254 or later; Tokyo's
+Ubuntu 24.04 has 255) fills in the credential's path inside the run. Then:
+
+- (a) the `relayer` key's INJ is back up by 0.001 within a minute or two
+  (less the two fees: the send and outbound's ack), Aether holds no
+  voucher of it, and inbound's health counts one more packet.
+- (b) `relayer-inj` is up by about 0.01 AETH (less inbound's fee for
+  delivering it) and the dust on Injective is gone.
+- Both: `channel-516`'s packet commitments on Injective are empty.
+
+Rehearsed by `scripts/rc/injective-path.sh` (a wrong Aether passphrase
+file on purpose: the send never opens that keyring). After this, the
+same send with Injective USDC is the step 7 check: refused now, and
+arriving once governance lists it.
 
 ### 7. List USDC (governance)
 
