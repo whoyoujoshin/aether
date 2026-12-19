@@ -353,5 +353,278 @@
       ],
       "note": "AETH the seller locked in escrow to the job board's keyless address: what is left returns to the seller at unlocksAt and can't be taken back sooner (releasing it early destroys it). A bond that names arbiters pays a buyer from it when one of those arbiters refunds that buyer's hire of this seller, once the chain's bond rule is on (docs/JOBS.md, Bonds); a bond naming none is never taken from, so it shows what the seller has at stake, not a guarantee."
     }
+  },
+  "bondTake": {
+    "mainnetChainId": "aether-1",
+    "mainnetHeight": 331200,
+    "rehearsalPrefix": "aether-rc-",
+    "errorCode": "BOND_TAKE_UNCHECKED",
+    "board": [
+      {
+        "id": "aaaaaaaaaaaaaaa1",
+        "poster": "aether1poster",
+        "specHash": "ab",
+        "txHash": "Paaaaaaaaaaaaaaa1",
+        "height": 10,
+        "state": "hired",
+        "offers": [
+          {
+            "seller": "aether1seller",
+            "price": "2 AETH",
+            "txHash": "Oaether1seller2 AETH",
+            "height": 11
+          },
+          {
+            "seller": "aether1other",
+            "price": "1 AETH",
+            "txHash": "Oaether1other1 AETH",
+            "height": 11
+          }
+        ],
+        "hire": {
+          "escrowId": 41,
+          "seller": "aether1seller",
+          "amount": "2000000uaeth",
+          "onExpiry": "release",
+          "expiresAt": 1800100000,
+          "txHash": "H",
+          "height": 12
+        },
+        "deliveries": []
+      },
+      {
+        "id": "aaaaaaaaaaaaaaa2",
+        "poster": "aether1poster",
+        "specHash": "ab",
+        "txHash": "Paaaaaaaaaaaaaaa2",
+        "height": 10,
+        "state": "hired",
+        "offers": [
+          {
+            "seller": "aether1other",
+            "price": "1 AETH",
+            "txHash": "Oaether1other1 AETH",
+            "height": 11
+          }
+        ],
+        "hire": {
+          "escrowId": 42,
+          "seller": "aether1seller",
+          "amount": "2000000uaeth",
+          "onExpiry": "release",
+          "expiresAt": 1800100000,
+          "txHash": "H",
+          "height": 12
+        },
+        "deliveries": []
+      },
+      {
+        "id": "aaaaaaaaaaaaaaa3",
+        "poster": "aether1poster",
+        "specHash": "ab",
+        "txHash": "Paaaaaaaaaaaaaaa3",
+        "height": 10,
+        "state": "hired",
+        "offers": [
+          {
+            "seller": "aether1seller",
+            "price": "5 USDC",
+            "txHash": "Oaether1seller5 USDC",
+            "height": 11
+          }
+        ],
+        "hire": {
+          "escrowId": 43,
+          "seller": "aether1seller",
+          "amount": "2000000uaeth",
+          "onExpiry": "release",
+          "expiresAt": 1800100000,
+          "txHash": "H",
+          "height": 12
+        },
+        "deliveries": []
+      },
+      {
+        "id": "aaaaaaaaaaaaaaa4",
+        "poster": "aether1poster",
+        "specHash": "ab",
+        "txHash": "Paaaaaaaaaaaaaaa4",
+        "height": 10,
+        "state": "hired",
+        "offers": [
+          {
+            "seller": "aether1seller",
+            "price": "1500000uaeth",
+            "txHash": "Oaether1seller1500000uaeth",
+            "height": 11
+          }
+        ],
+        "hire": {
+          "escrowId": 44,
+          "seller": "aether1seller",
+          "amount": "2000000uaeth",
+          "onExpiry": "release",
+          "expiresAt": 1800100000,
+          "txHash": "H",
+          "height": 12
+        },
+        "deliveries": []
+      },
+      {
+        "id": "aaaaaaaaaaaaaaa5",
+        "poster": "aether1poster",
+        "specHash": "ab",
+        "txHash": "Paaaaaaaaaaaaaaa5",
+        "height": 10,
+        "state": "hired",
+        "offers": [
+          {
+            "seller": "aether1seller",
+            "price": "2 AETH",
+            "txHash": "Oaether1seller2 AETH",
+            "height": 11
+          }
+        ],
+        "deliveries": []
+      },
+      {
+        "id": "aaaaaaaaaaaaaaa6",
+        "poster": "aether1poster",
+        "specHash": "ab",
+        "txHash": "Paaaaaaaaaaaaaaa6",
+        "height": 10,
+        "state": "hired",
+        "offers": [
+          {
+            "seller": "aether1seller",
+            "price": "0.5 aeth",
+            "txHash": "Oaether1seller0.5 aeth",
+            "height": 11
+          },
+          {
+            "seller": "aether1sellerx",
+            "price": "9 AETH",
+            "txHash": "Oaether1sellerx9 AETH",
+            "height": 11
+          }
+        ],
+        "hire": {
+          "escrowId": 46,
+          "seller": "aether1seller",
+          "amount": "2000000uaeth",
+          "onExpiry": "release",
+          "expiresAt": 1800100000,
+          "txHash": "H",
+          "height": 12
+        },
+        "deliveries": []
+      }
+    ],
+    "checks": [
+      {
+        "name": "the job's hire, at the offer",
+        "jobId": "aaaaaaaaaaaaaaa1",
+        "escrowId": 41,
+        "seller": "aether1seller",
+        "hireUaeth": "2000000",
+        "codes": []
+      },
+      {
+        "name": "the job's hire, under the offer",
+        "jobId": "aaaaaaaaaaaaaaa1",
+        "escrowId": 41,
+        "seller": "aether1seller",
+        "hireUaeth": "1",
+        "codes": []
+      },
+      {
+        "name": "above the offer",
+        "jobId": "aaaaaaaaaaaaaaa1",
+        "escrowId": 41,
+        "seller": "aether1seller",
+        "hireUaeth": "2000001",
+        "codes": [
+          "above_offer"
+        ]
+      },
+      {
+        "name": "another escrow with the job's terms",
+        "jobId": "aaaaaaaaaaaaaaa1",
+        "escrowId": 99,
+        "seller": "aether1seller",
+        "hireUaeth": "1000000",
+        "codes": [
+          "not_the_hire"
+        ]
+      },
+      {
+        "name": "no such job",
+        "jobId": "ffffffffffffffff",
+        "escrowId": 41,
+        "seller": "aether1seller",
+        "hireUaeth": "1000000",
+        "codes": [
+          "no_job"
+        ]
+      },
+      {
+        "name": "the seller never offered",
+        "jobId": "aaaaaaaaaaaaaaa2",
+        "escrowId": 42,
+        "seller": "aether1seller",
+        "hireUaeth": "1000000",
+        "codes": [
+          "no_offer"
+        ]
+      },
+      {
+        "name": "an offer in USDC",
+        "jobId": "aaaaaaaaaaaaaaa3",
+        "escrowId": 43,
+        "seller": "aether1seller",
+        "hireUaeth": "1000000",
+        "codes": [
+          "offer_not_aeth"
+        ]
+      },
+      {
+        "name": "an offer in uaeth, at it",
+        "jobId": "aaaaaaaaaaaaaaa4",
+        "escrowId": 44,
+        "seller": "aether1seller",
+        "hireUaeth": "1500000",
+        "codes": []
+      },
+      {
+        "name": "an offer in uaeth, above it",
+        "jobId": "aaaaaaaaaaaaaaa4",
+        "escrowId": 44,
+        "seller": "aether1seller",
+        "hireUaeth": "1500001",
+        "codes": [
+          "above_offer"
+        ]
+      },
+      {
+        "name": "a job not hired yet",
+        "jobId": "aaaaaaaaaaaaaaa5",
+        "escrowId": 45,
+        "seller": "aether1seller",
+        "hireUaeth": "1000000",
+        "codes": [
+          "not_the_hire"
+        ]
+      },
+      {
+        "name": "a lower-case unit, above it",
+        "jobId": "aaaaaaaaaaaaaaa6",
+        "escrowId": 46,
+        "seller": "aether1seller",
+        "hireUaeth": "600000",
+        "codes": [
+          "above_offer"
+        ]
+      }
+    ]
   }
 }

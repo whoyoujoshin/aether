@@ -10,6 +10,10 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
+	"cosmossdk.io/math"
+
+	"github.com/whoyoujoshin/aether/app"
+	"github.com/whoyoujoshin/aether/gates"
 	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x/escrow"
@@ -47,6 +51,30 @@ type bondTermsVector struct {
 	Arbiters []string `json:"arbiters,omitempty"`
 }
 
+// hireCheckVector is one arbiter refund the clients check against the
+// board before it may take from a seller's bonds (jobs.CheckHire): the
+// problem codes, in order, none when the board shows the hire.
+type hireCheckVector struct {
+	Name      string   `json:"name"`
+	JobID     string   `json:"jobId"`
+	EscrowID  uint64   `json:"escrowId"`
+	Seller    string   `json:"seller"`
+	HireUaeth string   `json:"hireUaeth"`
+	Codes     []string `json:"codes"`
+}
+
+// bondTakeVector is when the chain's bond rule is on: from MainnetHeight
+// on aether-1, from block 1 on chain IDs starting RehearsalPrefix, never
+// elsewhere (gates.AfterLaunchAt, app.BondTakeHeight).
+type bondTakeVector struct {
+	MainnetChainID  string            `json:"mainnetChainId"`
+	MainnetHeight   int64             `json:"mainnetHeight"`
+	RehearsalPrefix string            `json:"rehearsalPrefix"`
+	ErrorCode       string            `json:"errorCode"`
+	Board           []jobs.Job        `json:"board"`
+	Checks          []hireCheckVector `json:"checks"`
+}
+
 type bondsVectors struct {
 	Comment     string                      `json:"comment"`
 	Board       string                      `json:"board"`
@@ -58,6 +86,51 @@ type bondsVectors struct {
 	TermsCases  []bondTermsVector           `json:"termsCases"`
 	Escrows     []bondEscrowVector          `json:"escrows"`
 	Records     map[string]*jobs.BondRecord `json:"records"`
+	BondTake    bondTakeVector              `json:"bondTake"`
+}
+
+func buildBondTake() bondTakeVector {
+	const poster, seller, other = "aether1poster", "aether1seller", "aether1other"
+	offer := func(s, price string) jobs.Offer {
+		return jobs.Offer{Seller: s, Price: price, TxHash: "O" + s + price, Height: 11}
+	}
+	hire := func(id uint64, s string) *jobs.Hire {
+		return &jobs.Hire{EscrowID: id, Seller: s, Amount: "2000000uaeth", OnExpiry: "release", ExpiresAt: 1_800_100_000, TxHash: "H", Height: 12}
+	}
+	job := func(id string, h *jobs.Hire, offers ...jobs.Offer) jobs.Job {
+		return jobs.Job{ID: id, Poster: poster, SpecHash: "ab", TxHash: "P" + id, Height: 10, State: "hired", Offers: offers, Hire: h, Deliveries: []jobs.Delivery{}}
+	}
+	board := []jobs.Job{
+		job("aaaaaaaaaaaaaaa1", hire(41, seller), offer(seller, "2 AETH"), offer(other, "1 AETH")),
+		job("aaaaaaaaaaaaaaa2", hire(42, seller), offer(other, "1 AETH")),                                 // hired someone who never offered
+		job("aaaaaaaaaaaaaaa3", hire(43, seller), offer(seller, "5 USDC")),                                // offered in another unit
+		job("aaaaaaaaaaaaaaa4", hire(44, seller), offer(seller, "1500000uaeth")),                          // offered in uaeth
+		job("aaaaaaaaaaaaaaa5", nil, offer(seller, "2 AETH")),                                             // not hired yet
+		job("aaaaaaaaaaaaaaa6", hire(46, seller), offer(seller, "0.5 aeth"), offer(seller+"x", "9 AETH")), // lower case unit
+	}
+	cases := []hireCheckVector{
+		{Name: "the job's hire, at the offer", JobID: "aaaaaaaaaaaaaaa1", EscrowID: 41, Seller: seller, HireUaeth: "2000000"},
+		{Name: "the job's hire, under the offer", JobID: "aaaaaaaaaaaaaaa1", EscrowID: 41, Seller: seller, HireUaeth: "1"},
+		{Name: "above the offer", JobID: "aaaaaaaaaaaaaaa1", EscrowID: 41, Seller: seller, HireUaeth: "2000001"},
+		{Name: "another escrow with the job's terms", JobID: "aaaaaaaaaaaaaaa1", EscrowID: 99, Seller: seller, HireUaeth: "1000000"},
+		{Name: "no such job", JobID: "ffffffffffffffff", EscrowID: 41, Seller: seller, HireUaeth: "1000000"},
+		{Name: "the seller never offered", JobID: "aaaaaaaaaaaaaaa2", EscrowID: 42, Seller: seller, HireUaeth: "1000000"},
+		{Name: "an offer in USDC", JobID: "aaaaaaaaaaaaaaa3", EscrowID: 43, Seller: seller, HireUaeth: "1000000"},
+		{Name: "an offer in uaeth, at it", JobID: "aaaaaaaaaaaaaaa4", EscrowID: 44, Seller: seller, HireUaeth: "1500000"},
+		{Name: "an offer in uaeth, above it", JobID: "aaaaaaaaaaaaaaa4", EscrowID: 44, Seller: seller, HireUaeth: "1500001"},
+		{Name: "a job not hired yet", JobID: "aaaaaaaaaaaaaaa5", EscrowID: 45, Seller: seller, HireUaeth: "1000000"},
+		{Name: "a lower-case unit, above it", JobID: "aaaaaaaaaaaaaaa6", EscrowID: 46, Seller: seller, HireUaeth: "600000"},
+	}
+	for i := range cases {
+		c := &cases[i]
+		hireUaeth, _ := math.NewIntFromString(c.HireUaeth)
+		c.Codes = []string{}
+		for _, p := range jobs.CheckHire(board, c.JobID, c.EscrowID, c.Seller, hireUaeth) {
+			c.Codes = append(c.Codes, p.Code)
+		}
+	}
+	return bondTakeVector{MainnetChainID: gates.MainnetChainID, MainnetHeight: app.BondTakeHeight, RehearsalPrefix: gates.RehearsalPrefix,
+		ErrorCode: jobs.BondTakeUnchecked, Board: board, Checks: cases}
 }
 
 func buildBonds(t *testing.T) bondsVectors {
@@ -133,6 +206,7 @@ func buildBonds(t *testing.T) bondsVectors {
 		Board:   jobs.Address(), TermsPrefix: jobs.BondTermsPrefix,
 		MinSeconds: int64(jobs.BondMinDuration.Seconds()), MaxSeconds: int64(jobs.BondMaxDuration.Seconds()),
 		Now: now.Unix(), MaxArbiters: jobs.MaxBondArbiters, TermsCases: cases, Escrows: es, Records: recs,
+		BondTake: buildBondTake(),
 	}
 }
 
