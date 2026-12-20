@@ -455,6 +455,50 @@ sync4's address book or on the public node.
 unit's `MemoryHigh`. Go can then collect its garbage before systemd
 squeezes the process.
 
+### Tokyo down, chain up (2026-12-19/20)
+
+From about 10:33 PM CST on 2026-12-19 to 5:35 AM CST on 2026-12-20,
+Tokyo's main node had no peers and took no new connections. The chain
+kept making blocks: London reached the other validators through sync4,
+its second peer since 2026-12-17. Everything public that reads Tokyo
+stopped at block 248,716 (10:33:49 PM CST) for about seven hours: `rpc.`,
+`grpc.` and `rest.aethchain.org`, the hosted MCP, the paid services and
+the job board. The explorer, which reads Tokyo's main node, served
+`/openapi.json` without its paid routes after its 10:59 PM restart.
+Nobody noticed until the morning.
+
+**What Tokyo's main node looked like (Gitty, 5:16 AM CST):** `numPeers=0`
+in every journal line, handshakes timing out (`secret conn failed`,
+`Peer filter timed out`); RSS 3.4 GB against a `GOMEMLIMIT` of 2400 MiB;
+the host's swap full (495 of 495 MB); 945 open files (limit 65,535); the
+accept queues on RPC (26657) and gRPC (9090) full at 4,097 of 4,096. The
+explorer held 2,952 of the connections to those ports; every other
+service held one. pprof didn't answer, so there is no goroutine dump.
+Most likely Tokyo's main node stalled on memory, as on 2026-12-17, and
+the explorer, whose RPC calls had no timeout, piled up a connection per
+page view while it did. That is not proven.
+
+**Recovery (approved by Joshua):** Tokyo's main node was force-killed
+(SIGKILL after `systemctl restart` hung for 60 s) at 5:18:06 AM CST and
+caught up by 5:20 (252,853 at 5:20:36, level with London). The explorer
+recovered without a restart. The public RPC node didn't reconnect on its
+own (CometBFT waits longer between each retry to a lost peer); restarted
+at 5:33:46 AM CST, it caught up by 5:35:05, and `rpc.`, `rest.` and the
+hosted MCP matched London at 253,003. London and sync4 weren't touched.
+
+**Fixes:**
+- The explorer bounds its connections to its node: one shared RPC client
+  with a 20 s timeout and 32 connections per host, a 20 s deadline on its
+  gRPC calls, at most 64 API requests waiting on the node (the rest get
+  503), time limits on the service directory's reads, and the directory
+  read at start (`cmd/explorer/node.go`). Tests recreate the stall.
+- Tokyo's main node: `iavl-cache-size = 200000` at its next planned
+  restart (also a follow-up from 2026-12-17).
+- An alert when the public RPC's newest block is more than a few minutes
+  old, so an outage like this is seen in minutes, not hours.
+- After a long outage, check the public node's peers: it may need a
+  restart to reconnect to Tokyo's main node.
+
 ## The first outside validator (2026-12-07)
 
 An outside miner, `aether12kucq8…dsvsrn` (validator `32487CC2`),

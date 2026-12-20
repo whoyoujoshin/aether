@@ -448,6 +448,17 @@ carries `"security": []`, the OpenAPI way to say no authentication:
 x402scan and AgentCash read it on a free route as free (skipped, not
 probed) and on a paid one as payment by x402 alone.
 
+**Live from #366 (`530c408`, Gitty, 2026-12-19, 10:59:25 PM CST):**
+`aether-explorer-530c408` `cd59de0e…5da39b6` (all 25 sums matched), the
+frontend still `explorer-web-7a91202/dist` (unchanged), flags unchanged,
+backups `.pre-530c408`. All 30 free routes carry `"security": []`, and
+AgentCash's 60 auth-mode warnings are gone. The paid routes were missing at
+first because Tokyo's main node had stalled at 10:33 PM, so the restarted
+explorer couldn't read the directory (`docs/SOLO-LAUNCH.md`, "Tokyo down,
+chain up"). After Tokyo's main node restarted (5:18 AM CST 12-20),
+`/openapi.json` lists all five again, with `security` `[]` and hello at
+`0.001000`.
+
 **Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
 match Python's `eth_account` byte for byte; replay, refused settlement,
 lost settlement, pending settlement, a failed upstream, wrong network,
