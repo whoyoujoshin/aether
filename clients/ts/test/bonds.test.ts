@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_HEIGHT, BOND_TAKE_UNCHECKED, BOND_TERMS_PREFIX, JOB_BOARD_ADDRESS, bondTakeOn, checkHire, bondRecordOf, bondsOf, isBond, parseBondTerms, type EscrowCreated, type JobBoard, Key } from "../src/index.js";
+import { MAX_BOND_TAKES_LISTED, bondTakeRecordOf, bondTakes, BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_HEIGHT, BOND_TAKE_UNCHECKED, BOND_TERMS_PREFIX, JOB_BOARD_ADDRESS, bondTakeOn, checkHire, bondRecordOf, bondsOf, isBond, parseBondTerms, type EscrowCreated, type JobBoard, Key } from "../src/index.js";
 import { JobTools } from "../src/jobTools.js";
 import { Writer } from "../src/proto.js";
 
@@ -34,6 +34,33 @@ test("bonds: which escrows are bonds, and each seller's record, as Go reads them
     const got = bondRecordOf(await bondsOf(escrows, seller, v.now, (id) => held.get(id)));
     assert.deepEqual(got ?? null, want, seller);
   }
+});
+
+test("bonds: each seller's bond takes, as Go reads them", () => {
+  assert.equal(MAX_BOND_TAKES_LISTED, v.maxTakesListed);
+  for (const [seller, want] of Object.entries(v.takeRecords)) {
+    assert.deepEqual(bondTakeRecordOf(v.takes, seller) ?? null, want, seller);
+  }
+});
+
+test("bonds: bondTakes reads escrow_bond_taken events from the node, skipping failed transactions", async () => {
+  const ev = (id: string, hire: string) => ({ type: "escrow_bond_taken", attributes: [
+    { key: "id", value: id }, { key: "hire_id", value: hire }, { key: "seller", value: "aether1s" }, { key: "buyer", value: "aether1b" },
+    { key: "arbiter", value: "aether1a" }, { key: "amount", value: "2000000uaeth" }] });
+  let asked = "";
+  const client = { rpc: { txSearch: async (q: string) => {
+    asked = q;
+    return { total: 2, txs: [
+      { hash: "T1", height: 9, code: 0, events: [{ type: "transfer", attributes: [] }, ev("3", "7"), ev("4", "7"), ev("x", "7")] },
+      { hash: "T2", height: 10, code: 5, events: [ev("5", "8")] },
+    ] };
+  } } };
+  const got = await bondTakes(client as never, 4);
+  assert.equal(asked, "escrow_bond_taken.seller CONTAINS 'aether1' AND tx.height>=4");
+  assert.deepEqual(got, [
+    { bondId: 3, hireId: 7, seller: "aether1s", buyer: "aether1b", arbiter: "aether1a", amount: "2000000uaeth", txHash: "T1", height: 9 },
+    { bondId: 4, hireId: 7, seller: "aether1s", buyer: "aether1b", arbiter: "aether1a", amount: "2000000uaeth", txHash: "T1", height: 9 },
+  ]);
 });
 
 test("bonds: aether_post_bond locks AETH to the board, refunding at the deadline, and get_job shows it", async () => {

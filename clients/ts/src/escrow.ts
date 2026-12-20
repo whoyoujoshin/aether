@@ -7,6 +7,7 @@ import { addressBytes } from "./keys.js";
 import { first, readFields, text, Writer } from "./proto.js";
 import { RpcError, type TxEvent } from "./rpc.js";
 import type { AnyMsg } from "./tx.js";
+import type { BondTake } from "./bonds.js";
 
 export const MSG_CREATE_ESCROW_TYPE_URL = "/aether.escrow.v1.MsgCreateEscrow";
 export const MSG_RELEASE_ESCROW_TYPE_URL = "/aether.escrow.v1.MsgReleaseEscrow";
@@ -152,6 +153,33 @@ export async function escrowsCreatedWithTerms(client: AetherClient, substr: stri
       }
     }
     if (out.length >= maxResults) throw new Error(`more than ${maxResults} escrows since height ${sinceHeight}`);
+    if (txs.length < 100 || page * 100 >= total) return out;
+  }
+}
+
+/**
+ * Every escrow_bond_taken event at or above sinceHeight (an arbiter's
+ * refund of a hire paid from the seller's bonds), oldest first, reading
+ * every page (Go's wallet.BondTakes).
+ */
+export async function bondTakes(client: AetherClient, sinceHeight = 1, maxResults = 20000): Promise<BondTake[]> {
+  const query = `escrow_bond_taken.seller CONTAINS 'aether1' AND tx.height>=${Math.max(1, sinceHeight)}`;
+  const out: BondTake[] = [];
+  for (let page = 1; ; page++) {
+    const { txs, total } = await client.rpc.txSearch(query, page, 100);
+    for (const t of txs) {
+      if (t.code !== 0) continue;
+      for (const e of t.events) {
+        if (e.type !== "escrow_bond_taken") continue;
+        const a = attrs(e);
+        if (!/^[0-9]+$/.test(a.id ?? "") || !/^[0-9]+$/.test(a.hire_id ?? "")) continue;
+        out.push({
+          bondId: Number(a.id), hireId: Number(a.hire_id), seller: a.seller ?? "", buyer: a.buyer ?? "", arbiter: a.arbiter ?? "",
+          amount: a.amount ?? "", txHash: t.hash, height: t.height,
+        });
+      }
+    }
+    if (out.length >= maxResults) throw new Error(`more than ${maxResults} bond takes since height ${sinceHeight}`);
     if (txs.length < 100 || page * 100 >= total) return out;
   }
 }

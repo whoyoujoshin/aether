@@ -82,7 +82,10 @@ type jobsResponse struct {
 	// Bonds are the AETH hired sellers locked as bonds (docs/JOBS.md,
 	// "Bonds"), by seller.
 	Bonds map[string]*jobs.BondRecord `json:"bonds,omitempty"`
-	Note  string                      `json:"note"`
+	// BondsTaken are the times arbiters took from hired sellers' bonds to
+	// repay buyers (escrow_bond_taken), by seller.
+	BondsTaken map[string]*jobs.BondTakeRecord `json:"bondsTaken,omitempty"`
+	Note       string                          `json:"note"`
 }
 
 var (
@@ -152,6 +155,7 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 	}
 
 	bondEscrows, bondErr := client.EscrowsCreatedWithTerms(ctx, jobs.BondTermsPrefix, 1, jobs.ScanLimit)
+	bondTakes, bondTakeErr := client.BondTakes(ctx, 1, jobs.ScanLimit)
 	bondOpen := func(id uint64) (sdk.Coins, bool, error) {
 		e, err := client.Escrow(ctx, id)
 		if errors.Is(err, wallet.ErrEscrowNotFound) {
@@ -211,6 +215,14 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 							out.Bonds = map[string]*jobs.BondRecord{}
 						}
 						out.Bonds[h.Seller] = jobs.BondRecordOf(bonds)
+					}
+				}
+				if bondTakeErr == nil {
+					if r := jobs.BondTakeRecordOf(bondTakes, h.Seller); r != nil {
+						if out.BondsTaken == nil {
+							out.BondsTaken = map[string]*jobs.BondTakeRecord{}
+						}
+						out.BondsTaken[h.Seller] = r
 					}
 				}
 			}

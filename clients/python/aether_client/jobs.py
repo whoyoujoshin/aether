@@ -27,7 +27,7 @@ import urllib.request
 from typing import Callable, Dict, List, Optional
 
 from .erc8004 import AgentReader, last_link_memo, link_on, parse_links
-from .escrow import EscrowCreated, escrow_state, get_escrow, escrows_created_with_terms, on_expiry_of
+from .escrow import EscrowCreated, bond_takes, escrow_state, get_escrow, escrows_created_with_terms, on_expiry_of
 from .networks import MAINNET
 
 JOB_BOARD_ADDRESS = "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl"
@@ -478,6 +478,7 @@ class JobBoard:
         self._payments: List[dict] = []
         self._escrows: List[EscrowCreated] = []
         self._bond_escrows: List[EscrowCreated] = []
+        self._bond_takes: List[dict] = []
         self._cached = None  # (time, jobs)
         self._lock = threading.Lock()
         self._specs: Dict[str, Optional[dict]] = {}
@@ -616,6 +617,24 @@ class JobBoard:
         out = {}
         for s in sellers:
             rec = bond_record_of(bonds_of(escrows, s, now, self._bond_held))
+            if rec:
+                out[s] = rec
+        return out
+
+    def seller_bonds_taken(self, sellers) -> Dict[str, dict]:
+        """The times arbiters took from each of sellers' bonds to repay buyers, for each that has any."""
+        from .bonds import bond_take_record_of  # bonds imports this module
+        sellers = list(dict.fromkeys(sellers))
+        if not sellers:
+            return {}
+        with self._lock:
+            start = self._bond_takes[-1]["height"] if self._bond_takes else 1
+            got = bond_takes(self.client, start, 20000)
+            self._bond_takes = [t for t in self._bond_takes if t["height"] < start] + got
+            takes = list(self._bond_takes)
+        out = {}
+        for s in sellers:
+            rec = bond_take_record_of(takes, s)
             if rec:
                 out[s] = rec
         return out

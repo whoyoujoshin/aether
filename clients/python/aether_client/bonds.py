@@ -106,6 +106,33 @@ def bond_record_of(bonds: List[dict]) -> Optional[dict]:
             "bonds": bonds, "note": BOND_NOTE}
 
 
+MAX_BOND_TAKES_LISTED = 20  # how many of a seller's takes a record lists, newest first (the counts cover them all)
+BOND_TAKE_NOTE = ("Each take is a hire of this seller that an arbiter its bond named refunded: the chain paid the buyer "
+                  "the hire's amount again from the seller's bond (docs/JOBS.md, Bonds). It records that arbiter's "
+                  "ruling against the seller, not the arbiter's honesty: check the arbiter's record too.")
+
+
+def _uaeth_in(coins: str) -> int:
+    n = 0
+    for c in (coins or "").split(","):
+        m = re.fullmatch(r"\s*([0-9]+)uaeth\s*", c)
+        if m:
+            n += int(m.group(1))
+    return n
+
+
+def bond_take_record_of(takes: List[dict], seller: str) -> Optional[dict]:
+    """seller's record among takes (escrow_bond_taken events, oldest first, as bond_takes returns them), or None for
+    none (Go's jobs.BondTakeRecordOf)."""
+    mine = sorted((t for t in takes if t.get("seller") == seller), key=lambda t: -t["height"])  # stable
+    if not mine:
+        return None
+    total = sum(_uaeth_in(t.get("amount", "")) for t in mine)
+    return {"times": len(mine), "hires": len({t["hireId"] for t in mine}), "buyers": len({t["buyer"] for t in mine}),
+            "taken": format_amount(AETH, total), "uaeth": str(total), "lastAt": mine[0]["height"],
+            "takes": [dict(t) for t in mine[:MAX_BOND_TAKES_LISTED]], "note": BOND_TAKE_NOTE}
+
+
 BOND_TAKE_UNCHECKED = "BOND_TAKE_UNCHECKED"  # a refund's error when the board doesn't show the seller agreed to the hire
 BOND_TAKE_HEIGHT = 331_200  # aether-1's height from which an arbiter's refund of a hire takes from the seller's bonds
 

@@ -87,6 +87,11 @@ type bondsVectors struct {
 	Escrows     []bondEscrowVector          `json:"escrows"`
 	Records     map[string]*jobs.BondRecord `json:"records"`
 	BondTake    bondTakeVector              `json:"bondTake"`
+	// Takes are escrow_bond_taken events as a node lists them (oldest
+	// first); TakeRecords is jobs.BondTakeRecordOf for each seller.
+	Takes       []wallet.BondTake               `json:"takes"`
+	MaxTakes    int                             `json:"maxTakesListed"`
+	TakeRecords map[string]*jobs.BondTakeRecord `json:"takeRecords"`
 }
 
 func buildBondTake() bondTakeVector {
@@ -201,7 +206,23 @@ func buildBonds(t *testing.T) bondsVectors {
 		require.NoError(t, err)
 		recs[s] = jobs.BondRecordOf(bonds)
 	}
+	takes := []wallet.BondTake{
+		{BondID: 7, HireID: 40, Seller: b, Buyer: "aether1buyerp", Arbiter: "aether1arbx", Amount: "2500000uaeth", TxHash: "T1", Height: 300},
+		{BondID: 8, HireID: 41, Seller: a, Buyer: "aether1buyerq", Arbiter: "aether1arbx", Amount: "2000000uaeth", TxHash: "T2", Height: 310},
+		{BondID: 9, HireID: 41, Seller: a, Buyer: "aether1buyerq", Arbiter: "aether1arbx", Amount: "1000000uaeth", TxHash: "T2", Height: 310}, // one refund, two bonds
+		{BondID: 8, HireID: 44, Seller: a, Buyer: "aether1buyerr", Arbiter: "aether1arby", Amount: "1000000uaeth", TxHash: "T3", Height: 320},
+	}
+	c := "aether1sellerc" // more takes than a record lists
+	for i := 0; i < jobs.MaxBondTakesListed+3; i++ {
+		takes = append(takes, wallet.BondTake{BondID: 50, HireID: uint64(60 + i), Seller: c, Buyer: "aether1buyer" + string(rune('a'+i%3)),
+			Arbiter: "aether1arbz", Amount: "100000uaeth", TxHash: "C" + string(rune('A'+i)), Height: int64(400 + i)})
+	}
+	takeRecs := map[string]*jobs.BondTakeRecord{}
+	for _, s := range []string{a, b, c, "aether1nobody"} {
+		takeRecs[s] = jobs.BondTakeRecordOf(takes, s)
+	}
 	return bondsVectors{
+		Takes: takes, MaxTakes: jobs.MaxBondTakesListed, TakeRecords: takeRecs,
 		Comment: "go test ./clients/vectors -update-vectors regenerates this from package jobs",
 		Board:   jobs.Address(), TermsPrefix: jobs.BondTermsPrefix,
 		MinSeconds: int64(jobs.BondMinDuration.Seconds()), MaxSeconds: int64(jobs.BondMaxDuration.Seconds()),

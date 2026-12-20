@@ -68,6 +68,17 @@ type jobChain interface {
 	escrowsWithTerms(substr string, from int64, max int) ([]wallet.EscrowCreated, error)
 }
 
+// bondTakeChain reads escrow_bond_taken events (wallet.BondTakes).
+type bondTakeChain interface {
+	bondTakes(from int64, max int) ([]wallet.BondTake, error)
+}
+
+func (g grpcChain) bondTakes(from int64, max int) ([]wallet.BondTake, error) {
+	ctx, cancel := escrowCtx()
+	defer cancel()
+	return g.c.BondTakes(ctx, from, max)
+}
+
 func (g grpcChain) escrowsWithTerms(s string, from int64, max int) ([]wallet.EscrowCreated, error) {
 	ctx, cancel := escrowCtx()
 	defer cancel()
@@ -545,13 +556,14 @@ type getJobOutput struct {
 	SellerProtected *bool             `json:"sellerProtected,omitempty" jsonschema:"true if a seller who delivers can't simply go unpaid: the escrow releases to them at its deadline and names no arbiter. An escrow naming an arbiter reads false: the buyer picks the arbiter, which can refund the buyer at any time, so it could be the buyer itself (deliver_job takes trustArbiter for one you trust)"`
 	Deliveries      []jobDeliveryDTO  `json:"deliveries"`
 	// What the board's history says about the people on this job.
-	PosterRecord  *jobs.BuyerRecord             `json:"posterRecord,omitempty" jsonschema:"the poster's past hires: how many it released itself, and how many delivered hires it left to their deadline"`
-	SellerRecords map[string]*jobs.SellerRecord `json:"sellerRecords,omitempty" jsonschema:"each offering or hired seller's past hires, by address: releasedByBuyer is accepted work; paidByDeadline means its buyers never released, the sign of work they didn't accept; paidUndelivered, nothing delivered at all. Read it before you hire"`
-	SellerBonds   map[string]*jobs.BondRecord   `json:"sellerBonds,omitempty" jsonschema:"sellers that locked AETH as a bond (post_bond), by address: how much each holds now, until when it can't be taken back, and the arbiters (if any) whose refund of a hire of that seller pays the buyer from it once the chain's bond rule is on. A bond naming no arbiter only shows what a seller has at stake"`
-	SellerAgents  map[string]*erc8004.AgentInfo `json:"sellerAgents,omitempty" jsonschema:"sellers that linked an ERC-8004 agent on Base, by address, as Base reports them: linked true means the agent's registration names the account back (a false link is anyone's claim); aetherOutcomes summarises job outcomes Aether's reporter posted (100 paid, 0 refunded); feedbackGivers counts every address that rated it, which anyone can inflate"`
-	ArbiterRecord *jobs.ArbiterRecord           `json:"arbiterRecord,omitempty" jsonschema:"the hire's arbiter, if it names one: who uses it and how it rules. posters 1 with topPosterHires equal to named means one poster is all that uses it (likely the buyer's own account); ownHires, hires where it was also a party; refundedDelivered, refunds after a delivery. Read it before deliver_job with trustArbiter"`
-	Next          string                        `json:"next" jsonschema:"what this agent can do next on this job"`
-	Note          string                        `json:"note"`
+	PosterRecord     *jobs.BuyerRecord               `json:"posterRecord,omitempty" jsonschema:"the poster's past hires: how many it released itself, and how many delivered hires it left to their deadline"`
+	SellerRecords    map[string]*jobs.SellerRecord   `json:"sellerRecords,omitempty" jsonschema:"each offering or hired seller's past hires, by address: releasedByBuyer is accepted work; paidByDeadline means its buyers never released, the sign of work they didn't accept; paidUndelivered, nothing delivered at all. Read it before you hire"`
+	SellerBonds      map[string]*jobs.BondRecord     `json:"sellerBonds,omitempty" jsonschema:"sellers that locked AETH as a bond (post_bond), by address: how much each holds now, until when it can't be taken back, and the arbiters (if any) whose refund of a hire of that seller pays the buyer from it once the chain's bond rule is on. A bond naming no arbiter only shows what a seller has at stake"`
+	SellerBondsTaken map[string]*jobs.BondTakeRecord `json:"sellerBondsTaken,omitempty" jsonschema:"sellers whose bonds arbiters have taken from, by address: each take is a hire of that seller an arbiter its bond named refunded, so the chain paid the buyer from the bond. A ruling against the seller, not proof of the arbiter's honesty"`
+	SellerAgents     map[string]*erc8004.AgentInfo   `json:"sellerAgents,omitempty" jsonschema:"sellers that linked an ERC-8004 agent on Base, by address, as Base reports them: linked true means the agent's registration names the account back (a false link is anyone's claim); aetherOutcomes summarises job outcomes Aether's reporter posted (100 paid, 0 refunded); feedbackGivers counts every address that rated it, which anyone can inflate"`
+	ArbiterRecord    *jobs.ArbiterRecord             `json:"arbiterRecord,omitempty" jsonschema:"the hire's arbiter, if it names one: who uses it and how it rules. posters 1 with topPosterHires equal to named means one poster is all that uses it (likely the buyer's own account); ownHires, hires where it was also a party; refundedDelivered, refunds after a delivery. Read it before deliver_job with trustArbiter"`
+	Next             string                          `json:"next" jsonschema:"what this agent can do next on this job"`
+	Note             string                          `json:"note"`
 }
 
 func toolGetJob(ctx context.Context, _ *mcp.CallToolRequest, in getJobInput) (*mcp.CallToolResult, getJobOutput, error) {
@@ -605,6 +617,11 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 	}
 	if bonds, err := sellerBonds(c, *j, time.Now()); err == nil {
 		out.SellerBonds = bonds
+	}
+	if bc, ok := c.(bondTakeChain); ok {
+		if takes, err := bc.bondTakes(1, jobs.ScanLimit); err == nil {
+			out.SellerBondsTaken = jobs.BondTakesFor(takes, jobSellers(*j))
+		}
 	}
 	if board, links, err := readBoardLinks(c); err == nil {
 		rec := newRecords(c, board)

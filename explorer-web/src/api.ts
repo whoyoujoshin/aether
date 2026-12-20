@@ -838,6 +838,19 @@ export interface JobBoard {
   agents?: Record<string, AgentInfo>;
   // AETH hired sellers locked as bonds (docs/JOBS.md, "Bonds").
   bonds?: Record<string, BondRecord>;
+  // Times arbiters took from hired sellers' bonds to repay buyers.
+  bondsTaken?: Record<string, BondTakeRecord>;
+  note: string;
+}
+
+export interface BondTakeRecord {
+  times: number;
+  hires: number;
+  buyers: number;
+  taken: string; // e.g. "0.2 AETH"
+  uaeth: string;
+  lastAt: number; // height of the newest take
+  takes: { bondId: number; hireId: number; seller: string; buyer: string; arbiter: string; amount: string; txHash: string; height: number }[];
   note: string;
 }
 

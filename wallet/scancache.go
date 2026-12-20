@@ -129,4 +129,5 @@ func (e *scanEntry[T]) window(since int64, maxResults int, height func(T) int64)
 var (
 	incomingScans scanCache[IncomingPayment]
 	escrowScans   scanCache[EscrowCreated]
+	bondTakeScans scanCache[BondTake]
 )

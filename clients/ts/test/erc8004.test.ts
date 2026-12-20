@@ -113,10 +113,12 @@ test("erc8004: aether_get_job shows a linked seller's agent", async () => {
     job: async () => job, jobs: async () => [job], statesFor: async () => () => undefined, escrowState: async () => undefined,
     links: async () => parseLinks(payments()),
     sellerBonds: async () => ({}),
+    sellerBondsTaken: async (sellers: string[]) => (sellers.includes(seller) ? { [seller]: { times: 1, taken: "1 AETH" } } : {}),
   } as unknown as JobBoard;
   const tools = new JobTools({} as never, undefined, board, {} as never);
   const out = await tools.getJob({ job_id: job.id }) as Record<string, any>;
   assert.equal(out.error, undefined, JSON.stringify(out.error));
+  assert.equal(out.sellerBondsTaken[seller].taken, "1 AETH");
   assert.equal(out.sellerAgents[seller].linked, true);
   assert.equal(out.sellerAgents[seller].agentId, v.agentId);
   assert.deepEqual(out.sellerAgents[seller].aetherOutcomes, { count: 3, average: "66.67" });

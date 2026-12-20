@@ -3,10 +3,12 @@
 import json
 import pathlib
 
-from aether_client.bonds import (BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TERMS_PREFIX,
+from aether_client.bonds import (MAX_BOND_TAKES_LISTED, bond_take_record_of, BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TERMS_PREFIX,
                                  bond_record_of, bonds_of, parse_bond_terms,
                                  is_bond)
+from aether_client.escrow import bond_takes
 from aether_client.job_tools import JobTools
+from aether_client.rpc import TxResult
 from aether_client.jobs import JOB_BOARD_ADDRESS
 from aether_client.keys import Key
 
@@ -28,6 +30,35 @@ def test_bonds_as_go_reads_them():
     held = {e["id"]: (uaeth(e["held"]) if e["open"] else None) for e in escrows}
     for seller, want in V["records"].items():
         assert bond_record_of(bonds_of(escrows, seller, V["now"], lambda i: held[i])) == want, seller
+
+
+def test_bond_takes_as_go_reads_them():
+    assert MAX_BOND_TAKES_LISTED == V["maxTakesListed"]
+    for seller, want in V["takeRecords"].items():
+        assert bond_take_record_of(V["takes"], seller) == want, seller
+
+
+def test_bond_takes_reads_events_skipping_failed_transactions():
+    def ev(i, hire):
+        return {"type": "escrow_bond_taken", "attributes": [
+            {"key": "id", "value": i}, {"key": "hire_id", "value": hire}, {"key": "seller", "value": "aether1s"},
+            {"key": "buyer", "value": "aether1b"}, {"key": "arbiter", "value": "aether1a"},
+            {"key": "amount", "value": "2000000uaeth"}]}
+    asked = []
+
+    class Rpc:
+        def tx_search(self, q, page, per):
+            asked.append(q)
+            return [TxResult("T1", 9, 0, "", "", [{"type": "transfer", "attributes": []}, ev("3", "7"), ev("4", "7"), ev("x", "7")]),
+                    TxResult("T2", 10, 5, "", "", [ev("5", "8")])], 2
+
+    class Client:
+        rpc = Rpc()
+
+    got = bond_takes(Client(), 4)
+    assert asked == ["escrow_bond_taken.seller CONTAINS 'aether1' AND tx.height>=4"]
+    assert got == [{"bondId": b, "hireId": 7, "seller": "aether1s", "buyer": "aether1b", "arbiter": "aether1a",
+                    "amount": "2000000uaeth", "txHash": "T1", "height": 9} for b in (3, 4)]
 
 
 class _Res:

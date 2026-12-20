@@ -626,5 +626,554 @@
         ]
       }
     ]
+  },
+  "takes": [
+    {
+      "bondId": 7,
+      "hireId": 40,
+      "seller": "aether1sellerb",
+      "buyer": "aether1buyerp",
+      "arbiter": "aether1arbx",
+      "amount": "2500000uaeth",
+      "txHash": "T1",
+      "height": 300
+    },
+    {
+      "bondId": 8,
+      "hireId": 41,
+      "seller": "aether1sellera",
+      "buyer": "aether1buyerq",
+      "arbiter": "aether1arbx",
+      "amount": "2000000uaeth",
+      "txHash": "T2",
+      "height": 310
+    },
+    {
+      "bondId": 9,
+      "hireId": 41,
+      "seller": "aether1sellera",
+      "buyer": "aether1buyerq",
+      "arbiter": "aether1arbx",
+      "amount": "1000000uaeth",
+      "txHash": "T2",
+      "height": 310
+    },
+    {
+      "bondId": 8,
+      "hireId": 44,
+      "seller": "aether1sellera",
+      "buyer": "aether1buyerr",
+      "arbiter": "aether1arby",
+      "amount": "1000000uaeth",
+      "txHash": "T3",
+      "height": 320
+    },
+    {
+      "bondId": 50,
+      "hireId": 60,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyera",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CA",
+      "height": 400
+    },
+    {
+      "bondId": 50,
+      "hireId": 61,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerb",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CB",
+      "height": 401
+    },
+    {
+      "bondId": 50,
+      "hireId": 62,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerc",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CC",
+      "height": 402
+    },
+    {
+      "bondId": 50,
+      "hireId": 63,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyera",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CD",
+      "height": 403
+    },
+    {
+      "bondId": 50,
+      "hireId": 64,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerb",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CE",
+      "height": 404
+    },
+    {
+      "bondId": 50,
+      "hireId": 65,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerc",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CF",
+      "height": 405
+    },
+    {
+      "bondId": 50,
+      "hireId": 66,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyera",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CG",
+      "height": 406
+    },
+    {
+      "bondId": 50,
+      "hireId": 67,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerb",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CH",
+      "height": 407
+    },
+    {
+      "bondId": 50,
+      "hireId": 68,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerc",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CI",
+      "height": 408
+    },
+    {
+      "bondId": 50,
+      "hireId": 69,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyera",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CJ",
+      "height": 409
+    },
+    {
+      "bondId": 50,
+      "hireId": 70,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerb",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CK",
+      "height": 410
+    },
+    {
+      "bondId": 50,
+      "hireId": 71,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerc",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CL",
+      "height": 411
+    },
+    {
+      "bondId": 50,
+      "hireId": 72,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyera",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CM",
+      "height": 412
+    },
+    {
+      "bondId": 50,
+      "hireId": 73,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerb",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CN",
+      "height": 413
+    },
+    {
+      "bondId": 50,
+      "hireId": 74,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerc",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CO",
+      "height": 414
+    },
+    {
+      "bondId": 50,
+      "hireId": 75,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyera",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CP",
+      "height": 415
+    },
+    {
+      "bondId": 50,
+      "hireId": 76,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerb",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CQ",
+      "height": 416
+    },
+    {
+      "bondId": 50,
+      "hireId": 77,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerc",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CR",
+      "height": 417
+    },
+    {
+      "bondId": 50,
+      "hireId": 78,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyera",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CS",
+      "height": 418
+    },
+    {
+      "bondId": 50,
+      "hireId": 79,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerb",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CT",
+      "height": 419
+    },
+    {
+      "bondId": 50,
+      "hireId": 80,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerc",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CU",
+      "height": 420
+    },
+    {
+      "bondId": 50,
+      "hireId": 81,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyera",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CV",
+      "height": 421
+    },
+    {
+      "bondId": 50,
+      "hireId": 82,
+      "seller": "aether1sellerc",
+      "buyer": "aether1buyerb",
+      "arbiter": "aether1arbz",
+      "amount": "100000uaeth",
+      "txHash": "CW",
+      "height": 422
+    }
+  ],
+  "maxTakesListed": 20,
+  "takeRecords": {
+    "aether1nobody": null,
+    "aether1sellera": {
+      "times": 3,
+      "hires": 2,
+      "buyers": 2,
+      "taken": "4 AETH",
+      "uaeth": "4000000",
+      "lastAt": 320,
+      "takes": [
+        {
+          "bondId": 8,
+          "hireId": 44,
+          "seller": "aether1sellera",
+          "buyer": "aether1buyerr",
+          "arbiter": "aether1arby",
+          "amount": "1000000uaeth",
+          "txHash": "T3",
+          "height": 320
+        },
+        {
+          "bondId": 8,
+          "hireId": 41,
+          "seller": "aether1sellera",
+          "buyer": "aether1buyerq",
+          "arbiter": "aether1arbx",
+          "amount": "2000000uaeth",
+          "txHash": "T2",
+          "height": 310
+        },
+        {
+          "bondId": 9,
+          "hireId": 41,
+          "seller": "aether1sellera",
+          "buyer": "aether1buyerq",
+          "arbiter": "aether1arbx",
+          "amount": "1000000uaeth",
+          "txHash": "T2",
+          "height": 310
+        }
+      ],
+      "note": "Each take is a hire of this seller that an arbiter its bond named refunded: the chain paid the buyer the hire's amount again from the seller's bond (docs/JOBS.md, Bonds). It records that arbiter's ruling against the seller, not the arbiter's honesty: check the arbiter's record too."
+    },
+    "aether1sellerb": {
+      "times": 1,
+      "hires": 1,
+      "buyers": 1,
+      "taken": "2.5 AETH",
+      "uaeth": "2500000",
+      "lastAt": 300,
+      "takes": [
+        {
+          "bondId": 7,
+          "hireId": 40,
+          "seller": "aether1sellerb",
+          "buyer": "aether1buyerp",
+          "arbiter": "aether1arbx",
+          "amount": "2500000uaeth",
+          "txHash": "T1",
+          "height": 300
+        }
+      ],
+      "note": "Each take is a hire of this seller that an arbiter its bond named refunded: the chain paid the buyer the hire's amount again from the seller's bond (docs/JOBS.md, Bonds). It records that arbiter's ruling against the seller, not the arbiter's honesty: check the arbiter's record too."
+    },
+    "aether1sellerc": {
+      "times": 23,
+      "hires": 23,
+      "buyers": 3,
+      "taken": "2.3 AETH",
+      "uaeth": "2300000",
+      "lastAt": 422,
+      "takes": [
+        {
+          "bondId": 50,
+          "hireId": 82,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerb",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CW",
+          "height": 422
+        },
+        {
+          "bondId": 50,
+          "hireId": 81,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyera",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CV",
+          "height": 421
+        },
+        {
+          "bondId": 50,
+          "hireId": 80,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerc",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CU",
+          "height": 420
+        },
+        {
+          "bondId": 50,
+          "hireId": 79,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerb",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CT",
+          "height": 419
+        },
+        {
+          "bondId": 50,
+          "hireId": 78,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyera",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CS",
+          "height": 418
+        },
+        {
+          "bondId": 50,
+          "hireId": 77,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerc",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CR",
+          "height": 417
+        },
+        {
+          "bondId": 50,
+          "hireId": 76,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerb",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CQ",
+          "height": 416
+        },
+        {
+          "bondId": 50,
+          "hireId": 75,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyera",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CP",
+          "height": 415
+        },
+        {
+          "bondId": 50,
+          "hireId": 74,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerc",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CO",
+          "height": 414
+        },
+        {
+          "bondId": 50,
+          "hireId": 73,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerb",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CN",
+          "height": 413
+        },
+        {
+          "bondId": 50,
+          "hireId": 72,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyera",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CM",
+          "height": 412
+        },
+        {
+          "bondId": 50,
+          "hireId": 71,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerc",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CL",
+          "height": 411
+        },
+        {
+          "bondId": 50,
+          "hireId": 70,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerb",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CK",
+          "height": 410
+        },
+        {
+          "bondId": 50,
+          "hireId": 69,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyera",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CJ",
+          "height": 409
+        },
+        {
+          "bondId": 50,
+          "hireId": 68,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerc",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CI",
+          "height": 408
+        },
+        {
+          "bondId": 50,
+          "hireId": 67,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerb",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CH",
+          "height": 407
+        },
+        {
+          "bondId": 50,
+          "hireId": 66,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyera",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CG",
+          "height": 406
+        },
+        {
+          "bondId": 50,
+          "hireId": 65,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerc",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CF",
+          "height": 405
+        },
+        {
+          "bondId": 50,
+          "hireId": 64,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyerb",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CE",
+          "height": 404
+        },
+        {
+          "bondId": 50,
+          "hireId": 63,
+          "seller": "aether1sellerc",
+          "buyer": "aether1buyera",
+          "arbiter": "aether1arbz",
+          "amount": "100000uaeth",
+          "txHash": "CD",
+          "height": 403
+        }
+      ],
+      "note": "Each take is a hire of this seller that an arbiter its bond named refunded: the chain paid the buyer the hire's amount again from the seller's bond (docs/JOBS.md, Bonds). It records that arbiter's ruling against the seller, not the arbiter's honesty: check the arbiter's record too."
+    }
   }
 }

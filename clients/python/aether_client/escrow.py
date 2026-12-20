@@ -158,6 +158,33 @@ def escrows_created_with_terms(client, substr: str, since_height: int = 1, max_r
         page += 1
 
 
+def bond_takes(client, since_height: int = 1, max_results: int = 20000) -> List[dict]:
+    """Every escrow_bond_taken event at or above since_height (an arbiter's refund of a hire paid from the seller's
+    bonds), oldest first, reading every page (Go's wallet.BondTakes), as {"bondId", "hireId", "seller", "buyer",
+    "arbiter", "amount", "txHash", "height"}."""
+    query = f"escrow_bond_taken.seller CONTAINS 'aether1' AND tx.height>={max(1, since_height)}"
+    out, page = [], 1
+    while True:
+        txs, total = client.rpc.tx_search(query, page, 100)
+        for t in txs:
+            if t.code:
+                continue
+            for e in t.events:
+                if e.get("type") != "escrow_bond_taken":
+                    continue
+                a = _attrs(e)
+                if not re.fullmatch(r"[0-9]+", a.get("id") or "") or not re.fullmatch(r"[0-9]+", a.get("hire_id") or ""):
+                    continue
+                out.append({"bondId": int(a["id"]), "hireId": int(a["hire_id"]), "seller": a.get("seller") or "",
+                            "buyer": a.get("buyer") or "", "arbiter": a.get("arbiter") or "",
+                            "amount": a.get("amount") or "", "txHash": t.hash, "height": t.height})
+        if len(out) >= max_results:
+            raise ValueError(f"more than {max_results} bond takes since height {since_height}")
+        if len(txs) < 100 or page * 100 >= total:
+            return out
+        page += 1
+
+
 def escrow_created_id(client, tx_hash: str) -> Optional[int]:
     """The id of the escrow a confirmed MsgCreateEscrow transaction created, or None if it isn't in a block (yet)."""
     t = client.rpc.tx(tx_hash)
