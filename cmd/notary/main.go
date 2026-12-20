@@ -33,6 +33,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -42,15 +43,19 @@ import (
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
+	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/notary"
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
+func init() { app.SetAddressPrefixes() }
+
 // sendGas is the anchoring send's gas limit (a send uses ~157-214k).
 const sendGas = 400_000
 
 func main() {
+	useCredential()
 	if len(os.Args) > 1 && os.Args[1] == "init-key" {
 		initKey(os.Args[2:])
 		return
@@ -112,6 +117,25 @@ func main() {
 	}
 }
 
+// useCredential points the keyring at systemd's credential "keyring"
+// (LoadCredentialEncrypted=keyring:...) when no passphrase file is named,
+// so a unit or a systemd-run needs no Environment= line.
+func useCredential() {
+	if os.Getenv(wallet.KeyringPassphraseFileEnv) != "" {
+		return
+	}
+	if d := os.Getenv("CREDENTIALS_DIRECTORY"); d != "" {
+		if p := filepath.Join(d, "keyring"); fileExists(p) {
+			_ = os.Setenv(wallet.KeyringPassphraseFileEnv, p)
+		}
+	}
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
 func openWallet(backend, dir string) *wallet.Wallet {
 	registry := codectypes.NewInterfaceRegistry()
 	mldsa.RegisterInterfaces(registry)
@@ -128,15 +152,20 @@ func initKey(args []string) {
 	keyringDir := fs.String("keyring-dir", "", "keyring directory to make it in")
 	keyringBackend := fs.String("keyring-backend", "file", "keyring backend (file: encrypted, with the passphrase in $"+wallet.KeyringPassphraseFileEnv+")")
 	key := fs.String("key", "notary", "name of the key")
+	ifMissing := fs.Bool("if-missing", false, "if the key exists, print its address instead of failing")
 	_ = fs.Parse(args)
 	if *keyringDir == "" {
 		log.Fatal("--keyring-dir is required")
 	}
 	if *keyringBackend == "file" && os.Getenv(wallet.KeyringPassphraseFileEnv) == "" {
-		log.Fatalf("set %s to the passphrase file (0600, at least 8 characters)", wallet.KeyringPassphraseFileEnv)
+		log.Fatalf("set %s to the passphrase file (0600, at least 8 characters), or run it with systemd's credential \"keyring\"", wallet.KeyringPassphraseFileEnv)
 	}
 	w := openWallet(*keyringBackend, *keyringDir)
 	if acc, err := w.GetAccount(*key); err == nil {
+		if *ifMissing {
+			fmt.Printf("Notary key %q: %s (already there)\n", acc.Name, acc.Address)
+			return
+		}
 		log.Fatalf("%q already exists: %s", *key, acc.Address)
 	}
 	acc, _, err := w.CreateAccount(*key)

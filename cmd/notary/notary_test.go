@@ -33,7 +33,9 @@ type fakeChain struct {
 	next []string
 }
 
-func newFakeChain() *fakeChain { return &fakeChain{height: 100, txs: map[string]*wallet.TransactionDetail{}} }
+func newFakeChain() *fakeChain {
+	return &fakeChain{height: 100, txs: map[string]*wallet.TransactionDetail{}}
+}
 
 func (c *fakeChain) Address() string { return testNotary }
 func (c *fakeChain) ChainID() string { return "aether-1" }
