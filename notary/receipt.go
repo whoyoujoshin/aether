@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 // MemoPrefix starts the memo of every anchoring transaction:
@@ -204,4 +206,14 @@ func (r Receipt) CheckAnchor(a Anchor) error {
 		}
 	}
 	return errors.New("the transaction isn't a send from the notary to itself")
+}
+
+// AnchorOf is what CheckAnchor needs from a transaction as a node returns
+// it.
+func AnchorOf(tx *wallet.TransactionDetail) Anchor {
+	a := Anchor{Height: tx.Height, Code: tx.Code, Memo: tx.Memo, Timestamp: tx.Timestamp}
+	for _, t := range tx.Transfers {
+		a.Sends = append(a.Sends, Send{From: t.From, To: t.To})
+	}
+	return a
 }
