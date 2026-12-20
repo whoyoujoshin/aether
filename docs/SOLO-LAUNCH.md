@@ -499,6 +499,28 @@ hosted MCP matched London at 253,003. London and sync4 weren't touched.
 - After a long outage, check the public node's peers: it may need a
   restart to reconnect to Tokyo's main node.
 
+**Explorer fix live (#367, `b6a131c`, Gitty, 2026-12-20, 8:44:22 AM
+CST):** `/opt/aether/bin/aether-explorer-b6a131c` (`38faabfc…99df90`,
+the same as Gitty's and Claude's builds), flags and frontend
+(`explorer-web-7a91202`) unchanged; backups
+`/root/aether-explorer.service.pre-b6a131c` and
+`aether-explorer-530c408.pre-b6a131c`; nothing else restarted. The
+journal logged `service directory: 5 listings read in 66ms`,
+`/openapi.json` lists all five `/svc` routes, `/api/services` answers
+200 in ~0.5 s, and AgentCash's discover finds the five paid routes with
+no warnings. At 8:45 AM the explorer held 27 connections to Tokyo main
+(25 RPC, 2 gRPC), under its cap of 32. Tokyo main's memory climbed from
+~567 MiB after its restart to ~1.7–1.9 GB by 8:45 AM (the IAVL cache
+filling); `iavl-cache-size` is unchanged until its next planned
+restart.
+
+**Alerting:** the 6-hourly liveness check reads Tokyo main's local RPC,
+so it can't see the public node fall behind. The fix is `chainwatch` on
+sync4 (not Tokyo, which would go down with it), watching sync4's RPC and
+`rpc.aethchain.org`: `node_behind` when the public node is 30 blocks
+behind, `rpc_unreachable` after four failed polls, `tip_stalled` when
+sync4 has no block for 3 minutes, to Discord.
+
 ## The first outside validator (2026-12-07)
 
 An outside miner, `aether12kucq8…dsvsrn` (validator `32487CC2`),
