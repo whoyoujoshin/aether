@@ -146,6 +146,9 @@ func (am AppModule) EndBlock(ctx context.Context) ([]abci.ValidatorUpdate, error
 func (am AppModule) endBlockUpdates(sdkCtx sdk.Context) []abci.ValidatorUpdate {
 
 	am.keeper.applyRescue(sdkCtx)
+	// Before PayOwed: a top-up to an active validator is owed like any
+	// reward above its floor (find_settle.go).
+	am.keeper.SettleFinds(sdkCtx)
 	am.keeper.ReleaseMaturedEscrows(sdkCtx)
 	am.keeper.PayOwed(sdkCtx)
 	am.keeper.SweepToKeyHeirs(sdkCtx)

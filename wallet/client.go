@@ -268,6 +268,10 @@ func (c *Client) GetTransactionHistory(address string, limit uint64) ([]Transact
 
 		for i, txResp := range resp.TxResponses {
 			amount, direction, counterparty := historyLine(address, q.direction, txResp.Events)
+			if direction == "received" {
+				// A lone find's top-up, paid by its block's EndBlock.
+				amount = withFindTopUp(context.Background(), txClient, address, txResp.Height, amount, txResp.Events)
+			}
 			all = append(all, Transaction{
 				Hash:               txResp.TxHash,
 				Height:             txResp.Height,
