@@ -32,6 +32,9 @@ type TxParams struct {
 	// FeeGranter, if set, pays this transaction's fees from its
 	// x/feegrant allowance to the signer instead of the signer paying.
 	FeeGranter sdk.AccAddress
+	// TimeoutHeight, if set, is the last block that may include the
+	// transaction (an x402 exact payment sets it: x402.ExactTimeoutHeight).
+	TimeoutHeight uint64
 }
 
 // SignedTx holds a fully signed, broadcast-ready transaction. The raw
@@ -65,7 +68,8 @@ func (w *Wallet) BuildAndSignSendTx(fromName, fromAddr, toAddr string, amount sd
 		WithGas(params.GasLimit).
 		WithFees(params.Fees.String()).
 		WithMemo(params.Memo).
-		WithFeeGranter(params.FeeGranter)
+		WithFeeGranter(params.FeeGranter).
+		WithTimeoutHeight(params.TimeoutHeight)
 
 	txBuilder, err := factory.BuildUnsignedTx(msg)
 	if err != nil {
@@ -147,7 +151,8 @@ func (w *Wallet) BuildAndSignMsgsTx(fromName string, msgs []sdk.Msg, params TxPa
 		WithGas(params.GasLimit).
 		WithFees(params.Fees.String()).
 		WithMemo(params.Memo).
-		WithFeeGranter(params.FeeGranter)
+		WithFeeGranter(params.FeeGranter).
+		WithTimeoutHeight(params.TimeoutHeight)
 
 	txBuilder, err := factory.BuildUnsignedTx(msgs...)
 	if err != nil {

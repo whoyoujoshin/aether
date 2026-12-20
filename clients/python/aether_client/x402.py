@@ -41,20 +41,48 @@ def _field(req: Any, snake: str, camel: Optional[str] = None) -> Any:
     return getattr(req, snake, None)
 
 
+EXACT_MIN_TIMEOUT_SECONDS = 60
+"""The shortest window a payment is given (seconds, counted as blocks)."""
+EXACT_MAX_TIMEOUT_SECONDS = 600
+"""The longest."""
+EXACT_TIMEOUT_MARGIN_BLOCKS = 20
+"""Blocks added for a tip a few blocks behind."""
+
+
+def exact_timeout_height(latest: int, max_timeout_seconds: Optional[int]) -> int:
+    """The timeout_height an exact payment on Aether carries, so a server (or anyone it leaked to)
+    can't hold it and broadcast it much later: latest + clamp(max_timeout_seconds, 60, 600) + 20. It
+    counts a block a second, faster than Aether's, so it never expires before the server's deadline.
+    Same as the Go x402.ExactTimeoutHeight (clients/testdata/x402exact.json)."""
+    try:
+        s = int(max_timeout_seconds or 0)
+    except (TypeError, ValueError):
+        s = 0
+    s = min(max(s, EXACT_MIN_TIMEOUT_SECONDS), EXACT_MAX_TIMEOUT_SECONDS)
+    return max(int(latest), 0) + s + EXACT_TIMEOUT_MARGIN_BLOCKS
+
+
+_UNSET: Any = object()
+
+
 class ExactAetherScheme:
     """The x402 "exact" scheme on Aether, as a client: it pays a 402 by signing a send of exactly what
     the requirement asks, from key's account. The account pays the transaction's fee (zero on the
     testnet) and must exist on chain. Payments from one key go one at a time: each is signed for the
     account's next sequence, so a second one built before the first is in a block is refused by the
-    facilitator.
+    facilitator. Each payment expires shortly after the requirement's maxTimeoutSeconds
+    (exact_timeout_height).
 
     max_amount caps one payment per asset, in base units ({"uaeth": 1_000_000}); unlisted assets are
-    uncapped here, and x402Client's spend controls apply too."""
+    uncapped here, and x402Client's spend controls apply too. fee, if given, is paid exactly as
+    (amount, denom), or None for no fee, instead of asking the node (whose automatic price is capped
+    at MAX_AUTO_GAS_PRICE)."""
 
     scheme = "exact"
 
     def __init__(self, client: AetherClient, key: Key, gas_limit: int = DEFAULT_GAS_LIMIT,
-                 max_amount: Optional[Dict[str, int]] = None):
+                 max_amount: Optional[Dict[str, int]] = None, fee: Any = _UNSET):
+        self.fee = fee
         self.client = client
         self.key = key
         self.gas_limit = gas_limit
@@ -101,7 +129,10 @@ class ExactAetherScheme:
             raise ValueError(f"account {self.key.address} doesn't exist on chain yet: fund it first")
         account_number, sequence = info
         # The exact scheme's fee is in uaeth (the facilitator's feeDenom).
+        fee = self.client.fee(self.gas_limit, "uaeth") if self.fee is _UNSET else self.fee
+        timeout = exact_timeout_height(self.client.latest_height(),
+                                       _field(requirements, "max_timeout_seconds", "maxTimeoutSeconds"))
         signed = build_send(self.key, chain_id=self.client.chain_id, account_number=account_number, sequence=sequence,
                             to=pay_to, amount_uaeth=amount, denom=asset, gas_limit=self.gas_limit,
-                            fee=self.client.fee(self.gas_limit, "uaeth"))
+                            fee=fee, timeout_height=timeout)
         return {"transaction": base64.b64encode(signed.tx_bytes).decode()}

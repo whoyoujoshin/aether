@@ -58,6 +58,13 @@ arrived over IBC (`ibc/<hash>`), such as USDC from Noble.
 2. The client looks up its account number and next sequence (`cosmos.auth.v1beta1.Query/AccountInfo`).
 3. The client builds and signs (`SIGN_MODE_DIRECT`) a transaction with one
    `MsgSend` of exactly `amount` of `asset` to `payTo`, paying its own fee.
+   It SHOULD set `timeout_height` so the payment can't be held and
+   broadcast long after the request: the latest height it knows, plus
+   `maxTimeoutSeconds` counted as one block a second (faster than the
+   chain's blocks, so it never expires before the server's deadline), plus
+   a small margin for a node a few blocks behind. Aether's clients use
+   latest + clamp(`maxTimeoutSeconds`, 60, 600) + 20. Without it the
+   transaction stays valid until the payer's account sends something else.
 4. The client sends the request again with the `PaymentPayload`.
 5. The resource server sends it to the facilitator to verify (or straight to settle).
 6. The facilitator verifies it (below).
@@ -139,7 +146,9 @@ The facilitator refuses the payment, with the reason in brackets, unless all of 
     short of gas would be included, charge its fee and transfer nothing.
 
 The fee amount is the payer's concern. A node refuses a fee below its
-minimum gas price at broadcast, which is reported as `..._fee`.
+minimum gas price at broadcast, which is reported as `..._fee`. A client
+that takes the price from a node SHOULD cap it, so a hostile node can't
+make it pay an arbitrary fee.
 
 ## Settlement
 

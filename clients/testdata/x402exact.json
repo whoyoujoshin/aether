@@ -1,0 +1,15 @@
+{
+  "about": "The timeout_height a buyer signs into an x402 exact payment on Aether: latest + clamp(maxTimeoutSeconds, minTimeoutSeconds, maxTimeoutSecondsCap) + marginBlocks. It counts one block per second, faster than Aether's blocks, so it never expires a payment before the server's deadline. Go: x402.ExactTimeoutHeight; TS: exactTimeoutHeight; Python: exact_timeout_height.",
+  "minTimeoutSeconds": 60,
+  "maxTimeoutSecondsCap": 600,
+  "marginBlocks": 20,
+  "vectors": [
+    { "name": "the paywall's default 60 s", "latest": 240851, "maxTimeoutSeconds": 60, "timeoutHeight": 240931 },
+    { "name": "missing or 0 gets the minimum", "latest": 240851, "maxTimeoutSeconds": 0, "timeoutHeight": 240931 },
+    { "name": "under the minimum gets the minimum", "latest": 1000, "maxTimeoutSeconds": 5, "timeoutHeight": 1080 },
+    { "name": "a 300 s window", "latest": 1000, "maxTimeoutSeconds": 300, "timeoutHeight": 1320 },
+    { "name": "exactly the cap", "latest": 1000, "maxTimeoutSeconds": 600, "timeoutHeight": 1620 },
+    { "name": "over the cap gets the cap", "latest": 1000, "maxTimeoutSeconds": 86400, "timeoutHeight": 1620 },
+    { "name": "a new chain", "latest": 1, "maxTimeoutSeconds": 60, "timeoutHeight": 81 }
+  ]
+}

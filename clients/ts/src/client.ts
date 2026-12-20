@@ -6,7 +6,7 @@ import { decodeAccountPubKey, decodeRotation, ROTATION_QUERY_PATH, rotationReque
 import { AETH, Assets, DENOM, type Asset, type UsdcSetting } from "./amount.js";
 import { DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, networkByName, networkForChain, usdcWith } from "./networks.js";
 import { decodeInflowCaps, INFLOW_CAPS_PATH, type InflowCaps } from "./inflowCaps.js";
-import { feeFor, parseGasPrices, type Fee, type GasPrice } from "./fees.js";
+import { autoFeeFor, feeFor, parseGasPrices, type Fee, type GasPrice } from "./fees.js";
 
 export type TxStatus = "pending" | "confirmed" | "failed";
 
@@ -166,8 +166,8 @@ export class AetherClient {
   /** The fee a transaction asking gas pays under this client's gasPrice and tip, preferably in denom. */
   async fee(gas: bigint | number, denom: string = DENOM): Promise<Fee | undefined> {
     const setting = (this.opts.gasPrice ?? "auto").trim();
-    const prices = setting === "" || setting === "auto" ? await this.minimumGasPrices() : parseGasPrices(setting);
-    return feeFor(prices, denom, gas, this.opts.tip ?? 1);
+    if (setting === "" || setting === "auto") return autoFeeFor(await this.minimumGasPrices(), denom, gas, this.opts.tip ?? 1);
+    return feeFor(parseGasPrices(setting), denom, gas, this.opts.tip ?? 1);
   }
 
   get chainId(): string {
@@ -263,8 +263,10 @@ export class AetherClient {
    * Returns once the node accepts it -- call waitForTransaction to confirm.
    * To retry after an error without risking a second payment, re-broadcast
    * result.signed.txBytes (rebroadcast) rather than calling send again.
+   * opts.fee pays exactly that fee (null: none) instead of asking the node,
+   * e.g. the one a user approved.
    */
-  async send(key: Key, to: string, amount: string, opts: { memo?: string; gasLimit?: bigint | number } = {}): Promise<SendResult> {
+  async send(key: Key, to: string, amount: string, opts: { memo?: string; gasLimit?: bigint | number; fee?: Fee | null } = {}): Promise<SendResult> {
     if (!isAddress(to)) throw new Error(`invalid recipient address "${to}"`);
     const { asset, amount: base } = this.assets.parse(amount);
     if ((opts.memo ?? "").length > 256) throw new Error("memo is limited to 256 characters");
@@ -273,7 +275,7 @@ export class AetherClient {
     const known = this.nextSeq.get(key.address) ?? 0n;
     const sequence = info.sequence > known ? info.sequence : known;
     const gasLimit = opts.gasLimit ?? DEFAULT_GAS_LIMIT;
-    const fee = await this.fee(gasLimit, asset.denom);
+    const fee = opts.fee !== undefined ? (opts.fee ?? undefined) : await this.fee(gasLimit, asset.denom);
     const signed = buildSend(key, { chainId: this.chainId, accountNumber: info.accountNumber, sequence, to, amountUaeth: base, denom: asset.denom, memo: opts.memo, gasLimit, fee });
     const r = await this.rebroadcast(signed);
     if (r.status !== "failed") this.nextSeq.set(key.address, sequence + 1n);
@@ -297,15 +299,18 @@ export class AetherClient {
     return decodeSendGrant(resp, denom);
   }
 
-  /** Signs and broadcasts a transaction carrying msgs from key's account. Like send, but for any messages. */
-  async signAndBroadcast(key: Key, msgs: AnyMsg[], opts: { memo?: string; gasLimit?: bigint | number; noFee?: boolean } = {}): Promise<SendResult> {
+  /**
+   * Signs and broadcasts a transaction carrying msgs from key's account.
+   * Like send, but for any messages; opts.fee as in send.
+   */
+  async signAndBroadcast(key: Key, msgs: AnyMsg[], opts: { memo?: string; gasLimit?: bigint | number; noFee?: boolean; fee?: Fee | null } = {}): Promise<SendResult> {
     const info = await this.accountInfo(key.address);
     if (!info) throw new Error(`account ${key.address} doesn't exist on chain yet: fund it first`);
     const known = this.nextSeq.get(key.address) ?? 0n;
     const sequence = info.sequence > known ? info.sequence : known;
     const gasLimit = opts.gasLimit ?? DEFAULT_GAS_LIMIT;
     // noFee: a lone native MsgSubmitPoW, which every node takes without a fee.
-    const fee = opts.noFee ? undefined : await this.fee(gasLimit);
+    const fee = opts.noFee ? undefined : opts.fee !== undefined ? (opts.fee ?? undefined) : await this.fee(gasLimit);
     const signed = buildTx(key, msgs, { chainId: this.chainId, accountNumber: info.accountNumber, sequence, memo: opts.memo, gasLimit, fee });
     const r = await this.rebroadcast(signed);
     if (r.status !== "failed") this.nextSeq.set(key.address, sequence + 1n);

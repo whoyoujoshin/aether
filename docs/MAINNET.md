@@ -380,6 +380,16 @@ in escrow for Aether. Keep that small while the chain is young:
     testnet's, until they run this build) is taken to ask nothing, which is
     what they ask. Native mining submissions stay fee-free. The fee rule is
     shared (`clients/testdata/fees.json`, checked in Go, TS and Python).
+    **A ceiling on the node's price (2026-12-20, reported by Venci):** a
+    price taken from the node (`auto`) above 0.001 base units per gas, any
+    denom (10x the uaeth minimum, 2x the USDC one), is refused with
+    `GAS_PRICE_ABOVE_CEILING` before anything is signed
+    (`wallet.MaxAutoGasPrice`/`AutoFeeFor`, TS `autoFeeFor`, Python
+    `auto_fee_for`; `fees.json` `autoVectors`), so a hostile or
+    misconfigured RPC can't make a wallet burn its balance in fees (fees
+    go to the treasury, so it would gain nothing). A price given by hand
+    (`--gas-price`) and the tip aren't capped. The browser extension signs
+    the fee its approval window showed instead of asking the node again.
     One bug only a fee shows, fixed with it: a transaction's first `transfer`
     event is its fee to the fee collector, so `wallet`'s transaction summary
     (and `get_transaction_status`, receipts, the benchmark's scorer) took

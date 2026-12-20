@@ -5,3 +5,4 @@ export { Key, addressBytes, isAddress } from "../../clients/ts/src/keys";
 export { AetherClient, type SendResult } from "../../clients/ts/src/client";
 export { ExactAetherScheme, x402Network, type X402PaymentRequirements } from "../../clients/ts/src/x402";
 export { MAINNET } from "../../clients/ts/src/networks";
+export { GasPriceAboveCeilingError, type Fee } from "../../clients/ts/src/fees";

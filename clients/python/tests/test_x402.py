@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from aether_client import AetherClient, Key, build_send
 from aether_client.proto import first
-from aether_client.x402 import ExactAetherScheme, x402_network
+from aether_client.x402 import ExactAetherScheme, exact_timeout_height, x402_network
 
 with open(os.path.join(os.path.dirname(__file__), "..", "..", "testdata", "vectors.json")) as f:
     V = json.load(f)
@@ -24,6 +24,7 @@ def client(account=(7, 3), usdc_path=None):
     c = AetherClient("http://127.0.0.1:1", "aether-testnet-1", usdc_path=usdc_path,
                      usdc_base_denom="uusdc" if usdc_path else None)
     c.account_info = lambda address: account
+    c.latest_height = lambda: 240851
     return c
 
 
@@ -33,8 +34,10 @@ class ExactAetherSchemeTest(unittest.TestCase):
         self.assertEqual(scheme.scheme, "exact")
         self.assertEqual(x402_network("aether-testnet-1"), "cosmos:aether-testnet-1")
         tx = base64.b64decode(scheme.create_payment_payload(REQ)["transaction"])
-        want = build_send(KEY, chain_id="aether-testnet-1", account_number=7, sequence=3, to=PAY_TO, amount_uaeth=1500000)
-        self.assertEqual(first(tx, 1), want.body_bytes, "one send of the amount to payTo")
+        want = build_send(KEY, chain_id="aether-testnet-1", account_number=7, sequence=3, to=PAY_TO, amount_uaeth=1500000,
+                          timeout_height=240931)
+        self.assertEqual(first(tx, 1), want.body_bytes, "one send of the amount to payTo, expiring at 240,931")
+        self.assertEqual(first(first(tx, 1), 3), 240931, "timeout_height in the body")
         self.assertEqual(first(tx, 2), want.auth_info_bytes, "the account's key, its next sequence, default gas")
         self.assertTrue(Key.verify(KEY.public_key, want.sign_doc, first(tx, 3)), "signed for account 7 on aether-testnet-1")
 
@@ -81,3 +84,27 @@ class ExactAetherSchemeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExactTimeoutHeightTest(unittest.TestCase):
+    """clients/testdata/x402exact.json: the expiry every client signs (Go's x402.ExactTimeoutHeight
+    checks the same file)."""
+
+    def test_shared_vectors(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "..", "testdata", "x402exact.json")) as f:
+            x = json.load(f)
+        for v in x["vectors"]:
+            self.assertEqual(exact_timeout_height(v["latest"], v["maxTimeoutSeconds"]), v["timeoutHeight"], v["name"])
+        self.assertEqual(exact_timeout_height(100, None), 180)
+
+    def test_a_given_fee_is_paid_without_asking_the_node(self):
+        c = client()
+
+        def asked(*a, **k):
+            raise AssertionError("the node was asked")
+
+        c.minimum_gas_prices = asked
+        tx = base64.b64decode(ExactAetherScheme(c, KEY, fee=(40, "uaeth")).create_payment_payload(REQ)["transaction"])
+        want = build_send(KEY, chain_id="aether-testnet-1", account_number=7, sequence=3, to=PAY_TO, amount_uaeth=1500000,
+                          timeout_height=240931, fee=(40, "uaeth"))
+        self.assertEqual(first(tx, 2), want.auth_info_bytes)

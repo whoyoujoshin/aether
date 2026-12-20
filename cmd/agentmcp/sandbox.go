@@ -885,9 +885,15 @@ func toolBuyService(ctx context.Context, call *mcp.CallToolRequest, in buyServic
 	if err != nil {
 		return nil, buyServiceOutput{}, err
 	}
+	// The payment expires shortly after the server's window, so a held
+	// copy can't be broadcast later (x402.ExactTimeoutHeight).
+	tip, err := c.latestHeight()
+	if err != nil {
+		return nil, buyServiceOutput{}, newError(codeNodeUnreachable, "can't read the chain's height to give the payment an expiry: "+err.Error())
+	}
 	signed, err := w.BuildAndSignMsgTx("w", msg, wallet.TxParams{
 		ChainID: chainID, AccountNumber: number, Sequence: seq, GasLimit: sandboxGas,
-		Fees: fees,
+		Fees: fees, TimeoutHeight: x402.ExactTimeoutHeight(tip, req.MaxTimeoutSeconds),
 	})
 	if err != nil {
 		return nil, buyServiceOutput{}, err

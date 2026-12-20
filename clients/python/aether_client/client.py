@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Tuple, Union
 
 from .amount import AETH, DENOM, Asset, Assets
-from .fees import fee_for, parse_gas_prices
+from .fees import auto_fee_for, fee_for, parse_gas_prices
 from .inflow_caps import INFLOW_CAPS_PATH, InflowCaps, decode_inflow_caps
 from .keys import PUBKEY_BYTES, Key, is_address
 from .networks import DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, network_by_name, network_for_chain, usdc_with
@@ -260,8 +260,9 @@ class AetherClient:
         """The fee (amount, denom) a transaction asking gas pays under this client's gas_price and
         tip, preferably in denom; None for no fee."""
         setting = (self.gas_price or "auto").strip()
-        prices = self.minimum_gas_prices() if setting == "auto" else parse_gas_prices(setting)
-        return fee_for(prices, denom, gas, self.tip)
+        if setting in ("", "auto"):
+            return auto_fee_for(self.minimum_gas_prices(), denom, gas, self.tip)
+        return fee_for(parse_gas_prices(setting), denom, gas, self.tip)
 
     def send(self, key: Key, to: str, amount: str, memo: str = "", gas_limit: Optional[int] = None) -> SendResult:
         """Signs and broadcasts a payment; `amount` carries its unit ("1.5 AETH", or "5 USDC" when the

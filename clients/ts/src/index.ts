@@ -19,7 +19,7 @@ export type { MiningHeader, Work } from "./pow.js";
 export { askOpener, solveChallenge, zeroBits, OpenerRefused, type OpenerReply } from "./opener.js";
 export { Miner, readWork, refusalReason, type MiningStatus, type Submission as MiningSubmission, type SubmissionStatus as MiningSubmissionStatus } from "./miner.js";
 export { AetherClient, transfers, decodeSendGrant } from "./client.js";
-export { feeFor, parseGasPrices } from "./fees.js";
+export { feeFor, autoFeeFor, parseGasPrices, GasPriceAboveCeilingError, MAX_AUTO_GAS_PRICE, GAS_PRICE_ABOVE_CEILING } from "./fees.js";
 export type { Fee, GasPrice } from "./fees.js";
 export type { TransactionInfo, IncomingPayment, SendResult, TxStatus, Transfer, SendGrant } from "./client.js";
 export { fetchPaid, presentPayment, signingMessage, memoFor, depositMemo, serviceSlug, memoPaymentHeader, prepaidPaymentHeader, pullSigningMessage, pullPaymentHeader, PaymentError, SCHEME_MEMO, SCHEME_PREPAID, SCHEME_PULL, DEPOSIT_MEMO_PREFIX, PULL_GRANT_SECONDS } from "./paywall.js";
@@ -39,7 +39,7 @@ export { decodeInflowCaps, inflowRoom, INFLOW_CAPS_PATH, type InflowCap, type In
 export { SwapQuoter, TESTNET_OSMOSIS_POOL, TESTNET_OSMOSIS_REST, AETH_ON_OSMOSIS, OSMO_ON_AETHER } from "./swapQuote.js";
 export type { AetherToolkitOptions, ToolSpec, ToolResult } from "./agentTools.js";
 export { serveMcp, handleMcpMessage, mcpTools, MCP_PROTOCOL_VERSIONS } from "./mcpServer.js";
-export { ExactAetherScheme, x402Network } from "./x402.js";
+export { ExactAetherScheme, x402Network, exactTimeoutHeight, EXACT_MIN_TIMEOUT_SECONDS, EXACT_MAX_TIMEOUT_SECONDS, EXACT_TIMEOUT_MARGIN_BLOCKS } from "./x402.js";
 export type { ExactAetherOptions, ExactAetherPayload, X402PaymentRequirements } from "./x402.js";
 export { NETWORKS, MAINNET, DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, networkByName, networkForChain, usdcWith, type Network } from "./networks.js";
 export { LOCATION_DOMAIN, locationMessage, type LocationClaim } from "./location.js";

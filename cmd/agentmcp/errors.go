@@ -46,6 +46,9 @@ const (
 	codeTxRejected           = "TX_REJECTED" // refused before entering a block
 	codeTxFailed             = "TX_FAILED"   // in a block, but failed
 	codeScanLimit            = "SCAN_LIMIT"
+	// The node asked a gas price above the wallet's ceiling for an
+	// automatic price (wallet.MaxAutoGasPrice): nothing was signed.
+	codeGasPriceAboveCeiling = wallet.GasPriceAboveCeilingCode
 	// fetch_paid
 	codeHTTPError              = "HTTP_ERROR" // couldn't reach the server
 	codePaymentUnsupported     = "PAYMENT_UNSUPPORTED"
@@ -130,6 +133,10 @@ func classify(err error) *agentError {
 		return newError(codeAccountAuthNotActive, err.Error())
 	case errors.Is(err, context.DeadlineExceeded):
 		return newError(codeNodeUnreachable, err.Error())
+	}
+	var ceiling *wallet.GasPriceAboveCeilingError
+	if errors.As(err, &ceiling) {
+		return newError(codeGasPriceAboveCeiling, err.Error())
 	}
 	switch status.Code(err) {
 	case codes.Unavailable, codes.DeadlineExceeded, codes.Canceled, codes.ResourceExhausted, codes.Aborted:

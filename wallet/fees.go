@@ -58,6 +58,61 @@ func (s FeeSetting) Validate() error {
 	return nil
 }
 
+// MaxAutoGasPrice is the most a wallet pays per gas, in base units of
+// any denom, when its price is "auto": what the node it talks to asks.
+// It is 10 times aether-1's minimum in uaeth (0.0001) and twice its
+// minimum in the USDC voucher (0.0005), so a 400,000-gas transaction
+// pays at most 400 base units (0.0004 AETH). A node asking more, from a
+// mistake or on purpose, is refused rather than paid: a wallet can't
+// tell a hostile node from a busy one, and fees go to the treasury, so
+// the node operator gains nothing from a high one. A price given
+// explicitly (--gas-price) is never capped. Clients follow it through
+// clients/testdata/fees.json.
+const MaxAutoGasPrice = "0.001"
+
+// GasPriceAboveCeilingCode names the refusal in every client.
+const GasPriceAboveCeilingCode = "GAS_PRICE_ABOVE_CEILING"
+
+var maxAutoGasPrice = sdkmath.LegacyMustNewDecFromStr(MaxAutoGasPrice)
+
+// GasPriceAboveCeilingError is a node's minimum above MaxAutoGasPrice.
+type GasPriceAboveCeilingError struct{ Price sdk.DecCoin }
+
+func (e *GasPriceAboveCeilingError) Error() string {
+	return fmt.Sprintf("%s: the node asks %s%s per gas, above this wallet's ceiling of %s for an automatic price; "+
+		"it may be misconfigured or hostile, so use another node, or give the price yourself (--gas-price) to pay it anyway",
+		GasPriceAboveCeilingCode, e.Price.Amount.String(), e.Price.Denom, MaxAutoGasPrice)
+}
+
+// pickGasPrice is the price a fee in denom pays from prices: denom's if
+// priced, else uaeth's, else the first priced; zero DecCoin if none is.
+func pickGasPrice(prices sdk.DecCoins, denom string) sdk.DecCoin {
+	for _, want := range []string{denom, BaseDenom} {
+		if want == "" {
+			continue
+		}
+		if a := prices.AmountOf(want); a.IsPositive() {
+			return sdk.NewDecCoinFromDec(want, a)
+		}
+	}
+	for _, p := range prices {
+		if p.Amount.IsPositive() {
+			return p
+		}
+	}
+	return sdk.DecCoin{}
+}
+
+// AutoFeeFor is FeeFor at a node's own minimum prices, refused with a
+// *GasPriceAboveCeilingError when the price it would pay is above
+// MaxAutoGasPrice.
+func AutoFeeFor(prices sdk.DecCoins, denom string, gas uint64, tip float64) (sdk.Coins, error) {
+	if p := pickGasPrice(prices, denom); p.Denom != "" && p.Amount.GT(maxAutoGasPrice) {
+		return nil, &GasPriceAboveCeilingError{Price: p}
+	}
+	return FeeFor(prices, denom, gas, tip)
+}
+
 // FeeFor is the fee a transaction asking gas pays at prices, times tip:
 // in denom if prices name it, else in uaeth, else in the first denom
 // priced; rounded up. Nothing priced, or a zero price, is no fee.
@@ -65,24 +120,7 @@ func FeeFor(prices sdk.DecCoins, denom string, gas uint64, tip float64) (sdk.Coi
 	if tip < 1 {
 		return nil, fmt.Errorf("tip %v: at least 1", tip)
 	}
-	price := sdk.DecCoin{}
-	for _, want := range []string{denom, BaseDenom} {
-		if want == "" {
-			continue
-		}
-		if a := prices.AmountOf(want); a.IsPositive() {
-			price = sdk.NewDecCoinFromDec(want, a)
-			break
-		}
-	}
-	if price.Denom == "" {
-		for _, p := range prices {
-			if p.Amount.IsPositive() {
-				price = p
-				break
-			}
-		}
-	}
+	price := pickGasPrice(prices, denom)
 	if price.Denom == "" {
 		return sdk.NewCoins(), nil
 	}
@@ -95,7 +133,8 @@ func FeeFor(prices sdk.DecCoins, denom string, gas uint64, tip float64) (sdk.Coi
 }
 
 // Fee is the fee for a transaction asking gas under s: FeeFor at s's
-// price, or at the node's minimum for "auto" (or an empty price).
+// price, or AutoFeeFor at the node's minimum for "auto" (or an empty
+// price), which refuses a node asking more than MaxAutoGasPrice.
 func (c *Client) Fee(ctx context.Context, s FeeSetting, gas uint64, denom string) (sdk.Coins, error) {
 	if s.Tip == 0 {
 		s.Tip = 1
@@ -103,16 +142,15 @@ func (c *Client) Fee(ctx context.Context, s FeeSetting, gas uint64, denom string
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
-	var prices sdk.DecCoins
 	if p := strings.TrimSpace(s.GasPrice); p != "" && p != "auto" {
-		prices, _ = sdk.ParseDecCoins(p)
-	} else {
-		var err error
-		if prices, err = c.MinimumGasPrices(ctx); err != nil {
-			return nil, err
-		}
+		prices, _ := sdk.ParseDecCoins(p)
+		return FeeFor(prices, denom, gas, s.Tip)
 	}
-	return FeeFor(prices, denom, gas, s.Tip)
+	prices, err := c.MinimumGasPrices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return AutoFeeFor(prices, denom, gas, s.Tip)
 }
 
 // nodePriceTTL is how long a node's minimum price is kept: it changes
