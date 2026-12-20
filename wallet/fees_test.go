@@ -32,6 +32,43 @@ func TestFeeFor_SharedVectors(t *testing.T) {
 	}
 }
 
+// clients/testdata/fees.json's autoVectors: a node's own price is paid
+// only up to MaxAutoGasPrice.
+func TestAutoFeeFor_SharedVectors(t *testing.T) {
+	bz, err := os.ReadFile("../clients/testdata/fees.json")
+	require.NoError(t, err)
+	var file struct {
+		MaxAutoGasPrice string
+		CeilingError    string
+		AutoVectors     []struct {
+			Name, Prices, Denom, Fee string
+			Gas                      uint64
+			Tip                      float64
+			Refused                  bool
+		}
+	}
+	require.NoError(t, json.Unmarshal(bz, &file))
+	require.Equal(t, MaxAutoGasPrice, file.MaxAutoGasPrice)
+	require.Equal(t, GasPriceAboveCeilingCode, file.CeilingError)
+	require.NotEmpty(t, file.AutoVectors)
+	for _, v := range file.AutoVectors {
+		prices, err := sdk.ParseDecCoins(v.Prices)
+		require.NoError(t, err, v.Name)
+		got, err := AutoFeeFor(prices, v.Denom, v.Gas, v.Tip)
+		if v.Refused {
+			var ceil *GasPriceAboveCeilingError
+			require.ErrorAs(t, err, &ceil, v.Name)
+			require.ErrorContains(t, err, file.CeilingError, v.Name)
+			continue
+		}
+		require.NoError(t, err, v.Name)
+		require.Equal(t, v.Fee, got.String(), v.Name)
+		// An explicit price is never capped.
+		_, err = FeeFor(prices, v.Denom, v.Gas, v.Tip)
+		require.NoError(t, err, v.Name)
+	}
+}
+
 func TestFeeSetting_Validate(t *testing.T) {
 	require.NoError(t, AutoFees.Validate())
 	require.NoError(t, FeeSetting{GasPrice: "0.0001uaeth", Tip: 2}.Validate())

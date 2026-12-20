@@ -1,5 +1,7 @@
 {
-  "about": "What a transaction asking gas pays at a node's minimum gas prices, times a tip: in the preferred denom if priced, else uaeth, else the first priced denom; rounded up. Checked by the Go wallet (wallet/fees_test.go), the TypeScript client (test/fees.test.ts) and the Python client (tests/test_fees.py).",
+  "about": "What a transaction asking gas pays at a node's minimum gas prices, times a tip: in the preferred denom if priced, else uaeth, else the first priced denom; rounded up. Checked by the Go wallet (wallet/fees_test.go), the TypeScript client (test/fees.test.ts) and the Python client (tests/test_fees.py). autoVectors apply the same rule when the price is \"auto\" (the node's own minimum): the price paid may be at most maxAutoGasPrice per gas, in base units of any denom; above it the wallet refuses with GAS_PRICE_ABOVE_CEILING instead of paying (a misconfigured or hostile node). The tip is the wallet's own choice and isn't capped; an explicit price never is.",
+  "maxAutoGasPrice": "0.001",
+  "ceilingError": "GAS_PRICE_ABOVE_CEILING",
   "vectors": [
     {"name": "the aether-1 minimum on a 400,000-gas send", "prices": "0.0001uaeth", "denom": "uaeth", "gas": 400000, "tip": 1, "fee": "40uaeth"},
     {"name": "a tip of 2 pays twice", "prices": "0.0001uaeth", "denom": "uaeth", "gas": 400000, "tip": 2, "fee": "80uaeth"},
@@ -11,5 +13,16 @@
     {"name": "no uaeth price: the first priced denom", "prices": "0.0005ibc/064D82A6", "denom": "uaeth", "gas": 400000, "tip": 1, "fee": "200ibc/064D82A6"},
     {"name": "no price: no fee", "prices": "", "denom": "uaeth", "gas": 400000, "tip": 1, "fee": ""},
     {"name": "a zero price: no fee", "prices": "0.000000000000000000uaeth", "denom": "uaeth", "gas": 400000, "tip": 1, "fee": ""}
+  ],
+  "autoVectors": [
+    {"name": "the aether-1 minimum", "prices": "0.000100000000000000uaeth", "denom": "uaeth", "gas": 400000, "tip": 1, "fee": "40uaeth"},
+    {"name": "exactly the ceiling", "prices": "0.001uaeth", "denom": "uaeth", "gas": 400000, "tip": 1, "fee": "400uaeth"},
+    {"name": "just above the ceiling: refused", "prices": "0.001000000000000001uaeth", "denom": "uaeth", "gas": 400000, "tip": 1, "refused": true},
+    {"name": "a hostile node: refused", "prices": "1000uaeth", "denom": "uaeth", "gas": 400000, "tip": 1, "refused": true},
+    {"name": "the tip isn't capped", "prices": "0.0001uaeth", "denom": "uaeth", "gas": 400000, "tip": 20, "fee": "800uaeth"},
+    {"name": "the USDC minimum", "prices": "0.0001uaeth,0.0005ibc/064D82A6", "denom": "ibc/064D82A6", "gas": 400000, "tip": 1, "fee": "200ibc/064D82A6"},
+    {"name": "USDC above the ceiling: refused", "prices": "0.0001uaeth,0.01ibc/064D82A6", "denom": "ibc/064D82A6", "gas": 400000, "tip": 1, "refused": true},
+    {"name": "only the price paid counts", "prices": "0.0001uaeth,0.01ibc/064D82A6", "denom": "uaeth", "gas": 400000, "tip": 1, "fee": "40uaeth"},
+    {"name": "no price: no fee", "prices": "", "denom": "uaeth", "gas": 400000, "tip": 1, "fee": ""}
   ]
 }
