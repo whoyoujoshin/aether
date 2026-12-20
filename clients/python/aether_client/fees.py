@@ -39,3 +39,37 @@ def fee_for(prices: List[GasPrice], denom: str, gas: int, tip: float = 1) -> Opt
         return None
     amount = (price[0] * gas * Decimal(str(tip))).to_integral_value(rounding=ROUND_CEILING)
     return int(amount), price[1]
+
+
+MAX_AUTO_GAS_PRICE = "0.001"
+"""The most this wallet pays per gas when it takes the price from the node (gas_price "auto"): 0.001
+base units, any denom; 10x aether-1's uaeth minimum and 2x its USDC one. A node that asks more may
+be misconfigured or hostile, so the wallet refuses rather than pay it. A price you give yourself and
+the tip aren't capped. Same as the Go wallet's MaxAutoGasPrice (clients/testdata/fees.json)."""
+
+GAS_PRICE_ABOVE_CEILING = "GAS_PRICE_ABOVE_CEILING"
+"""The code a refused automatic price's error starts with."""
+
+
+class GasPriceAboveCeilingError(ValueError):
+    """The node's price was above MAX_AUTO_GAS_PRICE."""
+
+    code = GAS_PRICE_ABOVE_CEILING
+
+    def __init__(self, price: GasPrice):
+        self.price = price
+        super().__init__(
+            f"{GAS_PRICE_ABOVE_CEILING}: the node asks {price[0]}{price[1]} per gas, above this wallet's "
+            f"ceiling of {MAX_AUTO_GAS_PRICE} for an automatic price; it may be misconfigured or hostile, "
+            "so use another node, or give the price yourself (gas_price) to pay it anyway")
+
+
+def auto_fee_for(prices: List[GasPrice], denom: str, gas: int, tip: float = 1) -> Optional[Tuple[int, str]]:
+    """fee_for for prices the node gave (gas_price "auto"): raises GasPriceAboveCeilingError when the
+    price it would pay is above MAX_AUTO_GAS_PRICE. Only the price actually paid is checked."""
+    positive = [p for p in prices if p[0] > 0]
+    price = next((p for p in positive if p[1] == denom), None) or next((p for p in positive if p[1] == "uaeth"), None) \
+        or (positive[0] if positive else None)
+    if price is not None and price[0] > Decimal(MAX_AUTO_GAS_PRICE):
+        raise GasPriceAboveCeilingError(price)
+    return fee_for(prices, denom, gas, tip)

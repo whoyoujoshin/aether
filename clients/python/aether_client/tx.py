@@ -34,14 +34,16 @@ def _any(type_url: str, value: bytes) -> bytes:
 
 def build_send(key: Key, *, chain_id: str, account_number: int, sequence: int, to: str, amount_uaeth: int,
                memo: str = "", gas_limit: int = DEFAULT_GAS_LIMIT, deterministic: bool = False, denom: str = DENOM,
-               fee: Optional[Tuple[int, str]] = None) -> SignedTx:
+               fee: Optional[Tuple[int, str]] = None, timeout_height: int = 0) -> SignedTx:
     """Signs a send of amount_uaeth base units of denom (uaeth unless denom says otherwise). fee is
-    (amount, denom), none by default: a node with a minimum gas price refuses that (AetherClient.fee)."""
+    (amount, denom), none by default: a node with a minimum gas price refuses that (AetherClient.fee).
+    timeout_height, if set, is the last block that may include it."""
     address_bytes(to)  # validates the recipient
     if amount_uaeth <= 0:
         raise ValueError("amount must be positive")
     return build_tx(key, [_msg_send(key.address, to, amount_uaeth, denom)], chain_id=chain_id, account_number=account_number,
-                    sequence=sequence, memo=memo, gas_limit=gas_limit, deterministic=deterministic, fee=fee)
+                    sequence=sequence, memo=memo, gas_limit=gas_limit, deterministic=deterministic, fee=fee,
+                    timeout_height=timeout_height)
 
 
 def _msg_send(frm: str, to: str, amount: int, denom: str = DENOM) -> Tuple[str, bytes]:
@@ -50,12 +52,12 @@ def _msg_send(frm: str, to: str, amount: int, denom: str = DENOM) -> Tuple[str, 
 
 def build_tx(key: Key, msgs: List[Tuple[str, bytes]], *, chain_id: str, account_number: int, sequence: int,
              memo: str = "", gas_limit: int = DEFAULT_GAS_LIMIT, deterministic: bool = False,
-             fee: Optional[Tuple[int, str]] = None) -> SignedTx:
+             fee: Optional[Tuple[int, str]] = None, timeout_height: int = 0) -> SignedTx:
     """Signs a transaction carrying msgs, (type URL, encoded message) pairs, which the chain executes all-or-nothing."""
     w = Writer()
     for type_url, value in msgs:
         w.message(1, _any(type_url, value))
-    body = w.string(2, memo).finish()
+    body = w.string(2, memo).uint64(3, int(timeout_height)).finish()
     pub = _any(PUBKEY_TYPE_URL, Writer().bytes(1, key.public_key).finish())
     mode = Writer().message(1, Writer().uint64(1, _SIGN_MODE_DIRECT).finish()).finish()
     signer = Writer().message(1, pub).message(2, mode).uint64(3, sequence).finish()

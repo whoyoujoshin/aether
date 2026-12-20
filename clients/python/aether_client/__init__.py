@@ -11,7 +11,8 @@ from .paywall import (DEPOSIT_MEMO_PREFIX, PULL_GRANT_SECONDS, SCHEME_MEMO, SCHE
                       pull_signing_message, signing_message)
 from .inflow_caps import INFLOW_CAPS_PATH, InflowCap, InflowCaps, decode_inflow_caps
 from .rpc import Rpc, RpcError
-from .fees import fee_for, parse_gas_prices
+from .fees import (GAS_PRICE_ABOVE_CEILING, MAX_AUTO_GAS_PRICE, GasPriceAboveCeilingError, auto_fee_for,  # noqa: F401
+                   fee_for, parse_gas_prices)
 from .networks import (DEFAULT_NETWORK, MAINNET, NETWORKS, RETIRED_TESTNET_CHAIN_ID, Network, NetworkUSDC, network_by_name,
                        network_for_chain, usdc_with)
 from .tx import (DEFAULT_GAS_LIMIT, MSG_EXEC_TYPE_URL, MSG_GRANT_TYPE_URL, SignedTx, build_send, build_tx, exec_send_msg,
