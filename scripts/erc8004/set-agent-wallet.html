@@ -92,6 +92,11 @@ const DEADLINE_SECONDS = 240;
 const $ = (id) => document.getElementById(id);
 const st = { chainId: 0, agentId: 0n, owner: "", current: "", domain: null, signed: null };
 
+// status writes a colored lead and plain text, never HTML.
+function status(id, cls, lead, rest) {
+  const span = document.createElement("span"); span.className = cls; span.textContent = lead;
+  $(id).replaceChildren(span, document.createTextNode(" " + rest));
+}
 function log(msg) { const l = $("log"); l.textContent += new Date().toLocaleTimeString() + "  " + msg + "\n"; l.scrollTop = l.scrollHeight; }
 function eth() {
   if (!window.ethereum) throw new Error("No browser wallet found. Open this page in the browser with Rabby (for a file:// page, turn on Rabby's \"Allow access to file URLs\").");
@@ -143,7 +148,14 @@ function show() {
     ["New wallet", $("newWallet").value],
     ["EIP-712 domain", st.domain ? `${st.domain.name} v${st.domain.version}, chain ${st.domain.chainId}, ${st.domain.verifyingContract}` : "?"],
   ];
-  $("state").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td class="mono">${v}</td></tr>`).join("");
+  const table = $("state");
+  table.replaceChildren(...rows.map(([k, v]) => {
+    const tr = document.createElement("tr");
+    const a = document.createElement("td"); a.textContent = k;
+    const b = document.createElement("td"); b.className = "mono"; b.textContent = v;
+    tr.append(a, b);
+    return tr;
+  }));
 }
 
 $("connect").onclick = async () => {
@@ -198,7 +210,7 @@ $("sign").onclick = async () => {
     log("asking " + nw + " to sign AgentWalletSet (deadline " + new Date(deadline * 1000).toLocaleTimeString() + ")");
     const signature = await eth().request({ method: "eth_signTypedData_v4", params: [nw, JSON.stringify(typed)] });
     st.signed = { newWallet: nw, deadline, signature };
-    $("signState").innerHTML = `<span class="ok">Signed.</span> Deadline ${new Date(deadline * 1000).toLocaleTimeString()}. Now switch Rabby to the owner ${st.owner}.`;
+    status("signState", "ok", "Signed.", `Deadline ${new Date(deadline * 1000).toLocaleTimeString()}. Now switch Rabby to the owner ${st.owner}.`);
     $("send").disabled = false;
     log("signed: " + signature);
   } catch (e) { log("error: " + (e.message || e)); }
@@ -223,11 +235,11 @@ $("send").onclick = async () => {
       await new Promise((r) => setTimeout(r, 3000));
       const rc = await eth().request({ method: "eth_getTransactionReceipt", params: [hash] });
       if (!rc) continue;
-      if (rc.status !== "0x1") { $("sendState").innerHTML = `<span class="bad">Failed in block ${parseInt(rc.blockNumber, 16)}.</span> ${hash}`; return; }
+      if (rc.status !== "0x1") { status("sendState", "bad", `Failed in block ${parseInt(rc.blockNumber, 16)}.`, hash); return; }
       st.current = addrFromWord(strip(await call(SEL.getAgentWallet + wordUint(st.agentId))));
       show();
       const done = same(st.current, st.signed.newWallet);
-      $("sendState").innerHTML = (done ? `<span class="ok">Done.</span>` : `<span class="bad">Mined, but the agent wallet reads ${st.current}.</span>`) + ` Block ${parseInt(rc.blockNumber, 16)}, tx ${hash}`;
+      status("sendState", done ? "ok" : "bad", done ? "Done." : `Mined, but the agent wallet reads ${st.current}.`, `Block ${parseInt(rc.blockNumber, 16)}, tx ${hash}`);
       log(done ? "agent wallet is now " + st.current : "unexpected agent wallet " + st.current);
       return;
     }
