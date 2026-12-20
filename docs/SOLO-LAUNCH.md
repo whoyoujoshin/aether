@@ -519,6 +519,13 @@ paywalls and the job board read the public node; pointing the explorer
 at the public node too would leave Tokyo main, London's sentry, serving
 only peers.
 
+**Explorer on the public node (Gitty, 9:04:52 AM CST, approved by
+Joshua):** `--grpc localhost:9190 --rpc http://localhost:26757`, binary
+unchanged, unit backup `/root/aether-explorer.service.pre-publicnode`.
+Afterwards it held no connections to Tokyo main, and its pages, the
+OpenAPI document and the Mine page all answered. Tokyo main still read
+2.3 GB at 9:05, so something besides the explorer loads it.
+
 **Alerting:** the 6-hourly liveness check reads Tokyo main's local RPC,
 so it can't see the public node fall behind. The fix is `chainwatch` on
 sync4 (not Tokyo, which would go down with it), watching sync4's RPC and
