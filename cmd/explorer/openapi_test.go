@@ -166,3 +166,11 @@ func TestFaucetEndpoints(t *testing.T) {
 	batch, _ = faucetEndpoints("https://f.example/drip")
 	require.Empty(t, batch, "an unknown faucet layout isn't guessed at")
 }
+
+// The document is also at /openapi.json, where tools look for one by
+// convention (without it the SPA's HTML answered there).
+func TestOpenAPI_AlsoAtTheRoot(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	require.NoError(t, err)
+	require.Contains(t, string(src), `mux.HandleFunc("/openapi.json", withCORS(handleOpenAPI))`)
+}

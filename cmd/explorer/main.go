@@ -22,6 +22,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -484,14 +485,26 @@ func (w *notFoundInterceptor) Write(b []byte) (int, error) {
 // /tx/:hash) have no matching file, so without this a direct
 // navigation or page refresh on one of those paths 404s instead of
 // loading the app.
+//
+// A missing path that names a file (its last segment has an extension,
+// e.g. /openapi.json, /x402.json, /favicon.svg) is a real 404 instead:
+// no client-side route has a dot in it (heights, hashes and addresses
+// don't), and tools that probe for such files read a 200 with HTML as
+// a broken file rather than an absent one (x402 Doctor reported
+// /openapi.json as "exists but isn't valid JSON").
 func spaFallback(staticDir string, fileServer http.Handler) http.Handler {
 	indexPath := filepath.Join(staticDir, "index.html")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		nfw := &notFoundInterceptor{ResponseWriter: w}
 		fileServer.ServeHTTP(nfw, r)
-		if nfw.notFound {
-			http.ServeFile(w, r, indexPath)
+		if !nfw.notFound {
+			return
 		}
+		if path.Ext(r.URL.Path) != "" {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, indexPath)
 	})
 }
 
@@ -548,6 +561,8 @@ func main() {
 		mux.HandleFunc(rt.path, withCORS(rt.handler))
 	}
 	mux.HandleFunc("/api/openapi.json", withCORS(handleOpenAPI))
+	// The same document where tools look for one by convention.
+	mux.HandleFunc("/openapi.json", withCORS(handleOpenAPI))
 	registerMineSubmit(mux)
 	if err := registerFaucetProxy(mux); err != nil {
 		log.Fatalf("--faucet-api: %v", err)
