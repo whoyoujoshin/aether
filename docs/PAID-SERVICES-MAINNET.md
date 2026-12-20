@@ -363,6 +363,13 @@ OpenAPI check and added one warning: no `info.x-guidance` (a briefing
 agents read). The explorer now sets it (live at its next redeploy). The
 payee warning has a fix ready: `docs/ERC-8004.md`, "The agent wallet".
 
+**In x402 Doctor's Trust Index (submitted 2026-12-19, 9:28 PM CST,
+Gitty, on Joshua's say-so):** all five `/svc/<name>` URLs, each answering
+402 with a challenge first; each submission returned 201 `added` with
+verdict `caution` (the remaining warnings above). `/api/trust` answers
+"not in the trust index yet" until Doctor's next daily scan builds the
+record; Gitty reads it again on 12-20 at 8:30 PM CST.
+
 **Found by catalogs that crawl `/openapi.json`** (x402scan, AgentCash,
 which feed agents in Claude, Cursor, Codex and Gemini CLI). The
 explorer's `/openapi.json` lists, beside its free `/api` routes, every
