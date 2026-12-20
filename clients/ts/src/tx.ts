@@ -27,6 +27,8 @@ export interface SendParams {
   gasLimit?: bigint | number;
   /** The fee; none by default (a node with a minimum gas price refuses that: see AetherClient.fee). */
   fee?: { denom: string; amount: bigint };
+  /** The last block that may include it (TxBody.timeout_height); none by default. */
+  timeoutHeight?: bigint | number;
 }
 
 export interface SignedTx {
@@ -53,6 +55,8 @@ export interface TxParams {
   gasLimit?: bigint | number;
   /** The fee; none by default (a node with a minimum gas price refuses that: see AetherClient.fee). */
   fee?: { denom: string; amount: bigint };
+  /** The last block that may include it (TxBody.timeout_height); none by default. */
+  timeoutHeight?: bigint | number;
 }
 
 /** An encoded message and its type URL, as a transaction body carries it (a protobuf Any). */
@@ -69,7 +73,7 @@ function msgSend(from: string, to: string, amount: bigint, denom = DENOM): AnyMs
 export function buildTx(key: Key, msgs: AnyMsg[], p: TxParams, opts: { deterministic?: boolean } = {}): SignedTx {
   const body = new Writer();
   for (const m of msgs) body.message(1, any(m.typeUrl, m.value));
-  const bodyBytes = body.string(2, p.memo ?? "").finish();
+  const bodyBytes = body.string(2, p.memo ?? "").uint64(3, BigInt(p.timeoutHeight ?? 0)).finish();
   const pubKey = any(PUBKEY_TYPE_URL, new Writer().bytes(1, key.publicKey).finish());
   const modeInfo = new Writer().message(1, new Writer().uint64(1, SIGN_MODE_DIRECT).finish()).finish();
   const signerInfo = new Writer().message(1, pubKey).message(2, modeInfo).uint64(3, BigInt(p.sequence)).finish();

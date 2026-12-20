@@ -19,7 +19,7 @@ export type { MiningHeader, Work } from "./pow.js";
 export { askOpener, solveChallenge, zeroBits, OpenerRefused, type OpenerReply } from "./opener.js";
 export { Miner, readWork, refusalReason, type MiningStatus, type Submission as MiningSubmission, type SubmissionStatus as MiningSubmissionStatus } from "./miner.js";
 export { AetherClient, transfers, decodeSendGrant } from "./client.js";
-export { feeFor, parseGasPrices } from "./fees.js";
+export { feeFor, autoFeeFor, parseGasPrices, GasPriceAboveCeilingError, MAX_AUTO_GAS_PRICE, GAS_PRICE_ABOVE_CEILING } from "./fees.js";
 export type { Fee, GasPrice } from "./fees.js";
 export type { TransactionInfo, IncomingPayment, SendResult, TxStatus, Transfer, SendGrant } from "./client.js";
 export { fetchPaid, presentPayment, signingMessage, memoFor, depositMemo, serviceSlug, memoPaymentHeader, prepaidPaymentHeader, pullSigningMessage, pullPaymentHeader, PaymentError, SCHEME_MEMO, SCHEME_PREPAID, SCHEME_PULL, DEPOSIT_MEMO_PREFIX, PULL_GRANT_SECONDS } from "./paywall.js";
