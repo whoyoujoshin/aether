@@ -174,3 +174,15 @@ func TestOpenAPI_AlsoAtTheRoot(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(src), `mux.HandleFunc("/openapi.json", withCORS(handleOpenAPI))`)
 }
+
+// info.x-guidance is set: catalogs of x402 services read it.
+func TestOpenAPI_HasGuidance(t *testing.T) {
+	doc, err := openAPIDoc()
+	require.NoError(t, err)
+	var m struct {
+		Info map[string]any `json:"info"`
+	}
+	require.NoError(t, json.Unmarshal(doc, &m))
+	g, _ := m.Info["x-guidance"].(string)
+	require.Contains(t, g, "/api/agents")
+}
