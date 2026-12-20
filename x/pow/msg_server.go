@@ -196,9 +196,14 @@ func (k msgServer) submitNativePoW(ctx sdk.Context, minerAddr sdk.AccAddress, na
 
 	// From MergedMiningActivationHeight a native submission gives up the
 	// merged share of the reward while merged mining is active.
-	if gates.On(ctx, MergedMiningActivationHeight) {
+	// From FindSettleHeight, whatever the order of the block's finds
+	// (find_settle.go).
+	switch {
+	case findSettleOn(ctx) && gates.On(ctx, MergedMiningActivationHeight):
+		err = k.Keeper.settleFind(ctx, trackNative, minerAddr)
+	case gates.On(ctx, MergedMiningActivationHeight):
 		err = k.Keeper.DistributeReward(ctx, minerAddr, k.Keeper.NativeReward(ctx))
-	} else {
+	default:
 		err = k.Keeper.DistributeBlockReward(ctx, minerAddr)
 	}
 	if err != nil {
@@ -258,7 +263,13 @@ func (k msgServer) submitAuxPoW(ctx sdk.Context, minerAddr sdk.AccAddress, auxPo
 	}
 
 	if merged {
-		if err := k.Keeper.DistributeReward(ctx, rewardAddr, k.Keeper.AuxReward(ctx)); err != nil {
+		var err error
+		if findSettleOn(ctx) {
+			err = k.Keeper.settleFind(ctx, trackAux, rewardAddr) // find_settle.go
+		} else {
+			err = k.Keeper.DistributeReward(ctx, rewardAddr, k.Keeper.AuxReward(ctx))
+		}
+		if err != nil {
 			return nil, sdkerrors.Wrapf(err, "failed to distribute block reward")
 		}
 		k.Keeper.SetAuxDifficulty(ctx, k.Keeper.AdjustAuxDifficulty(ctx))
