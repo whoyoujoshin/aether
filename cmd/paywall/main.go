@@ -62,6 +62,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,6 +73,7 @@ import (
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/directory"
+	"github.com/whoyoujoshin/aether/erc8004"
 	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x402"
@@ -109,6 +111,7 @@ func main() {
 	settlementClaims := flag.String("settlement-claims", "", "directory of exact settlement claims (docs/x402/scheme_exact_cosmos.md, Settlement), shared by every paywall on this host paid to the same address: a payment settles for one of them only, and a retry after a restart reconciles instead of re-broadcasting. Empty keeps claims in memory, which is safe only for a lone paywall")
 	baseUSDCPrice := flag.String("base-usdc-price", "", `also accept USDC on Base at this price per request, e.g. "0.001" (x402 v2 exact scheme, EIP-3009, settled by --base-facilitator; buyers need no AETH). Needs --base-pay-to`)
 	basePayTo := flag.String("base-pay-to", "", "0x address that receives the USDC on Base (with --base-usdc-price)")
+	baseAgent := flag.String("base-erc8004-agent", "", `the seller's ERC-8004 agent as chainId:agentId (e.g. "8453:1237117"), named in the Base offer's extra.erc8004 so payee checks (ERC-8478) can confirm --base-pay-to is that agent's wallet (with --base-usdc-price)`)
 	baseNetwork := flag.String("base-network", "base", `"base" (mainnet, eip155:8453) or "base-sepolia" (testnet, eip155:84532)`)
 	baseFacilitator := flag.String("base-facilitator", "", "facilitator that verifies and settles Base payments (default: Coinbase's for base, which needs --cdp-key-file; x402.org's free one for base-sepolia)")
 	bazaarFile := flag.String("bazaar-file", "", "JSON file describing the endpoint for discovery catalogs (x402's bazaar extension): method, example query or body, required fields, example output, serviceName, tags, iconUrl. Sent in every PAYMENT-REQUIRED, so the facilitator that settles a payment (Coinbase's, for Base) can list the service")
@@ -217,9 +220,14 @@ func main() {
 	if *baseUSDCPrice != "" {
 		cfg.EVM = baseConfig(*baseUSDCPrice, *basePayTo, *baseNetwork, *baseFacilitator, *cdpKeyFile)
 		cfg.EVM.Redeemed = redeemed
+		if *baseAgent != "" {
+			if cfg.EVM.ERC8004, err = parseERC8004Agent(*baseAgent); err != nil {
+				log.Fatalf("--base-erc8004-agent: %v", err)
+			}
+		}
 		log.Printf("paywall: also %s USDC per request on %s to %s, settled by %s", paywall.FormatUSDC(cfg.EVM.Price), cfg.EVM.Network, cfg.EVM.PayTo, cfg.EVM.Facilitator.(*x402.RemoteFacilitator).URL)
-	} else if *basePayTo != "" || *cdpKeyFile != "" || *baseFacilitator != "" {
-		log.Fatal("--base-pay-to, --base-facilitator and --cdp-key-file need --base-usdc-price")
+	} else if *basePayTo != "" || *cdpKeyFile != "" || *baseFacilitator != "" || *baseAgent != "" {
+		log.Fatal("--base-pay-to, --base-facilitator, --base-erc8004-agent and --cdp-key-file need --base-usdc-price")
 	}
 	var prepaidFile *paywall.FileLedger
 	if *prepaidLedger != "" {
@@ -437,6 +445,19 @@ func newHandler(upstream, paid http.Handler, freePrefixes []string, manifest, wi
 		}
 		paid.ServeHTTP(w, r)
 	})
+}
+
+// parseERC8004Agent reads "chainId:agentId" into the agent at ERC-8004's
+// Identity Registry on that chain.
+func parseERC8004Agent(s string) (*x402.ERC8004Agent, error) {
+	chain, id, ok := strings.Cut(strings.TrimSpace(s), ":")
+	c, err1 := strconv.ParseUint(chain, 10, 64)
+	n, err2 := strconv.ParseUint(id, 10, 64)
+	if !ok || err1 != nil || err2 != nil || c == 0 {
+		return nil, fmt.Errorf("%q isn't chainId:agentId (e.g. 8453:1237117)", s)
+	}
+	registry, _ := erc8004.Registries(c)
+	return &x402.ERC8004Agent{Registry: fmt.Sprintf("eip155:%d:%s", c, registry), AgentID: strconv.FormatUint(n, 10)}, nil
 }
 
 // baseConfig is the EVM offer from the --base-* flags.

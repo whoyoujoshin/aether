@@ -36,6 +36,10 @@ type Manifest struct {
 	// Offers are other ways to pay, on other networks: USDC on Base by the
 	// exact scheme (EVMConfig).
 	Offers []ManifestOffer `json:"offers,omitempty"`
+	// Bazaar describes the request and response (the --bazaar-file the
+	// 402s carry), so a directory can document the endpoint without paying
+	// (the explorer's /openapi.json does).
+	Bazaar *x402.BazaarSpec `json:"bazaar,omitempty"`
 }
 
 // ManifestOffer is a way to pay on another network.
@@ -47,6 +51,9 @@ type ManifestOffer struct {
 	Price       string `json:"price"` // per request, in the asset's base unit
 	Symbol      string `json:"symbol"`
 	PriceAmount string `json:"priceAmount"`
+	// ERC8004 names the seller's ERC-8004 agent, as the offer's
+	// extra.erc8004 does.
+	ERC8004 *x402.ERC8004Agent `json:"erc8004,omitempty"`
 }
 
 // Denom is the denom the manifest's amounts are in: uaeth for a
@@ -78,9 +85,10 @@ func (p *Paywall) Manifest(name, description string) Manifest {
 		asset, _ := x402.EVMUSDC(c.Network)
 		m.Offers = append(m.Offers, ManifestOffer{
 			Scheme: x402.SchemeExact, Network: c.Network, Asset: asset.Address, PayTo: c.PayTo,
-			Price: c.Price.String(), Symbol: asset.Symbol, PriceAmount: FormatUSDC(c.Price),
+			Price: c.Price.String(), Symbol: asset.Symbol, PriceAmount: FormatUSDC(c.Price), ERC8004: c.ERC8004,
 		})
 	}
+	m.Bazaar = p.cfg.Bazaar
 	if c := p.cfg.Mandates; c != nil {
 		m.Mandates = "checked"
 		if c.Required {

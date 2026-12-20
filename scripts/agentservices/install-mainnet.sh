@@ -32,7 +32,11 @@
 # facilitator settles, with the Coinbase Developer Platform API key sealed
 # as the systemd credential CDP_CREDENTIAL (systemd-creds encrypt, never a
 # plain file); base-sepolia uses x402.org's free facilitator and needs none.
-# BASE_FACILITATOR overrides the facilitator's URL.
+# BASE_FACILITATOR overrides the facilitator's URL. On base, each Base offer
+# names Aether's ERC-8004 agent (BASE_ERC8004_AGENT, chainId:agentId,
+# default 8453:1237117; empty for none) in extra.erc8004, so payee checks
+# (ERC-8478) can confirm BASE_PAY_TO is that agent's wallet
+# (docs/ERC-8004.md, "The agent wallet").
 #
 # Each service with a description in scripts/agentservices/bazaar/<name>.json
 # gets it in every 402 as x402's bazaar extension (copied to
@@ -55,6 +59,7 @@ BASE_PRICES=${BASE_PRICES:-}
 BASE_PAY_TO=${BASE_PAY_TO:-}
 BASE_NETWORK=${BASE_NETWORK:-base}
 BASE_FACILITATOR=${BASE_FACILITATOR:-}
+if [ "$BASE_NETWORK" = base ]; then BASE_ERC8004_AGENT=${BASE_ERC8004_AGENT-8453:1237117}; else BASE_ERC8004_AGENT=${BASE_ERC8004_AGENT:-}; fi
 CDP_CREDENTIAL=${CDP_CREDENTIAL:-}
 BAZAAR=${BAZAAR:-yes}
 BAZAAR_SRC=$REPO/scripts/agentservices/bazaar
@@ -79,6 +84,7 @@ base_flags() {
     if [ "${kv%%=*}" = "$1" ]; then
       printf ' --base-usdc-price %s --base-pay-to %s --base-network %s' "${kv#*=}" "$BASE_PAY_TO" "$BASE_NETWORK"
       [ -z "$BASE_FACILITATOR" ] || printf ' --base-facilitator %s' "$BASE_FACILITATOR"
+      [ -z "$BASE_ERC8004_AGENT" ] || printf ' --base-erc8004-agent %s' "$BASE_ERC8004_AGENT"
       [ -z "$CDP_CREDENTIAL" ] || printf ' --cdp-key-file %%d/cdp-key'
       return
     fi

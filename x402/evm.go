@@ -301,6 +301,21 @@ func EVMRequirement(network, payTo, amount string, maxTimeoutSeconds int) (Payme
 	}, nil
 }
 
+// ERC8004Agent names the seller's ERC-8004 identity in an EVM offer's
+// extra (ERC-8478, a draft: "x402 Payee Verification for ERC-8004
+// Agents"), so a buyer or checker can verify that payTo is the agent's
+// wallet without first finding the agent some other way.
+type ERC8004Agent struct {
+	Registry string `json:"registry"` // CAIP-10 account of the Identity Registry, e.g. eip155:8453:0x8004...
+	AgentID  string `json:"agentId"`  // the agent's token id, decimal
+}
+
+// Extra is the value of extra.erc8004. Delegation is null: payTo is
+// meant to be the agent wallet itself.
+func (a ERC8004Agent) Extra() map[string]any {
+	return map[string]any{"registry": a.Registry, "agentId": a.AgentID, "delegation": nil}
+}
+
 // SignEVMExact is a buyer's payment of req with key: a transferWithAuthorization
 // valid from a minute ago (clock skew) until req's timeout from now, with a
 // random nonce.
