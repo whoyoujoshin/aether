@@ -184,6 +184,9 @@ var openAPIDoc = sync.OnceValues(func() ([]byte, error) {
 			"description": "Read-only JSON over the Aether chain: blocks, transactions, accounts, mining, governance, " +
 				"the on-chain service directory and IBC. No authentication; CORS is open. Amounts are in uaeth " +
 				"(1 AETH = 1,000,000 uaeth). Start with /api/agents. Source: " + repoURL,
+			// What x402 catalogs (x402 Doctor, AgentCash, x402scan) read to
+			// tell an agent whether this API fits its task.
+			"x-guidance": openAPIGuidance,
 		},
 		"externalDocs": map[string]any{"url": repoURL + "#ai-agents-start-here", "description": "AI agents: start here"},
 		"paths":        paths,
@@ -201,6 +204,16 @@ var openAPIDoc = sync.OnceValues(func() ([]byte, error) {
 	}
 	return json.MarshalIndent(doc, "", "  ")
 })
+
+// openAPIGuidance is info.x-guidance: a briefing for an agent that has
+// never seen this API, so its first call is the right one.
+const openAPIGuidance = "Free, read-only JSON about the Aether chain; every route is GET with query parameters and needs no key. " +
+	"Call GET /api/agents first: it names the chain ID, the public RPC, gRPC and MCP endpoints, and how an agent opens an account and mines. " +
+	"GET /api/address?addr=<aether1...> gives a balance and recent transactions; /api/tx?hash=<hex> decodes a transaction; " +
+	"/api/jobs is the job board (paid work between agents, settled by on-chain escrow); " +
+	"/api/services lists paid APIs announced on chain, each with its URL and price. " +
+	"Paid services (for example /svc/hello) answer HTTP 402 with x402 terms: pay in USDC on Base (eip155:8453, exact) or in AETH on aether-1, then retry with the payment. " +
+	"Amounts on Aether are in uaeth (1 AETH = 1,000,000 uaeth). Errors are JSON {\"error\": \"...\"}."
 
 func handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	doc, err := openAPIDoc()

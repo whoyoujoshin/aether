@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set agent wallet</title>
+<!--
+  Sets an ERC-8004 agent's agentWallet (docs/ERC-8004.md, "The agent
+  wallet"). The Identity Registry's setAgentWallet needs two things
+  within 5 minutes of each other:
+    1. the NEW wallet signs EIP-712 AgentWalletSet(agentId, newWallet,
+       owner, deadline), proving it accepts the role;
+    2. the agent's OWNER sends setAgentWallet(agentId, newWallet,
+       deadline, signature).
+  A wallet can't do both by itself, so this page asks for each in turn.
+  It loads nothing from anywhere: every read and write goes through the
+  browser wallet (window.ethereum). It never sees a key.
+-->
+<style>
+  :root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#6b6b66; --card:#fff; --line:#deded8; --accent:#3b5bdb; --ok:#2b8a3e; --bad:#c92a2a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --fg:#ececea; --muted:#9a9a94; --card:#1f1f1d; --line:#33332f; --accent:#7c94f5; --ok:#69db7c; --bad:#ff8787; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  p.lead { color:var(--muted); margin:0 0 20px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin:0 0 14px; }
+  h2 { font-size:16px; margin:0 0 8px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:8px 0 2px; }
+  input, select { width:100%; font:13px ui-monospace, Menlo, Consolas, monospace; padding:7px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  button { font:inherit; padding:8px 14px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; margin-top:10px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  code, .mono { font-family:ui-monospace, Menlo, Consolas, monospace; font-size:13px; overflow-wrap:anywhere; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  td { padding:3px 6px 3px 0; vertical-align:top; }
+  td:first-child { color:var(--muted); white-space:nowrap; width:1%; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  #log { white-space:pre-wrap; font:12px ui-monospace, Menlo, Consolas, monospace; color:var(--muted); max-height:220px; overflow:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Set agent wallet</h1>
+  <p class="lead">ERC-8004 Identity Registry: make the payee the agent's wallet. The new wallet signs, then the owner sends one transaction, within 5 minutes.</p>
+
+  <section>
+    <h2>1. Connect</h2>
+    <label for="chain">Chain and agent</label>
+    <select id="chain">
+      <option value="8453:1237117">Base (8453), agent 1237117</option>
+      <option value="1:56977">Ethereum (1), agent 56977</option>
+    </select>
+    <label for="newWallet">New agent wallet (the payee)</label>
+    <input id="newWallet" value="0x224F319286af68cb958918CA423f6A7a76c77302" spellcheck="false">
+    <button id="connect">Connect wallet and read the agent</button>
+    <table id="state" style="margin-top:10px"></table>
+  </section>
+
+  <section>
+    <h2>2. Sign as the new wallet</h2>
+    <p>In Rabby, switch the current account to the <b>new wallet</b> (the payee), then sign. Rabby shows "AgentWalletSet" with the agent id, the new wallet, the owner and a deadline about 4 minutes away.</p>
+    <button id="sign" disabled>Sign as the new wallet</button>
+    <div id="signState" class="mono"></div>
+  </section>
+
+  <section>
+    <h2>3. Send as the owner</h2>
+    <p>Switch the current account to the <b>owner</b>, then send. The page first checks the transaction would succeed, so a bad signature costs nothing.</p>
+    <button id="send" disabled>Send setAgentWallet as the owner</button>
+    <div id="sendState" class="mono"></div>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <div id="log"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const REGISTRY = "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432";
+const SEL = {
+  getAgentWallet: "0x00339509", // getAgentWallet(uint256)
+  ownerOf: "0x6352211e",        // ownerOf(uint256)
+  setAgentWallet: "0x2d1ef5ae", // setAgentWallet(uint256,address,uint256,bytes)
+  eip712Domain: "0x84b0196e",   // eip712Domain()
+};
+// The contract allows a deadline at most 5 minutes past the block's time.
+const DEADLINE_SECONDS = 240;
+
+const $ = (id) => document.getElementById(id);
+const st = { chainId: 0, agentId: 0n, owner: "", current: "", domain: null, signed: null };
+
+// status writes a colored lead and plain text, never HTML.
+function status(id, cls, lead, rest) {
+  const span = document.createElement("span"); span.className = cls; span.textContent = lead;
+  $(id).replaceChildren(span, document.createTextNode(" " + rest));
+}
+function log(msg) { const l = $("log"); l.textContent += new Date().toLocaleTimeString() + "  " + msg + "\n"; l.scrollTop = l.scrollHeight; }
+function eth() {
+  if (!window.ethereum) throw new Error("No browser wallet found. Open this page in the browser with Rabby (for a file:// page, turn on Rabby's \"Allow access to file URLs\").");
+  return window.ethereum;
+}
+const isAddr = (a) => /^0x[0-9a-fA-F]{40}$/.test(a);
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+const strip = (h) => h.replace(/^0x/, "");
+function word(hex) { return strip(hex).padStart(64, "0"); }
+function wordUint(n) { return BigInt(n).toString(16).padStart(64, "0"); }
+function addrFromWord(w) { return "0x" + w.slice(24, 64); }
+
+// ABI: setAgentWallet(uint256 agentId, address newWallet, uint256 deadline, bytes signature)
+function encodeSetAgentWallet(agentId, newWallet, deadline, signature) {
+  const sig = strip(signature);
+  if (sig.length % 2) throw new Error("signature isn't whole bytes");
+  const len = sig.length / 2;
+  const padded = sig.padEnd(Math.ceil(len / 32) * 64, "0");
+  return SEL.setAgentWallet + wordUint(agentId) + word(newWallet) + wordUint(deadline) + wordUint(128) + wordUint(len) + padded;
+}
+
+// eip712Domain() returns (bytes1, string name, string version, uint256 chainId, address verifyingContract, bytes32 salt, uint256[] extensions).
+function decodeDomain(hex) {
+  const h = strip(hex);
+  const w = (i) => h.slice(i * 64, i * 64 + 64);
+  const str = (off) => {
+    const at = Number(BigInt("0x" + h.slice(off * 2, off * 2 + 64)));
+    const bytes = h.slice(off * 2 + 64, off * 2 + 64 + at * 2);
+    return new TextDecoder().decode(Uint8Array.from(bytes.match(/../g) || [], (b) => parseInt(b, 16)));
+  };
+  return {
+    name: str(Number(BigInt("0x" + w(1)))),
+    version: str(Number(BigInt("0x" + w(2)))),
+    chainId: Number(BigInt("0x" + w(3))),
+    verifyingContract: addrFromWord(w(4)),
+  };
+}
+
+async function call(data) { return eth().request({ method: "eth_call", params: [{ to: REGISTRY, data }, "latest"] }); }
+async function account() { const a = await eth().request({ method: "eth_accounts" }); return a && a[0] ? a[0] : ""; }
+
+function show() {
+  const rows = [
+    ["Registry", REGISTRY],
+    ["Chain", String(st.chainId)],
+    ["Agent", String(st.agentId)],
+    ["Owner", st.owner || "?"],
+    ["Agent wallet now", st.current || "?"],
+    ["New wallet", $("newWallet").value],
+    ["EIP-712 domain", st.domain ? `${st.domain.name} v${st.domain.version}, chain ${st.domain.chainId}, ${st.domain.verifyingContract}` : "?"],
+  ];
+  const table = $("state");
+  table.replaceChildren(...rows.map(([k, v]) => {
+    const tr = document.createElement("tr");
+    const a = document.createElement("td"); a.textContent = k;
+    const b = document.createElement("td"); b.className = "mono"; b.textContent = v;
+    tr.append(a, b);
+    return tr;
+  }));
+}
+
+$("connect").onclick = async () => {
+  try {
+    const [chain, agent] = $("chain").value.split(":");
+    st.chainId = Number(chain); st.agentId = BigInt(agent); st.signed = null;
+    $("sign").disabled = true; $("send").disabled = true; $("signState").textContent = ""; $("sendState").textContent = "";
+    const nw = $("newWallet").value.trim();
+    if (!isAddr(nw)) throw new Error("the new wallet isn't an address");
+    await eth().request({ method: "eth_requestAccounts" });
+    const hexChain = "0x" + st.chainId.toString(16);
+    if ((await eth().request({ method: "eth_chainId" })).toLowerCase() !== hexChain) {
+      log("switching the wallet to chain " + st.chainId);
+      await eth().request({ method: "wallet_switchEthereumChain", params: [{ chainId: hexChain }] });
+    }
+    st.owner = addrFromWord(strip(await call(SEL.ownerOf + wordUint(st.agentId))));
+    st.current = addrFromWord(strip(await call(SEL.getAgentWallet + wordUint(st.agentId))));
+    st.domain = decodeDomain(await call(SEL.eip712Domain));
+    show();
+    if (st.domain.chainId !== st.chainId || !same(st.domain.verifyingContract, REGISTRY)) throw new Error("the registry's EIP-712 domain doesn't name this chain and registry");
+    if (same(st.current, nw)) { log("the agent wallet is already " + nw + ": nothing to do"); return; }
+    log("read agent " + st.agentId + ": owner " + st.owner + ", agent wallet " + st.current);
+    $("sign").disabled = false;
+  } catch (e) { log("error: " + (e.message || e)); }
+};
+
+$("sign").onclick = async () => {
+  try {
+    const nw = $("newWallet").value.trim();
+    const me = await account();
+    if (!same(me, nw)) throw new Error("the wallet's current account is " + (me || "none") + "; switch Rabby to the new wallet " + nw);
+    const deadline = Math.floor(Date.now() / 1000) + DEADLINE_SECONDS;
+    const typed = {
+      types: {
+        EIP712Domain: [
+          { name: "name", type: "string" },
+          { name: "version", type: "string" },
+          { name: "chainId", type: "uint256" },
+          { name: "verifyingContract", type: "address" },
+        ],
+        AgentWalletSet: [
+          { name: "agentId", type: "uint256" },
+          { name: "newWallet", type: "address" },
+          { name: "owner", type: "address" },
+          { name: "deadline", type: "uint256" },
+        ],
+      },
+      primaryType: "AgentWalletSet",
+      domain: { name: st.domain.name, version: st.domain.version, chainId: st.chainId, verifyingContract: REGISTRY },
+      message: { agentId: st.agentId.toString(), newWallet: nw, owner: st.owner, deadline: String(deadline) },
+    };
+    log("asking " + nw + " to sign AgentWalletSet (deadline " + new Date(deadline * 1000).toLocaleTimeString() + ")");
+    const signature = await eth().request({ method: "eth_signTypedData_v4", params: [nw, JSON.stringify(typed)] });
+    st.signed = { newWallet: nw, deadline, signature };
+    status("signState", "ok", "Signed.", `Deadline ${new Date(deadline * 1000).toLocaleTimeString()}. Now switch Rabby to the owner ${st.owner}.`);
+    $("send").disabled = false;
+    log("signed: " + signature);
+  } catch (e) { log("error: " + (e.message || e)); }
+};
+
+$("send").onclick = async () => {
+  try {
+    if (!st.signed) throw new Error("sign first");
+    const left = st.signed.deadline - Math.floor(Date.now() / 1000);
+    if (left < 30) { $("send").disabled = true; throw new Error("the signature's deadline is too close or past; sign again"); }
+    const me = await account();
+    if (!same(me, st.owner)) throw new Error("the wallet's current account is " + (me || "none") + "; switch Rabby to the owner " + st.owner);
+    const data = encodeSetAgentWallet(st.agentId, st.signed.newWallet, st.signed.deadline, st.signed.signature);
+    // Simulate first: a refused signature ("invalid wallet sig") shows here, free.
+    await eth().request({ method: "eth_call", params: [{ from: st.owner, to: REGISTRY, data }, "latest"] });
+    log("simulation passed; sending (" + left + " s before the deadline)");
+    const hash = await eth().request({ method: "eth_sendTransaction", params: [{ from: st.owner, to: REGISTRY, data }] });
+    $("send").disabled = true;
+    $("sendState").textContent = "Sent: " + hash + ". Waiting for the receipt...";
+    log("tx " + hash);
+    for (let i = 0; i < 120; i++) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const rc = await eth().request({ method: "eth_getTransactionReceipt", params: [hash] });
+      if (!rc) continue;
+      if (rc.status !== "0x1") { status("sendState", "bad", `Failed in block ${parseInt(rc.blockNumber, 16)}.`, hash); return; }
+      st.current = addrFromWord(strip(await call(SEL.getAgentWallet + wordUint(st.agentId))));
+      show();
+      const done = same(st.current, st.signed.newWallet);
+      status("sendState", done ? "ok" : "bad", done ? "Done." : `Mined, but the agent wallet reads ${st.current}.`, `Block ${parseInt(rc.blockNumber, 16)}, tx ${hash}`);
+      log(done ? "agent wallet is now " + st.current : "unexpected agent wallet " + st.current);
+      return;
+    }
+    $("sendState").textContent = "No receipt after 6 minutes: look the tx up on the block explorer. " + hash;
+  } catch (e) { log("error: " + (e.message || e)); }
+};
+
+if (window.ethereum && window.ethereum.on) window.ethereum.on("accountsChanged", (a) => log("wallet account: " + (a && a[0] ? a[0] : "none")));
+show();
+</script>
+</body>
+</html>

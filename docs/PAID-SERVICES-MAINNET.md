@@ -347,6 +347,22 @@ hello after a settled payment), and four warnings remain, none failing:
   `extra.erc8004` naming the agent in each offer. The Aether payee can't
   be bound this way (not an EVM address). Joshua's call.
 
+**Listed in Bazaar (2026-12-19, Gitty's 9:07 PM CST check):** "Aether
+hello", resource `https://explorer.aethchain.org/svc/hello`, last updated
+8:31:44 PM CST, the second the purchase settled; the only `aethchain`
+entry among 54,067. The other four services appear after their own first
+Base payment.
+
+**Explorer from #362 (`28f00c6`) live on Tokyo since 9:08:17 PM CST
+12-19** (Gitty; binary `/opt/aether/bin/aether-explorer-28f00c6`, sha256
+`09f9f5b998399d5e647e035867e0f9084cf18cc1947c74e2cd2934f95304b98a`,
+matching the prebuild; backups `.pre-28f00c6`; only the explorer
+restarted): `/openapi.json` is the OpenAPI 3.1.0 document, identical to
+`/api/openapi.json`, and missing files are 404s. Doctor then passed the
+OpenAPI check and added one warning: no `info.x-guidance` (a briefing
+agents read). The explorer now sets it (live at its next redeploy). The
+payee warning has a fix ready: `docs/ERC-8004.md`, "The agent wallet".
+
 **Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
 match Python's `eth_account` byte for byte; replay, refused settlement,
 lost settlement, pending settlement, a failed upstream, wrong network,
