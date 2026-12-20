@@ -130,7 +130,10 @@ another.
    trust.
 
 `POST /verify` does all three (the third against its own account), and
-agentmcp's `verify_notarization` does the same from your own node.
+agentmcp's `verify_notarization` does the same from your own node: it
+trusts the accounts listed below (`notary.Known`) and any you add with
+`--notary aether1...`, and with `hash` set it also checks the receipt is
+for the data you hold.
 
 ## The notary's account
 

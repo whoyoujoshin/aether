@@ -221,14 +221,14 @@ func TestNotary_HTTP(t *testing.T) {
 		t.Fatalf("unknown hash: %d", resp.StatusCode)
 	}
 
-	verify := func(r notary.Receipt) verifyResult {
+	verify := func(r notary.Receipt) notary.Result {
 		b, _ := json.Marshal(map[string]any{"receipt": r})
 		resp, err := http.Post(srv.URL+"/verify", "application/json", strings.NewReader(string(b)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
-		var v verifyResult
+		var v notary.Result
 		_ = json.NewDecoder(resp.Body).Decode(&v)
 		return v
 	}
@@ -248,7 +248,7 @@ func TestNotary_HTTP(t *testing.T) {
 	}
 	stranger := good
 	stranger.Notary = "aether1someoneelse"
-	if v := verify(stranger); v.Valid || v.ThisNotary || v.Anchored {
+	if v := verify(stranger); v.Valid || v.TrustedNotary || v.Anchored {
 		t.Fatalf("another notary verified: %+v", v)
 	}
 

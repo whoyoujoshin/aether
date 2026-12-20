@@ -51,6 +51,7 @@ var toolLabels = map[string]toolLabel{
 	"get_quest":                  {title: "Get agent quest", effect: readOnly},
 	"quote_swap":                 {title: "Quote AETH to OSMO swap", effect: readOnly},
 	"get_inflow_caps":            {title: "Get IBC inflow caps", effect: readOnly},
+	"verify_notarization":        {title: "Verify notarization", effect: readOnly},
 	"quote_aeth_usdc":            {title: "Quote AETH/USDC trade", effect: readOnly},
 	"get_osmosis_account":        {title: "Get Osmosis account", effect: readOnly},
 	"find_jobs":                  {title: "Find jobs", effect: readOnly},

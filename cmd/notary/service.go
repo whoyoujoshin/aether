@@ -318,52 +318,9 @@ func (s *service) anchor(b *batch, tx *wallet.TransactionDetail) error {
 	return nil
 }
 
-// verify checks a receipt from the chain: its proof, its transaction, and
-// whether the notary it names is this one.
-type verifyResult struct {
-	Valid bool `json:"valid"`
-	// Proof: the path leads from the hash to the root. Anchored: the
-	// root is in the memo of a successful send from the receipt's notary
-	// to itself at its height. ThisNotary: that notary is this server's.
-	Proof      bool     `json:"proof"`
-	Anchored   bool     `json:"anchored"`
-	ThisNotary bool     `json:"thisNotary"`
-	Notary     string   `json:"notary,omitempty"`
-	Height     int64    `json:"height,omitempty"`
-	Time       string   `json:"time,omitempty"`
-	Problems   []string `json:"problems,omitempty"`
-}
-
-func (s *service) verify(ctx context.Context, r notary.Receipt) verifyResult {
-	out := verifyResult{Notary: r.Notary, ThisNotary: r.Notary == s.chain.Address()}
-	if err := r.CheckProof(); err != nil {
-		out.Problems = append(out.Problems, "proof: "+err.Error())
-	} else {
-		out.Proof = true
-	}
-	switch {
-	case r.ChainID != s.chain.ChainID():
-		out.Problems = append(out.Problems, fmt.Sprintf("the receipt is for chain %q; this notary checks %s", r.ChainID, s.chain.ChainID()))
-	case r.TxHash == "":
-		out.Problems = append(out.Problems, "the receipt names no transaction")
-	default:
-		tx, err := s.chain.Tx(ctx, r.TxHash)
-		switch {
-		case errors.Is(err, wallet.ErrTransactionNotFound):
-			out.Problems = append(out.Problems, "the transaction is in no block")
-		case err != nil:
-			out.Problems = append(out.Problems, "couldn't read the transaction: "+err.Error())
-		default:
-			if err := r.CheckAnchor(notary.AnchorOf(tx)); err != nil {
-				out.Problems = append(out.Problems, "anchor: "+err.Error())
-			} else {
-				out.Anchored, out.Height, out.Time = true, tx.Height, tx.Timestamp
-			}
-		}
-	}
-	if !out.ThisNotary {
-		out.Problems = append(out.Problems, "the receipt's notary isn't this server's ("+s.chain.Address()+")")
-	}
-	out.Valid = out.Proof && out.Anchored && out.ThisNotary
-	return out
+// verify checks a receipt against the chain, trusting this notary's
+// account only.
+func (s *service) verify(ctx context.Context, r notary.Receipt) notary.Result {
+	lookup := func(hash string) (*wallet.TransactionDetail, error) { return s.chain.Tx(ctx, hash) }
+	return notary.Check(r, s.chain.ChainID(), lookup, func(a string) bool { return a == s.chain.Address() })
 }

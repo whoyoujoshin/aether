@@ -217,3 +217,74 @@ func AnchorOf(tx *wallet.TransactionDetail) Anchor {
 	}
 	return a
 }
+
+// Result is a receipt checked against the chain.
+type Result struct {
+	// Valid: Proof, Anchored and TrustedNotary all hold.
+	Valid bool `json:"valid"`
+	// Proof: the path leads from the hash (and agent) to the root.
+	Proof bool `json:"proof"`
+	// Anchored: the root and tree size are the memo of a successful send
+	// from the receipt's notary to itself, at the receipt's height.
+	Anchored bool `json:"anchored"`
+	// TrustedNotary: the notary is one the checker trusts.
+	TrustedNotary bool     `json:"trustedNotary"`
+	Notary        string   `json:"notary,omitempty"`
+	Height        int64    `json:"height,omitempty"`
+	Time          string   `json:"time,omitempty"`
+	Problems      []string `json:"problems,omitempty"`
+}
+
+// Check checks r on chainID, reading its transaction with lookup
+// (wallet.ErrTransactionNotFound for one in no block), and trusting the
+// notaries trusted says yes to.
+func Check(r Receipt, chainID string, lookup func(hash string) (*wallet.TransactionDetail, error), trusted func(notary string) bool) Result {
+	out := Result{Notary: r.Notary, TrustedNotary: r.Notary != "" && trusted(r.Notary)}
+	if err := r.CheckProof(); err != nil {
+		out.Problems = append(out.Problems, "proof: "+err.Error())
+	} else {
+		out.Proof = true
+	}
+	switch {
+	case r.ChainID != chainID:
+		out.Problems = append(out.Problems, fmt.Sprintf("the receipt is for chain %q, not %s", r.ChainID, chainID))
+	case r.TxHash == "":
+		out.Problems = append(out.Problems, "the receipt names no transaction")
+	default:
+		tx, err := lookup(r.TxHash)
+		switch {
+		case errors.Is(err, wallet.ErrTransactionNotFound):
+			out.Problems = append(out.Problems, "the transaction is in no block")
+		case err != nil:
+			out.Problems = append(out.Problems, "couldn't read the transaction: "+err.Error())
+		default:
+			if err := r.CheckAnchor(AnchorOf(tx)); err != nil {
+				out.Problems = append(out.Problems, "anchor: "+err.Error())
+			} else {
+				out.Anchored, out.Height, out.Time = true, tx.Height, tx.Timestamp
+			}
+		}
+	}
+	if !out.TrustedNotary {
+		out.Problems = append(out.Problems, "the notary "+r.Notary+" isn't one this checker trusts")
+	}
+	out.Valid = out.Proof && out.Anchored && out.TrustedNotary
+	return out
+}
+
+// Known lists, by chain ID, every account the Aether notary has used
+// (docs/NOTARY.md, "The notary's account"). Receipts from an earlier one
+// still check.
+var Known = map[string][]string{
+	"aether-1": {},
+}
+
+// IsKnown says whether addr is one of chainID's notary accounts in Known.
+func IsKnown(chainID, addr string) bool {
+	for _, a := range Known[chainID] {
+		if a == addr {
+			return true
+		}
+	}
+	return false
+}

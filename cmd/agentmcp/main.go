@@ -544,8 +544,10 @@ func main() {
 	usdcThreshold := flag.String("usdc-approval-threshold", "", `USDC payments above this (e.g. "10 USDC") wait for the owner's approval; requires --approver`)
 	flag.StringVar(&erc8004RPC, "erc8004-rpc", erc8004.DefaultRPC, `Base JSON-RPC that get_job uses to check sellers' ERC-8004 links (docs/ERC-8004.md); "off" checks none`)
 	flag.StringVar(&jobBoardURL, "job-board", "", `job board host's /jobs URL, which stores job specs and deliveries (default: none, so the job tools' texts are off)`)
+	notaryFlag := flag.String("notary", "", "notary accounts verify_notarization trusts besides Aether's own (docs/NOTARY.md), comma-separated")
 	flag.StringVar(&mandateFile, "mandate-file", "", "an owner's spending mandate (agentmcp mandate) to send with every paid request (docs/MANDATES.md)")
 	flag.Parse()
+	trustedNotaries = parseNotaries(*notaryFlag)
 	if err := applyNetwork(flag.CommandLine, defaultNetworkName(flag.CommandLine, *network), usdc); err != nil {
 		log.Fatal(err)
 	}
@@ -790,6 +792,13 @@ func newServerFor(mainnet bool) *mcp.Server {
 		Name:        "get_inflow_caps",
 		Description: getInflowCapsDescription,
 	}), coded(toolGetInflowCaps))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name: "verify_notarization",
+		Description: "Check a receipt from Aether's notary (docs/NOTARY.md) against the chain, without asking the notary: its Merkle path leads from the hash to the root, " +
+			"the root is in the memo of a successful send from the notary's account to itself at the receipt's height, and that account is a notary you trust. " +
+			"Give hash (the SHA-256 of the data you hold) to check the receipt is for it. Valid proves the hash existed by that block, not that the data is true or who made it. Read-only.",
+	}), coded(toolVerifyNotarization))
 
 	if usdcPoolOn {
 		mcp.AddTool(server, annotate(&mcp.Tool{
