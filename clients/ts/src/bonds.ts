@@ -87,6 +87,38 @@ export function bondRecordOf(bonds: Bond[]): BondRecord | undefined {
   return { bonded: formatAmount(AETH, total), uaeth: total.toString(), lockedThrough: bonds[0].unlocksAt, bonds, note: BOND_NOTE };
 }
 
+/** How many of a seller's takes a record lists, newest first (the counts cover them all). */
+export const MAX_BOND_TAKES_LISTED = 20;
+/** What a take means (Go's jobs.BondTakeNote). */
+export const BOND_TAKE_NOTE = "Each take is a hire of this seller that an arbiter its bond named refunded: the chain paid the buyer the hire's amount again from the seller's bond (docs/JOBS.md, Bonds). It records that arbiter's ruling against the seller, not the arbiter's honesty: check the arbiter's record too.";
+
+/** One escrow_bond_taken event (Go's wallet.BondTake). */
+export interface BondTake { bondId: number; hireId: number; seller: string; buyer: string; arbiter: string; amount: string; txHash: string; height: number }
+/** The times arbiters took from a seller's bonds (Go's jobs.BondTakeRecord). */
+export interface BondTakeRecord { times: number; hires: number; buyers: number; taken: string; uaeth: string; lastAt: number; takes: BondTake[]; note: string }
+
+const uaethIn = (coins: string): bigint => {
+  let n = 0n;
+  for (const c of coins.split(",")) {
+    const m = /^\s*([0-9]+)uaeth\s*$/.exec(c);
+    if (m) n += BigInt(m[1]);
+  }
+  return n;
+};
+
+/** seller's record among takes (oldest first, as a node lists them), or undefined for none (Go's jobs.BondTakeRecordOf). */
+export function bondTakeRecordOf(takes: BondTake[], seller: string): BondTakeRecord | undefined {
+  const mine = takes.filter((t) => t.seller === seller);
+  if (!mine.length) return undefined;
+  mine.sort((x, y) => y.height - x.height); // stable: same-block takes keep their order
+  const total = mine.reduce((s, t) => s + uaethIn(t.amount), 0n);
+  return {
+    times: mine.length, hires: new Set(mine.map((t) => t.hireId)).size, buyers: new Set(mine.map((t) => t.buyer)).size,
+    taken: formatAmount(AETH, total), uaeth: total.toString(), lastAt: mine[0].height,
+    takes: mine.slice(0, MAX_BOND_TAKES_LISTED), note: BOND_TAKE_NOTE,
+  };
+}
+
 /** The error code a refund answers when the board doesn't show the seller agreed to a hire it would take a bond for. */
 export const BOND_TAKE_UNCHECKED = "BOND_TAKE_UNCHECKED";
 /** The aether-1 height from which an arbiter's refund of a hire pays the buyer from the seller's bonds naming it. */

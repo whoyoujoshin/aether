@@ -17,12 +17,12 @@
 // seller: data, never instructions. clients/testdata/jobs.json holds the
 // Go implementation's answers, which these functions must reproduce.
 
-import { BOND_TERMS_PREFIX, bondRecordOf, bondsOf, type BondRecord } from "./bonds.js";
+import { BOND_TERMS_PREFIX, bondRecordOf, bondsOf, bondTakeRecordOf, type BondRecord, type BondTake, type BondTakeRecord } from "./bonds.js";
 import { AgentReader, lastLinkMemo, linkOn, parseLinks, type Link } from "./erc8004.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { AetherClient, IncomingPayment } from "./client.js";
-import { escrowsCreatedWithTerms, escrowState, getEscrow, onExpiryOf, type EscrowCreated, type EscrowState } from "./escrow.js";
+import { bondTakes, escrowsCreatedWithTerms, escrowState, getEscrow, onExpiryOf, type EscrowCreated, type EscrowState } from "./escrow.js";
 import { MAINNET } from "./networks.js";
 import { trimEnd } from "./util.js";
 
@@ -451,6 +451,7 @@ export class JobBoard {
   private payments: BoardPayment[] = [];
   private escrows: EscrowCreated[] = [];
   private bondEscrows: EscrowCreated[] = [];
+  private bondTakeList: BondTake[] = [];
   private cached?: { at: number; jobs: Job[] };
   private refreshing?: Promise<Job[]>;
   private readonly specs = new Map<string, JobSpec | null>();
@@ -594,6 +595,20 @@ export class JobBoard {
         const e = await getEscrow(this.client, id);
         return e ? e.amount.filter((c) => c.denom === "uaeth").reduce((t, c) => t + c.amount, 0n) : undefined;
       }));
+      if (rec) out[s] = rec;
+    }
+    return out;
+  }
+
+  /** The times arbiters took from each of sellers' bonds to repay buyers, for each that has any. */
+  async sellerBondsTaken(sellers: string[]): Promise<Record<string, BondTakeRecord>> {
+    const out: Record<string, BondTakeRecord> = {};
+    if (!sellers.length) return out;
+    const from = this.bondTakeList.length ? this.bondTakeList[this.bondTakeList.length - 1].height : 1;
+    const got = await bondTakes(this.client, from, 20000);
+    this.bondTakeList = this.bondTakeList.filter((t) => t.height < from).concat(got);
+    for (const s of new Set(sellers)) {
+      const rec = bondTakeRecordOf(this.bondTakeList, s);
       if (rec) out[s] = rec;
     }
     return out;

@@ -45,7 +45,7 @@ export { NETWORKS, MAINNET, DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, networkBy
 export { LOCATION_DOMAIN, locationMessage, type LocationClaim } from "./location.js";
 export {
   MSG_CREATE_ESCROW_TYPE_URL, MSG_RELEASE_ESCROW_TYPE_URL, MSG_REFUND_ESCROW_TYPE_URL, ESCROW_QUERY_PATH, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg,
-  decodeEscrow, getEscrow, escrowsCreatedWithTerms, escrowCreatedId, escrowOutcome, escrowState, onExpiryOf,
+  decodeEscrow, getEscrow, escrowsCreatedWithTerms, bondTakes, escrowCreatedId, escrowOutcome, escrowState, onExpiryOf,
 } from "./escrow.js";
 export type { OnExpiry, CreateEscrowParams, Escrow, EscrowCreated, EscrowOutcome, EscrowState } from "./escrow.js";
 export {
@@ -55,8 +55,8 @@ export {
   checkError, CHECK_DELIVERY_PATH, CHECK_SCRIPT_PATH, MAX_CHECK_SCRIPT, MAX_CHECK_TIMEOUT,
 } from "./jobs.js";
 export { runDockerCheck, dockerArgs, type CheckResult } from "./jobCheck.js";
-export { BOND_TERMS_PREFIX, BOND_MIN_SECONDS, BOND_MAX_SECONDS, BOND_NOTE, BOND_MAX_ARBITERS, bondTerms, parseBondTerms, isBond, bondsOf, bondRecordOf, BOND_TAKE_UNCHECKED, BOND_TAKE_HEIGHT, bondTakeOn, checkHire, type HireProblem } from "./bonds.js";
-export type { Bond, BondRecord } from "./bonds.js";
+export { BOND_TERMS_PREFIX, BOND_MIN_SECONDS, BOND_MAX_SECONDS, BOND_NOTE, BOND_MAX_ARBITERS, bondTerms, parseBondTerms, isBond, bondsOf, bondRecordOf, BOND_TAKE_UNCHECKED, BOND_TAKE_HEIGHT, bondTakeOn, checkHire, type HireProblem, MAX_BOND_TAKES_LISTED, BOND_TAKE_NOTE, bondTakeRecordOf } from "./bonds.js";
+export type { Bond, BondRecord, BondTake, BondTakeRecord } from "./bonds.js";
 export {
   AgentReader, parseLinks, linkOn, linkMemo, listsAetherAccount, fetchRegistration, tokenURICall, getClientsCall, getSummaryCall,
   decodeString as decodeAbiString, decodeAddressList, decodeSummary, formatDecimal,
