@@ -85,15 +85,19 @@ func (p *Paywall) exactRequirement() x402.PaymentRequirements {
 	}
 }
 
-// exactPaymentRequired is the PAYMENT-REQUIRED header for a 402: the
-// exact scheme on Aether and, if offered, in USDC on an EVM network.
+// exactPaymentRequired is the PAYMENT-REQUIRED header for a 402: USDC
+// on an EVM network, if offered, then the exact scheme on Aether. The EVM
+// offer goes first because catalogs that list from a 402 (Coinbase's
+// Bazaar validator) judge the first offer and refuse one on a network
+// they don't know; x402 clients, ours included, pick whichever offer
+// they can pay, wherever it is in the list.
 func (p *Paywall) exactPaymentRequired(r *http.Request, code string) string {
 	var accepts []x402.PaymentRequirements
-	if p.cfg.Exact != nil {
-		accepts = append(accepts, p.exactRequirement())
-	}
 	if p.cfg.EVM != nil {
 		accepts = append(accepts, p.evmRequirement())
+	}
+	if p.cfg.Exact != nil {
+		accepts = append(accepts, p.exactRequirement())
 	}
 	h, _ := EncodeHeader(x402.PaymentRequired{
 		X402Version: x402.Version,
@@ -108,7 +112,7 @@ func (p *Paywall) exactPaymentRequired(r *http.Request, code string) string {
 // resourceInfo is the 402's resource: the URL and description, and the
 // bazaar spec's service name, tags and icon when there is one.
 func (p *Paywall) resourceInfo(r *http.Request) *x402.ResourceInfo {
-	ri := &x402.ResourceInfo{URL: resourceURL(r), Description: p.cfg.Description, MimeType: p.cfg.MimeType}
+	ri := &x402.ResourceInfo{URL: p.resourceURL(r), Description: p.cfg.Description, MimeType: p.cfg.MimeType}
 	if b := p.cfg.Bazaar; b != nil {
 		ri.ServiceName, ri.Tags, ri.IconURL = b.ServiceName, b.Tags, b.IconURL
 	}

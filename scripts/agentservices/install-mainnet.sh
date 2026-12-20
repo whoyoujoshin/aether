@@ -178,7 +178,7 @@ Description=Aether paywall: $title (holds no key)
 After=network-online.target aether-svc-agentservices.service
 
 [Service]
-ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:$UPSTREAM_PORT/$name --pay-to $PAY_TO --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --settlement-claims /var/lib/aether-svc/claims$(base_flags "$name")$(bazaar_flag "$name")
+ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:$UPSTREAM_PORT/$name --pay-to $PAY_TO --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$(base_flags "$name")$(bazaar_flag "$name")
 $(base_cred "$name")
 $(hardening 64M)
 

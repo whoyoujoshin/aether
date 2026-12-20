@@ -28,6 +28,13 @@ type Config struct {
 	Network     string // chain ID
 	Description string
 	MimeType    string
+	// PublicURL is where clients reach this paywall, e.g.
+	// https://explorer.aethchain.org/svc/hello. A proxy in front that
+	// strips the path (Caddy's /svc/<name>) leaves the request at "/",
+	// so the 402's resource URL is built from PublicURL when it's set:
+	// otherwise every service behind one host would name the site root,
+	// and a catalog listing (Coinbase's Bazaar) would point there.
+	PublicURL string
 
 	// InvoiceTTL is how long a client has to pay an invoice and present
 	// the payment (default 24h). A payment is served whenever it lands
@@ -364,7 +371,7 @@ func (p *Paywall) paymentRequiredFor(w http.ResponseWriter, r *http.Request, cod
 			MaxAmountRequired: p.cfg.Price.String(),
 			Asset:             p.cfg.Asset.Denom,
 			PayTo:             p.cfg.PayTo,
-			Resource:          resourceURL(r),
+			Resource:          p.resourceURL(r),
 			Description:       p.cfg.Description,
 			MimeType:          p.cfg.MimeType,
 			MaxTimeoutSeconds: int64(p.cfg.InvoiceTTL.Seconds()),
@@ -419,7 +426,16 @@ func (p *Paywall) paymentRequiredFor(w http.ResponseWriter, r *http.Request, cod
 	_ = enc.Encode(body)
 }
 
-func resourceURL(r *http.Request) string {
+// resourceURL is the URL a 402 names for this request: PublicURL plus
+// whatever the client asked for below the paywall's root, or, without
+// PublicURL, the request's own scheme, host and path.
+func (p *Paywall) resourceURL(r *http.Request) string {
+	if base := strings.TrimRight(p.cfg.PublicURL, "/"); base != "" {
+		if r.URL.Path == "" || r.URL.Path == "/" {
+			return base
+		}
+		return base + r.URL.Path
+	}
 	scheme := "http"
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 		scheme = "https"

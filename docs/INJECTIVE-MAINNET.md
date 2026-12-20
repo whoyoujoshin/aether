@@ -344,7 +344,7 @@ Once the channel has run cleanly for a while:
 aetherd tx inflowcap draft-update-params usdc.json \
   --set channel-<a>,erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a,5000000000 \
   --counterparty-chain-id channel-<a>=injective-1
-aetherd tx governance submit-param-change-proposal usdc.json 25000000uaeth --from <key> ...
+aetherd tx governance submit-param-change-proposal usdc.json 25000000 --from <key> ...   # deposit in uaeth, no unit
 ```
 
 `draft-update-params` checks the channel is an open transfer channel
@@ -353,6 +353,22 @@ aether-1 `channel-0` is Osmosis's, so use the new channel's number). It's a
 7-day vote: quorum is 60% of the active set's weight, so it can't pass
 without the largest validators voting. Raise it in #aether-signers
 first.
+
+**Drafted (Gitty, 2026-12-19, not submitted):** `/root/usdc-listing.json`
+on London, sha256 `c312191a879dd67e42dfe0307a8f2d2ec181b5ba8f8b280f231b97683d08827b`:
+one entry, `channel-1`, `erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a`,
+cap `5000000000` (5,000 USDC; Joshua, 2026-12-19: keep 5,000), authority
+governance's account; the live list was empty, so nothing is dropped.
+It goes in after Dec 25 (H = 331,200) from `founder-miner`, with
+`aether-powminer` stopped around the submission:
+
+```bash
+sudo systemctl stop aether-powminer
+aetherd tx governance submit-param-change-proposal /root/usdc-listing.json 25000000 \
+  --from founder-miner --keyring-backend file --home /var/lib/aether/miner-keyring/.aether \
+  --chain-id aether-1 --gas 400000 --fees 40uaeth -y
+sudo systemctl start aether-powminer
+```
 
 ### 8. After the listing
 
