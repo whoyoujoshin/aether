@@ -64,10 +64,12 @@ func TestOpenAPI_PaidServicesOnThisHost(t *testing.T) {
 	require.NotContains(t, paths, "/svc/plain")
 	stats := paths["/api/stats"].(map[string]any)["get"].(map[string]any)
 	require.Equal(t, "stats", stats["operationId"], "a listing never replaces a free route")
+	require.Equal(t, []any{}, stats["security"], "a free route declares no authentication")
 
 	hello := paths["/svc/hello"].(map[string]any)["get"].(map[string]any)
 	require.Equal(t, "Aether hello", hello["summary"])
 	require.Equal(t, "paid_svc_hello", hello["operationId"])
+	require.Equal(t, []any{}, hello["security"], "paid by x402, no other authentication")
 	require.Contains(t, hello["responses"].(map[string]any), "402")
 	info := hello["x-payment-info"].(map[string]any)
 	require.Equal(t, map[string]any{"mode": "fixed", "currency": "USD", "amount": "0.001000"}, info["price"])
