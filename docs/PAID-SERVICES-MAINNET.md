@@ -283,6 +283,33 @@ can't put false details in the catalog. The five files pass their own
 schemas under Python's `jsonschema` (Draft 2020-12). A service shows up
 in Bazaar after its first Base payment settles with the extension.
 
+Three things in each 402 that catalogs read (found 2026-12-20 with
+Fizzl's x402 Doctor, which rated all five "warn", and fixed in the
+paywall; live once the paywalls are redeployed):
+
+- **The resource URL is the service's own.** Caddy strips `/svc/<name>`,
+  so the paywall saw `/` and every 402 named
+  `https://explorer.aethchain.org/`, as did the resource it forwarded to
+  Coinbase with a Base payment. It now builds the URL from
+  `--public-url` (`$PUBLIC/<name>`, already passed by
+  `install-mainnet.sh`), plus any path below it.
+- **`mimeType` is set** (`--mime-type application/json`; every service
+  answers JSON).
+- **The Base offer comes first** in the `PAYMENT-REQUIRED` header's
+  `accepts`. Coinbase's validator judged the first offer and refused
+  `cosmos:aether-1`, `uaeth` and the bech32 payee. Clients pick the offer
+  they can pay wherever it is: agentmcp, the test wallet, the extension
+  and the TS/Python clients match by scheme and network, and standard
+  x402 clients by the networks they support.
+
+The JSON body stays the older `aether-memo` offer on purpose: Aether
+buyers from before the header read it, and x402 v2 clients read the
+header. Doctor warns that the two differ; that's expected.
+
+After redeploying (`install-mainnet.sh` with the same `BASE_*` values),
+a 402 from `/svc/hello` names `https://explorer.aethchain.org/svc/hello`
+with `application/json`, and the Base offer is `accepts[0]`.
+
 **Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
 match Python's `eth_account` byte for byte; replay, refused settlement,
 lost settlement, pending settlement, a failed upstream, wrong network,

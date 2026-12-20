@@ -90,7 +90,8 @@ func main() {
 	chainID := flag.String("chain-id", "aether-1", "chain ID payments must be on")
 	description := flag.String("description", "", "what a payment buys, shown to payers and in the service directory")
 	name := flag.String("name", "", "the service's name in its manifest and the service directory")
-	publicURL := flag.String("public-url", "", "the URL clients reach this proxy at; prints how to list it in the service directory")
+	publicURL := flag.String("public-url", "", "the URL clients reach this proxy at, e.g. https://example.com/svc/name: the resource URL every 402 names (needed when a proxy in front strips the path), and printed with how to list it in the service directory")
+	mimeType := flag.String("mime-type", "", `what a paid response is, named in every 402's resource, e.g. "application/json"`)
 	free := flag.String("free", "", "comma-separated path prefixes served without payment, e.g. /health,/docs")
 	ttl := flag.Duration("invoice-ttl", 24*time.Hour, "how long a payer has to pay an invoice and present the payment")
 	prepaidLedger := flag.String("prepaid-ledger", "", "file holding prepaid balances; setting it also offers the aether-prepaid scheme (deposit once, then pay per request instantly -- for agents)")
@@ -142,6 +143,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid USDC setting: %v", err)
 	}
+	// The URL clients reach the paywall at, normalized once: every 402
+	// names it, and the listing hint below prints it.
+	listedURL := ""
+	if *publicURL != "" {
+		if listedURL, err = directory.NormalizeURL(*publicURL); err != nil {
+			log.Fatalf("invalid --public-url: %v", err)
+		}
+	}
 	asset, amount, err := assets.Parse(*price)
 	if err != nil {
 		log.Fatalf("invalid --price: %v", err)
@@ -165,7 +174,7 @@ func main() {
 
 	cfg := paywall.Config{
 		PayTo: *payTo, Price: amount, Asset: asset, Network: *chainID, Description: *description,
-		InvoiceTTL: *ttl, Lookup: client.GetTransactionByHash,
+		MimeType: *mimeType, PublicURL: listedURL, InvoiceTTL: *ttl, Lookup: client.GetTransactionByHash,
 		// The chain's rule on which key signs for an account, so a
 		// rotated account's new key is accepted and its retired key isn't.
 		AccountKeys: wallet.NewCachedAccountKeys(client, wallet.DefaultAccountKeyTTL),
@@ -320,11 +329,7 @@ func main() {
 	handler := newHandler(proxy, paid, freePrefixes, pw.ManifestHandler(*name, *description), pw.WithdrawHandler())
 
 	log.Printf("paywall: %s AETH per request to %s, proxying %s on %s", wallet.FormatAeth(amount), *payTo, target, *listen)
-	if *publicURL != "" {
-		u, err := directory.NormalizeURL(*publicURL)
-		if err != nil {
-			log.Fatalf("invalid --public-url: %v", err)
-		}
+	if u := listedURL; u != "" {
 		log.Printf("paywall: to list this service in the directory, run where %s's key is:\n  paywall list --url %s --key <its key name> --keyring-dir <dir> --chain-id %s\n(or send %d uaeth to %s with memo %q)",
 			*payTo, u, *chainID, directory.AnnounceAmount, directory.Address(), directory.AnnouncePrefix+u)
 	}

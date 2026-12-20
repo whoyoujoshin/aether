@@ -128,7 +128,7 @@ Description=Aether paywall: $title
 After=network-online.target aether-agentservices.service
 
 [Service]
-ExecStart=/root/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:8500/$name --pay-to $payee --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --settlement-claims /root/aether-x402-claims $USDC
+ExecStart=/root/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:8500/$name --pay-to $payee --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --mime-type application/json --settlement-claims /root/aether-x402-claims $USDC
 Environment=HOME=/root
 Restart=always
 RestartSec=2

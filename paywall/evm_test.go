@@ -164,8 +164,9 @@ func TestEVMOfferBesideAether(t *testing.T) {
 	h := newEVMHarness(t, true, nil)
 	pr := h.required(t)
 	require.Len(t, pr.Accepts, 2)
-	require.Equal(t, "cosmos:aether-1", pr.Accepts[0].Network)
-	evm := pr.Accepts[1]
+	// Base first: catalogs that list from a 402 judge the first offer.
+	evm := pr.Accepts[0]
+	require.Equal(t, "cosmos:aether-1", pr.Accepts[1].Network)
 	require.Equal(t, x402.NetworkBaseSepolia, evm.Network)
 	require.Equal(t, "1000", evm.Amount)
 	require.Equal(t, "0x036CbD53842c5426634e7929541eC2318f3dCF7e", evm.Asset)
@@ -389,4 +390,50 @@ func TestEVMBazaarExtension(t *testing.T) {
 	got, _ := json.Marshal(h.fac.got.Extensions)
 	require.NotContains(t, string(got), "forged")
 	require.Contains(t, string(got), `"queryParams":{"addr":"aether1..."}`)
+}
+
+// Behind a proxy that strips the path (Caddy's /svc/<name>), the paywall
+// sees "/", so every 402 -- the header, the older body and what a Base
+// payment forwards to the facilitator -- names PublicURL, with its
+// MIME type, never the site root.
+func TestResourceURLFromPublicURL(t *testing.T) {
+	h := newEVMHarness(t, true, nil)
+	h.pw.cfg.PublicURL = "https://explorer.example/svc/weather/"
+	h.pw.cfg.MimeType = "application/json"
+
+	get := func(path string) (x402.PaymentRequired, PaymentRequired) {
+		resp, err := http.Get(h.srv.URL + path)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusPaymentRequired, resp.StatusCode)
+		var hdr x402.PaymentRequired
+		require.NoError(t, DecodeHeader(resp.Header.Get(HeaderPaymentRequired), &hdr))
+		var body PaymentRequired
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		return hdr, body
+	}
+
+	hdr, body := get("/")
+	require.Equal(t, "https://explorer.example/svc/weather", hdr.Resource.URL)
+	require.Equal(t, "application/json", hdr.Resource.MimeType)
+	require.Equal(t, "https://explorer.example/svc/weather", body.Accepts[0].Resource)
+	require.Equal(t, "application/json", body.Accepts[0].MimeType)
+
+	hdr, body = get("/forecast")
+	require.Equal(t, "https://explorer.example/svc/weather/forecast", hdr.Resource.URL)
+	require.Equal(t, "https://explorer.example/svc/weather/forecast", body.Accepts[0].Resource)
+
+	// The facilitator (Coinbase's, which lists in the Bazaar) is told the
+	// public URL, whatever the buyer echoed.
+	p, err := x402.SignEVMExact(h.key, h.evmOffer(t), &x402.ResourceInfo{URL: h.srv.URL + "/"}, h.now)
+	require.NoError(t, err)
+	header, _ := EncodeHeader(p)
+	resp, out := h.pay(t, header)
+	require.Equal(t, http.StatusOK, resp.StatusCode, out)
+	require.Equal(t, "https://explorer.example/svc/weather/weather", h.fac.got.Resource.URL)
+
+	// Without PublicURL, the request's own URL, as before.
+	h.pw.cfg.PublicURL = ""
+	hdr, _ = get("/forecast")
+	require.Equal(t, h.srv.URL+"/forecast", hdr.Resource.URL)
 }
