@@ -388,8 +388,39 @@ off) puts ERC-8478's `extra.erc8004` (`registry`, `agentId`,
 `delegation: null`) in the Base offer and the manifest, so a payee check
 can confirm `payTo` is the agent's wallet once `docs/ERC-8004.md`, "The
 agent wallet", is done. Coinbase's facilitator gets the offer with that
-field when it verifies and settles; check a $0.001 purchase after the
-redeploy.
+field when it verifies and settles.
+
+**Live from #364 (`31ccaf4`, Gitty, 2026-12-19, 9:54 PM CST):** all 25
+`SHA256SUMS` entries matched on the workstation and on Tokyo
+(`/opt/aether/prebuilt-31ccaf4`); `paywall` `997d4d46…46bdb358`,
+`aether-explorer-31ccaf4` `11f1e123…5a821cc6` with
+`/opt/aether/explorer-web-31ccaf4/dist`; `install-mainnet.sh` restarted
+agentservices, the job board and the five paywalls (9:54:28–30), the
+explorer restarted at 9:54:32; backups `.pre-31ccaf4`; aetherd, the
+public node, the hosted MCP, the opener, the relayers, London and sync4
+untouched. Checks at 9:56 PM: the 402's Base offer carries
+`extra.erc8004` (`registry`, `agentId`, `delegation: null`) and the
+Aether offer none; the manifest's Base offer names the same registry and
+agent (the manifest leaves out the empty `delegation`); `/openapi.json`
+lists the five services at 0.010000 (address), 0.001000 (hello) and
+0.005000 (miners, pulse, verify) USD. A $0.001 hello purchase settled
+with the field in the offer: Base tx
+`0x46f57ff8618e73ac3b22c500df239347e5487c31996af0e3f7c038e283e2f3a8`
+(9:55:16 PM). Doctor then rated hello "warn" with three warnings (body vs
+header, `cosmos:aether-1` unknown, payee not bound until the agent wallet
+is set), `info.x-guidance` passing. AgentCash's `check` on the bare origin
+answers `L3_NOT_FOUND`: `check` is the per-endpoint test, so run
+`discover https://explorer.aethchain.org` for the origin and `check
+https://explorer.aethchain.org/svc/hello` for an endpoint.
+
+**No-input services declare it (after #364).** Doctor noted that hello
+and pulse had neither parameters nor a request body in `/openapi.json`,
+and x402scan and AgentCash skip a paid operation with no input schema
+(they read only the OpenAPI operation once an origin has one, not the
+402's `bazaar` input). A paid operation with neither now carries an
+optional JSON request body that may hold nothing (`required: false`, an
+object with no properties, `maxProperties: 0`); the document also names
+`info.contact` (support@aethchain.org and the repository).
 
 **Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
 match Python's `eth_account` byte for byte; replay, refused settlement,

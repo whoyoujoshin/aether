@@ -82,7 +82,15 @@ func TestOpenAPI_PaidServicesOnThisHost(t *testing.T) {
 	require.Equal(t, "cosmos:aether-1", aeth["network"])
 	require.Equal(t, "uaeth", aeth["asset"])
 
+	// hello takes no input and says so, in the form catalogs read.
+	none := hello["requestBody"].(map[string]any)
+	require.Equal(t, false, none["required"])
+	empty := none["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	require.Equal(t, float64(0), empty["maxProperties"])
+	require.NotContains(t, hello, "parameters")
+
 	addr := paths["/svc/address"].(map[string]any)["get"].(map[string]any)
+	require.NotContains(t, addr, "requestBody", "a service with parameters needs no empty body")
 	params := addr["parameters"].([]any)
 	require.Len(t, params, 1)
 	p := params[0].(map[string]any)
