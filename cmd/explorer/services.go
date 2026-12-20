@@ -64,29 +64,38 @@ func serviceDirectory() *directory.Directory {
 		services = &directory.Directory{
 			Network: chainID,
 			Fetch:   directory.SafeFetcher(directoryAllowPrivate),
+			// Each read has a time limit, so a node that stops answering
+			// can't hold the directory's refresh (and every caller waiting
+			// on the first list, such as /openapi.json) for good.
 			Scan: func() ([]wallet.IncomingPayment, error) {
-				c, err := wallet.NewClient(grpcEndpoint)
-				if err != nil {
-					return nil, err
-				}
-				defer c.Close()
-				return c.GetIncomingPayments(directory.Address(), 1, 5000)
+				return withinTimeout(directoryReadTimeout, func() ([]wallet.IncomingPayment, error) {
+					c, err := newWalletClient()
+					if err != nil {
+						return nil, err
+					}
+					defer c.Close()
+					return c.GetIncomingPayments(directory.Address(), 1, 5000)
+				})
 			},
 			ScanPayee: func(address string, since int64) ([]wallet.IncomingPayment, error) {
-				c, err := wallet.NewClient(grpcEndpoint)
-				if err != nil {
-					return nil, err
-				}
-				defer c.Close()
-				return c.GetIncomingPayments(address, since, 5000)
+				return withinTimeout(directoryReadTimeout, func() ([]wallet.IncomingPayment, error) {
+					c, err := newWalletClient()
+					if err != nil {
+						return nil, err
+					}
+					defer c.Close()
+					return c.GetIncomingPayments(address, since, 5000)
+				})
 			},
 			LatestHeight: func() (int64, error) {
-				c, err := wallet.NewClient(grpcEndpoint)
-				if err != nil {
-					return 0, err
-				}
-				defer c.Close()
-				return c.GetLatestHeight()
+				return withinTimeout(directoryReadTimeout, func() (int64, error) {
+					c, err := newWalletClient()
+					if err != nil {
+						return 0, err
+					}
+					defer c.Close()
+					return c.GetLatestHeight()
+				})
 			},
 		}
 	})

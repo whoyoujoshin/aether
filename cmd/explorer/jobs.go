@@ -104,7 +104,7 @@ var (
 
 func jobBoard() *jobs.Board {
 	jobBoardOnce.Do(func() {
-		jobBoardRead = jobs.FromClient(func() (*wallet.Client, error) { return wallet.NewClient(grpcEndpoint) })
+		jobBoardRead = jobs.FromClient(func() (*wallet.Client, error) { return newWalletClient() })
 	})
 	return jobBoardRead
 }
@@ -138,7 +138,7 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 	if err != nil {
 		return jobsResponse{}, err
 	}
-	client, err := wallet.NewClient(grpcEndpoint)
+	client, err := newWalletClient()
 	if err != nil {
 		return jobsResponse{}, err
 	}
