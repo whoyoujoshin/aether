@@ -185,4 +185,6 @@ func TestOpenAPI_HasGuidance(t *testing.T) {
 	require.NoError(t, json.Unmarshal(doc, &m))
 	g, _ := m.Info["x-guidance"].(string)
 	require.Contains(t, g, "/api/agents")
+	contact, _ := m.Info["contact"].(map[string]any)
+	require.Equal(t, "support@aethchain.org", contact["email"], "catalogs ask for info.contact")
 }

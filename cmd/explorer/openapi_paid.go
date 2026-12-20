@@ -162,6 +162,19 @@ func paidOperation(m paywall.Manifest, path string) (string, map[string]any) {
 			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 		}
 	}
+	if op["parameters"] == nil && op["requestBody"] == nil {
+		// A service that takes no input still declares it: x402scan and
+		// AgentCash skip a paid operation with neither parameters nor a
+		// request body as having no input schema. An optional body that
+		// may hold nothing says "no input" in the form they read.
+		op["requestBody"] = map[string]any{
+			"required":    false,
+			"description": "No input: send the request with no body or query.",
+			"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{
+				"type": "object", "properties": map[string]any{}, "maxProperties": 0, "additionalProperties": false,
+			}}},
+		}
+	}
 	if info := paymentInfo(m); info != nil {
 		op["x-payment-info"] = info
 	}

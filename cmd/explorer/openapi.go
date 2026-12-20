@@ -187,6 +187,7 @@ var openAPIDoc = sync.OnceValues(func() ([]byte, error) {
 			// What x402 catalogs (x402 Doctor, AgentCash, x402scan) read to
 			// tell an agent whether this API fits its task.
 			"x-guidance": openAPIGuidance,
+			"contact":    map[string]any{"name": "Aether", "email": "support@aethchain.org", "url": repoURL},
 		},
 		"externalDocs": map[string]any{"url": repoURL + "#ai-agents-start-here", "description": "AI agents: start here"},
 		"paths":        paths,
