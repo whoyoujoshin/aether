@@ -310,6 +310,15 @@ After redeploying (`install-mainnet.sh` with the same `BASE_*` values),
 a 402 from `/svc/hello` names `https://explorer.aethchain.org/svc/hello`
 with `application/json`, and the Base offer is `accepts[0]`.
 
+**Live on Tokyo since 2026-12-19, 8:25 PM CST** (Gitty, from #361's merge
+`cf57844`; workstation prebuild, `SHA256SUMS` matched there and on Tokyo;
+source `/opt/aether/src-cf57844`, backup `/opt/aether/staging/pre-cf57844`):
+the script's checks passed for all five services and the job board, and
+each 402 names its own `/svc/<name>` with `application/json`, `eip155:8453`
+first and `cosmos:aether-1` second. aetherd, the public node, the explorer
+and the hosted MCP kept their processes. Whether Coinbase's validator now
+accepts the endpoint shows only after the next Base payment settles.
+
 **Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
 match Python's `eth_account` byte for byte; replay, refused settlement,
 lost settlement, pending settlement, a failed upstream, wrong network,
