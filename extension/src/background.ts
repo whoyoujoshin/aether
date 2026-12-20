@@ -6,7 +6,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { generateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
-import { AetherClient, ExactAetherScheme, Key, MAINNET } from "./chain";
+import { AetherClient, ExactAetherScheme, GasPriceAboveCeilingError, Key, MAINNET, type Fee } from "./chain";
 import * as vault from "./vault";
 import type { Sealed, VaultData } from "./vault";
 import { ERR, ProviderError, isMethod, originOf, parseSendPayment, parseX402, paymentSignature, recipientProblem, uaethOf, type X402Request } from "./requests";
@@ -108,10 +108,21 @@ async function record(a: Activity): Promise<void> {
   await setMeta(m);
 }
 
-async function doSend(from: string, to: string, uaeth: bigint, memo: string, origin?: string): Promise<{ txHash: string; status: string }> {
+/**
+ * The fee the person approved, to sign exactly: undefined (ask the node
+ * again, capped by the client's ceiling) only when the window showed it as
+ * unknown. Asking again after approval would let a node change it.
+ */
+function approvedFee(feeUaeth: string | undefined): Fee | null | undefined {
+  if (feeUaeth === undefined) return undefined;
+  const n = BigInt(feeUaeth);
+  return n > 0n ? { denom: "uaeth", amount: n } : null;
+}
+
+async function doSend(from: string, to: string, uaeth: bigint, memo: string, feeUaeth: string | undefined, origin?: string): Promise<{ txHash: string; status: string }> {
   const m = await getMeta();
   const c = client(m);
-  const r = await c.send(keyOf(from), to, `${uaeth}uaeth`, { memo });
+  const r = await c.send(keyOf(from), to, `${uaeth}uaeth`, { memo, fee: approvedFee(feeUaeth) });
   if (r.status === "failed") throw new ProviderError(ERR.INTERNAL, `the node refused the payment: ${r.log}`);
   let status: string = r.status;
   try {
@@ -124,9 +135,10 @@ async function doSend(from: string, to: string, uaeth: bigint, memo: string, ori
   return { txHash: r.hash, status };
 }
 
-async function doX402(from: string, req: X402Request, origin: string): Promise<{ paymentSignature: string; txHash: string }> {
+async function doX402(from: string, req: X402Request, feeUaeth: string | undefined, origin: string): Promise<{ paymentSignature: string; txHash: string }> {
   const m = await getMeta();
-  const out = await new ExactAetherScheme(client(m), keyOf(from)).createPaymentPayload(2, req.requirement);
+  // It expires shortly after the site's maxTimeoutSeconds (exactTimeoutHeight).
+  const out = await new ExactAetherScheme(client(m), keyOf(from), { fee: approvedFee(feeUaeth) }).createPaymentPayload(2, req.requirement);
   const header = paymentSignature(req, out.payload);
   const tx = base64.decode(String((out.payload as { transaction: string }).transaction));
   const txHash = bytesToHex(sha256(tx)).toUpperCase();
@@ -135,10 +147,16 @@ async function doX402(from: string, req: X402Request, origin: string): Promise<{
   return { paymentSignature: header, txHash };
 }
 
+/**
+ * The fee to show and then sign, in uaeth; undefined when the node can't
+ * say. A node asking above the client's ceiling (MAX_AUTO_GAS_PRICE) is
+ * refused before the person is asked anything.
+ */
 async function fee(m: Meta): Promise<string | undefined> {
   try {
     return (await client(m).fee(400_000n, "uaeth"))?.amount.toString() ?? "0";
-  } catch {
+  } catch (e) {
+    if (e instanceof GasPriceAboveCeilingError) throw new ProviderError(ERR.INTERNAL, e.message);
     return undefined;
   }
 }
@@ -197,9 +215,9 @@ async function decide(id: string, approve: boolean, account?: string): Promise<u
       await setMeta(m);
       result = [chosen];
     } else if (v.type === "send") {
-      result = await doSend(v.account.address, v.to, BigInt(v.uaeth), v.memo, v.origin);
+      result = await doSend(v.account.address, v.to, BigInt(v.uaeth), v.memo, v.feeUaeth, v.origin);
     } else {
-      result = await doX402(v.account.address, x402Of.get(id)!, v.origin);
+      result = await doX402(v.account.address, x402Of.get(id)!, v.feeUaeth, v.origin);
     }
   } catch (e) {
     pending.delete(id);
@@ -363,7 +381,8 @@ async function ui(req: UIRequest): Promise<unknown> {
       const uaeth = uaethOf(req.amount);
       if (uaeth === undefined) throw new ProviderError(ERR.INVALID_PARAMS, 'amount: a positive amount with its unit, e.g. "0.5 AETH"');
       if (req.memo.length > 256) throw new ProviderError(ERR.INVALID_PARAMS, "memo: at most 256 characters");
-      return doSend(m.selected, req.to.trim(), uaeth, req.memo);
+      // The popup states the usual fee; the client's ceiling caps what the node may ask.
+      return doSend(m.selected, req.to.trim(), uaeth, req.memo, undefined);
     }
     case "activity":
       return (await getMeta()).activity;

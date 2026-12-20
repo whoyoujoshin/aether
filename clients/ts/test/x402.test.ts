@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { base64 } from "@scure/base";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { readFields, first } from "../src/proto.js";
-import { AetherClient, ExactAetherScheme, Key, buildSend, x402Network } from "../src/index.js";
+import { AetherClient, ExactAetherScheme, Key, buildSend, x402Network, exactTimeoutHeight } from "../src/index.js";
 
 // The exact scheme signs what the Go facilitator accepts: the same bytes
 // as the Go wallet's send (vectors.json), which x402/exact_test.go runs
@@ -16,6 +16,7 @@ const payTo = v.txs[0].to;
 function client(account?: { accountNumber: bigint; sequence: bigint }, usdcPath?: string): AetherClient {
   const c = new AetherClient({ rpc: "http://127.0.0.1:1", chainId: "aether-testnet-1", usdcPath, usdcBaseDenom: usdcPath ? "uusdc" : undefined });
   c.accountInfo = async () => account;
+  c.latestHeight = async () => 240851;
   return c;
 }
 
@@ -29,8 +30,9 @@ test("it pays exactly the requirement with a send from the key's account", async
   assert.equal(r.x402Version, 2);
   const txBytes = base64.decode(r.payload.transaction as string);
   const raw = readFields(txBytes);
-  const want = buildSend(key, { chainId: "aether-testnet-1", accountNumber: 7n, sequence: 3n, to: payTo, amountUaeth: 1500000n });
-  assert.equal(bytesToHex(first(raw, 1)!.bytes!), bytesToHex(want.bodyBytes), "one send of the amount to payTo");
+  const want = buildSend(key, { chainId: "aether-testnet-1", accountNumber: 7n, sequence: 3n, to: payTo, amountUaeth: 1500000n, timeoutHeight: 240931n });
+  assert.equal(bytesToHex(first(raw, 1)!.bytes!), bytesToHex(want.bodyBytes), "one send of the amount to payTo, expiring at 240,931");
+  assert.equal(first(readFields(first(raw, 1)!.bytes!), 3)?.varint, 240931n, "timeout_height in the body");
   assert.equal(bytesToHex(first(raw, 2)!.bytes!), bytesToHex(want.authInfoBytes), "the account's key, its next sequence, default gas");
   assert.ok(Key.verify(key.publicKey, want.signDoc, first(raw, 3)!.bytes!), "signed for account 7 on aether-testnet-1");
 });
@@ -61,4 +63,22 @@ test("it names USDC for x402Client's USD spend caps", () => {
   assert.deepEqual(scheme.findDefaultAsset(usdc.denom, "cosmos:aether-testnet-1"), { asset: usdc.denom, decimals: 6, symbol: "USDC" });
   assert.equal(scheme.findDefaultAsset("uaeth", "cosmos:aether-testnet-1"), undefined);
   assert.equal(scheme.findDefaultAsset(usdc.denom, "cosmos:other-1"), undefined);
+});
+
+// clients/testdata/x402exact.json: the expiry every client signs (Go's
+// x402.ExactTimeoutHeight checks the same file).
+test("the expiry height (shared vectors)", () => {
+  const f = JSON.parse(readFileSync(new URL("../../../testdata/x402exact.json", import.meta.url), "utf8"));
+  for (const x of f.vectors as { name: string; latest: number; maxTimeoutSeconds: number; timeoutHeight: number }[]) {
+    assert.equal(exactTimeoutHeight(x.latest, x.maxTimeoutSeconds), BigInt(x.timeoutHeight), x.name);
+  }
+  assert.equal(exactTimeoutHeight(100, undefined), 180n, "no maxTimeoutSeconds gets the minimum");
+});
+
+test("a fee given in the options is paid as given, without asking the node", async () => {
+  const c = client({ accountNumber: 7n, sequence: 3n });
+  c.minimumGasPrices = async () => { throw new Error("the node was asked"); };
+  const r = await new ExactAetherScheme(c, key, { fee: { denom: "uaeth", amount: 40n } }).createPaymentPayload(2, req);
+  const want = buildSend(key, { chainId: "aether-testnet-1", accountNumber: 7n, sequence: 3n, to: payTo, amountUaeth: 1500000n, timeoutHeight: 240931n, fee: { denom: "uaeth", amount: 40n } });
+  assert.equal(bytesToHex(first(readFields(base64.decode(r.payload.transaction as string)), 2)!.bytes!), bytesToHex(want.authInfoBytes));
 });

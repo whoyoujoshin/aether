@@ -2,6 +2,7 @@ import { base64 } from "@scure/base";
 import { AetherClient } from "./client.js";
 import { Key, isAddress } from "./keys.js";
 import { buildSend, DEFAULT_GAS_LIMIT } from "./tx.js";
+import type { Fee } from "./fees.js";
 
 // The standard x402 (v2) "exact" scheme on Aether, for @x402/core's
 // x402Client and @x402/fetch (or any client with the same interface):
@@ -34,6 +35,28 @@ export interface X402PaymentRequirements {
   extra?: Record<string, unknown>;
 }
 
+/** The shortest window a payment is given (seconds, counted as blocks). */
+export const EXACT_MIN_TIMEOUT_SECONDS = 60;
+/** The longest. */
+export const EXACT_MAX_TIMEOUT_SECONDS = 600;
+/** Blocks added for a tip a few blocks behind. */
+export const EXACT_TIMEOUT_MARGIN_BLOCKS = 20;
+
+/**
+ * The timeout_height an exact payment on Aether carries, so a server (or
+ * anyone it leaked to) can't hold it and broadcast it much later:
+ * latest + clamp(maxTimeoutSeconds, 60, 600) + 20. It counts a block a
+ * second, faster than Aether's, so it never expires before the server's
+ * deadline. Same as the Go x402.ExactTimeoutHeight
+ * (clients/testdata/x402exact.json).
+ */
+export function exactTimeoutHeight(latest: number | bigint, maxTimeoutSeconds: number | undefined): bigint {
+  let s = Number.isFinite(maxTimeoutSeconds) ? Math.floor(maxTimeoutSeconds as number) : 0;
+  s = Math.min(Math.max(s, EXACT_MIN_TIMEOUT_SECONDS), EXACT_MAX_TIMEOUT_SECONDS);
+  const l = BigInt(latest);
+  return (l > 0n ? l : 0n) + BigInt(s) + BigInt(EXACT_TIMEOUT_MARGIN_BLOCKS);
+}
+
 /** The exact scheme's payload on Aether: the signed transaction (protobuf TxRaw), base64. */
 export interface ExactAetherPayload {
   transaction: string;
@@ -44,6 +67,12 @@ export interface ExactAetherOptions {
   gasLimit?: bigint | number;
   /** Largest amount, in the asset's base units, one payment may be ("asset" → amount). Unlisted assets are uncapped here; x402Client's spend controls apply too. */
   maxAmount?: Record<string, bigint>;
+  /**
+   * Pay exactly this fee (null: none) instead of asking the node, e.g. the
+   * one a user approved. By default the client's fee() (whose automatic
+   * price is capped at MAX_AUTO_GAS_PRICE).
+   */
+  fee?: Fee | null;
 }
 
 /**
@@ -52,7 +81,8 @@ export interface ExactAetherOptions {
  * account pays the transaction's fee (zero on the testnet) and must exist
  * on chain. Payments from one key go one at a time: each is signed for
  * the account's next sequence, so a second one built before the first is
- * in a block is refused by the facilitator.
+ * in a block is refused by the facilitator. Each payment expires shortly
+ * after the requirement's maxTimeoutSeconds (exactTimeoutHeight).
  */
 export class ExactAetherScheme {
   readonly scheme = "exact";
@@ -93,7 +123,8 @@ export class ExactAetherScheme {
     if (!info) throw new Error(`account ${this.key.address} doesn't exist on chain yet: fund it first`);
     const gasLimit = this.opts.gasLimit ?? DEFAULT_GAS_LIMIT;
     // The exact scheme's fee is in uaeth (the facilitator's feeDenom).
-    const fee = await this.client.fee(gasLimit, "uaeth");
+    const fee = this.opts.fee !== undefined ? (this.opts.fee ?? undefined) : await this.client.fee(gasLimit, "uaeth");
+    const timeoutHeight = exactTimeoutHeight(await this.client.latestHeight(), req.maxTimeoutSeconds);
     const signed = buildSend(this.key, {
       chainId: this.client.chainId,
       accountNumber: info.accountNumber,
@@ -103,6 +134,7 @@ export class ExactAetherScheme {
       denom: req.asset,
       gasLimit,
       fee,
+      timeoutHeight,
     });
     const payload: ExactAetherPayload = { transaction: base64.encode(signed.txBytes) };
     return { x402Version, payload: { ...payload } };
