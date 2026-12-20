@@ -422,6 +422,32 @@ optional JSON request body that may hold nothing (`required: false`, an
 object with no properties, `maxProperties: 0`); the document also names
 `info.contact` (support@aethchain.org and the repository).
 
+**Live from #365 (`7a91202`, Gitty, 2026-12-19, 10:29:45 PM CST):**
+`aether-explorer-7a91202` `4f8109d7…12d9de7b` with
+`/opt/aether/explorer-web-7a91202/dist` (all 25 sums and the 8 frontend
+files matched); only the explorer restarted, flags unchanged, backups
+`.pre-7a91202`. `info.contact` reads; hello and pulse carry the optional
+empty body; address keeps its parameter and no body. AgentCash's
+`discover` found `/openapi.json` and all five paid services with their
+prices, and its `check` on `/svc/hello` found it paid at 0.001000 USD,
+neither with an input-schema warning; `discover` gave 60 warnings that
+every route lacked an auth mode (fixed after: below). Doctor dropped its
+input-schema note; hello is still "warn" with the three warnings above,
+plus an informational `bazaar-input` note (hello's example input is
+empty, as it is).
+
+**Registered on x402scan (Gitty, 2026-12-19, 10:33 PM CST):**
+`https://explorer.aethchain.org` registered 5 resources, 0 failed, and
+skipped the 30 free `/api` routes (no x402 response). Its listing "Aether
+Explorer" holds hello (GET, 0.001000 USD), address (GET, 0.010000),
+verify (POST, 0.005000), pulse (GET, 0.005000) and miners (GET,
+0.005000), all x402 version 2, fixed pricing, none deprecated.
+
+**Auth mode declared (after #365).** Every operation in `/openapi.json`
+carries `"security": []`, the OpenAPI way to say no authentication:
+x402scan and AgentCash read it on a free route as free (skipped, not
+probed) and on a paid one as payment by x402 alone.
+
 **Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
 match Python's `eth_account` byte for byte; replay, refused settlement,
 lost settlement, pending settlement, a failed upstream, wrong network,

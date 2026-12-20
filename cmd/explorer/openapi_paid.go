@@ -124,6 +124,7 @@ func paidOperation(m paywall.Manifest, path string) (string, map[string]any) {
 		"operationId": "paid_" + strings.Trim(nonIdent.ReplaceAllString(path, "_"), "_"),
 		"tags":        []string{"paid"},
 		"summary":     m.Name,
+		"security":    []any{}, // paid by x402, no other authentication
 		"description": m.Description + " Paid per request with x402: the first request answers 402 with the terms (PAYMENT-REQUIRED header); pay and retry.",
 	}
 	response := map[string]any{"type": "object"}

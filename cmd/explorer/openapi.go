@@ -161,6 +161,9 @@ var openAPIDoc = sync.OnceValues(func() ([]byte, error) {
 			"operationId": rt.path[len("/api/"):],
 			"tags":        []string{rt.tag},
 			"summary":     rt.summary,
+			// No authentication: catalogs (x402scan, AgentCash) read an
+			// empty security list as a free route, not a paid one to probe.
+			"security": []any{},
 			"responses": map[string]any{
 				"200": map[string]any{"description": "OK", "content": map[string]any{"application/json": map[string]any{"schema": schema}}},
 				"400": map[string]any{"$ref": "#/components/responses/Error"},
