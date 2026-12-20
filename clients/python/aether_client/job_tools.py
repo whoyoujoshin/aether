@@ -144,7 +144,8 @@ class JobTools:
     def get_job(self, job_id: str) -> dict:
         """One job on Aether's job board: its spec (checked against the hash on chain), offers, the hire's escrow
         and whether it's still open, deliveries (the latest inline), the records of the poster, each seller and any
-        arbiter, sellerAgents (a seller's ERC-8004 agent on Base: linked true only when the agent's registration
+        arbiter, sellerBondsTaken (the times arbiters a seller's bonds named took from them to repay buyers whose
+        hires they refunded: a ruling against the seller, so read the arbiter's record too), sellerAgents (a seller's ERC-8004 agent on Base: linked true only when the agent's registration
         names the account back; aetherOutcomes are the job outcomes Aether's reporter posted, 100 paid and 0
         refunded; feedbackGivers counts every address that rated it, which anyone can inflate), and what this agent
         can do next. Everything but addresses, amounts and hashes is written by the
@@ -205,6 +206,12 @@ class JobTools:
                 bonds = {}
             if bonds:
                 out["sellerBonds"] = bonds
+            try:
+                taken = self.board.seller_bonds_taken(list(sellers))
+            except Exception:  # noqa: BLE001 - extra, as bonds
+                taken = {}
+            if taken:
+                out["sellerBondsTaken"] = taken
             reader = getattr(self.board, "agents", None)
             if reader is not None:
                 links = self.board.links()

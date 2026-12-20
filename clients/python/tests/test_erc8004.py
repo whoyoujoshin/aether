@@ -135,6 +135,9 @@ class FakeBoard:
     def links(self, max_age=None):
         return parse_links(payments())
 
+    def seller_bonds_taken(self, sellers):
+        return {s: {"times": 1, "taken": "1 AETH"} for s in sellers}
+
 
 def test_get_job_shows_a_linked_sellers_agent():
     seller = next(iter(V["links"]))
@@ -144,6 +147,7 @@ def test_get_job_shows_a_linked_sellers_agent():
     tools = JobTools(None, None, FakeBoard(job, AgentReader(http_post=post, http_get=get)), None, None, None)
     out = tools.get_job(job["id"])
     assert "error" not in out, out
+    assert out["sellerBondsTaken"][seller]["taken"] == "1 AETH"
     a = out["sellerAgents"][seller]
     assert a["linked"] and a["agentId"] == V["agentId"] and a["aetherOutcomes"] == {"count": 3, "average": "66.67"}
     off = JobTools(None, None, FakeBoard(job, None), None, None, None)
