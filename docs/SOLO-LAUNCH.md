@@ -492,8 +492,9 @@ hosted MCP matched London at 253,003. London and sync4 weren't touched.
   gRPC calls, at most 64 API requests waiting on the node (the rest get
   503), time limits on the service directory's reads, and the directory
   read at start (`cmd/explorer/node.go`). Tests recreate the stall.
-- Tokyo's main node: `iavl-cache-size = 200000` at its next planned
-  restart (also a follow-up from 2026-12-17).
+- Tokyo's main node: `iavl-cache-size = 200000`. It turned out to be set
+  already, on 2026-12-16 (backup `app.toml.pre-memcap-20261216`), so the
+  restart planned for it on 12-20 wasn't made.
 - An alert when the public RPC's newest block is more than a few minutes
   old, so an outage like this is seen in minutes, not hours.
 - After a long outage, check the public node's peers: it may need a
@@ -509,10 +510,14 @@ journal logged `service directory: 5 listings read in 66ms`,
 `/openapi.json` lists all five `/svc` routes, `/api/services` answers
 200 in ~0.5 s, and AgentCash's discover finds the five paid routes with
 no warnings. At 8:45 AM the explorer held 27 connections to Tokyo main
-(25 RPC, 2 gRPC), under its cap of 32. Tokyo main's memory climbed from
-~567 MiB after its restart to ~1.7–1.9 GB by 8:45 AM (the IAVL cache
-filling); `iavl-cache-size` is unchanged until its next planned
-restart.
+(25 RPC, 2 gRPC), under its cap of 32. Tokyo main's memory swings
+between ~520 MB and ~1.86 GB (10-minute samples, 5:20 to 8:50 AM), with
+`iavl-cache-size = 200000` already set and `inter-block-cache = true`:
+load and garbage collection, not the cache filling. The explorer reads
+Tokyo main (its default `localhost:9090` and `:26657`), while the
+paywalls and the job board read the public node; pointing the explorer
+at the public node too would leave Tokyo main, London's sentry, serving
+only peers.
 
 **Alerting:** the 6-hourly liveness check reads Tokyo main's local RPC,
 so it can't see the public node fall behind. The fix is `chainwatch` on
