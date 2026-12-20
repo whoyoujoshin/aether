@@ -437,3 +437,43 @@ func TestResourceURLFromPublicURL(t *testing.T) {
 	hdr, _ = get("/forecast")
 	require.Equal(t, h.srv.URL+"/forecast", hdr.Resource.URL)
 }
+
+// With ERC8004 set, the Base offer names the agent (ERC-8478's
+// extra.erc8004, delegation null), the manifest says the same, and a
+// payment against that offer is still verified, served and settled.
+func TestEVMOfferNamesERC8004Agent(t *testing.T) {
+	h := newEVMHarness(t, true, nil)
+	agent := &x402.ERC8004Agent{Registry: "eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432", AgentID: "1237117"}
+	h.pw.cfg.EVM.ERC8004 = agent
+
+	evm := h.required(t).Accepts[0]
+	bz, err := json.Marshal(evm.Extra["erc8004"])
+	require.NoError(t, err)
+	require.JSONEq(t, `{"registry":"eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432","agentId":"1237117","delegation":null}`, string(bz))
+	require.Equal(t, "USDC", evm.Extra["name"], "the token's EIP-712 name stays")
+	_, onAether := h.required(t).Accepts[1].Extra["erc8004"]
+	require.False(t, onAether, "only the Base offer names the agent")
+
+	m := h.pw.Manifest("Weather", "")
+	require.Equal(t, agent, m.Offers[0].ERC8004)
+
+	resp, body := h.pay(t, h.sign(t, h.evmOffer(t)))
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	require.Equal(t, 1, h.fac.settled)
+	require.Contains(t, h.fac.got.Accepted.Extra, "erc8004")
+}
+
+// The manifest carries the bazaar description, so a directory can
+// document the endpoint without paying.
+func TestManifestCarriesBazaar(t *testing.T) {
+	h := newEVMHarness(t, true, nil)
+	require.Nil(t, h.pw.Manifest("Weather", "").Bazaar)
+	spec := &x402.BazaarSpec{Method: "GET", QueryParams: map[string]string{"city": "Oslo"}, Required: []string{"city"},
+		Output: &x402.BazaarOutput{Type: "json", Example: map[string]any{"weather": "sunny"}}}
+	h.pw.cfg.Bazaar = spec
+	m := h.pw.Manifest("Weather", "")
+	require.Equal(t, spec, m.Bazaar)
+	bz, err := json.Marshal(m)
+	require.NoError(t, err)
+	require.Contains(t, string(bz), `"bazaar":{"method":"GET","queryParams":{"city":"Oslo"}`)
+}

@@ -41,6 +41,10 @@ type EVMConfig struct {
 	// valid, as the requirement states (default 120: the request is
 	// served before it is settled).
 	MaxTimeoutSeconds int
+	// ERC8004, if set, names the seller's ERC-8004 agent in the offer's
+	// extra.erc8004, for payee checks (ERC-8478): payTo should be that
+	// agent's agentWallet.
+	ERC8004 *x402.ERC8004Agent
 	// Redeemed records which authorizations were used for a response.
 	// Paywalls paid to the same PayTo should share a durable one
 	// (FileRedeemed), so one authorization buys one response among them;
@@ -77,6 +81,9 @@ func (p *Paywall) evmRequirement() x402.PaymentRequirements {
 		timeout = 120
 	}
 	req, _ := x402.EVMRequirement(p.cfg.EVM.Network, p.cfg.EVM.PayTo, p.cfg.EVM.Price.String(), timeout)
+	if a := p.cfg.EVM.ERC8004; a != nil {
+		req.Extra["erc8004"] = a.Extra()
+	}
 	return req
 }
 
