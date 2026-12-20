@@ -344,7 +344,7 @@ Once the channel has run cleanly for a while:
 aetherd tx inflowcap draft-update-params usdc.json \
   --set channel-<a>,erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a,5000000000 \
   --counterparty-chain-id channel-<a>=injective-1
-aetherd tx governance submit-param-change-proposal usdc.json 25000000uaeth --from <key> ...
+aetherd tx governance submit-param-change-proposal usdc.json 25000000 --from <key> ...   # deposit in uaeth, no unit
 ```
 
 `draft-update-params` checks the channel is an open transfer channel
