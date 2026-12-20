@@ -125,7 +125,7 @@ func peerChainID(ctx context.Context, endpoints ...string) string {
 }
 
 func fetchPeerChainID(ctx context.Context, endpoint string) string {
-	rpc, err := cometrpchttp.New(endpoint, "/websocket")
+	rpc, err := newRPCAt(endpoint)
 	if err != nil {
 		return ""
 	}
@@ -372,7 +372,7 @@ func cachedTxHashes(ctx context.Context, rpc *cometrpchttp.HTTP, endpoint string
 // readStrand reads one chain's blocks back to cutoff (and at least
 // minBlocks of them), with the packet events in each.
 func readStrand(ctx context.Context, endpoint, chain string, cutoff time.Time, minBlocks int, proposer func(hexAddr string) string) (helixStrandDTO, []packetEvent, error) {
-	rpc, err := cometrpchttp.New(endpoint, "/websocket")
+	rpc, err := newRPCAt(endpoint)
 	if err != nil {
 		return helixStrandDTO{}, nil, err
 	}

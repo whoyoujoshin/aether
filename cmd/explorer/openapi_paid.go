@@ -60,10 +60,12 @@ func withPaidServices(r *http.Request, doc []byte) []byte {
 	select {
 	case res := <-ch:
 		if res.err != nil {
+			directoryLog.printf("service directory: %v; /openapi.json served without paid routes", res.err)
 			return doc
 		}
 		listings = res.listings
 	case <-time.After(openAPIListingsWait):
+		directoryLog.printf("service directory: no answer in %s; /openapi.json served without paid routes", openAPIListingsWait)
 		return doc
 	}
 	paid := paidPaths(listings, requestOrigin(r))

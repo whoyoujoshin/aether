@@ -32,7 +32,7 @@ type questResponse struct {
 type chainQuestSource struct{}
 
 func (chainQuestSource) Incoming(_ context.Context, address string, since int64) ([]wallet.IncomingPayment, error) {
-	c, err := wallet.NewClient(grpcEndpoint)
+	c, err := newWalletClient()
 	if err != nil {
 		return nil, err
 	}

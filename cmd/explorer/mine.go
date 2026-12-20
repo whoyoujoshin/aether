@@ -27,7 +27,6 @@ import (
 
 	"github.com/whoyoujoshin/aether/miner"
 	"github.com/whoyoujoshin/aether/miner/node"
-	"github.com/whoyoujoshin/aether/wallet"
 	pow "github.com/whoyoujoshin/aether/x/pow"
 )
 
@@ -56,7 +55,7 @@ var (
 // open: they're asked often, unlike the per-request pages.
 func mineGRPC() (*grpc.ClientConn, error) {
 	mineConnOnce.Do(func() {
-		mineConn, mineConnErr = grpc.NewClient(grpcEndpoint, grpc.WithTransportCredentials(wallet.GRPCCredentials(grpcEndpoint)))
+		mineConn, mineConnErr = grpc.NewClient(grpcEndpoint, nodeDialOptions()...)
 	})
 	return mineConn, mineConnErr
 }

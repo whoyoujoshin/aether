@@ -49,7 +49,7 @@ func handleGrants(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid 'addr': %w", err))
 		return
 	}
-	client, err := wallet.NewClient(grpcEndpoint)
+	client, err := newWalletClient()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return

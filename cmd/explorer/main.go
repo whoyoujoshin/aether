@@ -26,11 +26,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
-	cometrpchttp "github.com/cometbft/cometbft/rpc/client/http"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
-	"google.golang.org/grpc"
 
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/wallet"
@@ -74,7 +73,7 @@ func withCORS(h http.HandlerFunc) http.HandlerFunc {
 }
 
 func fetchLatestHeight(rpcAddr string) (int64, error) {
-	resp, err := http.Get(rpcAddr + "/status")
+	resp, err := nodeHTTP.Get(rpcAddr + "/status")
 	if err != nil {
 		return 0, err
 	}
@@ -111,7 +110,7 @@ func handleStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := grpc.NewClient(grpcEndpoint, grpc.WithTransportCredentials(wallet.GRPCCredentials(grpcEndpoint)))
+	conn, err := newGRPC()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, fmt.Errorf("failed to connect to gRPC server: %w", err))
 		return
@@ -154,7 +153,7 @@ func handleStats(w http.ResponseWriter, r *http.Request) {
 // so there's no separate limit param to plumb through.
 
 func handleBlocks(w http.ResponseWriter, r *http.Request) {
-	rpcClient, err := cometrpchttp.New(rpcEndpoint, "/websocket")
+	rpcClient, err := newRPC()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, fmt.Errorf("failed to create RPC client: %w", err))
 		return
@@ -186,7 +185,7 @@ func handleBlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rpcClient, err := cometrpchttp.New(rpcEndpoint, "/websocket")
+	rpcClient, err := newRPC()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, fmt.Errorf("failed to create RPC client: %w", err))
 		return
@@ -207,7 +206,7 @@ func handleBlock(w http.ResponseWriter, r *http.Request) {
 // --- GET /api/validators ---
 
 func handleValidators(w http.ResponseWriter, r *http.Request) {
-	conn, err := grpc.NewClient(grpcEndpoint, grpc.WithTransportCredentials(wallet.GRPCCredentials(grpcEndpoint)))
+	conn, err := newGRPC()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -236,7 +235,7 @@ func handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		epoch = parsed
 	}
 
-	conn, err := grpc.NewClient(grpcEndpoint, grpc.WithTransportCredentials(wallet.GRPCCredentials(grpcEndpoint)))
+	conn, err := newGRPC()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -255,7 +254,7 @@ func handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 // --- GET /api/proposals ---
 
 func handleProposals(w http.ResponseWriter, r *http.Request) {
-	conn, err := grpc.NewClient(grpcEndpoint, grpc.WithTransportCredentials(wallet.GRPCCredentials(grpcEndpoint)))
+	conn, err := newGRPC()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -281,7 +280,7 @@ func handleProposalTally(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := grpc.NewClient(grpcEndpoint, grpc.WithTransportCredentials(wallet.GRPCCredentials(grpcEndpoint)))
+	conn, err := newGRPC()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -318,7 +317,7 @@ func handleRecentTransactions(w http.ResponseWriter, r *http.Request) {
 		limit = parsed
 	}
 
-	client, err := wallet.NewClient(grpcEndpoint)
+	client, err := newWalletClient()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -352,7 +351,7 @@ func handleAddress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client, err := wallet.NewClient(grpcEndpoint)
+	client, err := newWalletClient()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -426,7 +425,7 @@ func handleTx(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client, err := wallet.NewClient(grpcEndpoint)
+	client, err := newWalletClient()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -558,11 +557,11 @@ func main() {
 	mux := http.NewServeMux()
 
 	for _, rt := range apiRoutes() {
-		mux.HandleFunc(rt.path, withCORS(rt.handler))
+		mux.HandleFunc(rt.path, withCORS(withNodeLimit(rt.handler)))
 	}
-	mux.HandleFunc("/api/openapi.json", withCORS(handleOpenAPI))
+	mux.HandleFunc("/api/openapi.json", withCORS(withNodeLimit(handleOpenAPI)))
 	// The same document where tools look for one by convention.
-	mux.HandleFunc("/openapi.json", withCORS(handleOpenAPI))
+	mux.HandleFunc("/openapi.json", withCORS(withNodeLimit(handleOpenAPI)))
 	registerMineSubmit(mux)
 	if err := registerFaucetProxy(mux); err != nil {
 		log.Fatalf("--faucet-api: %v", err)
@@ -592,5 +591,12 @@ func main() {
 
 	addr := net.JoinHostPort(*listen, *port)
 	log.Printf("Aether explorer API listening on %s (querying gRPC %s, RPC %s)", addr, grpcEndpoint, rpcEndpoint)
-	log.Fatal(http.ListenAndServe(addr, mux))
+	go warmDirectory()
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	log.Fatal(srv.ListenAndServe())
 }

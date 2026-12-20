@@ -32,7 +32,6 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/whoyoujoshin/aether/app"
-	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x/governance"
 	"github.com/whoyoujoshin/aether/x/pow"
 )
@@ -48,14 +47,6 @@ var (
 func encoding() app.EncodingConfig {
 	encodingOnce.Do(func() { encodingCfg = app.MakeEncodingConfig() })
 	return encodingCfg
-}
-
-func newRPC() (*cometrpchttp.HTTP, error) {
-	return cometrpchttp.New(rpcEndpoint, "/websocket")
-}
-
-func newGRPC() (*grpc.ClientConn, error) {
-	return grpc.NewClient(grpcEndpoint, grpc.WithTransportCredentials(wallet.GRPCCredentials(grpcEndpoint)))
 }
 
 // --- events ---

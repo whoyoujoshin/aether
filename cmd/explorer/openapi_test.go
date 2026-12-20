@@ -172,7 +172,7 @@ func TestFaucetEndpoints(t *testing.T) {
 func TestOpenAPI_AlsoAtTheRoot(t *testing.T) {
 	src, err := os.ReadFile("main.go")
 	require.NoError(t, err)
-	require.Contains(t, string(src), `mux.HandleFunc("/openapi.json", withCORS(handleOpenAPI))`)
+	require.Contains(t, string(src), `mux.HandleFunc("/openapi.json", withCORS(withNodeLimit(handleOpenAPI)))`)
 }
 
 // info.x-guidance is set: catalogs of x402 services read it.
