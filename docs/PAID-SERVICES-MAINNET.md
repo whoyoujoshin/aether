@@ -207,6 +207,9 @@ know). Back up the Caddyfile first, then `caddy validate` and reload:
 64 KB is ample: the largest request is `verify`'s, an ML-DSA-44 key and
 signature in hex, about 8 KB.
 
+The notary (`docs/NOTARY.md`, `NOTARY=yes`) adds `@svc_notary` to
+127.0.0.1:8416 the same way; its section has the block.
+
 ### The job board's host
 
 `install-mainnet.sh` also runs the job board's host (`aether-svc-jobboard`,

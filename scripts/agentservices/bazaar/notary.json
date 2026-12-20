@@ -1,0 +1,10 @@
+{
+  "method": "POST",
+  "bodyType": "json",
+  "body": {"hash": "<64 hex digits: SHA-256 of your content>", "agent": "8453:1237117"},
+  "required": ["hash"],
+  "output": {"type": "json", "example": {"status": "anchored", "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "leaf": "<hex>", "receipt": {"version": 1, "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "agent": "8453:1237117", "leaf": "<hex>", "index": 3, "treeSize": 12, "path": ["<hex>", "<hex>"], "root": "<hex>", "chainId": "aether-1", "txHash": "<hex>", "height": 260000, "time": "2026-12-20T15:00:00Z", "notary": "aether1..."}, "receiptUrl": "https://explorer.aethchain.org/svc/notary/receipt?hash=9f86d0..."}},
+  "serviceName": "Aether notary",
+  "tags": ["timestamp", "notary", "proof of existence", "merkle", "aether"],
+  "iconUrl": "https://explorer.aethchain.org/favicon.png"
+}

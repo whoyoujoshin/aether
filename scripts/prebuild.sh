@@ -30,7 +30,7 @@ export GOTOOLCHAIN="go${GO_VERSION}" CGO_ENABLED=0 GOFLAGS=-mod=readonly
 OUT=${1:-dist/prebuilt-$COMMIT}
 mkdir -p "$OUT"
 echo "== Building $(git log -1 --format='%h %s') into $OUT with $(go version)"
-for c in agentmcp agentservices paywall facilitator jobboard explorer aetherd chainwatch wallet faucet powminer outbound inbound relayer ibcwatch erc8004attest; do
+for c in agentmcp agentservices paywall facilitator jobboard explorer aetherd chainwatch wallet faucet powminer outbound inbound relayer ibcwatch erc8004attest notary; do
   GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-buildid= -X main.buildCommit=$COMMIT" -o "$OUT/$c" "./cmd/$c"
   echo "   $c"
 done

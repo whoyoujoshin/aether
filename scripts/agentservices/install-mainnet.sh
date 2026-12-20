@@ -38,6 +38,19 @@
 # (ERC-8478) can confirm BASE_PAY_TO is that agent's wallet
 # (docs/ERC-8004.md, "The agent wallet").
 #
+# The notary (docs/NOTARY.md), off unless NOTARY=yes:
+#
+#   NOTARY=yes NOTARY_CREDENTIAL=/etc/credstore.encrypted/aether-notary-keyring
+#
+# Unlike the other services it holds a key (fee money only), in an
+# encrypted keyring under /var/lib/aether-notary, run as its own user
+# aether-notary. NOTARY_CREDENTIAL is the keyring's passphrase sealed with
+# systemd-creds (credential name "keyring"); the key is made on the first
+# run (notary init-key) and its address printed, to open and fund. Its
+# paywall (NOTARY_PAYWALL_PORT, default 8416) charges NOTARY_PRICE
+# (default 0.0005 AETH, plus BASE_PRICES' notary= on Base) for a notarize
+# and passes /help, /receipt and /verify free.
+#
 # Each service with a description in scripts/agentservices/bazaar/<name>.json
 # gets it in every 402 as x402's bazaar extension (copied to
 # /etc/aether-svc/bazaar/), so the facilitator that settles its Base
@@ -62,6 +75,12 @@ BASE_FACILITATOR=${BASE_FACILITATOR:-}
 if [ "$BASE_NETWORK" = base ]; then BASE_ERC8004_AGENT=${BASE_ERC8004_AGENT-8453:1237117}; else BASE_ERC8004_AGENT=${BASE_ERC8004_AGENT:-}; fi
 CDP_CREDENTIAL=${CDP_CREDENTIAL:-}
 BAZAAR=${BAZAAR:-yes}
+NOTARY=${NOTARY:-no}
+NOTARY_CREDENTIAL=${NOTARY_CREDENTIAL:-}
+NOTARY_PORT=${NOTARY_PORT:-8501}
+NOTARY_PAYWALL_PORT=${NOTARY_PAYWALL_PORT:-8416}
+NOTARY_PRICE=${NOTARY_PRICE:-0.0005 AETH}
+NOTARY_USER=${NOTARY_USER:-aether-notary}
 BAZAAR_SRC=$REPO/scripts/agentservices/bazaar
 BAZAAR_DIR=/etc/aether-svc/bazaar
 [ -f "$LIST" ] || { echo "run from the repo checkout (no $LIST)" >&2; exit 1; }
@@ -75,6 +94,10 @@ if [ -n "$BASE_PRICES" ]; then
     *) echo "BASE_NETWORK must be base or base-sepolia" >&2; exit 1 ;;
   esac
   [ -z "$CDP_CREDENTIAL" ] || [ -f "$CDP_CREDENTIAL" ] || { echo "CDP_CREDENTIAL=$CDP_CREDENTIAL doesn't exist" >&2; exit 1; }
+fi
+
+if [ "$NOTARY" = yes ]; then
+  [ -n "$NOTARY_CREDENTIAL" ] && [ -f "$NOTARY_CREDENTIAL" ] || { echo "NOTARY=yes needs NOTARY_CREDENTIAL, the keyring passphrase sealed with systemd-creds (docs/NOTARY.md)" >&2; exit 1; }
 fi
 
 # base_flags NAME: the paywall flags for NAME's USDC price on Base, if any.
@@ -111,6 +134,7 @@ echo "== Binaries into $BIN_DIR"
 mkdir -p "$BIN_DIR"
 BINS="agentservices paywall"
 [ "$JOBBOARD" = yes ] && BINS="$BINS jobboard"
+[ "$NOTARY" = yes ] && BINS="$BINS notary"
 for b in $BINS; do
   [ -f "$PREBUILT/$b" ] || { echo "PREBUILT=$PREBUILT has no $b" >&2; exit 1; }
   [ -f "$BIN_DIR/$b" ] && cp -p "$BIN_DIR/$b" "$BIN_DIR/$b.bak"
@@ -173,6 +197,56 @@ WantedBy=multi-user.target
 UNIT
 fi
 
+NOTARY_ADDR=
+if [ "$NOTARY" = yes ]; then
+  echo "== Notary (user $NOTARY_USER, its key in /var/lib/aether-notary/keyring)"
+  id "$NOTARY_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$NOTARY_USER"
+  # The key, made once, opened from the sealed passphrase as the unit will.
+  NOTARY_ADDR=$(systemd-run --wait --pipe --quiet --collect -p User="$NOTARY_USER" -p Group="$NOTARY_USER" \
+    -p StateDirectory=aether-notary -p StateDirectoryMode=0700 -p LoadCredentialEncrypted=keyring:"$NOTARY_CREDENTIAL" \
+    "$BIN_DIR/notary" init-key --keyring-dir /var/lib/aether-notary/keyring --if-missing | sed -n 's/^Notary key "notary": \(aether1[a-z0-9]*\).*/\1/p')
+  [ -n "$NOTARY_ADDR" ] || { echo "notary init-key gave no address (journalctl -n 20)" >&2; exit 1; }
+  echo "   notary account $NOTARY_ADDR"
+  units+=(aether-svc-notary)
+  cat > /etc/systemd/system/aether-svc-notary.service <<UNIT
+[Unit]
+Description=Aether notary: anchors hashes on aether-1 (holds a key for fees)
+After=network-online.target
+
+[Service]
+ExecStart=$BIN_DIR/notary --listen 127.0.0.1:$NOTARY_PORT --grpc $GRPC --chain-id $CHAIN_ID --keyring-dir /var/lib/aether-notary/keyring --dir /var/lib/aether-notary/state --public-url $PUBLIC/notary
+LoadCredentialEncrypted=keyring:$NOTARY_CREDENTIAL
+User=$NOTARY_USER
+Group=$NOTARY_USER
+StateDirectory=aether-notary
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=256M
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  units+=(aether-svc-paywall-notary)
+  cat > /etc/systemd/system/aether-svc-paywall-notary.service <<UNIT
+[Unit]
+Description=Aether paywall: Aether notary (holds no key)
+After=network-online.target aether-svc-notary.service
+
+[Service]
+ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$NOTARY_PAYWALL_PORT --upstream http://127.0.0.1:$NOTARY_PORT --pay-to $PAY_TO --price "$NOTARY_PRICE" --grpc $GRPC --chain-id $CHAIN_ID --name "Aether notary" --description "Proof that a SHA-256 hash existed by a block of aether-1: batched into a Merkle tree whose root is written on chain, with a receipt anyone can check from the chain. POST {hash, agent?}." --free /help,/receipt,/verify --public-url $PUBLIC/notary --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$(base_flags notary)$(bazaar_flag notary)
+$(base_cred notary)
+$(hardening 64M)
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+fi
+
 ALL=$(grep -v '^#' "$LIST" | grep . || true)
 while IFS='|' read -r name port price title desc; do
   [ -n "$name" ] || continue
@@ -226,11 +300,21 @@ if [ "$JOBBOARD" = yes ]; then
   printf '%-8s healthz %s  board %s\n' jobboard "$jh" "$(code "http://127.0.0.1:$JOBBOARD_PORT/jobs")"
   [ "$jh" = 200 ] || fail=1
 fi
+if [ "$NOTARY" = yes ]; then
+  p=$NOTARY_PAYWALL_PORT
+  for _ in $(seq 1 15); do [ "$(code "http://127.0.0.1:$p/help")" = 200 ] && break; sleep 1; done
+  nh=$(code "http://127.0.0.1:$p/help")
+  np=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' -d '{"hash":"0000000000000000000000000000000000000000000000000000000000000000"}' "http://127.0.0.1:$p/" || true)
+  nv=$(hdr "http://127.0.0.1:$p/")
+  printf '%-8s help %s  unpaid %s  v2 header %s  account %s\n' notary "$nh" "$np" "$nv" "$NOTARY_ADDR"
+  [ "$nh" = 200 ] && [ "$np" = 402 ] && [ "$nv" = 1 ] || fail=1
+fi
 if [ $fail = 1 ]; then
   echo "Some checks failed (000: not answering). Why: journalctl -u aether-svc-paywall-<name> -n 20 --no-pager" >&2
   exit 1
 fi
 echo "All answer. Next: route $PUBLIC/<name> to 127.0.0.1:<port> in Caddy (docs/PAID-SERVICES-MAINNET.md),"
 echo "then list each from the payee's machine with: paywall list --url $PUBLIC/<name> --key <payee key> ..."
+[ "$NOTARY" = yes ] && echo "Notary: route $PUBLIC/notary (prefix stripped) to 127.0.0.1:$NOTARY_PAYWALL_PORT; open and fund $NOTARY_ADDR (a batch costs ~41 uaeth), then list it."
 [ "$JOBBOARD" = yes ] && echo "Job board: route /jobs and /jobs/* on the explorer's host to 127.0.0.1:$JOBBOARD_PORT (no prefix strip, request body up to 300KB)."
 true
