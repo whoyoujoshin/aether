@@ -48,16 +48,29 @@ func bondsOf(c chain, escrows []wallet.EscrowCreated, seller string, now time.Ti
 	return jobs.BondRecordOf(bonds), nil
 }
 
+// jobSellers is every seller offering on or hired for j, in a fixed order.
+func jobSellers(j jobs.Job) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, o := range j.Offers {
+		add(o.Seller)
+	}
+	if j.Hire != nil {
+		add(j.Hire.Seller)
+	}
+	return out
+}
+
 // sellerBonds is the bond of each seller offering on or hired for j that
 // has one.
 func sellerBonds(c chain, j jobs.Job, now time.Time) (map[string]*jobs.BondRecord, error) {
-	sellers := map[string]bool{}
-	for _, o := range j.Offers {
-		sellers[o.Seller] = true
-	}
-	if j.Hire != nil {
-		sellers[j.Hire.Seller] = true
-	}
+	sellers := jobSellers(j)
 	if len(sellers) == 0 {
 		return nil, nil
 	}
@@ -66,7 +79,7 @@ func sellerBonds(c chain, j jobs.Job, now time.Time) (map[string]*jobs.BondRecor
 		return nil, err
 	}
 	var out map[string]*jobs.BondRecord
-	for s := range sellers {
+	for _, s := range sellers {
 		rec, err := bondsOf(c, escrows, s, now)
 		if err != nil {
 			return nil, err

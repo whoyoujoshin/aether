@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/whoyoujoshin/aether/jobs"
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 // A seller's bond is an escrow to the board's keyless address that comes
@@ -67,4 +68,13 @@ func TestPostBond_ShowsOnGetJob(t *testing.T) {
 	require.Contains(t, job.SellerBonds, seller)
 	require.Equal(t, "0.5 AETH", job.SellerBonds[seller].Bonded)
 	require.Len(t, job.SellerBonds[seller].Bonds, 1)
+	require.Empty(t, job.SellerBondsTaken, "no arbiter has taken from it")
+
+	// Once an arbiter's refund takes from it, buyers see the take.
+	f.takes = []wallet.BondTake{{BondID: bond.EscrowID, HireID: 99, Seller: seller, Buyer: "aether1buyer", Arbiter: "aether1arb", Amount: "200000uaeth", TxHash: "T", Height: 7}}
+	_, job, err = toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Contains(t, job.SellerBondsTaken, seller)
+	require.Equal(t, 1, job.SellerBondsTaken[seller].Times)
+	require.Equal(t, "0.2 AETH", job.SellerBondsTaken[seller].Taken)
 }

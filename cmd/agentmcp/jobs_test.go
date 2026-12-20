@@ -26,6 +26,11 @@ import (
 type jobsFake struct {
 	*escrowFake
 	created []wallet.EscrowCreated
+	takes   []wallet.BondTake
+}
+
+func (j *jobsFake) bondTakes(from int64, max int) ([]wallet.BondTake, error) {
+	return j.takes, nil
 }
 
 func (j *jobsFake) broadcast(s wallet.SignedTx) (wallet.BroadcastResult, error) {
