@@ -137,12 +137,12 @@ for the data you hold.
 
 ## The notary's account
 
-Published here when it's live. Every account the notary has ever used
+Every account the notary has ever used
 stays in this list: receipts from an earlier one still check.
 
 | From | Account |
 |---|---|
-| (not live yet) | |
+| 2026-12-20, block 257,342 | `aether15aymgl76wkvlnnf5vkqe7738jp4e2dudsfyv5pmw7h8gjjcqw23qxu6v8j` |
 
 ## Running it (Gitty)
 
