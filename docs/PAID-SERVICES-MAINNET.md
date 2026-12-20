@@ -310,6 +310,43 @@ After redeploying (`install-mainnet.sh` with the same `BASE_*` values),
 a 402 from `/svc/hello` names `https://explorer.aethchain.org/svc/hello`
 with `application/json`, and the Base offer is `accepts[0]`.
 
+**Live on Tokyo since 2026-12-19, 8:25 PM CST** (Gitty, from #361's merge
+`cf57844`; workstation prebuild, `SHA256SUMS` matched there and on Tokyo;
+source `/opt/aether/src-cf57844`, backup `/opt/aether/staging/pre-cf57844`):
+the script's checks passed for all five services and the job board, and
+each 402 names its own `/svc/<name>` with `application/json`, `eip155:8453`
+first and `cosmos:aether-1` second. aetherd, the public node, the explorer
+and the hosted MCP kept their processes. Whether Coinbase's validator now
+accepts the endpoint shows only after the next Base payment settles.
+
+**First Base purchase after the fixes (2026-12-19, 8:31 PM CST, Gitty):**
+one hello at 0.001 USDC from a throwaway buyer
+(`0x63bf8b87627de624e7d7e77e7403ace4f1faca72`) to the payee
+`0x224F319286af68cb958918CA423f6A7a76c77302`, Base tx
+`0x44106e3f39f9f6df27b15e8677b985d626c5234be3495a53730b896b3ce9dd0e`
+(receipt success); the paywall logged `paywall: eip155:8453 payment of
+0.001 USDC from 0x63bf…ca72: settled in 0x4410…dd0e`. At 8:32 PM a search
+of Bazaar's 54,984 entries found nothing for `aethchain`; Gitty rechecks
+at 9:02 PM and 9:00 AM CST 12-20. x402 Doctor afterwards: the resource
+URL, `mimeType` and Coinbase's validator pass (it expects Bazaar to index
+hello after a settled payment), and four warnings remain, none failing:
+
+- **The body and the header ask for different payments** (the body's
+  `aether-memo` offer): expected, as above.
+- **`cosmos:aether-1` isn't a network Doctor knows**, so it skips that
+  offer's asset checks. Nothing to fix on our side.
+- **`/openapi.json` wasn't JSON:** the explorer answered any missing path
+  with its HTML page. It now serves its OpenAPI document there too
+  (as at `/api/openapi.json`), and a missing path with a file extension
+  is a 404 (live once the explorer is redeployed).
+- **Neither payee is tied to our ERC-8004 agent** (Base #1237117). Doctor
+  applies ERC-8478 (a draft): a `payTo` is bound when it is the agent's
+  `agentWallet` (now Joshua's `0xdb1d…`, not the payee `0x224F…`), or
+  when the agent wallet signs a payee delegation (at most 90 days) listed
+  under the x402 service's `payees` in the registration file, with
+  `extra.erc8004` naming the agent in each offer. The Aether payee can't
+  be bound this way (not an EVM address). Joshua's call.
+
 **Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
 match Python's `eth_account` byte for byte; replay, refused settlement,
 lost settlement, pending settlement, a failed upstream, wrong network,
