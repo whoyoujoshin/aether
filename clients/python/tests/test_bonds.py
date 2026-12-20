@@ -94,3 +94,72 @@ def test_terms_parse_as_x_escrow_parses_them():
         assert (got is not None) == c["ok"], c["terms"]
         if got:
             assert got == (c["seller"], c.get("arbiters") or []), c["terms"]
+
+
+def test_check_hire_and_bond_take_on_match_go():
+    from aether_client.bonds import BOND_TAKE_HEIGHT, BOND_TAKE_UNCHECKED, bond_take_on, check_hire
+    t = V["bondTake"]
+    assert (BOND_TAKE_UNCHECKED, BOND_TAKE_HEIGHT) == (t["errorCode"], t["mainnetHeight"])
+    assert not bond_take_on(t["mainnetChainId"], t["mainnetHeight"] - 1)
+    assert bond_take_on(t["mainnetChainId"], t["mainnetHeight"])
+    assert bond_take_on(t["rehearsalPrefix"] + "x", 1)
+    assert not bond_take_on("aether-testnet-1", 10_000_000) and not bond_take_on("", 10_000_000)
+    for c in t["checks"]:
+        got = check_hire(t["board"], c["jobId"], c["escrowId"], c["seller"], int(c["hireUaeth"]))
+        assert [p["code"] for p in got] == c["codes"], c["name"]
+        assert all(p["message"] for p in got), c["name"]
+
+
+def test_arbiter_refund_of_an_unshown_hire_is_refused_until_confirmed(monkeypatch):
+    import aether_client.job_tools as jt
+    from aether_client.escrow import Escrow
+    t = V["bondTake"]
+    key = Key.random()
+    me, seller = key.address, "aether1seller"
+
+    def esc(i, uaeth, terms):
+        return Escrow(i, "aether1buyer", seller, me, [("uaeth", uaeth)], 1_900_000_000, "release", terms, 5)
+
+    escrows = {41: esc(41, 2_000_000, "job:aaaaaaaaaaaaaaa1"), 77: esc(77, 3_000_000, "job:aaaaaaaaaaaaaaa1"),
+               78: esc(78, 3_000_000, "job:ffffffffffffffff")}
+    monkeypatch.setattr(jt, "get_escrow", lambda client, i: escrows.get(i))
+    sent = []
+    tip = [t["mainnetHeight"]]
+
+    class Client:
+        chain_id = t["mainnetChainId"]
+
+        def latest_height(self):
+            return tip[0]
+
+        def sign_and_broadcast(self, k, msgs, gas_limit=None):
+            sent.append(gas_limit)
+            return _Res("pending", f"R{len(sent)}")
+
+        def wait_for_transaction(self, h, timeout=90):
+            return _Res("confirmed", h)
+
+    class Board:
+        def jobs(self):
+            return t["board"]
+
+        def seller_bonds(self, sellers):
+            return {seller: {"bonds": [{"escrowId": 1, "uaeth": "1000000", "arbiters": [me]},
+                                       {"escrowId": 2, "uaeth": "500000", "arbiters": ["aether1someoneelse"]},
+                                       {"escrowId": 3, "uaeth": "250000", "arbiters": [me, "aether1someoneelse"]}]}}
+
+    tools = JobTools(Client(), key, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, _Asset("uaeth"),
+                     clock=lambda: 1_800_000_000)
+
+    no = tools.refund_escrow("77")
+    assert no["error"]["code"] == t["errorCode"] and "up to 1.25 AETH" in no["error"]["message"], no
+    assert sent == []
+    yes = tools.refund_escrow("77", confirm_bond_take=True)
+    assert yes["status"] == "confirmed" and "up to 1.25 AETH" in yes["bondNote"], yes
+    assert sent == [480_000]
+    ok = tools.refund_escrow("41")
+    assert ok["status"] == "confirmed", ok
+    tip[0] = t["mainnetHeight"] - 2  # before the rule: nothing taken, nothing checked
+    early = tools.refund_escrow("78")
+    assert early["status"] == "confirmed" and "bondNote" not in early, early
+    assert sent[-1] == 400_000

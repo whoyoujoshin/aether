@@ -11,9 +11,9 @@
 // refund by one of them of a hire of this seller pays the buyer the
 // hire's amount from it. A bond naming no arbiter is never taken from.
 
-import { AETH, formatAmount } from "./amount.js";
+import { AETH, formatAeth, formatAmount, parseAmount } from "./amount.js";
 import type { EscrowCreated } from "./escrow.js";
-import { JOB_BOARD_ADDRESS } from "./jobs.js";
+import { JOB_BOARD_ADDRESS, type Job } from "./jobs.js";
 
 export const BOND_TERMS_PREFIX = "bond:";
 /** The shortest lock the tools offer (7 days), and x/escrow's longest (365 days), in seconds. */
@@ -85,4 +85,43 @@ export function bondRecordOf(bonds: Bond[]): BondRecord | undefined {
   if (!bonds.length) return undefined;
   const total = bonds.reduce((s, b) => s + BigInt(b.uaeth), 0n);
   return { bonded: formatAmount(AETH, total), uaeth: total.toString(), lockedThrough: bonds[0].unlocksAt, bonds, note: BOND_NOTE };
+}
+
+/** The error code a refund answers when the board doesn't show the seller agreed to a hire it would take a bond for. */
+export const BOND_TAKE_UNCHECKED = "BOND_TAKE_UNCHECKED";
+/** The aether-1 height from which an arbiter's refund of a hire pays the buyer from the seller's bonds naming it. */
+export const BOND_TAKE_HEIGHT = 331_200;
+
+/** Whether the chain's bond rule applies to a block at height: aether-1 from BOND_TAKE_HEIGHT, aether-rc-* chains from block 1, never elsewhere. */
+export function bondTakeOn(chainId: string, height: number): boolean {
+  if (chainId === "aether-1") return height >= BOND_TAKE_HEIGHT;
+  return chainId.startsWith("aether-rc-") && height >= 1;
+}
+
+export interface HireProblem { code: "no_job" | "not_the_hire" | "no_offer" | "offer_not_aeth" | "above_offer"; message: string }
+
+/**
+ * What the board doesn't show about escrow escrowId as job jobId's hire
+ * of seller for hireUaeth (Go's jobs.CheckHire): none means the seller
+ * offered on that job, it is the job's hire, and the hire is no more than
+ * the seller's offer in AETH. Anyone can open an escrow to a seller with a
+ * job's terms, for any amount, naming an arbiter the seller's bond trusts,
+ * so an arbiter checks this before a refund that would take from the bond.
+ */
+export function checkHire(board: Job[], jobId: string, escrowId: number, seller: string, hireUaeth: bigint): HireProblem[] {
+  const job = board.find((j) => j.id === jobId);
+  if (!job) return [{ code: "no_job", message: `the job board has no job "${jobId}"` }];
+  if (!job.hire || job.hire.escrowId !== escrowId) {
+    return [{ code: "not_the_hire", message: `escrow ${escrowId} isn't job ${jobId}'s hire on the board (the hire is the poster's first escrow with the job's terms)` }];
+  }
+  const offer = job.offers.find((o) => o.seller === seller);
+  if (!offer) return [{ code: "no_offer", message: `the seller never offered on job ${jobId} before it was hired` }];
+  let price: bigint;
+  try {
+    price = parseAmount(offer.price);
+  } catch {
+    return [{ code: "offer_not_aeth", message: `the seller's offer (${offer.price}) isn't in AETH, so the hire can't be checked against it` }];
+  }
+  if (hireUaeth > price) return [{ code: "above_offer", message: `the hire (${formatAeth(hireUaeth)} AETH) is more than the seller's offer (${offer.price})` }];
+  return [];
 }

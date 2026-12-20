@@ -260,7 +260,7 @@ const DEFS: ActionDef[] = [
   {
     tool: "aether_refund_escrow", action: "AETHER_REFUND_ESCROW",
     similes: ["REFUND_ESCROW", "DECLINE_JOB", "RETURN_ESCROW"],
-    reply: (r) => `Escrow ${r.escrowId} is ${r.status === "confirmed" ? "refunded to its payer" : r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}.`,
+    reply: (r) => `Escrow ${r.escrowId} is ${r.status === "confirmed" ? "refunded to its payer" : r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}.${r.bondNote ? ` ${r.bondNote}.` : ""}`,
     examples: [["Decline the job and refund escrow 12", "Refunding it."]],
   },
 ];

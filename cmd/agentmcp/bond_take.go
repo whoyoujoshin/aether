@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -10,7 +9,6 @@ import (
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/gates"
 	"github.com/whoyoujoshin/aether/jobs"
-	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x/escrow"
 )
 
@@ -23,10 +21,12 @@ import (
 // pay the "buyer" from the bond. So before an arbiter refunds a hire whose
 // seller has bonds naming it, refund_escrow checks the job board: the
 // escrow is that job's hire, the seller offered on the job before it, and
-// the hire is no more than the seller's offer. Anything else is refused
-// with codeBondTakeUnchecked until the arbiter passes confirmBondTake.
+// the hire is no more than the seller's offer in AETH (jobs.CheckHire, which
+// the TS and Python clients follow through clients/testdata/bonds.json).
+// Anything else is refused with codeBondTakeUnchecked until the arbiter
+// passes confirmBondTake.
 
-const codeBondTakeUnchecked = "BOND_TAKE_UNCHECKED"
+const codeBondTakeUnchecked = jobs.BondTakeUnchecked
 
 // bondTakeGas is the gas each bond an arbiter's refund takes from adds
 // (about 28,500 measured with 20-byte addresses; Aether's are 32): a
@@ -76,25 +76,8 @@ func bondTakeCheck(c chain, e *escrow.Escrow, arbiter string) (upTo math.Int, ta
 	if err != nil {
 		return upTo, takes, nil, err
 	}
-	var job *jobs.Job
-	for i := range board {
-		if board[i].ID == jobID {
-			job = &board[i]
-			break
-		}
-	}
-	switch {
-	case job == nil:
-		problems = append(problems, fmt.Sprintf("the job board has no job %q", jobID))
-	case job.Hire == nil || job.Hire.EscrowID != e.Id:
-		problems = append(problems, fmt.Sprintf("escrow %d isn't job %s's hire on the board (the hire is the poster's first escrow with the job's terms)", e.Id, jobID))
-	default:
-		offer := job.OfferOf(e.Payee)
-		if offer == nil {
-			problems = append(problems, fmt.Sprintf("the seller never offered on job %s before it was hired", jobID))
-		} else if price, err := wallet.ParseAmount(offer.Price); err == nil && hire.GT(price) {
-			problems = append(problems, fmt.Sprintf("the hire (%s AETH) is more than the seller's offer (%s)", wallet.FormatAeth(hire), offer.Price))
-		}
+	for _, p := range jobs.CheckHire(board, jobID, e.Id, e.Payee, hire) {
+		problems = append(problems, p.Message)
 	}
 	return upTo, takes, problems, nil
 }

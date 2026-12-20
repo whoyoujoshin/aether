@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Callable, List, Optional, Tuple
 
-from .amount import AETH, format_amount
+from .amount import AETH, format_aeth, format_amount, parse_amount
 from .jobs import JOB_BOARD_ADDRESS
 
 BOND_TERMS_PREFIX = "bond:"
@@ -104,3 +104,42 @@ def bond_record_of(bonds: List[dict]) -> Optional[dict]:
     total = sum(int(b["uaeth"]) for b in bonds)
     return {"bonded": format_amount(AETH, total), "uaeth": str(total), "lockedThrough": bonds[0]["unlocksAt"],
             "bonds": bonds, "note": BOND_NOTE}
+
+
+BOND_TAKE_UNCHECKED = "BOND_TAKE_UNCHECKED"  # a refund's error when the board doesn't show the seller agreed to the hire
+BOND_TAKE_HEIGHT = 331_200  # aether-1's height from which an arbiter's refund of a hire takes from the seller's bonds
+
+
+def bond_take_on(chain_id: str, height: int) -> bool:
+    """Whether the chain's bond rule applies to a block at height: aether-1 from BOND_TAKE_HEIGHT, aether-rc-* chains
+    from block 1, never elsewhere."""
+    if chain_id == "aether-1":
+        return height >= BOND_TAKE_HEIGHT
+    return chain_id.startswith("aether-rc-") and height >= 1
+
+
+def check_hire(board: List[dict], job_id: str, escrow_id: int, seller: str, hire_uaeth: int) -> List[dict]:
+    """What the board doesn't show about escrow escrow_id as job job_id's hire of seller for hire_uaeth (Go's
+    jobs.CheckHire), as [{"code", "message"}]: none means the seller offered on that job, it is the job's hire, and
+    the hire is no more than the seller's offer in AETH. Anyone can open an escrow to a seller with a job's terms, for
+    any amount, naming an arbiter the seller's bond trusts, so an arbiter checks this before a refund that would take
+    from the bond."""
+    job = next((j for j in board if j.get("id") == job_id), None)
+    if job is None:
+        return [{"code": "no_job", "message": f'the job board has no job "{job_id}"'}]
+    hire = job.get("hire")
+    if not hire or hire.get("escrowId") != escrow_id:
+        return [{"code": "not_the_hire", "message": f"escrow {escrow_id} isn't job {job_id}'s hire on the board "
+                                                    "(the hire is the poster's first escrow with the job's terms)"}]
+    offer = next((o for o in job.get("offers") or [] if o.get("seller") == seller), None)
+    if offer is None:
+        return [{"code": "no_offer", "message": f"the seller never offered on job {job_id} before it was hired"}]
+    try:
+        price = parse_amount(offer["price"])
+    except ValueError:
+        return [{"code": "offer_not_aeth", "message": f"the seller's offer ({offer['price']}) isn't in AETH, so the "
+                                                      "hire can't be checked against it"}]
+    if hire_uaeth > price:
+        return [{"code": "above_offer", "message": f"the hire ({format_aeth(hire_uaeth)} AETH) is more than the "
+                                                   f"seller's offer ({offer['price']})"}]
+    return []
