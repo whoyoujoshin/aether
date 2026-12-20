@@ -142,4 +142,4 @@ These hold whoever votes.
 
 | # | What | Status |
 |---|---|---|
-| | The testnet bug hunt's rewards, tranche 1: 1,000 of the 3,900 AETH owed to Aditaaji ([BUG-HUNT.md](BUG-HUNT.md), [REVIEW.md](REVIEW.md) §4) | drafted |
+| 1 | The testnet bug hunt's rewards, tranche 1: 1,000 of the 3,900 AETH owed to Aditaaji ([BUG-HUNT.md](BUG-HUNT.md), [REVIEW.md](REVIEW.md) §4), to `aether1ty4gwvylesw5ylp7vrkjf77lgrxmvut7vrl2uvczt9tp5uh6mclsvreqec`; submitted by the founder's miner with the 25 AETH deposit, tx `954FA20F…D0C871` at 246,884 (2026-12-19, 7:35:41 PM CST) | voting until Sat 2026-12-26, 7:35:41 PM CST |
