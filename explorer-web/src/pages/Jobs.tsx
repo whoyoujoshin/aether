@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { api, ArbiterRecord, BuyerRecord, JobCheck, JobRow, SellerRecord, type AgentInfo, type BondRecord } from "../api";
+import { api, ArbiterRecord, BuyerRecord, JobCheck, JobRow, SellerRecord, type AgentInfo, type BondRecord, type BondTakeRecord } from "../api";
 import { useApi } from "../hooks";
 import { AddressLink } from "../components/Hash";
 import { ErrorBanner, HeadStat } from "../components/ui";
@@ -83,6 +83,21 @@ function BondTag({ b }: { b?: BondRecord }) {
     >
       bonded {b.bonded}
       {arbiters.length > 0 && " ⚖"}
+    </span>
+  );
+}
+
+/** Bonds arbiters took from this seller to repay buyers it wronged. */
+function BondTakenTag({ t }: { t?: BondTakeRecord }) {
+  if (!t || t.times === 0) return null;
+  const arbiters = [...new Set(t.takes.map((x) => x.arbiter))];
+  return (
+    <span
+      className="tag"
+      style={{ marginLeft: 6, color: "var(--warn)", background: "oklch(0.75 0.15 60 / 14%)" }}
+      title={`Arbiters took ${t.taken} from this seller's bonds ${t.times} time${t.times === 1 ? "" : "s"} over ${t.hires} hire${t.hires === 1 ? "" : "s"}, repaying ${t.buyers} buyer${t.buyers === 1 ? "" : "s"}, newest at block ${t.lastAt}. Arbiters: ${arbiters.join(", ")}. ${t.note}`}
+    >
+      bond taken ×{t.times}
     </span>
   );
 }
@@ -266,6 +281,7 @@ export default function Jobs() {
                     <AddressLink address={addr} />
                     <AgentTag a={d?.agents?.[addr]} />
                     <BondTag b={d?.bonds?.[addr]} />
+                    <BondTakenTag t={d?.bondsTaken?.[addr]} />
                   </span>
                   <span className="mono">{r.hires} hired</span>
                   <span className="mono" style={{ color: "var(--green)" }}>
