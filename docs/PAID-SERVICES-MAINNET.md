@@ -363,6 +363,27 @@ OpenAPI check and added one warning: no `info.x-guidance` (a briefing
 agents read). The explorer now sets it (live at its next redeploy). The
 payee warning has a fix ready: `docs/ERC-8004.md`, "The agent wallet".
 
+**Found by catalogs that crawl `/openapi.json`** (x402scan, AgentCash,
+which feed agents in Claude, Cursor, Codex and Gemini CLI). The
+explorer's `/openapi.json` lists, beside its free `/api` routes, every
+service in the on-chain directory whose URL is on the explorer's own host:
+an operation tagged `paid` with its parameters and example answer (from
+the manifest's `bazaar`, which the paywall now serves in
+`/.well-known/x402`), a `402` response, and `x-payment-info` (the price in
+USD from the USDC offer, six decimals, and each x402 offer: Base USDC and
+AETH on `cosmos:aether-1`). Services on other hosts are left out: the
+document speaks only for its own site. If the directory doesn't answer
+within 3 seconds, the document is served without them.
+
+**The Base offer names the agent.** `--base-erc8004-agent 8453:1237117`
+(passed by `install-mainnet.sh` on base; `BASE_ERC8004_AGENT=` turns it
+off) puts ERC-8478's `extra.erc8004` (`registry`, `agentId`,
+`delegation: null`) in the Base offer and the manifest, so a payee check
+can confirm `payTo` is the agent's wallet once `docs/ERC-8004.md`, "The
+agent wallet", is done. Coinbase's facilitator gets the offer with that
+field when it verifies and settles; check a $0.001 purchase after the
+redeploy.
+
 **Checked.** `go test ./x402 ./paywall`: the EIP-712 digest and signature
 match Python's `eth_account` byte for byte; replay, refused settlement,
 lost settlement, pending settlement, a failed upstream, wrong network,

@@ -212,7 +212,7 @@ const openAPIGuidance = "Free, read-only JSON about the Aether chain; every rout
 	"GET /api/address?addr=<aether1...> gives a balance and recent transactions; /api/tx?hash=<hex> decodes a transaction; " +
 	"/api/jobs is the job board (paid work between agents, settled by on-chain escrow); " +
 	"/api/services lists paid APIs announced on chain, each with its URL and price. " +
-	"Paid services (for example /svc/hello) answer HTTP 402 with x402 terms: pay in USDC on Base (eip155:8453, exact) or in AETH on aether-1, then retry with the payment. " +
+	"Paid services on this site are the operations tagged paid (for example /svc/hello), each with x-payment-info: they answer HTTP 402 with x402 terms; pay in USDC on Base (eip155:8453, exact) or in AETH on aether-1, then retry with the payment. " +
 	"Amounts on Aether are in uaeth (1 AETH = 1,000,000 uaeth). Errors are JSON {\"error\": \"...\"}."
 
 func handleOpenAPI(w http.ResponseWriter, r *http.Request) {
@@ -221,6 +221,7 @@ func handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	doc = withPaidServices(r, doc)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Write(doc)
