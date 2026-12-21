@@ -529,7 +529,7 @@ func (s *sim) spawn(ctx context.Context, name, role, dir string) (*agent, error)
 	args := []string{"-n", strconv.Itoa(s.cfg.nice), s.cfg.agentmcp,
 		"--chain-id", s.cfg.chainID, "--grpc", s.cfg.grpc, "--rpc", s.cfg.rpc,
 		"--keyring-dir", dir, "--keyring-backend", "test", "--opener", s.cfg.opener,
-		"--mining-max-threads", strconv.Itoa(s.cfg.threads), "--directory-allow-private",
+		"--mining-max-threads", strconv.Itoa(s.cfg.threads), "--directory-allow-private", "--fetch-allow-private",
 		"--per-tx-limit", "1000000", "--daily-limit", "50000000"}
 	if s.cfg.jobBoard != "" {
 		args = append(args, "--job-board", s.cfg.jobBoard)

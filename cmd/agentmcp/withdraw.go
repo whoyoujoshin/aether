@@ -161,7 +161,7 @@ func toolWithdrawPrepaid(ctx context.Context, _ *mcp.CallToolRequest, in withdra
 	req.Header.Set(paywall.HeaderPayment, header)
 	resp, err := fetchHTTPClient.Do(req)
 	if err != nil {
-		return nil, withdrawPrepaidOutput{}, newError(codeHTTPError, err.Error())
+		return nil, withdrawPrepaidOutput{}, fetchError(err)
 	}
 	defer resp.Body.Close()
 	var res paywall.WithdrawalResponse
@@ -221,7 +221,7 @@ func getManifest(ctx context.Context, base string) (*paywall.Manifest, error) {
 	}
 	resp, err := fetchHTTPClient.Do(req)
 	if err != nil {
-		return nil, newError(codeHTTPError, err.Error())
+		return nil, fetchError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
