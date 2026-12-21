@@ -62,9 +62,23 @@ func WalkRecent(query string, tip int64, limit int, fetch func(slabQuery string,
 }
 
 // RecentTxs returns up to limit transactions matching query, newest
-// first, through WalkRecent. An empty query matches every transaction.
+// first: from historyd in one search when s is one (history.go), else
+// through WalkRecent. An empty query matches every transaction.
 // txs[i] is resps[i]'s decoded transaction, or nil.
 func RecentTxs(ctx context.Context, s txSearcher, query string, tip int64, limit int) ([]*sdk.TxResponse, []*txtypes.Tx, error) {
+	if hs, ok := s.(historySearcher); ok {
+		// historyd pages the newest matches without loading them all: one
+		// search, no slabs. If it can't answer, walk the node's slabs.
+		resps, txs, err := newestFromHistory(ctx, hs.history, query, limit)
+		if err == nil {
+			return resps, txs, nil
+		}
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		noteHistoryFallback(err)
+		s = hs.node
+	}
 	var resps []*sdk.TxResponse
 	var txs []*txtypes.Tx
 	err := WalkRecent(query, tip, limit, func(q string, want int) (int, error) {

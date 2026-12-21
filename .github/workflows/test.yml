@@ -22,6 +22,14 @@ jobs:
         run: |
           go test ./cmd/explorer/ -count=1 -timeout 20m
           go test ./cmd/agentmcp/ -count=1 -timeout 20m -run 'TestToolAnnotations'
+      - name: Test the history indexer against PostgreSQL, and the wallet's use of it
+        env:
+          GOTOOLCHAIN: go1.26.10
+          HISTORY_PG_REQUIRED: "yes"
+        run: |
+          go vet ./history/ ./cmd/historyd/
+          go test ./history/ -count=1 -timeout 10m -v
+          go test ./wallet/ -count=1 -timeout 10m -run 'History|RecentTxs|WalkRecent|PoWSubmissions'
       - name: Test the agent simulator (its own module, sim/)
         env:
           GOTOOLCHAIN: go1.26.10

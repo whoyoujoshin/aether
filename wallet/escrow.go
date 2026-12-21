@@ -193,11 +193,10 @@ type EscrowCreated struct {
 // substr goes into a query string, so it may hold only letters, digits
 // and ":-_". Repeat calls ask the node only for what's new (scancache.go).
 func (c *Client) EscrowsCreatedWithTerms(ctx context.Context, substr string, sinceHeight int64, maxResults int) ([]EscrowCreated, error) {
-	s := txtypes.NewServiceClient(c.conn)
 	return escrowScans.scan(c.conn.Target()+"|escrows|"+substr, sinceHeight, maxResults,
 		func(e EscrowCreated) int64 { return e.Height },
 		func(from int64, max int) ([]EscrowCreated, error) {
-			return escrowsCreatedWithTerms(ctx, s, substr, from, max)
+			return escrowsCreatedWithTerms(ctx, c.searcherFrom(from), substr, from, max)
 		})
 }
 

@@ -34,7 +34,7 @@ func (c *Client) PoWSubmissions(ctx context.Context, address string, limit uint6
 	if err != nil {
 		return nil, fmt.Errorf("pow submissions of %s: latest height: %w", address, err)
 	}
-	return powSubmissions(ctx, txtypes.NewServiceClient(c.conn), tip, address, limit)
+	return powSubmissions(ctx, c.wideSearcher(), tip, address, limit)
 }
 
 // powSubmissions reads height slabs back from tip (RecentTxs): a miner
