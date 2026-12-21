@@ -138,13 +138,13 @@ test("USDC: fetchPaid pays a USDC price in USDC, and refuses a maxAmount in anot
   const svc = await usdcService(Key.random().address, chain);
   try {
     const key = Key.random();
-    await assert.rejects(fetchPaid(client, key, svc.url, { maxAmount: "1 AETH" }), (e: PaymentError) => e.code === "ASSET_MISMATCH" && /0\.05 USDC/.test(e.message));
-    await assert.rejects(fetchPaid(client, key, svc.url, { maxAmount: "0.04 USDC" }), (e: PaymentError) => e.code === "PRICE_EXCEEDS_MAX");
+    await assert.rejects(fetchPaid(client, key, svc.url, { allowPrivate: true, maxAmount: "1 AETH" }), (e: PaymentError) => e.code === "ASSET_MISMATCH" && /0\.05 USDC/.test(e.message));
+    await assert.rejects(fetchPaid(client, key, svc.url, { allowPrivate: true, maxAmount: "0.04 USDC" }), (e: PaymentError) => e.code === "PRICE_EXCEEDS_MAX");
     const blind = new AetherClient({ rpc: "http://node", chainId: CHAIN, fetch: chain.fetch });
-    await assert.rejects(fetchPaid(blind, key, svc.url, { maxAmount: "1 AETH" }), (e: PaymentError) => e.code === "PAYMENT_UNSUPPORTED" && e.message.includes(USDC.denom));
+    await assert.rejects(fetchPaid(blind, key, svc.url, { allowPrivate: true, maxAmount: "1 AETH" }), (e: PaymentError) => e.code === "PAYMENT_UNSUPPORTED" && e.message.includes(USDC.denom));
     assert.equal(chain.msgs.length, 0, "nothing was paid");
 
-    const r = await fetchPaid(client, key, svc.url, { maxAmount: "0.10 USDC", confirmTimeoutMs: 1000 });
+    const r = await fetchPaid(client, key, svc.url, { allowPrivate: true, maxAmount: "0.10 USDC", confirmTimeoutMs: 1000 });
     assert.equal(r.status, "paid");
     assert.equal(await r.response!.text(), "paid in dollars");
     assert.equal(r.asset?.symbol, "USDC");
@@ -162,16 +162,16 @@ test("USDC: a pull allowance for a USDC service is a limit in USDC only", async 
   const svc = await usdcService(Key.random().address, chain);
   try {
     const key = Key.random();
-    await assert.rejects(fetchPaid(client, key, svc.url, { maxAmount: "0.10 USDC", pullAllowance: "1 AETH" }), (e: PaymentError) => e.code === "ASSET_MISMATCH");
+    await assert.rejects(fetchPaid(client, key, svc.url, { allowPrivate: true, maxAmount: "0.10 USDC", pullAllowance: "1 AETH" }), (e: PaymentError) => e.code === "ASSET_MISMATCH");
     assert.equal(chain.msgs.length, 0);
-    const r = await fetchPaid(client, key, svc.url, { maxAmount: "0.10 USDC", pullAllowance: "1 USDC", confirmTimeoutMs: 1000 });
+    const r = await fetchPaid(client, key, svc.url, { allowPrivate: true, maxAmount: "0.10 USDC", pullAllowance: "1 USDC", confirmTimeoutMs: 1000 });
     assert.equal(r.status, "paid");
     assert.equal(r.scheme, "aether-pull");
     assert.equal(r.asset?.symbol, "USDC");
     assert.ok(r.grantTxHash);
     assert.deepEqual(chain.msgs, [{ typeUrl: MSG_GRANT_TYPE_URL, denom: USDC.denom, amount: 1_000_000n }], "one allowance, in USDC: the seller can't collect AETH under it");
 
-    await fetchPaid(client, key, svc.url, { maxAmount: "0.10 USDC", pullAllowance: "1 USDC" });
+    await fetchPaid(client, key, svc.url, { allowPrivate: true, maxAmount: "0.10 USDC", pullAllowance: "1 USDC" });
     assert.equal(chain.msgs.length, 1, "no transaction per request");
   } finally {
     svc.close();

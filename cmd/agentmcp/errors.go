@@ -50,7 +50,11 @@ const (
 	// automatic price (wallet.MaxAutoGasPrice): nothing was signed.
 	codeGasPriceAboveCeiling = wallet.GasPriceAboveCeilingCode
 	// fetch_paid
-	codeHTTPError              = "HTTP_ERROR" // couldn't reach the server
+	codeHTTPError = "HTTP_ERROR" // couldn't reach the server
+	// fetch_paid, withdraw_prepaid: the URL is, or resolved only to, a
+	// private, loopback, link-local or other internal address (as the
+	// TS and Python clients' PaymentError PRIVATE_ADDRESS)
+	codePrivateAddress         = "PRIVATE_ADDRESS"
 	codePaymentUnsupported     = "PAYMENT_UNSUPPORTED"
 	codePriceExceedsMax        = "PRICE_EXCEEDS_MAX"
 	codePayeeMismatch          = "PAYEE_MISMATCH"

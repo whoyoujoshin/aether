@@ -81,7 +81,8 @@ def test_send_is_capped_and_idempotent(kit):
 def test_paid_api_counts_spend_and_keeps_body_as_data(kit, monkeypatch):
     calls = []
 
-    def fake_fetch(client, key, url, *, max_amount, method, body):
+    def fake_fetch(client, key, url, *, max_amount, method, body, allow_private):
+        assert allow_private is False, "the toolkit refuses internal addresses by default"
         calls.append((url, max_amount, method, body))
         return FetchPaidResult(status="paid", response=HttpResponse(status=200, headers={}, body=b'{"ok":true}'),
                                tx_hash="PAY1", asset=AETH, amount=300_000)

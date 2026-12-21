@@ -84,6 +84,9 @@ const TokenHeader = "X-Wallet-Token"
 // given -- such a page could spend from, or grant away, the account.
 var apiToken string
 
+// maxRequestBody caps every request body (64 KiB).
+const maxRequestBody = 64 << 10
+
 // withCORS lets the wallet page (a file: URL, so a cross-origin caller)
 // call the API, and refuses any request without the token or addressed
 // to another host name (DNS rebinding).
@@ -104,6 +107,9 @@ func withCORS(h http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, fmt.Errorf("missing or wrong %s: open the wallet page with the ?token= this server printed at startup", TokenHeader))
 			return
 		}
+		// No request this API takes comes near this; a bigger body is
+		// refused while it is read instead of filling memory.
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		h(w, r)
 	}
 }

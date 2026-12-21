@@ -6,6 +6,7 @@ import { grantSendMsg } from "./tx.js";
 import { Key } from "./keys.js";
 import { DENOM, formatAmount, parseUaeth, type Asset } from "./amount.js";
 import { RECEIPT_HEADER, checkReceipt, decodeReceipt, type Receipt, type ReceiptExpectation } from "./receipt.js";
+import { PrivateAddressError, UnsupportedUrlError, safeFetch } from "./safeFetch.js";
 
 // Buying from paid APIs (package paywall, x402 wire format):
 //  - aether-memo: pay the quoted invoice (memo = invoice), wait for the
@@ -181,6 +182,45 @@ export interface FetchPaidOptions {
   /** Prepaid: the seller charges each requestId once, so reuse it when retrying the same request. */
   requestId?: string;
   confirmTimeoutMs?: number;
+  /**
+   * The URL may come from anyone (a model, a listing), so by default only
+   * public addresses are dialed: loopback, private, link-local (cloud
+   * metadata), CGNAT and other internal addresses are refused with
+   * PaymentError PRIVATE_ADDRESS, checked on the address actually connected
+   * to. true dials anything, for local devnets. Redirects are never followed.
+   */
+  allowPrivate?: boolean;
+  /** Your own fetch, used as given (allowPrivate then doesn't apply): it must not follow redirects. */
+  fetch?: typeof fetch;
+}
+
+/** The fetch fetchPaid and withdrawPrepaid use: opts.fetch, or safeFetch with opts.allowPrivate. */
+export function paidFetch(opts: { allowPrivate?: boolean; fetch?: typeof fetch }): typeof fetch {
+  const f = opts.fetch ?? safeFetch({ allowPrivate: opts.allowPrivate });
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    try {
+      return await f(input, init);
+    } catch (e) {
+      if (e instanceof PrivateAddressError) {
+        throw new PaymentError(e.code, `${e.message}; allowPrivate permits it, for local devnets`);
+      }
+      if (e instanceof UnsupportedUrlError) throw new PaymentError(e.code, e.message);
+      throw e;
+    }
+  }) as typeof fetch;
+}
+
+/**
+ * Runs a request made after a payment, deposit or allowance went out: a
+ * failure keeps the tx hash, so the caller knows money moved.
+ */
+async function afterPayment<T>(txHash: string, request: () => Promise<T>): Promise<T> {
+  try {
+    return await request();
+  } catch (e) {
+    if (e instanceof PaymentError) throw e.txHash ? e : new PaymentError(e.code, e.message, txHash);
+    throw new PaymentError("REQUEST_FAILED", `paid, but the request failed: ${(e as Error).message}`, txHash);
+  }
 }
 
 export interface FetchPaidResult {
@@ -234,7 +274,8 @@ function amounts(asset: Asset, a: { amount?: bigint; balance?: bigint; owed?: bi
  * Requests url and, if it answers 402 with an Aether payment option, pays
  * and returns the response. Response bodies come from the seller: untrusted.
  * If it returns payment_pending (or throws with a txHash), the payment was
- * made: finish with presentPayment rather than paying again.
+ * made: finish with presentPayment rather than paying again. Internal
+ * addresses are refused unless opts.allowPrivate (see FetchPaidOptions).
  */
 export async function fetchPaid(client: AetherClient, key: Key, url: string, opts: FetchPaidOptions): Promise<FetchPaidResult> {
   const { asset, amount: maxAmount } = client.assets.parse(opts.maxAmount);
@@ -248,8 +289,9 @@ export async function fetchPaid(client: AetherClient, key: Key, url: string, opt
   const prepay = opts.prepay ? same("prepay", opts.prepay) : undefined;
   const method = (opts.method ?? "GET").toUpperCase();
   const body = typeof opts.body === "string" ? new TextEncoder().encode(opts.body) : opts.body ?? new Uint8Array();
+  const doFetch = paidFetch(opts);
   const send = (payment?: string) =>
-    fetch(url, {
+    doFetch(url, {
       method, redirect: "manual",
       headers: { ...(opts.headers ?? {}), ...(payment ? { "X-PAYMENT": payment } : {}), ...(body.length && !opts.headers?.["Content-Type"] ? { "Content-Type": "application/json" } : {}) },
       body: body.length ? (body as unknown as BodyInit) : undefined,
@@ -291,18 +333,22 @@ export async function fetchPaid(client: AetherClient, key: Key, url: string, opt
   const base = { scheme: SCHEME_MEMO, txHash: sent.hash, invoice: memo.extra.invoice, ...amounts(asset, { amount: price }) };
   if (conf.status === "pending") return { status: "payment_pending", ...base };
   const u = new URL(url);
-  return withReceipt({ ...(await presentPayment(client, url, memo.extra.invoice, sent.hash, send)), ...base }, {
+  return withReceipt({ ...(await presentPayment(client, url, memo.extra.invoice, sent.hash, send, opts)), ...base }, {
     network: client.chainId, payTo: memo.payTo, payer: key.address, scheme: SCHEME_MEMO, payment: sent.hash, amount: price, denom: asset.denom,
     method, host: u.host, path: decodeURIComponent(u.pathname || "/"), requestBody: body,
   });
 }
 
-/** Repeats a request with proof of an aether-memo payment (e.g. after payment_pending). */
-export async function presentPayment(client: AetherClient, url: string, invoice: string, txHash: string, send?: (p: string) => Promise<Response>): Promise<FetchPaidResult> {
-  const doSend = send ?? ((p: string) => fetch(url, { headers: { "X-PAYMENT": p }, redirect: "manual" }));
+/** Repeats a request with proof of an aether-memo payment (e.g. after payment_pending); opts.allowPrivate and opts.fetch as fetchPaid's. */
+export async function presentPayment(
+  client: AetherClient, url: string, invoice: string, txHash: string, send?: (p: string) => Promise<Response>,
+  opts: { allowPrivate?: boolean; fetch?: typeof fetch } = {},
+): Promise<FetchPaidResult> {
+  const doFetch = paidFetch(opts);
+  const doSend = send ?? ((p: string) => doFetch(url, { headers: { "X-PAYMENT": p }, redirect: "manual" }));
   const proof = memoPaymentHeader(client.chainId, invoice, txHash);
   for (let attempt = 0; ; attempt++) {
-    const resp = await doSend(proof);
+    const resp = await afterPayment(txHash, () => doSend(proof));
     if (resp.status !== 402) return { status: "paid", response: resp };
     const pr = (await resp.json()) as PaymentRequired;
     if (pr.error === "payment_not_confirmed" && attempt < 4) {
@@ -348,7 +394,7 @@ async function fetchPrepaid(
   if (conf.status === "failed") throw new PaymentError("TX_FAILED", `the deposit failed on chain: ${conf.log}`, dep.hash);
   if (conf.status === "pending") return { status: "payment_pending", scheme: SCHEME_PREPAID, txHash: dep.hash, ...amounts(asset, { amount: prepay }) };
   for (let i = 0; ; i++) {
-    resp = await attempt(dep.hash);
+    resp = await afterPayment(dep.hash, () => attempt(dep.hash));
     if (resp.status !== 402) return done(resp, dep.hash);
     pr = (await resp.json()) as PaymentRequired;
     if (pr.error === "payment_not_confirmed" && i < 4) {
@@ -403,7 +449,7 @@ async function fetchPull(
   const conf = await client.waitForTransaction(g.hash, opts.confirmTimeoutMs ?? 150_000);
   if (conf.status === "failed") throw new PaymentError("TX_FAILED", `the allowance failed on chain: ${conf.log}`, g.hash);
   if (conf.status === "pending") return { status: "payment_pending", scheme: SCHEME_PULL, grantTxHash: g.hash, txHash: g.hash, ...amounts(asset, { amount: allowance }) };
-  resp = await attempt();
+  resp = await afterPayment(g.hash, attempt);
   if (resp.status !== 402) return done(resp);
   const again = (await resp.json()) as PaymentRequired;
   throw new PaymentError("PAYMENT_REJECTED", `the server still refuses after granting an allowance: ${again.error}: ${again.message ?? ""}`, g.hash);

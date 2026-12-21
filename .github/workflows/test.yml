@@ -37,11 +37,6 @@ jobs:
           test -z "$(gofmt -l .)"
           go vet ./...
           go test ./... -count=1 -timeout 10m
-      - name: Test the Arena indexer
-        env:
-          GOTOOLCHAIN: go1.26.10
-        run: |
-          go test ./internal/arena/ ./cmd/arena/ -count=1 -timeout 5m
       - name: Test the GPU kernel against Go's scrypt (pocl, an OpenCL driver for CPUs)
         env:
           GOTOOLCHAIN: go1.26.10
@@ -70,17 +65,50 @@ jobs:
       - name: Build
         run: npm run build
 
-  arena-web:
-    name: Arena web
+  # The client packages' tests, the same steps publish-clients.yml runs
+  # before publishing, so a PR that breaks a client fails here instead of
+  # at the release tag. Nothing is published from this workflow.
+  clients-ts:
+    name: TypeScript client
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: arena-web
+        working-directory: clients/ts
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci
-      - name: Typecheck and production build
-        run: npm run build
+      - run: npm test
+
+  clients-python:
+    name: Python client
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --upgrade pip pytest
+      - run: python -m pip install .
+      - run: python -m pytest -q
+
+  clients-eliza:
+    name: ElizaOS plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # In the repo the plugin uses ../ts, so build it first.
+      - name: Build the client it uses
+        working-directory: clients/ts
+        run: npm ci && npm run build
+      - name: Test
+        working-directory: clients/eliza
+        run: npm ci && npm test

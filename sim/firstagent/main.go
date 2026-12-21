@@ -398,7 +398,7 @@ func main() {
 		if *grpc == "" || *rpc == "" || *openerURL == "" {
 			log.Fatal("--chain-id needs --grpc, --rpc and --opener")
 		}
-		args = []string{"--chain-id", *chainID, "--grpc", *grpc, "--rpc", *rpc, "--opener", *openerURL, "--directory-allow-private"}
+		args = []string{"--chain-id", *chainID, "--grpc", *grpc, "--rpc", *rpc, "--opener", *openerURL, "--directory-allow-private", "--fetch-allow-private"}
 	}
 	args = append(args, "--keyring-backend", "file", "--keyring-dir", *dir,
 		"--mining-max-threads", strconv.Itoa(*threads), "--per-tx-limit", "10000", "--daily-limit", "100000")
