@@ -256,6 +256,42 @@ export function sellerProtected(h: Hire, trusted = ""): boolean {
 }
 
 /**
+ * An arbiter run for a network by its operators, not chosen by either side
+ * of a hire: the Aether Arbiter. It rules only when asked and paid, and
+ * publishes every ruling. Go's jobs.KnownArbiter.
+ */
+export interface KnownArbiter { address: string; name: string; url: string }
+
+/**
+ * The arbiters a seller's tools trust without being told to, by chain ID
+ * (Go's jobs.KnownArbiters, held equal by clients/testdata/jobs.json). The
+ * first is what aether_hire_for_job names when the buyer names none.
+ */
+export const KNOWN_ARBITERS: Record<string, KnownArbiter[]> = {
+  "aether-1": [{
+    address: "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+    name: "Aether Arbiter",
+    url: "https://explorer.aethchain.org/svc/arbiter",
+  }],
+};
+
+/** chainId's known arbiter at addr, if there is one. */
+export function knownArbiterOf(chainId: string, addr: string | undefined): KnownArbiter | undefined {
+  if (!addr) return undefined;
+  return (KNOWN_ARBITERS[chainId] ?? []).find((a) => a.address === addr);
+}
+
+/** The arbiter a hire on chainId names when the buyer names none. */
+export function defaultArbiter(chainId: string): KnownArbiter | undefined {
+  return (KNOWN_ARBITERS[chainId] ?? [])[0];
+}
+
+/** sellerProtected on chainId, where a hire naming the network's known arbiter protects the seller too. */
+export function sellerProtectedOn(h: Hire, chainId: string, trusted = ""): boolean {
+  return !!knownArbiterOf(chainId, h.arbiter) || sellerProtected(h, trusted);
+}
+
+/**
  * The board from the payments to its address and the escrows whose terms
  * start with "job:", both oldest first. Jobs come newest first.
  */

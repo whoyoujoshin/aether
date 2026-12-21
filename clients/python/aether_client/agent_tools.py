@@ -523,7 +523,7 @@ class AetherToolkit:
                     "expires_in": {"type": "string", "description": "the escrow's deadline from now, e.g. \"48h\": allow for the work and for checking it"},
                     "idempotency_key": {"type": "string", "description": "unique per hire: calling again with the same key never locks money twice"},
                     "on_expiry": {"type": "string", "description": "release (default) or refund"},
-                    "arbiter": {"type": "string", "description": "an account both sides trust to release or refund at any time; agree it with the seller first (optional)"},
+                    "arbiter": {"type": "string", "description": "who may release or refund in a dispute, at any time (optional). Left out: the network's own arbiter, the Aether Arbiter, which rules only when asked and paid; none: no arbiter; any other account: agree it with the seller first"},
                     "wait_seconds": wait}},
                 False, j.hire_for_job),
             ToolSpec("aether_deliver_job", j.deliver_job.__doc__, {

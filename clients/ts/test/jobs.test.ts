@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   JOB_BOARD_ADDRESS, encodeSpec, specError, offerMemo, postMemo, deliverMemo, closeMemo, jobTerms, deriveBoard, sellerRecordOf, buyerRecordOf,
-  arbiterRecordOf, sellerProtected, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
+  arbiterRecordOf, sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type Hire, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
   type EscrowState, type JobSpec, type OnExpiry, type JobCheck,
 } from "../src/index.js";
 
@@ -66,6 +66,17 @@ test("jobs: records and seller protection are Go's", () => {
   }
 });
 
+test("jobs: known arbiters and protection on a chain are Go's", () => {
+  assert.deepEqual(KNOWN_ARBITERS, v.knownArbiters);
+  for (const c of v.sellerProtectedOn as { hire: Hire; chainId: string; trusted: string; want: boolean }[]) {
+    assert.equal(sellerProtectedOn(c.hire, c.chainId, c.trusted), c.want, `${JSON.stringify(c.hire)} on ${c.chainId} trusting "${c.trusted}"`);
+  }
+  const known = defaultArbiter("aether-1")!;
+  assert.deepEqual(knownArbiterOf("aether-1", known.address), known);
+  assert.equal(knownArbiterOf("aether-1", ""), undefined);
+  assert.equal(defaultArbiter("aether-rc-dev"), undefined);
+});
+
 test("jobs: escrow messages encode as the chain's Go types do", () => {
   for (const m of v.escrowMsgs as { name: string; typeUrl: string; fields: Record<string, unknown>; bytes: string }[]) {
     const f = m.fields as Record<string, never>;
@@ -100,6 +111,10 @@ test("jobs: a hired seller is told when the escrow doesn't protect it", async ()
   assert.match(nextOnJob(plain, "hired_seller", { status: "open" }), /go unpaid/);
   assert.match(nextOnJob({ ...plain, hire: { ...plain.hire, onExpiry: "release" } }, "hired_seller", { status: "open" }), /do the work/);
   assert.match(nextOnJob(refund, "poster", { status: "refunded" }), /settled/);
+  const known = defaultArbiter("aether-1")!;
+  const named = { ...plain, hire: { ...plain.hire, arbiter: known.address } };
+  assert.match(nextOnJob(named, "hired_seller", { status: "open" }, false, "aether-1"), new RegExp(known.name));
+  assert.match(nextOnJob(named, "hired_seller", { status: "open" }, false, "aether-rc-dev"), /trust_arbiter/);
 });
 
 test("job checks: the docker sandbox is Go's, flag for flag", async () => {
