@@ -1,0 +1,154 @@
+package x402gateway
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/whoyoujoshin/aether/paywall"
+)
+
+const (
+	headerPayer     = "X-Aether-Payer"
+	headerPaymentTx = "X-Aether-Payment-Tx"
+	defaultMaxBody  = 1 << 20
+	defaultTimeout  = 30 * time.Second
+	defaultRate     = 60
+	maxTimeout      = 120 * time.Second
+	maxTimeoutMS    = 120_000
+	maxRateLimit    = 600
+	maxHeldBytes    = 256 << 20
+	callPathMax     = 256
+	callRetention   = 30 * 24 * time.Hour
+)
+
+type stripHopHeaders struct{ next http.RoundTripper }
+
+func (s stripHopHeaders) RoundTrip(req *http.Request) (*http.Response, error) {
+	r2 := req.Clone(req.Context())
+	r2.Header.Del("X-Forwarded-For")
+	r2.Header.Del("X-Forwarded-Host")
+	r2.Header.Del("X-Forwarded-Proto")
+	r2.Header.Del("X-Real-IP")
+	r2.Header.Del("Forwarded")
+	return s.next.RoundTrip(r2)
+}
+
+func (s *Server) proxyTo(ep Endpoint) http.Handler {
+	target, err := url.Parse(ep.UpstreamURL)
+	if err != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "invalid upstream", http.StatusBadGateway)
+		})
+	}
+	timeout := time.Duration(ep.TimeoutMS) * time.Millisecond
+	if timeout <= 0 {
+		timeout = defaultTimeout
+	}
+	if timeout > maxTimeout {
+		timeout = maxTimeout
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.Transport = stripHopHeaders{next: s.upstream}
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		enforceGatewayResponsePolicy(resp.Header)
+		if resp.ContentLength > maxUpstreamResponse {
+			return io.ErrUnexpectedEOF
+		}
+		resp.Body = &cappedBody{ReadCloser: resp.Body, left: maxUpstreamResponse}
+		return nil
+	}
+	original := proxy.Director
+	proxy.Director = func(r *http.Request) {
+		incoming := r.URL.Path
+		original(r)
+		r.URL.Path = joinURLPath(target.Path, incoming)
+		r.Host = target.Host
+		r.Header.Del(paywall.HeaderPayment)
+		r.Header.Del(paywall.HeaderPaymentSignature)
+		r.Header.Del("X-Api-Key")
+		r.Header.Del("X-Forwarded-For")
+		r.Header.Del("X-Forwarded-Host")
+		r.Header.Del("X-Forwarded-Proto")
+		r.Header.Del("X-Real-IP")
+		r.Header.Del("Forwarded")
+		if ep.AuthHeader == "" || !strings.EqualFold(ep.AuthHeader, "Authorization") {
+			r.Header.Del("Authorization")
+		}
+		if ep.AuthHeader != "" && ep.AuthValue != "" {
+			r.Header.Set(ep.AuthHeader, ep.AuthValue)
+		}
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		http.Error(w, "upstream unavailable", http.StatusBadGateway)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		proxy.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func stripClientPayment(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Del(headerPayer)
+		r.Header.Del(headerPaymentTx)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func withPayerHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if payer, tx := paywall.Settlement(w.Header()); payer != "" || tx != "" {
+			r.Header.Set(headerPayer, payer)
+			r.Header.Set(headerPaymentTx, tx)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func limitBody(max int64, next http.Handler) http.Handler {
+	if max <= 0 {
+		max = defaultMaxBody
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, max)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func methodAllowed(ep Endpoint, method string) bool {
+	if method == http.MethodHead {
+		method = http.MethodGet
+	}
+	if len(ep.Methods) == 0 {
+		return method == http.MethodGet || method == http.MethodPost
+	}
+	for _, m := range ep.Methods {
+		if strings.EqualFold(m, method) {
+			return true
+		}
+	}
+	return false
+}
+
+func joinURLPath(base, incoming string) string {
+	if base == "" || base == "/" {
+		if incoming == "" {
+			return "/"
+		}
+		return incoming
+	}
+	if incoming == "" || incoming == "/" {
+		return base
+	}
+	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(incoming, "/")
+}
+
+func copyLimited(dst io.Writer, src io.Reader, n int64) (int64, error) {
+	return io.Copy(dst, io.LimitReader(src, n))
+}

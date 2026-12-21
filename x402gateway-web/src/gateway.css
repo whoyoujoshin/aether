@@ -1,0 +1,117 @@
+.nav {
+  display: flex;
+  gap: 18px;
+  margin-left: auto;
+}
+.nav a {
+  color: var(--muted);
+}
+.nav a.active,
+.nav a:hover {
+  color: var(--bone);
+  text-decoration: none;
+}
+.gw-hero {
+  padding: 36px 32px 8px;
+}
+.gw-kicker {
+  font: 500 12px var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--red);
+}
+.filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.chip {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.chip.on {
+  border-color: var(--red-35);
+  background: var(--red-12);
+  color: var(--bone);
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.form-grid label,
+.stack label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.form-grid input,
+.form-grid select,
+.form-grid textarea,
+.stack input,
+.stack textarea {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--well);
+  color: var(--bone);
+}
+.span-2 {
+  grid-column: span 2;
+}
+.chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 120px;
+  margin-top: 12px;
+}
+.chart span {
+  flex: 1;
+  min-width: 3px;
+  background: var(--red);
+  opacity: 0.85;
+  border-radius: 3px 3px 0 0;
+}
+.receipts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.receipts th,
+.receipts td {
+  text-align: left;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.snippet {
+  margin: 0;
+  padding: 12px;
+  background: var(--well);
+  border-radius: 10px;
+  overflow: auto;
+  font: 12px var(--font-mono);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+@media (max-width: 800px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .span-2 {
+    grid-column: auto;
+  }
+  .gw-hero,
+  .page {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
