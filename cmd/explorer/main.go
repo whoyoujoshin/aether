@@ -307,10 +307,10 @@ func handleProposalTally(w http.ResponseWriter, r *http.Request) {
 // --- GET /api/recent-transactions?limit= ---
 
 func handleRecentTransactions(w http.ResponseWriter, r *http.Request) {
-	limit := uint64(20)
+	limit := 20
 	if q := r.URL.Query().Get("limit"); q != "" {
-		parsed, err := strconv.ParseUint(q, 10, 64)
-		if err != nil {
+		parsed, err := strconv.Atoi(q)
+		if err != nil || parsed < 0 {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid limit %q", q))
 			return
 		}
@@ -326,7 +326,7 @@ func handleRecentTransactions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	txs, err := recentTxs.recent(r.Context(), rpcRecentSource{rpc: rpc, endpoint: rpcEndpoint}, int(limit))
+	txs, err := recentTxs.recent(r.Context(), rpcRecentSource{rpc: rpc, endpoint: rpcEndpoint}, limit)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
