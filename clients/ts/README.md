@@ -28,6 +28,16 @@ await rateService(client, key, "https://api.example.com", 5); // only raters who
 const back = await withdrawPrepaid(client, key, "https://api.example.com", { withdrawalId: "w1" }); // unspent prepaid balance
 ```
 
+**Internal addresses are refused.** A paid API's URL often comes from someone else (a
+model, a directory listing), so `fetchPaid`, `presentPayment` and `withdrawPrepaid`
+dial only public addresses: loopback, private, link-local (cloud metadata at
+`169.254.169.254`), CGNAT and other internal addresses fail with `PaymentError`
+`PRIVATE_ADDRESS` before anything is paid. The check runs on the address actually
+connected to, after DNS resolution (`safeFetch`, Node only), so a name can't resolve
+to a public address for a check and an internal one for the connection; proxy
+settings are ignored and redirects are never followed. On a local devnet pass
+`{ allowPrivate: true }`, or your own `fetch` (used as given).
+
 ## Fees
 
 Every Aether node asks a minimum price per gas (on aether-1, 0.0001uaeth, or 0.0005 per gas in
@@ -54,6 +64,12 @@ const result = await kit.call(name, args); // answer the model's tool call
 ```
 
 Without a key it offers only the read-only tools.
+
+`aether_call_paid_api` fetches the URL the model names, so it refuses loopback,
+private, link-local (cloud metadata) and other internal addresses (`PRIVATE_ADDRESS`),
+checked on the address actually dialed, and doesn't follow redirects. For a local
+devnet, `new AetherToolkit(client, key, { allowPrivate: true })` lifts that; in the
+ElizaOS plugin it's `AETHER_FETCH_ALLOW_PRIVATE=yes`.
 
 **An agent can fund itself.** With a key it also has `aether_open_account` (the
 network's account opener sends a new address 0.001 AETH once, after a small proof

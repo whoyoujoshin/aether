@@ -385,7 +385,7 @@ test("withdrawals: paid back once to the signer, via the TS buyer client", async
     let r = await fetch(s.url + "/forecast", { method: "POST", headers: { "X-PAYMENT": signed(s, agent, { requestId: "r1", depositTx: dep }) } });
     assert.equal(r.status, 200);
 
-    const w = await withdrawPrepaid(s.client, agent, s.url + "/anything", { withdrawalId: "w1" });
+    const w = await withdrawPrepaid(s.client, agent, s.url + "/anything", { allowPrivate: true, withdrawalId: "w1" });
     assert.equal(w.status, "pending");
     assert.equal(w.amountUaeth, 40_000n);
     assert.equal(w.balanceUaeth, 0n);
@@ -394,13 +394,13 @@ test("withdrawals: paid back once to the signer, via the TS buyer client", async
 
     // Once it's in a block, asking again reports it without sending anything new.
     s.chain.include(payout, w.txHash!, 0, []);
-    const again = await withdrawPrepaid(s.client, agent, s.url, { withdrawalId: "w1" });
+    const again = await withdrawPrepaid(s.client, agent, s.url, { allowPrivate: true, withdrawalId: "w1" });
     assert.equal(again.status, "confirmed");
     assert.equal(again.txHash, w.txHash);
     assert.equal(s.chain.broadcasts.length, 1);
 
-    await assert.rejects(withdrawPrepaid(s.client, agent, s.url, { withdrawalId: "w2" }), { code: "INSUFFICIENT_PREPAID_BALANCE" });
-    await assert.rejects(withdrawPrepaid(s.client, agent, s.url, { withdrawalId: "w1", amount: "0.03 AETH" }), { code: "IDEMPOTENCY_CONFLICT" });
+    await assert.rejects(withdrawPrepaid(s.client, agent, s.url, { allowPrivate: true, withdrawalId: "w2" }), { code: "INSUFFICIENT_PREPAID_BALANCE" });
+    await assert.rejects(withdrawPrepaid(s.client, agent, s.url, { allowPrivate: true, withdrawalId: "w1", amount: "0.03 AETH" }), { code: "IDEMPOTENCY_CONFLICT" });
   } finally {
     s.close();
   }
@@ -415,16 +415,16 @@ test("withdrawals: a rejected payout returns the balance; an unknown outcome is 
     assert.equal((await fetch(s.url + "/q", { method: "POST", headers: { "X-PAYMENT": signed(s, agent, { path: "/q", requestId: "r1", depositTx: dep }) } })).status, 200);
 
     s.chain.broadcast = () => ({ code: 5, codespace: "sdk", log: "insufficient funds" });
-    await assert.rejects(withdrawPrepaid(s.client, agent, s.url, { withdrawalId: "w1" }), { code: "WITHDRAWAL_FAILED" });
+    await assert.rejects(withdrawPrepaid(s.client, agent, s.url, { allowPrivate: true, withdrawalId: "w1" }), { code: "WITHDRAWAL_FAILED" });
     assert.equal(new FileLedger(path).balance(agent.address), 40_000n, "nothing paid, balance back");
 
     // The node errors on broadcast: the payout is saved, so a retry re-sends the same bytes.
     s.chain.broadcast = () => { throw new Error("connection reset"); };
-    const first = await withdrawPrepaid(s.client, agent, s.url, { withdrawalId: "w1" });
+    const first = await withdrawPrepaid(s.client, agent, s.url, { allowPrivate: true, withdrawalId: "w1" });
     assert.equal(first.status, "pending");
     assert.equal(first.balanceUaeth, 0n);
     s.chain.broadcast = () => ({ code: 0 });
-    const second = await withdrawPrepaid(s.client, agent, s.url, { withdrawalId: "w1" });
+    const second = await withdrawPrepaid(s.client, agent, s.url, { allowPrivate: true, withdrawalId: "w1" });
     assert.equal(second.txHash, first.txHash);
     const sent = s.chain.broadcasts.slice(-2);
     assert.deepEqual(sent[0], sent[1], "identical bytes");
@@ -444,15 +444,15 @@ test("fetchPaid (the TS buyer) pays a TS seller", async () => {
       return { code: 0 };
     };
     let pendingAmount = 10_000n;
-    const res = await fetchPaid(s.client, buyer, s.url + "/forecast", { maxAmount: "0.01 AETH", confirmTimeoutMs: 2000 });
+    const res = await fetchPaid(s.client, buyer, s.url + "/forecast", { allowPrivate: true, maxAmount: "0.01 AETH", confirmTimeoutMs: 2000 });
     assert.equal(res.status, "paid");
     assert.equal(res.response!.status, 200);
 
     pendingAmount = 50_000n;
-    const pre = await fetchPaid(s.client, buyer, s.url + "/forecast", { maxAmount: "0.01 AETH", prepay: "0.05 AETH", requestId: "p1", confirmTimeoutMs: 2000 });
+    const pre = await fetchPaid(s.client, buyer, s.url + "/forecast", { allowPrivate: true, maxAmount: "0.01 AETH", prepay: "0.05 AETH", requestId: "p1", confirmTimeoutMs: 2000 });
     assert.equal(pre.status, "paid");
     assert.equal(pre.balanceUaeth, 40_000n);
-    const next = await fetchPaid(s.client, buyer, s.url + "/forecast", { maxAmount: "0.01 AETH", prepay: "0.05 AETH", requestId: "p2" });
+    const next = await fetchPaid(s.client, buyer, s.url + "/forecast", { allowPrivate: true, maxAmount: "0.01 AETH", prepay: "0.05 AETH", requestId: "p2" });
     assert.equal(next.balanceUaeth, 30_000n);
     assert.equal(s.served.map((p) => p.scheme).join(","), "aether-memo,aether-prepaid,aether-prepaid");
   } finally {
@@ -474,7 +474,7 @@ test("a manifest can't point the withdrawal at another host", async () => {
   try {
     const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const client = new AetherClient({ rpc: "http://node", chainId: CHAIN });
-    await assert.rejects(withdrawPrepaid(client, Key.random(), url), { code: "PAYMENT_UNSUPPORTED" });
+    await assert.rejects(withdrawPrepaid(client, Key.random(), url, { allowPrivate: true }), { code: "PAYMENT_UNSUPPORTED" });
     assert.equal(hits, 0);
   } finally {
     server.close();
@@ -494,17 +494,17 @@ test("receipts: each paid response carries one that the buyer verifies", async (
     const buyer = Key.random();
     const amount = { n: 10_000n };
     autoInclude(s, buyer, amount);
-    const m = await fetchPaid(s.client, buyer, s.url + "/forecast/s%C3%A3o?x=1", { method: "POST", body: '{"d":1}', maxAmount: "0.01 AETH", confirmTimeoutMs: 2000 });
+    const m = await fetchPaid(s.client, buyer, s.url + "/forecast/s%C3%A3o?x=1", { allowPrivate: true, method: "POST", body: '{"d":1}', maxAmount: "0.01 AETH", confirmTimeoutMs: 2000 });
     assert.equal(m.receipt?.verified, true, m.receipt?.problem);
     assert.equal(m.receipt?.receipt?.path, "/forecast/são");
     assert.equal(m.receipt?.receipt?.payTo, s.seller.address);
     assert.ok(m.receipt?.receipt?.responseHash);
     assert.deepEqual(JSON.parse(await m.response!.text()).body, { d: 1 }, "the route still gets the body");
     amount.n = 50_000n;
-    const p = await fetchPaid(s.client, buyer, s.url + "/forecast", { maxAmount: "0.01 AETH", prepay: "0.05 AETH", requestId: "p1", confirmTimeoutMs: 2000 });
+    const p = await fetchPaid(s.client, buyer, s.url + "/forecast", { allowPrivate: true, maxAmount: "0.01 AETH", prepay: "0.05 AETH", requestId: "p1", confirmTimeoutMs: 2000 });
     assert.equal(p.receipt?.verified, true, p.receipt?.problem);
     assert.equal(p.receipt?.receipt?.payment, "p1");
-    const odd = await fetchPaid(s.client, buyer, s.url + "/a%0Ab", { maxAmount: "0.01 AETH", prepay: "0.05 AETH", requestId: "p2" });
+    const odd = await fetchPaid(s.client, buyer, s.url + "/a%0Ab", { allowPrivate: true, maxAmount: "0.01 AETH", prepay: "0.05 AETH", requestId: "p2" });
     assert.equal(odd.response?.status, 200, "served");
     assert.equal(odd.receipt, undefined, "without an ambiguous receipt");
   } finally {
@@ -525,7 +525,7 @@ test("receipts: big or streamed responses get one without a response hash", asyn
   try {
     const buyer = Key.random();
     autoInclude(s, buyer, { n: 10_000n });
-    const m = await fetchPaid(s.client, buyer, s.url + "/big", { maxAmount: "0.01 AETH", confirmTimeoutMs: 2000 });
+    const m = await fetchPaid(s.client, buyer, s.url + "/big", { allowPrivate: true, maxAmount: "0.01 AETH", confirmTimeoutMs: 2000 });
     assert.equal((await m.response!.text()).length, big.length);
     assert.equal(m.receipt?.verified, true, m.receipt?.problem);
     assert.equal(m.receipt?.receipt?.responseHash, undefined);
@@ -548,7 +548,7 @@ test("receipts: a response changed after signing is caught; a wrong key is refus
     const buyer = Key.random();
     autoInclude(s, buyer, { n: 10_000n });
     const url = `http://127.0.0.1:${(proxy.address() as { port: number }).port}/forecast`;
-    const m = await fetchPaid(s.client, buyer, url, { maxAmount: "0.01 AETH", confirmTimeoutMs: 2000 });
+    const m = await fetchPaid(s.client, buyer, url, { allowPrivate: true, maxAmount: "0.01 AETH", confirmTimeoutMs: 2000 });
     assert.equal(m.receipt?.verified, false);
     assert.match(m.receipt?.problem ?? "", /host|responseHash/);
   } finally {

@@ -74,6 +74,7 @@ import (
 
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
+	"github.com/whoyoujoshin/aether/directory"
 	"github.com/whoyoujoshin/aether/erc8004"
 	"github.com/whoyoujoshin/aether/wallet"
 )
@@ -521,6 +522,7 @@ func main() {
 	osmoRESTFlag := flag.String("osmosis-usdc-rest", "", "Osmosis REST endpoints for the AETH/USDC pool tools, comma-separated and tried in order (default: osmosis-1's public ones)")
 	osmoPerTxFlag := flag.String("osmosis-usdc-per-tx-limit", "", `most USDC one buy_aeth may spend on Osmosis, e.g. "5 USDC" (default: none, so buy_aeth is off)`)
 	osmoDailyFlag := flag.String("osmosis-usdc-daily-limit", "", `most USDC buy_aeth may spend in a rolling 24h, e.g. "20 USDC"`)
+	flag.BoolVar(&fetchAllowPrivate, "fetch-allow-private", false, "let fetch_paid and withdraw_prepaid reach private/loopback/link-local addresses (local devnets only); refused by default so an agent can't be talked into reading localhost services or cloud metadata")
 	flag.BoolVar(&directoryAllowPrivate, "directory-allow-private", false, "let find_services/announce_service fetch manifests from private/loopback addresses (local devnets only)")
 	flag.StringVar(&feeGranter, "fee-granter", "", "pay transaction fees from this account's x/feegrant allowance to the agent")
 	flag.StringVar(&sandboxListen, "sandbox-http", "", "listen address for the hosted test wallet, a separate public Streamable HTTP server at /mcp that gives callers small custodial testnet wallets (test/dev chains only). It never opens the agent account; it needs --sandbox-secret-file and --sandbox-funder")
@@ -547,6 +549,7 @@ func main() {
 	notaryFlag := flag.String("notary", "", "notary accounts verify_notarization trusts besides Aether's own (docs/NOTARY.md), comma-separated")
 	flag.StringVar(&mandateFile, "mandate-file", "", "an owner's spending mandate (agentmcp mandate) to send with every paid request (docs/MANDATES.md)")
 	flag.Parse()
+	fetchHTTPClient = directory.SafeHTTPClient(fetchAllowPrivate, httpTimeout)
 	trustedNotaries = parseNotaries(*notaryFlag)
 	if err := applyNetwork(flag.CommandLine, defaultNetworkName(flag.CommandLine, *network), usdc); err != nil {
 		log.Fatal(err)

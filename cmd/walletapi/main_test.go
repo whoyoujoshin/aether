@@ -52,6 +52,20 @@ func TestAPIRequiresTokenAndLocalHost(t *testing.T) {
 	}
 }
 
+// A body over maxRequestBody is refused while it is read, through the
+// wrapper every route uses.
+func TestAPICapsRequestBodies(t *testing.T) {
+	apiToken, port = "s3cret", "8090"
+	h := withCORS(handleGrants)
+	big := `{"from":"` + strings.Repeat("x", maxRequestBody) + `"}`
+	req := httptest.NewRequest("POST", "http://localhost:8090/api/grants", strings.NewReader(big))
+	req.Header.Set(TokenHeader, "s3cret")
+	rec := httptest.NewRecorder()
+	h(rec, req)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Contains(t, rec.Body.String(), "too large")
+}
+
 func TestGrantRequestValidation(t *testing.T) {
 	apiToken, port = "s3cret", "8090"
 	agent := sdk.AccAddress("agent_______________").String()

@@ -130,7 +130,7 @@ test("aether-pull: the TS buyer grants once, then pays instantly; the TS seller 
   const s = await setup();
   try {
     const buyer = Key.random();
-    const r1 = await fetchPaid(s.client, buyer, s.url, { maxAmount: "0.02 AETH", pullAllowance: "0.05 AETH", prepay: "1 AETH", requestId: "r1", confirmTimeoutMs: 5000 });
+    const r1 = await fetchPaid(s.client, buyer, s.url, { allowPrivate: true, maxAmount: "0.02 AETH", pullAllowance: "0.05 AETH", prepay: "1 AETH", requestId: "r1", confirmTimeoutMs: 5000 });
     assert.equal(r1.status, "paid");
     assert.equal(r1.scheme, "aether-pull");
     assert.ok(r1.grantTxHash, "the allowance it granted");
@@ -142,11 +142,11 @@ test("aether-pull: the TS buyer grants once, then pays instantly; the TS seller 
     assert.ok(Math.abs(g.expiration - (Date.now() / 1000 + 7 * 86400)) < 60);
 
     for (const id of ["r2", "r3"]) {
-      const r = await fetchPaid(s.client, buyer, s.url, { maxAmount: "0.02 AETH", pullAllowance: "0.05 AETH", requestId: id });
+      const r = await fetchPaid(s.client, buyer, s.url, { allowPrivate: true, maxAmount: "0.02 AETH", pullAllowance: "0.05 AETH", requestId: id });
       assert.equal(r.status, "paid");
     }
     assert.equal(s.chain.broadcasts.length, 1, "one transaction: the allowance");
-    await assert.rejects(fetchPaid(s.client, buyer, s.url, { maxAmount: "0.02 AETH", pullAllowance: "0.05 AETH", requestId: "r3" }),
+    await assert.rejects(fetchPaid(s.client, buyer, s.url, { allowPrivate: true, maxAmount: "0.02 AETH", pullAllowance: "0.05 AETH", requestId: "r3" }),
       (e: PaymentError) => e.code === "PAYMENT_ALREADY_REDEEMED");
 
     await s.pw.collectAll(); // signs, saves, sends
@@ -166,7 +166,7 @@ test("aether-pull: a revoked allowance's debt blocks the buyer until a new one c
   const s = await setup();
   try {
     const buyer = Key.random();
-    const opts = (id: string, allowance = "0.05 AETH") => ({ maxAmount: "0.02 AETH", pullAllowance: allowance, requestId: id });
+    const opts = (id: string, allowance = "0.05 AETH") => ({ allowPrivate: true, maxAmount: "0.02 AETH", pullAllowance: allowance, requestId: id });
     await fetchPaid(s.client, buyer, s.url, opts("a"));
     await fetchPaid(s.client, buyer, s.url, opts("b"));
     s.chain.grants.delete(`${buyer.address}/${s.collector.address}`); // the buyer revokes
@@ -190,7 +190,7 @@ test("aether-pull: prepaid signatures don't pass as pull; credit caps what's owe
   const s = await setup("0.02 AETH");
   try {
     const buyer = Key.random();
-    await fetchPaid(s.client, buyer, s.url, { maxAmount: "0.02 AETH", pullAllowance: "0.1 AETH", requestId: "1" });
+    await fetchPaid(s.client, buyer, s.url, { allowPrivate: true, maxAmount: "0.02 AETH", pullAllowance: "0.1 AETH", requestId: "1" });
     const u = new URL(s.url);
     const f = { network: CHAIN, payTo: s.seller.address, host: u.host, method: "GET", path: "/q", body: new Uint8Array(), maxPrice: 10_000n, timestamp: Math.floor(Date.now() / 1000), requestId: "x" };
     const header = pullPaymentHeader(buyer, f);
@@ -201,7 +201,7 @@ test("aether-pull: prepaid signatures don't pass as pull; credit caps what's owe
     assert.equal(forged.status, 402);
     assert.equal(((await forged.json()) as { error: string }).error, "invalid_signature");
 
-    await fetchPaid(s.client, buyer, s.url, { maxAmount: "0.02 AETH", pullAllowance: "0.1 AETH", requestId: "2" });
+    await fetchPaid(s.client, buyer, s.url, { allowPrivate: true, maxAmount: "0.02 AETH", pullAllowance: "0.1 AETH", requestId: "2" });
     const over = await fetch(s.url, { headers: { "X-PAYMENT": pullPaymentHeader(buyer, { ...f, requestId: "3" }) } });
     assert.equal(over.status, 402);
     assert.equal(((await over.json()) as { error: string }).error, "settlement_pending");

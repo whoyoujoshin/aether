@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/whoyoujoshin/aether/directory"
 )
 
 // fakeAccountKeys is the keys stored on accounts, for wallet.SignsFor. An
@@ -40,6 +42,8 @@ func storeKey(t *testing.T, account string, key []byte) {
 
 func TestMain(m *testing.M) {
 	accountKeys = testAccountKeys
+	// The tests' paid services listen on 127.0.0.1, as on a devnet.
+	fetchHTTPClient = directory.SafeHTTPClient(true, httpTimeout)
 	os.Exit(m.Run())
 }
 

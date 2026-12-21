@@ -43,9 +43,11 @@ class WithdrawResult:
 
 
 def withdraw_prepaid(client: AetherClient, key: Key, service: str, amount: str = "all",
-                     withdrawal_id: Optional[str] = None) -> WithdrawResult:
+                     withdrawal_id: Optional[str] = None, allow_private: bool = False) -> WithdrawResult:
     """Withdraws unspent prepaid balance from the service at `service` (any URL on it).
-    amount is "all" or carries its unit, in the asset the service holds it in ("0.5 AETH", "2 USDC")."""
+    amount is "all" or carries its unit, in the asset the service holds it in ("0.5 AETH", "2 USDC").
+    By default only public addresses are dialed (PaymentError PRIVATE_ADDRESS otherwise, as
+    fetch_paid); allow_private=True dials anything, for local devnets."""
     u = urllib.parse.urlsplit(service)
     if u.scheme not in ("http", "https") or not u.netloc:
         raise PaymentError("INVALID_ARGUMENT", f"service {service} must be an http(s) URL")
@@ -54,7 +56,7 @@ def withdraw_prepaid(client: AetherClient, key: Key, service: str, amount: str =
     want = str(wanted[1]) if wanted else "all"
     withdrawal_id = withdrawal_id or os.urandom(16).hex()
 
-    m = _http("GET", origin + MANIFEST_PATH, b"", {})
+    m = _http("GET", origin + MANIFEST_PATH, b"", {}, allow_private=allow_private)
     if m.status != 200:
         raise PaymentError("PAYMENT_UNSUPPORTED", f"{origin}{MANIFEST_PATH} answered HTTP {m.status}: not an Aether paid service")
     manifest = json.loads(m.body)
@@ -74,7 +76,8 @@ def withdraw_prepaid(client: AetherClient, key: Key, service: str, amount: str =
     body = json.dumps({"amount": want}, separators=(",", ":")).encode()
     header = prepaid_payment_header(key, network=client.chain_id, pay_to=manifest["payTo"], host=u.netloc, method="POST",
                                     path=path, body=body, max_price=0, timestamp=int(time.time()), request_id=withdrawal_id)
-    resp = _http("POST", origin + path, body, {"Content-Type": "application/json", "X-PAYMENT": header})
+    resp = _http("POST", origin + path, body, {"Content-Type": "application/json", "X-PAYMENT": header},
+                 allow_private=allow_private)
     try:
         r = json.loads(resp.body)
     except ValueError:
