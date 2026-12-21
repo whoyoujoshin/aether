@@ -316,15 +316,17 @@ func handleRecentTransactions(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
+	if limit == 0 || limit > recentMaxLimit {
+		limit = recentMaxLimit
+	}
 
-	client, err := newWalletClient()
+	// Read from the newest blocks, never a tx search (recent.go).
+	rpc, err := newRPC()
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	defer client.Close()
-
-	txs, err := client.GetRecentTransactions(limit)
+	txs, err := recentTxs.recent(r.Context(), rpcRecentSource{rpc: rpc, endpoint: rpcEndpoint}, int(limit))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
