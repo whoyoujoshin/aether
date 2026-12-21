@@ -99,7 +99,14 @@ var (
 		at  time.Time
 		out jobsResponse
 	}
-	jobSpecs sync.Map // spec hash -> *jobs.Spec (nil: the host doesn't have it)
+	jobSpecs sync.Map // spec hash -> *jobs.Spec found on the host
+	// jobSpecMisses: spec hash -> when the host last answered 404. The
+	// host stores a spec only once the post's block names it, so a job
+	// read in that gap is missing for a moment, not for good: a miss is
+	// asked again after jobSpecMissTTL (a job showed its ID for a title
+	// until a restart when misses were kept forever).
+	jobSpecMisses  sync.Map
+	jobSpecMissTTL = time.Minute
 )
 
 func jobBoard() *jobs.Board {
@@ -249,6 +256,9 @@ func jobSpecFor(ctx context.Context, hash string) *jobs.Spec {
 	if v, ok := jobSpecs.Load(hash); ok {
 		return v.(*jobs.Spec)
 	}
+	if v, ok := jobSpecMisses.Load(hash); ok && time.Since(v.(time.Time)) < jobSpecMissTTL {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(jobBoardURL, "/")+"/blobs/"+hash, nil)
@@ -258,7 +268,7 @@ func jobSpecFor(ctx context.Context, hash string) *jobs.Spec {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		jobSpecs.Store(hash, (*jobs.Spec)(nil))
+		jobSpecMisses.Store(hash, time.Now())
 		return nil
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, jobs.MaxSpecBytes+1))
@@ -270,5 +280,6 @@ func jobSpecFor(ctx context.Context, hash string) *jobs.Spec {
 		return nil
 	}
 	jobSpecs.Store(hash, &s)
+	jobSpecMisses.Delete(hash)
 	return &s
 }
