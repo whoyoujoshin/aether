@@ -1,5 +1,3 @@
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bech32 } from "@scure/base";
 import { AetherClient } from "./client.js";
@@ -7,6 +5,7 @@ import { Key } from "./keys.js";
 import { PREFIX } from "./keys.js";
 import { DENOM, parseUaeth } from "./amount.js";
 import { trimEnd } from "./util.js";
+import { safeFetch } from "./safeFetch.js";
 
 // The on-chain service directory (package directory): services announce
 // themselves with 1 uaeth to a keyless address, memo "x402-service:<url>".
@@ -114,30 +113,14 @@ export function normalizeURL(raw: string): string {
   return s;
 }
 
-function isInternal(ip: string): boolean {
-  const v4 = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
-  if (isIP(v4) === 4) {
-    const [a, b] = v4.split(".").map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || a >= 224;
-  }
-  const l = ip.toLowerCase();
-  return l === "::" || l === "::1" || l.startsWith("fe8") || l.startsWith("fe9") || l.startsWith("fea") || l.startsWith("feb") || l.startsWith("fc") || l.startsWith("fd") || l.startsWith("ff");
-}
-
 /**
  * Fetches a manifest. Announced URLs come from anyone, so by default this
- * refuses hosts that resolve to internal addresses. (Resolution is checked
- * before connecting; the Go implementation also pins the dialed address.)
+ * refuses hosts that resolve to internal addresses, checked on the address
+ * actually dialed (safeFetch), as Go's directory.SafeFetcher.
  */
 export async function fetchManifest(baseURL: string, opts: { allowPrivate?: boolean; timeoutMs?: number } = {}): Promise<Manifest> {
   const u = new URL(baseURL + MANIFEST_PATH);
-  if (!opts.allowPrivate) {
-    const host = u.hostname.replace(/^\[|\]$/g, "");
-    const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
-    if (addrs.some((a) => isInternal(a.address))) throw new Error("refusing to fetch from a private or internal address");
-  }
-  const resp = await fetch(u, { redirect: "manual", signal: AbortSignal.timeout(opts.timeoutMs ?? 5000) });
+  const resp = await safeFetch({ allowPrivate: opts.allowPrivate })(u, { signal: AbortSignal.timeout(opts.timeoutMs ?? 5000) });
   if (resp.status !== 200) throw new Error(`manifest: HTTP ${resp.status}`);
   const text = await resp.text();
   if (text.length > 64 * 1024) throw new Error("manifest too large");

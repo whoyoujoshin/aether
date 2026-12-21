@@ -124,7 +124,7 @@ class PullTest(unittest.TestCase):
 
     def buy(self, buyer, rid, allowance="0.05 AETH"):
         return fetch_paid(self.client, buyer, self.url, max_amount="0.02 AETH", pull_allowance=allowance, prepay="1 AETH", request_id=rid,
-                          confirm_timeout=5)
+                          confirm_timeout=5, allow_private=True)
 
     def collect(self):
         self.pw.collect_all()  # signs, saves, sends

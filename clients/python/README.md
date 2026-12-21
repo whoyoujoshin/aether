@@ -29,6 +29,16 @@ rate_service(client, key, "https://api.example.com", 5)  # only raters who paid 
 back = withdraw_prepaid(client, key, "https://api.example.com", withdrawal_id="w1")  # unspent prepaid balance
 ```
 
+**Internal addresses are refused.** A paid API's URL often comes from someone else (a
+model, a directory listing), so `fetch_paid`, `present_payment` and `withdraw_prepaid`
+dial only public addresses: loopback, private, link-local (cloud metadata at
+`169.254.169.254`), CGNAT and other internal addresses fail with `PaymentError`
+`PRIVATE_ADDRESS` before anything is paid, and URLs that aren't http(s) with
+`INVALID_ARGUMENT`. The check runs on the address actually connected to, after DNS
+resolution (`aether_client.safe_http`), so a name can't resolve to a public address
+for a check and an internal one for the connection; proxy settings are ignored and
+redirects are never followed. On a local devnet pass `allow_private=True`.
+
 ## Fees
 
 Every Aether node asks a minimum price per gas (on aether-1, 0.0001uaeth, or 0.0005 per gas in
@@ -72,6 +82,11 @@ tools = kit.llamaindex()       # LlamaIndex: FunctionAgent(tools=tools, llm=...)
 specs = kit.tool_specs()       # anything else: OpenAI-style function specs ("anthropic" for Messages API tools)
 result = kit.call(name, arguments)   # ... and the answer to the model's tool call
 ```
+
+`aether_call_paid_api` fetches the URL the model names, so it refuses loopback,
+private, link-local (cloud metadata) and other internal addresses (`PRIVATE_ADDRESS`),
+checked on the address actually dialed, and doesn't follow redirects.
+`AetherToolkit(client, key, allow_private=True)` lifts that, for a local devnet only.
 
 - **Limits hold in code, not just the prompt.** A payment over `max_per_payment`, or
   past `daily_budget` in a rolling 24 hours, is refused before anything is signed.

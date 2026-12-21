@@ -3,9 +3,7 @@ a keyless address, memo "x402-service:<url>". A listing counts only if the
 manifest at that URL names the announcer as payee."""
 
 import hashlib
-import ipaddress
 import json
-import socket
 import urllib.parse
 from dataclasses import dataclass, field
 from typing import Iterable, List, Optional
@@ -14,7 +12,7 @@ from . import bech32
 from .amount import DENOM, parse_uaeth
 from .client import AetherClient
 from .keys import PREFIX
-from .paywall import _NoRedirect
+from .safe_http import PrivateAddressError, build_opener
 
 ANNOUNCE_PREFIX = "x402-service:"
 DELIST_PREFIX = "x402-delist:"
@@ -98,19 +96,19 @@ def normalize_url(raw: str) -> str:
 
 def fetch_manifest(base_url: str, allow_private: bool = False, timeout: float = 5) -> dict:
     """Announced URLs come from anyone, so by default hosts resolving to
-    internal addresses are refused (checked before connecting)."""
+    internal addresses are refused, checked on the address actually dialed."""
+    import urllib.error
     import urllib.request
     url = base_url + MANIFEST_PATH
-    if not allow_private:
-        host = urllib.parse.urlsplit(url).hostname or ""
-        for info in socket.getaddrinfo(host, None):
-            if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
-                raise ValueError("refusing to fetch from a private or internal address")
-    opener = urllib.request.build_opener(_NoRedirect)
-    with opener.open(urllib.request.Request(url), timeout=timeout) as r:
-        if r.status != 200:
-            raise ValueError(f"manifest: HTTP {r.status}")
-        data = r.read(64 * 1024 + 1)
+    try:
+        with build_opener(allow_private).open(urllib.request.Request(url), timeout=timeout) as r:
+            if r.status != 200:
+                raise ValueError(f"manifest: HTTP {r.status}")
+            data = r.read(64 * 1024 + 1)
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, PrivateAddressError):
+            raise ValueError(str(e.reason)) from None
+        raise
     if len(data) > 64 * 1024:
         raise ValueError("manifest too large")
     return json.loads(data)
