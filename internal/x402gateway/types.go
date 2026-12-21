@@ -29,6 +29,7 @@ type Account struct {
 	ID        string    `json:"id"`
 	CreatedAt time.Time `json:"createdAt"`
 	PayToAETH string    `json:"payToAeth,omitempty"`
+	PayToBase string    `json:"payToBase,omitempty"`
 }
 
 // Endpoint is one registered upstream, served at /g/<slug>/.

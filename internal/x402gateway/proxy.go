@@ -17,6 +17,8 @@ const (
 	defaultMaxBody  = 1 << 20
 	defaultTimeout  = 30 * time.Second
 	defaultRate     = 60
+	maxTimeout      = 120 * time.Second
+	maxTimeoutMS    = 120_000
 )
 
 func (s *Server) proxyTo(ep Endpoint) http.Handler {
@@ -30,8 +32,19 @@ func (s *Server) proxyTo(ep Endpoint) http.Handler {
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}
+	if timeout > maxTimeout {
+		timeout = maxTimeout
+	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.Transport = upstreamClient(s.cfg.AllowPrivate, timeout).Transport
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		enforceGatewayResponsePolicy(resp.Header)
+		if resp.ContentLength > maxUpstreamResponse {
+			return io.ErrUnexpectedEOF
+		}
+		resp.Body = &cappedBody{ReadCloser: resp.Body, left: maxUpstreamResponse}
+		return nil
+	}
 	original := proxy.Director
 	proxy.Director = func(r *http.Request) {
 		incoming := r.URL.Path

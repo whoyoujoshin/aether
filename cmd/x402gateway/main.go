@@ -34,6 +34,8 @@ func main() {
 	dryRun := flag.Bool("dry-run", false, "sandbox payment verifier: accept dry-run PAYMENT-SIGNATURE payloads, no chain")
 	allowPrivate := flag.Bool("allow-private", false, "allow upstreams on loopback/private addresses (local dev and tests)")
 	adminKey := flag.String("admin-key", "", "operator bearer token; empty disables admin mode")
+	gatewayHost := flag.String("gateway-host", "", "Host header for /g/ and public catalogs; pair with --console-host so seller responses cannot reach the console origin")
+	consoleHost := flag.String("console-host", "", "Host header for the developer console and management API")
 	maxBody := flag.Int64("max-body", 1<<20, "maximum request body in bytes")
 	baseNetwork := flag.String("base-network", "base", `"base" or "base-sepolia"`)
 	baseFacilitator := flag.String("base-facilitator", "", "facilitator for Base USDC (default: Coinbase's on base, x402.org on base-sepolia)")
@@ -64,14 +66,22 @@ func main() {
 	}
 	pay.BaseNetwork = evmNet
 
+	var accountKeys wallet.AccountKeys
 	if !*dryRun {
 		client, err := wallet.NewClient(*grpcEndpoint)
 		if err != nil {
 			log.Fatalf("gRPC %s: %v", *grpcEndpoint, err)
 		}
 		defer client.Close()
+		accountKeys = wallet.NewCachedAccountKeys(client, wallet.DefaultAccountKeyTTL)
 		pay.Lookup = client.GetTransactionByHash
-		pay.AETH = x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})
+		facAETH := x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})
+		claims, err := x402.OpenFileClaims(filepath.Join(*dataDir, "settlement-claims"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		facAETH.Claims = claims
+		pay.AETH = facAETH
 		facURL := *baseFacilitator
 		if facURL == "" {
 			facURL = x402.CDPFacilitatorURL
@@ -100,6 +110,9 @@ func main() {
 		AllowPrivate: *allowPrivate,
 		MaxBody:      *maxBody,
 		AdminKey:     *adminKey,
+		GatewayHost:  *gatewayHost,
+		ConsoleHost:  *consoleHost,
+		AccountKeys:  accountKeys,
 		Pay:          pay,
 	}, store)
 

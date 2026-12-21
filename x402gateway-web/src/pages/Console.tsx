@@ -34,13 +34,32 @@ export default function Console() {
     refresh().catch((e: Error) => setError(e.message));
   }, [key]);
 
-  async function createAccount() {
+  const [address, setAddress] = useState("");
+  const [publicKey, setPublicKey] = useState("");
+  const [signature, setSignature] = useState("");
+  const [nonce, setNonce] = useState("");
+  const [challenge, setChallenge] = useState("");
+
+  async function requestChallenge() {
     setError("");
     try {
-      const r = await api.createAccount();
+      const r = await api.challenge(address);
+      setNonce(r.nonce);
+      setChallenge(r.message);
+      setNotice("Sign the challenge with the payout account's ML-DSA key, then verify.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function verifyLogin() {
+    setError("");
+    try {
+      const r = await api.verify({ address, nonce, publicKey, signature });
       setKey(r.apiKey);
       setKeyState(r.apiKey);
-      setNotice("API key created. Store it now; it is shown once.");
+      setNotice("Signed in. The session token stays in this tab's memory only.");
+      await refresh();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -81,10 +100,28 @@ export default function Console() {
       <div className="page-sub">Register an upstream, set a price, and get a metered gateway URL.</div>
 
       <div className="card card-pad gap-top">
-        <div className="card-title">API key</div>
+        <div className="card-title">Signed login</div>
         <div className="stack" style={{ marginTop: 12 }}>
           <label>
-            Bearer token
+            Payout address
+            <input className="mono" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="aether1…" />
+          </label>
+          <button className="btn-outline" type="button" onClick={() => void requestChallenge()} disabled={!address}>
+            Request challenge
+          </button>
+          {challenge && (
+            <pre className="snippet">{challenge}</pre>
+          )}
+          <label>
+            Public key (hex)
+            <input className="mono" value={publicKey} onChange={(e) => setPublicKey(e.target.value)} />
+          </label>
+          <label>
+            Signature (hex)
+            <input className="mono" value={signature} onChange={(e) => setSignature(e.target.value)} />
+          </label>
+          <label>
+            Session token or API key
             <input
               className="mono"
               value={key}
@@ -92,12 +129,12 @@ export default function Console() {
                 setKey(e.target.value);
                 setKeyState(e.target.value);
               }}
-              placeholder="aethgw_…"
+              placeholder="aethsess_… or aethgw_…"
             />
           </label>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button className="btn-red" type="button" onClick={() => void createAccount()}>
-              Create account
+            <button className="btn-red" type="button" onClick={() => void verifyLogin()} disabled={!nonce || !signature}>
+              Verify signature
             </button>
             <button className="btn-outline" type="button" onClick={() => void rotate()} disabled={!key}>
               Rotate key

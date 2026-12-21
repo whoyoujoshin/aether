@@ -70,9 +70,9 @@ rest) or a session token from the signed-challenge flow.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/v1/accounts` | Create a tenant; returns `apiKey` once |
 | POST | `/api/v1/auth/challenge` | Issue a nonce for an `aether1` address |
-| POST | `/api/v1/auth/verify` | Verify an ML-DSA-44 signature; returns a session token |
+| POST | `/api/v1/auth/verify` | Verify an ML-DSA-44 signature (`wallet.SignsFor`); creates the account on first login and returns a session token |
+| POST | `/api/v1/auth/bind-base` | Bind a Base `0x` payout address with a fresh signature |
 | POST | `/api/v1/keys/rotate` | Rotate the API key |
 | GET/POST | `/api/v1/endpoints` | List or register endpoints |
 | GET/PATCH/DELETE | `/api/v1/endpoints/{slug}` | Read, edit, or delete |
@@ -138,6 +138,11 @@ need no chain. Production never accepts sandbox payloads.
 - Request bodies are capped (`--max-body`, default 1 MiB).
 - Each endpoint has a timeout and a per-minute rate limit.
 - Payment replay is recorded in SQLite and survives restarts.
+- AETH settlement claims live in `--data/settlement-claims` (`x402.FileClaims`), matching `paywall --settlement-claims`.
+- `/g/` responses strip `Service-Worker-Allowed`, `Set-Cookie`, `Clear-Site-Data`, `Content-Security-Policy`, `Link` and related headers, and send `Content-Security-Policy: sandbox` plus `X-Content-Type-Options: nosniff`.
+- Serve the console and `/g/` on **separate hosts** (`--console-host` and `--gateway-host`) so a seller's response cannot script the console origin.
+- `/metrics` answers only on loopback.
+- Accounts are created only by signed login; `payToAeth` is unique and endpoints must use the account's verified addresses.
 - Do not expose the upstream except through the gateway.
 
 ## systemd
@@ -151,11 +156,13 @@ After=network-online.target
 User=aether-gw
 ExecStart=/opt/aether/bin/x402gateway \
   --listen 127.0.0.1:8408 \
-  --public-url https://gateway.example \
+  --public-url https://pay.example \
   --grpc grpc.aethchain.org:443 \
   --chain-id aether-1 \
   --data /var/lib/x402gateway \
   --web-dir /opt/aether/x402gateway-web \
+  --gateway-host pay.example \
+  --console-host console.example \
   --cdp-key-file /etc/credstore/cdp-key
 Restart=on-failure
 NoNewPrivileges=true
@@ -166,8 +173,19 @@ WantedBy=multi-user.target
 
 ## Caddy
 
+Serve the paid gateway and the developer console on different hosts.
+A seller's `/g/` response then cannot register a service worker or set
+cookies on the console origin.
+
 ```
-gateway.example {
+# start the gateway with:
+#   --gateway-host pay.example --console-host console.example
+
+pay.example {
+  reverse_proxy 127.0.0.1:8408
+}
+
+console.example {
   reverse_proxy 127.0.0.1:8408
 }
 ```

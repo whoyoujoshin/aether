@@ -2,6 +2,7 @@ package x402gateway
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"sync/atomic"
 )
@@ -15,6 +16,15 @@ type metrics struct {
 }
 
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		http.NotFound(w, r)
+		return
+	}
 	if r.URL.Query().Get("format") == "json" {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"requests":   s.metrics.requests.Load(),

@@ -38,8 +38,11 @@ func (s *Store) migrate() error {
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY,
   created_at INTEGER NOT NULL,
-  pay_to_aeth TEXT NOT NULL DEFAULT ''
+  pay_to_aeth TEXT NOT NULL DEFAULT '',
+  pay_to_base TEXT NOT NULL DEFAULT ''
 );
+CREATE UNIQUE INDEX IF NOT EXISTS accounts_pay_to_aeth
+  ON accounts(pay_to_aeth) WHERE pay_to_aeth != '';
 CREATE TABLE IF NOT EXISTS api_keys (
   hash TEXT PRIMARY KEY,
   account_id TEXT NOT NULL,
@@ -122,6 +125,9 @@ func (s *Store) CreateAccount(payTo string) (Account, string, error) {
 		return Account{}, "", err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if payTo == "" {
+		return Account{}, "", fmt.Errorf("pay_to_aeth is required")
+	}
 	if _, err := tx.Exec(`INSERT INTO accounts(id, created_at, pay_to_aeth) VALUES(?,?,?)`, id, now.Unix(), payTo); err != nil {
 		return Account{}, "", err
 	}
@@ -134,54 +140,41 @@ func (s *Store) CreateAccount(payTo string) (Account, string, error) {
 	return Account{ID: id, CreatedAt: now, PayToAETH: payTo}, plain, nil
 }
 
-func (s *Store) AccountByKeyHash(hash string) (Account, error) {
+func scanAccount(scanner interface{ Scan(dest ...any) error }) (Account, error) {
 	var a Account
 	var created int64
-	err := s.db.QueryRow(`
-SELECT a.id, a.created_at, a.pay_to_aeth
-FROM api_keys k JOIN accounts a ON a.id = k.account_id
-WHERE k.hash = ? AND k.revoked_at = 0`, hash).Scan(&a.ID, &created, &a.PayToAETH)
-	if err != nil {
+	if err := scanner.Scan(&a.ID, &created, &a.PayToAETH, &a.PayToBase); err != nil {
 		return Account{}, err
 	}
 	a.CreatedAt = time.Unix(created, 0).UTC()
 	return a, nil
+}
+
+func (s *Store) AccountByKeyHash(hash string) (Account, error) {
+	return scanAccount(s.db.QueryRow(`
+SELECT a.id, a.created_at, a.pay_to_aeth, a.pay_to_base
+FROM api_keys k JOIN accounts a ON a.id = k.account_id
+WHERE k.hash = ? AND k.revoked_at = 0`, hash))
 }
 
 func (s *Store) AccountBySessionHash(hash string, now time.Time) (Account, error) {
-	var a Account
-	var created int64
-	err := s.db.QueryRow(`
-SELECT a.id, a.created_at, a.pay_to_aeth
+	return scanAccount(s.db.QueryRow(`
+SELECT a.id, a.created_at, a.pay_to_aeth, a.pay_to_base
 FROM sessions s JOIN accounts a ON a.id = s.account_id
-WHERE s.hash = ? AND s.expires_at > ?`, hash, now.Unix()).Scan(&a.ID, &created, &a.PayToAETH)
-	if err != nil {
-		return Account{}, err
-	}
-	a.CreatedAt = time.Unix(created, 0).UTC()
-	return a, nil
+WHERE s.hash = ? AND s.expires_at > ?`, hash, now.Unix()))
 }
 
 func (s *Store) AccountByID(id string) (Account, error) {
-	var a Account
-	var created int64
-	err := s.db.QueryRow(`SELECT id, created_at, pay_to_aeth FROM accounts WHERE id = ?`, id).Scan(&a.ID, &created, &a.PayToAETH)
-	if err != nil {
-		return Account{}, err
-	}
-	a.CreatedAt = time.Unix(created, 0).UTC()
-	return a, nil
+	return scanAccount(s.db.QueryRow(`SELECT id, created_at, pay_to_aeth, pay_to_base FROM accounts WHERE id = ?`, id))
 }
 
 func (s *Store) AccountByPayTo(addr string) (Account, error) {
-	var a Account
-	var created int64
-	err := s.db.QueryRow(`SELECT id, created_at, pay_to_aeth FROM accounts WHERE pay_to_aeth = ?`, addr).Scan(&a.ID, &created, &a.PayToAETH)
-	if err != nil {
-		return Account{}, err
-	}
-	a.CreatedAt = time.Unix(created, 0).UTC()
-	return a, nil
+	return scanAccount(s.db.QueryRow(`SELECT id, created_at, pay_to_aeth, pay_to_base FROM accounts WHERE pay_to_aeth = ?`, addr))
+}
+
+func (s *Store) SetPayToBase(accountID, payTo string) error {
+	_, err := s.db.Exec(`UPDATE accounts SET pay_to_base = ? WHERE id = ?`, payTo, accountID)
+	return err
 }
 
 func (s *Store) RotateKey(accountID string) (string, error) {

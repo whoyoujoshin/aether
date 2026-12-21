@@ -19,6 +19,7 @@ import (
 
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/paywall"
+	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x402"
 )
 
@@ -31,6 +32,9 @@ type Config struct {
 	AllowPrivate bool
 	MaxBody      int64
 	AdminKey     string
+	GatewayHost  string
+	ConsoleHost  string
+	AccountKeys  wallet.AccountKeys
 	Pay          PayConfig
 }
 
@@ -71,7 +75,7 @@ func NewServer(cfg Config, store *Store) *Server {
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return s.isolateHosts(s.mux) }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("/healthz", s.handleHealth)
@@ -83,11 +87,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/accounts", s.withCORS(s.handleAccounts))
 	s.mux.HandleFunc("/api/v1/auth/challenge", s.withCORS(s.handleChallenge))
 	s.mux.HandleFunc("/api/v1/auth/verify", s.withCORS(s.handleVerify))
+	s.mux.HandleFunc("/api/v1/auth/bind-base", s.withCORS(s.auth(s.handleBindBase)))
 	s.mux.HandleFunc("/api/v1/me", s.withCORS(s.auth(s.handleMe)))
 	s.mux.HandleFunc("/api/v1/keys/rotate", s.withCORS(s.auth(s.handleRotate)))
 	s.mux.HandleFunc("/api/v1/endpoints", s.withCORS(s.auth(s.handleEndpoints)))
 	s.mux.HandleFunc("/api/v1/endpoints/", s.withCORS(s.auth(s.handleEndpointItem)))
-	s.mux.HandleFunc("/g/", s.handleGateway)
+	s.mux.Handle("/g/", isolateGateway(http.HandlerFunc(s.handleGateway)))
 	if s.cfg.AllowPrivate {
 		s.mux.HandleFunc("/_demo/echo", s.handleDemoEcho)
 	}
@@ -184,26 +189,7 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST to create an account"})
-		return
-	}
-	var in struct {
-		PayToAETH string `json:"payToAeth"`
-	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in)
-	if in.PayToAETH != "" {
-		if _, err := sdk.AccAddressFromBech32(in.PayToAETH); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "payToAeth must be an aether1 address"})
-			return
-		}
-	}
-	acc, key, err := s.store.CreateAccount(in.PayToAETH)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]any{"account": acc, "apiKey": key})
+	writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "create an account by signing a challenge at /api/v1/auth/verify"})
 }
 
 func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
@@ -224,6 +210,10 @@ func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := sdk.AccAddressFromBech32(in.Address); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "address must be aether1..."})
+		return
+	}
+	if !s.limit.Allow("challenge:"+callerIP(r), 10) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limited"})
 		return
 	}
 	nonce, err := randomToken(16)
@@ -269,6 +259,10 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
+	if !s.limit.Allow("verify:"+callerIP(r), 10) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limited"})
+		return
+	}
 	if err := s.store.TakeChallenge(in.Nonce, in.Address, time.Now()); err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 		return
@@ -284,8 +278,13 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pub := &mldsa.PubKey{Key: pubBytes}
-	if pub.Address().String() != in.Address {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "public key does not match address"})
+	ok, err := wallet.SignsFor(r.Context(), s.cfg.AccountKeys, in.Address, pubBytes)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "could not read the account key"})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "public key does not sign for this address"})
 		return
 	}
 	if !pub.VerifySignature([]byte(ChallengeMessage(in.Address, in.Nonce)), sig) {
@@ -310,7 +309,66 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"account": acc, "token": token})
+	apiKey, err := s.store.RotateKey(acc.ID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"account": acc, "token": token, "apiKey": apiKey})
+}
+
+func BindBaseMessage(address, nonce, payToBase string) string {
+	return "aether-x402-gateway-bind-base\n" + address + "\n" + nonce + "\n" + strings.ToLower(payToBase)
+}
+
+func (s *Server) handleBindBase(w http.ResponseWriter, r *http.Request, acc ctxAccount) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	var in struct {
+		Nonce     string `json:"nonce"`
+		PublicKey string `json:"publicKey"`
+		Signature string `json:"signature"`
+		PayToBase string `json:"payToBase"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	if !x402.ValidEVMAddress(in.PayToBase) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "payToBase must be a 0x address"})
+		return
+	}
+	if err := s.store.TakeChallenge(in.Nonce, acc.PayToAETH, time.Now()); err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		return
+	}
+	pubBytes, err := hex.DecodeString(strings.TrimPrefix(in.PublicKey, "0x"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "publicKey must be hex"})
+		return
+	}
+	sig, err := hex.DecodeString(strings.TrimPrefix(in.Signature, "0x"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "signature must be hex"})
+		return
+	}
+	ok, err := wallet.SignsFor(r.Context(), s.cfg.AccountKeys, acc.PayToAETH, pubBytes)
+	if err != nil || !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "public key does not sign for this address"})
+		return
+	}
+	pub := &mldsa.PubKey{Key: pubBytes}
+	if !pub.VerifySignature([]byte(BindBaseMessage(acc.PayToAETH, in.Nonce, in.PayToBase)), sig) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "signature did not verify"})
+		return
+	}
+	if err := s.store.SetPayToBase(acc.ID, in.PayToBase); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"payToBase": in.PayToBase})
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, acc ctxAccount) {
@@ -370,6 +428,9 @@ func (s *Server) handleEndpoints(w http.ResponseWriter, r *http.Request, acc ctx
 		if err := s.store.InsertEndpoint(ep); err != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "slug already registered"})
 			return
+		}
+		if ep.PayToBase != "" && acc.PayToBase == "" {
+			_ = s.store.SetPayToBase(acc.ID, ep.PayToBase)
 		}
 		ep.AuthValue = ""
 		writeJSON(w, http.StatusCreated, ep)
@@ -523,11 +584,22 @@ func (s *Server) endpointFromInput(acc Account, in EndpointInput, existing Endpo
 	if len(ep.Methods) == 0 {
 		ep.Methods = []string{http.MethodGet, http.MethodPost}
 	}
-	if in.PayToAETH != "" || existing.ID == "" {
-		ep.PayToAETH = in.PayToAETH
+	if acc.PayToAETH == "" {
+		return Endpoint{}, fmt.Errorf("account has no verified payout address")
 	}
+	if in.PayToAETH != "" && in.PayToAETH != acc.PayToAETH {
+		return Endpoint{}, fmt.Errorf("payToAeth must be the account's verified address")
+	}
+	ep.PayToAETH = acc.PayToAETH
 	if in.PayToBase != "" || existing.ID == "" {
-		ep.PayToBase = in.PayToBase
+		if in.PayToBase != "" && acc.PayToBase != "" && !x402.SameEVMAddress(in.PayToBase, acc.PayToBase) {
+			return Endpoint{}, fmt.Errorf("payToBase must be the account's verified Base address")
+		}
+		if in.PayToBase != "" {
+			ep.PayToBase = in.PayToBase
+		} else if existing.ID == "" {
+			ep.PayToBase = acc.PayToBase
+		}
 	}
 	if in.PriceUAETH != 0 || existing.ID == "" {
 		ep.PriceUAETH = in.PriceUAETH
@@ -550,6 +622,9 @@ func (s *Server) endpointFromInput(acc Account, in EndpointInput, existing Endpo
 	if ep.PriceUSDC > 0 && !x402.ValidEVMAddress(ep.PayToBase) {
 		return Endpoint{}, fmt.Errorf("payToBase must be a 0x address when charging USDC")
 	}
+	if ep.PriceUSDC > 0 && acc.PayToBase != "" && !x402.SameEVMAddress(ep.PayToBase, acc.PayToBase) {
+		return Endpoint{}, fmt.Errorf("payToBase must be the account's verified Base address")
+	}
 	if in.AuthHeader != "" || existing.ID == "" {
 		ep.AuthHeader = in.AuthHeader
 	}
@@ -561,6 +636,9 @@ func (s *Server) endpointFromInput(acc Account, in EndpointInput, existing Endpo
 	}
 	if ep.TimeoutMS <= 0 {
 		ep.TimeoutMS = int(defaultTimeout / time.Millisecond)
+	}
+	if ep.TimeoutMS > maxTimeoutMS {
+		return Endpoint{}, fmt.Errorf("timeoutMs must be at most %d", maxTimeoutMS)
 	}
 	if in.RateLimit > 0 {
 		ep.RateLimit = in.RateLimit
@@ -638,7 +716,14 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 		http.Error(rec, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !s.limit.Allow(ep.ID, ep.RateLimit) {
+	paidReq := r.Header.Get(paywall.HeaderPaymentSignature) != "" || r.Header.Get(paywall.HeaderPayment) != ""
+	bucket := "unpaid:"
+	limit := 30
+	if paidReq {
+		bucket = "paid:"
+		limit = ep.RateLimit
+	}
+	if !s.limit.Allow(bucket+ep.ID+":"+callerIP(r), limit) {
 		s.metrics.rejected.Add(1)
 		http.Error(rec, "rate limited", http.StatusTooManyRequests)
 		return
@@ -741,11 +826,15 @@ func spaFallback(staticDir string, fileServer http.Handler) http.Handler {
 
 // SeedDemo registers a demo account and echo endpoint for local dry-run.
 func (s *Server) SeedDemo(listen string) (apiKey string, err error) {
-	acc, key, err := s.store.CreateAccount("")
+	payTo := sdk.AccAddress("gateway_demo_payto___").String()
+	acc, key, err := s.store.CreateAccount(payTo)
 	if err != nil {
 		return "", err
 	}
-	payTo := sdk.AccAddress("gateway_demo_payto___").String()
+	if err := s.store.SetPayToBase(acc.ID, "0x209693Bc6afc0C5328bA36FaF03C514EF312287C"); err != nil {
+		return "", err
+	}
+	acc.PayToBase = "0x209693Bc6afc0C5328bA36FaF03C514EF312287C"
 	in := EndpointInput{
 		Slug:        "demo-echo",
 		Title:       "Demo echo",

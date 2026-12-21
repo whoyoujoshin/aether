@@ -2,6 +2,7 @@ package x402gateway
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/whoyoujoshin/aether/app"
+	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/x402"
 )
@@ -31,6 +33,7 @@ type harness struct {
 	store  *Store
 	srv    *httptest.Server
 	apiKey string
+	payTo  string
 	up     *httptest.Server
 }
 
@@ -65,22 +68,39 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(srv.Close)
 
 	h := &harness{t: t, store: store, srv: srv, up: up}
-	h.apiKey = h.createAccount()
+	h.apiKey, h.payTo = h.signIn()
 	return h
 }
 
-func (h *harness) createAccount() string {
+func (h *harness) signIn() (token, address string) {
 	h.t.Helper()
-	resp, err := http.Post(h.srv.URL+"/api/v1/accounts", "application/json", bytes.NewReader([]byte(`{}`)))
+	priv, err := mldsa.GenPrivKey()
 	require.NoError(h.t, err)
+	pub := priv.PubKey().(*mldsa.PubKey)
+	address = sdk.AccAddress(pub.Address()).String()
+	resp := h.do(http.MethodPost, "/api/v1/auth/challenge", "", map[string]string{"address": address})
 	defer resp.Body.Close()
-	require.Equal(h.t, http.StatusCreated, resp.StatusCode)
+	require.Equal(h.t, http.StatusOK, resp.StatusCode)
+	var ch struct {
+		Nonce string `json:"nonce"`
+	}
+	require.NoError(h.t, json.NewDecoder(resp.Body).Decode(&ch))
+	sig, err := priv.Sign([]byte(ChallengeMessage(address, ch.Nonce)))
+	require.NoError(h.t, err)
+	resp = h.do(http.MethodPost, "/api/v1/auth/verify", "", map[string]string{
+		"address": address, "nonce": ch.Nonce,
+		"publicKey": hex.EncodeToString(pub.Bytes()),
+		"signature": hex.EncodeToString(sig),
+	})
+	defer resp.Body.Close()
+	require.Equal(h.t, http.StatusOK, resp.StatusCode)
 	var out struct {
+		Token  string `json:"token"`
 		APIKey string `json:"apiKey"`
 	}
 	require.NoError(h.t, json.NewDecoder(resp.Body).Decode(&out))
 	require.NotEmpty(h.t, out.APIKey)
-	return out.APIKey
+	return out.APIKey, address
 }
 
 func (h *harness) do(method, path, key string, body any) *http.Response {
@@ -113,7 +133,7 @@ func (h *harness) register(slug string) Endpoint {
 		Kind:        KindHTTP,
 		UpstreamURL: h.up.URL,
 		Methods:     []string{"GET", "POST"},
-		PayToAETH:   testPayTo(),
+		PayToAETH:   h.payTo,
 		PriceUAETH:  1000,
 		AuthHeader:  "X-Upstream-Auth",
 		AuthValue:   "secret-token",
@@ -229,7 +249,7 @@ func TestPaymentChallengePaidReplay(t *testing.T) {
 	require.Contains(t, string(body), "accepts")
 
 	req, _ := http.NewRequest(http.MethodGet, h.srv.URL+"/g/echo/hello", nil)
-	sig, err := SandboxHeader("pay-1", testPayTo(), RailAETH, x402.PaymentRequirements{Scheme: "exact"})
+	sig, err := SandboxHeader("pay-1", h.payTo, RailAETH, x402.PaymentRequirements{Scheme: "exact"})
 	require.NoError(t, err)
 	req.Header.Set(paywall.HeaderPaymentSignature, sig)
 	resp, err = http.DefaultClient.Do(req)
@@ -324,13 +344,13 @@ func TestProxyKeepsUpstreamPathPrefix(t *testing.T) {
 	t.Cleanup(prefixed.Close)
 	resp := h.do(http.MethodPost, "/api/v1/endpoints", h.apiKey, EndpointInput{
 		Slug: "prefixed", Title: "Prefixed", UpstreamURL: prefixed.URL + "/v1/echo",
-		PayToAETH: testPayTo(), PriceUAETH: 10, Methods: []string{"GET"},
+		PayToAETH: h.payTo, PriceUAETH: 10, Methods: []string{"GET"},
 	})
 	resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
 	req, _ := http.NewRequest(http.MethodGet, h.srv.URL+"/g/prefixed/city", nil)
-	sig, err := SandboxHeader("prefix-1", testPayTo(), RailAETH, x402.PaymentRequirements{Scheme: "exact"})
+	sig, err := SandboxHeader("prefix-1", h.payTo, RailAETH, x402.PaymentRequirements{Scheme: "exact"})
 	require.NoError(t, err)
 	req.Header.Set(paywall.HeaderPaymentSignature, sig)
 	paid, err := http.DefaultClient.Do(req)

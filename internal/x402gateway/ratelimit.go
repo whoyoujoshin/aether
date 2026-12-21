@@ -1,6 +1,9 @@
 package x402gateway
 
 import (
+	"net"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,6 +24,23 @@ type bucket struct {
 
 func newLimiter() *limiter {
 	return &limiter{buckets: map[string]*bucket{}, now: time.Now}
+}
+
+func callerIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip != nil && ip.IsLoopback() {
+		if fwd := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); fwd != "" {
+			return fwd
+		}
+	}
+	if host == "" {
+		return "unknown"
+	}
+	return host
 }
 
 func (l *limiter) Allow(key string, perMinute int) bool {

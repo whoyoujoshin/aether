@@ -3,6 +3,7 @@ package x402gateway
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -218,6 +219,10 @@ func (s *Server) baseOnlyGate(ep Endpoint, next http.Handler) http.Handler {
 			s.writeBase402(w, r, ep, reason, "payment not accepted: "+reason)
 			return
 		}
+		// Catalogs index what the payment carries; send this gateway's
+		// own resource, never what a buyer wrote.
+		pay.Resource = &x402.ResourceInfo{URL: strings.TrimRight(s.cfg.PublicURL, "/") + "/g/" + ep.Slug, Description: ep.Description, ServiceName: ep.Title}
+		delete(pay.Extensions, x402.BazaarExtension)
 		fac := s.pay.EVM
 		if fac == nil {
 			http.Error(w, "payment facilitator unavailable", http.StatusServiceUnavailable)
@@ -245,8 +250,12 @@ func (s *Server) baseOnlyGate(ep Endpoint, next http.Handler) http.Handler {
 				s.store.Release(id)
 			}
 		}()
-		rec := &capture{ResponseWriter: w, status: http.StatusOK, header: http.Header{}}
+		rec := &capture{ResponseWriter: w, status: http.StatusOK, header: http.Header{}, left: maxUpstreamResponse}
 		next.ServeHTTP(rec, r)
+		if rec.overflow {
+			http.Error(w, "the response is too large to sell this way; nothing was charged", http.StatusBadGateway)
+			return
+		}
 		if rec.status >= 400 {
 			rec.flush()
 			return
@@ -255,6 +264,10 @@ func (s *Server) baseOnlyGate(ep Endpoint, next http.Handler) http.Handler {
 		if err != nil {
 			keep = true
 			http.Error(w, "the payment facilitator didn't answer; this payment won't be accepted again", http.StatusBadGateway)
+			return
+		}
+		if settled.Transaction == "" {
+			s.writeBase402(w, r, ep, settled.ErrorReason, "payment settled without a transaction hash")
 			return
 		}
 		if !settled.Success && settled.ErrorReason != x402.SettlementPending {
@@ -324,10 +337,12 @@ func (s *Server) now() time.Time {
 // the paywall's EVM flow: a failed upstream costs the buyer nothing.
 type capture struct {
 	http.ResponseWriter
-	header http.Header
-	status int
-	body   []byte
-	wrote  bool
+	header   http.Header
+	status   int
+	body     []byte
+	wrote    bool
+	left     int64
+	overflow bool
 }
 
 func (c *capture) Header() http.Header {
@@ -346,6 +361,10 @@ func (c *capture) WriteHeader(status int) {
 
 func (c *capture) Write(b []byte) (int, error) {
 	c.wrote = true
+	if int64(len(c.body)+len(b)) > maxUpstreamResponse {
+		c.overflow = true
+		return 0, io.ErrUnexpectedEOF
+	}
 	c.body = append(c.body, b...)
 	return len(b), nil
 }
