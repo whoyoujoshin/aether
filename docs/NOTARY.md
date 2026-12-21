@@ -133,7 +133,10 @@ another.
 agentmcp's `verify_notarization` does the same from your own node: it
 trusts the accounts listed below (`notary.Known`) and any you add with
 `--notary aether1...`, and with `hash` set it also checks the receipt is
-for the data you hold.
+for the data you hold. The hosted MCP (`https://mcp.aethchain.org/mcp`,
+no sign-in) and its A2A endpoint (`/a2a`) have `verify_notarization` too,
+trusting the accounts listed below, so any connected agent can check a
+receipt with nothing to install.
 
 ## The notary's account
 

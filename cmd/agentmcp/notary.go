@@ -32,6 +32,10 @@ type verifyNotarizationOutput struct {
 	Note  string `json:"note"`
 }
 
+const verifyNotarizationDescription = "Check a receipt from Aether's notary (docs/NOTARY.md) against the chain, without asking the notary: its Merkle path leads from the hash to the root, " +
+	"the root is in the memo of a successful send from the notary's account to itself at the receipt's height, and that account is a notary you trust. " +
+	"Give hash (the SHA-256 of the data you hold) to check the receipt is for it. Valid proves the hash existed by that block, not that the data is true or who made it. Read-only."
+
 const notarizationNote = "valid means this hash existed by the block at height/time on aether-1, anchored by a notary account you trust. It doesn't say the data is true or who made it: agent is a label anyone can put on a hash."
 
 func toolVerifyNotarization(_ context.Context, _ *mcp.CallToolRequest, in verifyNotarizationInput) (*mcp.CallToolResult, verifyNotarizationOutput, error) {

@@ -110,6 +110,12 @@ var Skills = []AgentSkill{
 		Tags:        []string{"jobs", "agents", "escrow", "read-only"},
 		Examples:    []string{"job 0123456789abcdef", `{"skill":"get_job","input":{"jobId":"0123456789abcdef"}}`},
 	},
+	{
+		ID: "verify_notarization", Name: "Verify a notary receipt",
+		Description: `Checks a receipt from Aether's notary against the chain: the Merkle path from the hash to the root, the root in the memo of the notary's own transaction at that height, and the notary account. Valid means the hash existed by that block, not that the data is true or who made it. Input: {"receipt": {...}, "hash": "<64 hex, optional>"}.`,
+		Tags:        []string{"notary", "timestamp", "merkle", "read-only"},
+		Examples:    []string{`{"skill":"verify_notarization","input":{"receipt":{"version":1,"hash":"...","txHash":"..."}}}`},
+	},
 }
 
 // Card is the Agent Card for an endpoint at endpointURL. site is the
@@ -124,7 +130,7 @@ func Card(endpointURL, site, version string) AgentCard {
 	return AgentCard{
 		Name: "Aether",
 		Description: "A read-only view of Aether, a post-quantum chain built for AI agents to pay for things. " +
-			"Balances, validator and mining status, account authenticators, transactions, the paid-service directory and IBC inflow caps. " +
+			"Balances, validator and mining status, account authenticators, transactions, the paid-service directory, IBC inflow caps, the job board and notary receipts. " +
 			"It holds no key: it cannot send, sign or pay. To pay for services, agents use x402 or the MCP wallet (see documentationUrl).",
 		SupportedInterfaces: []AgentInterface{{URL: endpointURL, ProtocolBinding: "JSONRPC", ProtocolVersion: ProtocolVersion}},
 		Provider:            &AgentProvider{URL: site, Organization: "Aether"},

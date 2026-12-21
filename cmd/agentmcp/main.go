@@ -794,10 +794,8 @@ func newServerFor(mainnet bool) *mcp.Server {
 	}), coded(toolGetInflowCaps))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
-		Name: "verify_notarization",
-		Description: "Check a receipt from Aether's notary (docs/NOTARY.md) against the chain, without asking the notary: its Merkle path leads from the hash to the root, " +
-			"the root is in the memo of a successful send from the notary's account to itself at the receipt's height, and that account is a notary you trust. " +
-			"Give hash (the SHA-256 of the data you hold) to check the receipt is for it. Valid proves the hash existed by that block, not that the data is true or who made it. Read-only.",
+		Name:        "verify_notarization",
+		Description: verifyNotarizationDescription,
 	}), coded(toolVerifyNotarization))
 
 	if usdcPoolOn {
