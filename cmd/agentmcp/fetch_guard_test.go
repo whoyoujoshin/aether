@@ -33,8 +33,12 @@ func TestFetchPaid_RefusesInternalAddresses(t *testing.T) {
 		"http://localhost:1/",
 	} {
 		_, err := fetch(t, url, "0.05 AETH", "internal-"+url, 5)
-		requireCode(t, err, codeInvalidArgument)
+		requireCode(t, err, codePrivateAddress)
 		require.Contains(t, err.Error(), "private")
+	}
+	for _, service := range []string{srv.URL, "http://169.254.169.254", "http://localhost:1"} {
+		_, err := withdraw(t, service, "all", "internal-"+service)
+		requireCode(t, err, codePrivateAddress)
 	}
 	require.Empty(t, f.broadcasts, "nothing was paid")
 	require.Equal(t, int32(0), served.Load())

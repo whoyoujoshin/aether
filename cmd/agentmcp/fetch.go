@@ -152,7 +152,7 @@ type httpResult struct {
 // fetchError explains a refused or failed request.
 func fetchError(err error) error {
 	if errors.Is(err, directory.ErrPrivateAddress) {
-		return newError(codeInvalidArgument, "refusing to fetch from a private, loopback or internal address (agentmcp --fetch-allow-private allows it, for local devnets only). Nothing was paid")
+		return newError(codePrivateAddress, "refusing to fetch from a private, loopback or internal address (agentmcp --fetch-allow-private allows it, for local devnets only). Nothing was paid")
 	}
 	return newError(codeHTTPError, err.Error())
 }
