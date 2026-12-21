@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -41,4 +42,40 @@ func TestJobSpecFor_Check(t *testing.T) {
 
 	other := jobs.Hash([]byte("something else"))
 	require.Nil(t, jobSpecFor(context.Background(), other), "bytes that don't hash to the job's spec are refused")
+}
+
+// A spec the host doesn't have yet (asked before the post's block reached
+// it) is asked again after a short wait, not remembered as missing for good.
+func TestJobSpecFor_MissIsRetried(t *testing.T) {
+	spec := jobs.Spec{Title: "Arbiter test B", Description: "List the first five primes."}
+	b, hash, err := spec.Encode()
+	require.NoError(t, err)
+	stored, asked := false, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		if !stored {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(b)
+	}))
+	defer srv.Close()
+	defer func(prev string) { jobBoardURL = prev }(jobBoardURL)
+	jobBoardURL = srv.URL + "/jobs"
+	defer func(prev time.Duration) { jobSpecMissTTL = prev }(jobSpecMissTTL)
+	jobSpecMissTTL = 50 * time.Millisecond
+
+	require.Nil(t, jobSpecFor(context.Background(), hash))
+	stored = true
+	require.Nil(t, jobSpecFor(context.Background(), hash), "a miss is kept for a moment")
+	require.Equal(t, 1, asked, "and the host isn't asked again meanwhile")
+
+	time.Sleep(60 * time.Millisecond)
+	got := jobSpecFor(context.Background(), hash)
+	require.NotNil(t, got, "after the wait the host is asked again")
+	require.Equal(t, "Arbiter test B", got.Title)
+
+	stored = false
+	require.NotNil(t, jobSpecFor(context.Background(), hash), "a found spec stays found")
+	require.Equal(t, 2, asked)
 }
