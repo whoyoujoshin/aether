@@ -13,7 +13,7 @@ from .erc8004 import BASE_CHAIN_ID, IDENTITY_REGISTRY, link_memo, link_on, parse
 from .escrow import create_escrow_msg, escrow_created_id, get_escrow, refund_escrow_msg, release_escrow_msg
 from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, JobBoard, JobBoardError, arbiter_record_of,
                    buyer_record_of, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
-                   post_memo, seller_protected, seller_record_of, spec_error, valid_job_id, TERMS_PREFIX)
+                   post_memo, seller_protected, seller_protected_on, known_arbiter_of, default_arbiter, seller_record_of, spec_error, valid_job_id, TERMS_PREFIX)
 from .bonds import BOND_TAKE_UNCHECKED, bond_take_on, check_hire
 from .keys import is_address
 from .tx import DEFAULT_GAS_LIMIT
@@ -170,7 +170,10 @@ class JobTools:
             escrow = None
             if "hire" in j:
                 out["hire"] = j["hire"]
-                out["sellerProtected"] = seller_protected(j["hire"])
+                out["sellerProtected"] = seller_protected_on(j["hire"], self._chain_id())
+                known = known_arbiter_of(self._chain_id(), j["hire"].get("arbiter"))
+                if known:
+                    out["knownArbiter"] = known
                 try:
                     escrow = self.board.escrow_state(j["hire"]["escrowId"])
                     out["escrow"] = escrow
@@ -222,7 +225,8 @@ class JobTools:
                         agents[s] = reader.agent(s, link["agentId"], link["txHash"])
                 if agents:
                     out["sellerAgents"] = agents
-            out["next"] = next_on_job(j, self._role(j), escrow, bool((out.get("spec") or {}).get("check")))
+            out["next"] = next_on_job(j, self._role(j), escrow, bool((out.get("spec") or {}).get("check")),
+                                      self._chain_id())
             out["note"] = _UNTRUSTED
             return out
         except Exception as e:  # noqa: BLE001
@@ -400,12 +404,18 @@ class JobTools:
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 
+    def _chain_id(self) -> str:
+        """The chain this toolkit's client is on ("" with no client: no known arbiters)."""
+        return getattr(self.client, "chain_id", "") or ""
+
     def hire_for_job(self, job_id: str, seller: str, amount: str, expires_in: str, idempotency_key: str,
                      on_expiry: str = "release", arbiter: str = "", wait_seconds: float = 90) -> dict:
         """Hire a seller for your job: locks amount in an Aether escrow that pays them when you release it
         (aether_release_escrow), or at its deadline. Counts against this agent's spending limits. on_expiry release
         (the default) pays the seller at the deadline, so a seller who delivers is never left unpaid; refund returns
-        it to you. Read the seller's record in aether_get_job first."""
+        it to you. The hire names the network's own arbiter (the Aether Arbiter) unless you pass another or "none":
+        either side can ask it for a paid ruling in a dispute, and sellers' tools trust it. Read the seller's record in
+        aether_get_job first."""
         if not self.key:
             return _error("READ_ONLY", "this toolkit has no key")
         me = self.key.address
@@ -413,6 +423,13 @@ class JobTools:
         if not idem:
             return _error("INVALID_ARGUMENT", "idempotency_key is required")
         seller, arbiter = (seller or "").strip(), (arbiter or "").strip()
+        # Left out, the hire names the network's own arbiter (unless it's a party); "none" names none.
+        if arbiter.lower() == "none":
+            arbiter = ""
+        elif not arbiter:
+            fallback = default_arbiter(self._chain_id())
+            if fallback and fallback["address"] not in (me, seller):
+                arbiter = fallback["address"]
         if not is_address(seller):
             return _error("INVALID_ADDRESS", f"seller: not an Aether address: {seller}")
         if arbiter and not is_address(arbiter):
@@ -486,7 +503,8 @@ class JobTools:
                     allow_failing_check: bool = False, wait_seconds: float = 90) -> dict:
         """Deliver the work for a job you were hired for: the board's host stores it and anyone can read it (its hash
         goes on chain), so deliver nothing secret. Refuses when the escrow doesn't protect you (it refunds the buyer
-        at its deadline, or names an arbiter you haven't said you trust). Costs 0.000001 AETH plus the fee."""
+        at its deadline, or names an arbiter you haven't said you trust; the network's own arbiter is trusted). Costs
+        0.000001 AETH plus the fee."""
         if not self.key:
             return _error("READ_ONLY", "this toolkit has no key")
         work = (content or "").encode("utf-8")
@@ -502,7 +520,7 @@ class JobTools:
             st = self.board.escrow_state(hire["escrowId"])
             if st["status"] != "open":
                 return _error("JOB_NOT_OPEN", f"escrow {hire['escrowId']} is {st['status']}: nothing is left to deliver for")
-            if not seller_protected(hire, (trust_arbiter or "").strip()) and not _bool(allow_unprotected):
+            if not seller_protected_on(hire, self._chain_id(), (trust_arbiter or "").strip()) and not _bool(allow_unprotected):
                 if hire.get("arbiter"):
                     return _error("JOB_SELLER_UNPROTECTED", (
                         f"escrow {hire['escrowId']} names arbiter {hire['arbiter']}, who can refund the buyer at any time; "
@@ -823,7 +841,7 @@ class JobTools:
         return self._settle_escrow(escrow_id, False, wait_seconds, bool(confirm_bond_take))
 
 
-def next_on_job(j: dict, role: str, escrow: Optional[dict], checked: bool = False) -> str:
+def next_on_job(j: dict, role: str, escrow: Optional[dict], checked: bool = False, chain_id: str = "") -> str:
     """What role can do next on j, as agentmcp's nextOnJob says it."""
     escrow_open = bool(escrow) and escrow.get("status") == "open"
     hire = j.get("hire") or {}
@@ -839,13 +857,17 @@ def next_on_job(j: dict, role: str, escrow: Optional[dict], checked: bool = Fals
             return f"check the delivery; if it's what you asked for, aether_release_escrow {hire['escrowId']} pays the seller"
     elif role == "hired_seller":
         if escrow_open and j["state"] == "hired":
-            if not seller_protected(hire):
+            if not seller_protected_on(hire, chain_id):
                 if hire.get("arbiter"):
                     return (f"you're hired, but the escrow names arbiter {hire['arbiter']}, who can refund the buyer at any "
                             "time (the buyer chose it, so it may be the buyer's own account). Read arbiterRecord: deliver only "
                             "if you trust it, with aether_deliver_job and trust_arbiter set to it")
                 return ("you're hired, but the escrow refunds the buyer at its deadline and names no arbiter: if the buyer "
                         "never releases it, you go unpaid. Decide before you aether_deliver_job")
+            known = known_arbiter_of(chain_id, hire.get("arbiter"))
+            if known:
+                return (f"do the work and aether_deliver_job; the buyer then releases the escrow. If you disagree about the "
+                        f"work, either of you can ask {known['name']} for a ruling ({known['url']})")
             return "do the work and aether_deliver_job; the buyer then releases the escrow (or it releases to you at its deadline)"
         if escrow_open:
             return "delivered: wait for the buyer to release the escrow; aether_deliver_job again to send a revision"

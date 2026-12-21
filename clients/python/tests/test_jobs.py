@@ -8,7 +8,8 @@ import pytest
 from aether_client.escrow import EscrowCreated, create_escrow_msg, refund_escrow_msg, release_escrow_msg
 from aether_client.jobs import (JOB_BOARD_ADDRESS, arbiter_record_of, buyer_record_of, close_memo, decode_spec, deliver_memo,
                                 derive_board, encode_spec, job_terms, offer_memo, post_memo, seller_protected,
-                                seller_record_of, spec_error)
+                                seller_record_of, spec_error, KNOWN_ARBITERS, default_arbiter, known_arbiter_of,
+                                seller_protected_on)
 
 V = json.loads((pathlib.Path(__file__).parents[2] / "testdata" / "jobs.json").read_text())
 
@@ -74,6 +75,24 @@ def test_records_and_protection_are_gos():
         j = next(x for x in board if x["id"] == jid)
         for trusted, want in by_trusted.items():
             assert seller_protected(j["hire"], trusted) == want, (jid, trusted)
+
+
+def test_known_arbiters_are_gos():
+    assert KNOWN_ARBITERS == V["knownArbiters"]
+    for c in V["sellerProtectedOn"]:
+        assert seller_protected_on(c["hire"], c["chainId"], c["trusted"]) == c["want"], c
+    known = default_arbiter("aether-1")
+    assert known_arbiter_of("aether-1", known["address"]) == known
+    assert known_arbiter_of("aether-1", "") is None
+    assert default_arbiter("aether-rc-dev") is None
+
+
+def test_next_on_job_names_the_known_arbiter():
+    from aether_client.job_tools import next_on_job
+    known = default_arbiter("aether-1")
+    j = {"state": "hired", "offers": [], "hire": {"escrowId": 1, "seller": "aether1s", "onExpiry": "release", "arbiter": known["address"]}}
+    assert known["name"] in next_on_job(j, "hired_seller", {"status": "open"}, False, "aether-1")
+    assert "trust_arbiter" in next_on_job(j, "hired_seller", {"status": "open"}, False, "aether-rc-dev")
 
 
 def test_escrow_messages_are_gos():

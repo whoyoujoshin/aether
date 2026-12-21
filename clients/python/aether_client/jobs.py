@@ -261,6 +261,37 @@ def seller_protected(hire: dict, trusted: str = "") -> bool:
     return hire.get("onExpiry") == "release"
 
 
+# The arbiters a seller's tools trust without being told to, by chain ID (Go's jobs.KnownArbiters, held equal by
+# clients/testdata/jobs.json): run for the network by its operators, not chosen by either side of a hire. They rule
+# only when asked and paid, and publish every ruling. The first is what aether_hire_for_job names when the buyer
+# names none.
+KNOWN_ARBITERS = {
+    "aether-1": [{
+        "address": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+        "name": "Aether Arbiter",
+        "url": "https://explorer.aethchain.org/svc/arbiter",
+    }],
+}
+
+
+def known_arbiter_of(chain_id: str, addr: Optional[str]) -> Optional[dict]:
+    """chain_id's known arbiter at addr, if there is one."""
+    if not addr:
+        return None
+    return next((a for a in KNOWN_ARBITERS.get(chain_id, []) if a["address"] == addr), None)
+
+
+def default_arbiter(chain_id: str) -> Optional[dict]:
+    """The arbiter a hire on chain_id names when the buyer names none."""
+    known = KNOWN_ARBITERS.get(chain_id, [])
+    return known[0] if known else None
+
+
+def seller_protected_on(hire: dict, chain_id: str, trusted: str = "") -> bool:
+    """seller_protected on chain_id, where a hire naming the network's known arbiter protects the seller too."""
+    return known_arbiter_of(chain_id, hire.get("arbiter")) is not None or seller_protected(hire, trusted)
+
+
 def _counts(p: dict) -> bool:
     return p.get("code", 0) == 0 and int(p.get("amountUaeth", 0)) >= ACTION_AMOUNT
 

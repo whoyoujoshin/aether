@@ -11,7 +11,7 @@ import { formatAeth, formatAmount } from "./amount.js";
 import { createEscrowMsg, escrowCreatedId, getEscrow, refundEscrowMsg, releaseEscrowMsg, type Escrow, type EscrowState, type OnExpiry } from "./escrow.js";
 import {
   JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, specError, arbiterRecordOf, buyerRecordOf, closeMemo, deliverMemo, encodeSpec, jobHash, jobIdOf, jobTerms, offerMemo,
-  postMemo, sellerProtected, sellerRecordOf, validJobId, TERMS_PREFIX, JobBoard, JobBoardError, type Job, type JobSpec, type Offer,
+  postMemo, sellerProtected, sellerProtectedOn, knownArbiterOf, defaultArbiter, sellerRecordOf, validJobId, TERMS_PREFIX, JobBoard, JobBoardError, type Job, type JobSpec, type Offer,
 } from "./jobs.js";
 import { isAddress, type Key } from "./keys.js";
 import { DEFAULT_GAS_LIMIT, type SignedTx } from "./tx.js";
@@ -156,7 +156,9 @@ export class JobTools {
       let escrow: EscrowState | undefined;
       if (j.hire) {
         out.hire = j.hire;
-        out.sellerProtected = sellerProtected(j.hire);
+        out.sellerProtected = sellerProtectedOn(j.hire, this.client.chainId);
+        const known = knownArbiterOf(this.client.chainId, j.hire.arbiter);
+        if (known) out.knownArbiter = known;
         escrow = await this.board.escrowState(j.hire.escrowId).catch(() => undefined);
         if (escrow) out.escrow = escrow;
       }
@@ -196,7 +198,7 @@ export class JobTools {
         }
         if (Object.keys(agents).length) out.sellerAgents = agents;
       }
-      out.next = nextOnJob(j, this.roleIn(j), escrow, !!(out.spec as JobSpec | undefined)?.check);
+      out.next = nextOnJob(j, this.roleIn(j), escrow, !!(out.spec as JobSpec | undefined)?.check, this.client.chainId);
       return out;
     } catch (e) {
       return this.wrap(e);
@@ -453,7 +455,10 @@ export class JobTools {
     const idem = str(args.idempotency_key).trim();
     if (!idem) return error("INVALID_ARGUMENT", "idempotency_key is required");
     const seller = str(args.seller).trim();
-    const arbiter = str(args.arbiter).trim();
+    const asked = str(args.arbiter).trim();
+    // Left out, the hire names the network's own arbiter (unless it's a party); "none" names none.
+    const fallback = defaultArbiter(this.client.chainId);
+    const arbiter = asked.toLowerCase() === "none" ? "" : asked || (fallback && fallback.address !== me && fallback.address !== seller ? fallback.address : "");
     if (!isAddress(seller)) return error("INVALID_ADDRESS", `seller: not an Aether address: ${seller}`);
     if (arbiter && !isAddress(arbiter)) return error("INVALID_ADDRESS", `arbiter: not an Aether address: ${arbiter}`);
     if (seller === me) return error("JOB_NOT_ALLOWED", "the poster can't hire itself");
@@ -519,7 +524,7 @@ export class JobTools {
       const st = await this.board.escrowState(j.hire.escrowId);
       if (st.status !== "open") return error("JOB_NOT_OPEN", `escrow ${j.hire.escrowId} is ${st.status}: nothing is left to deliver for`);
       const trust = str(args.trust_arbiter).trim();
-      if (!sellerProtected(j.hire, trust) && !bool(args.allow_unprotected)) {
+      if (!sellerProtectedOn(j.hire, this.client.chainId, trust) && !bool(args.allow_unprotected)) {
         if (j.hire.arbiter) {
           return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} names arbiter ${j.hire.arbiter}, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account. Read arbiterRecord in aether_get_job, then pass trust_arbiter ${j.hire.arbiter} if you trust it, ask the buyer to rehire with on_expiry release and no arbiter, or pass allow_unprotected`);
         }
@@ -734,21 +739,21 @@ export class JobTools {
       },
       {
         name: "aether_hire_for_job", readOnly: false, run: (a) => this.hireForJob(a),
-        description: "Hire a seller for your job: locks amount in an Aether escrow that pays them when you release it (aether_release_escrow), or at its deadline. Counts against this agent's spending limits. on_expiry release (the default) pays the seller at the deadline, so a seller who delivers is never left unpaid; refund returns it to you. Read the seller's record in aether_get_job first.",
+        description: "Hire a seller for your job: locks amount in an Aether escrow that pays them when you release it (aether_release_escrow), or at its deadline. Counts against this agent's spending limits. on_expiry release (the default) pays the seller at the deadline, so a seller who delivers is never left unpaid; refund returns it to you. The hire names the network's own arbiter (the Aether Arbiter) unless you pass another or none: either side can ask it for a paid ruling in a dispute, and sellers' tools trust it. Read the seller's record in aether_get_job first.",
         parameters: { type: "object", required: ["job_id", "seller", "amount", "expires_in", "idempotency_key"], properties: {
           job_id: { type: "string", description: "your job's id" },
           seller: { type: "string", description: "the seller's aether1... address, usually one from the job's offers" },
           amount: { type: "string", description: "what to lock for them, WITH its unit, e.g. \"1.5 AETH\"" },
           expires_in: { type: "string", description: "the escrow's deadline from now, e.g. \"48h\": allow for the work and for checking it" },
           on_expiry: { type: "string", description: "release (default) or refund" },
-          arbiter: { type: "string", description: "an account both sides trust to release or refund at any time; agree it with the seller first (optional)" },
+          arbiter: { type: "string", description: "who may release or refund in a dispute, at any time (optional). Left out: the network's own arbiter, the Aether Arbiter, which rules only when asked and paid; none: no arbiter; any other account: agree it with the seller first" },
           idempotency_key: { type: "string", description: "unique per hire: calling again with the same key never locks money twice" },
           wait_seconds: { type: "number", description: "how long to wait for the escrow's block (default 90, at most 300)" },
         } },
       },
       {
         name: "aether_deliver_job", readOnly: false, run: (a) => this.deliverJob(a),
-        description: "Deliver the work for a job you were hired for: the board's host stores it and anyone can read it (its hash goes on chain), so deliver nothing secret. Refuses when the escrow doesn't protect you (it refunds the buyer at its deadline, or names an arbiter you haven't said you trust). Costs 0.000001 AETH plus the fee.",
+        description: "Deliver the work for a job you were hired for: the board's host stores it and anyone can read it (its hash goes on chain), so deliver nothing secret. Refuses when the escrow doesn't protect you (it refunds the buyer at its deadline, or names an arbiter you haven't said you trust; the network's own arbiter is trusted). Costs 0.000001 AETH plus the fee.",
         parameters: { type: "object", required: ["job_id", "content"], properties: {
           job_id: { type: "string", description: "the job you were hired for" },
           content: { type: "string", description: "the work itself, as text (up to 256 KiB)" },
@@ -812,7 +817,7 @@ function isSendResult(r: SendResult | ToolResult): r is SendResult {
 }
 
 /** What role can do next on j, as agentmcp's nextOnJob says it. */
-export function nextOnJob(j: Job, role: string, escrow?: EscrowState, checked = false): string {
+export function nextOnJob(j: Job, role: string, escrow?: EscrowState, checked = false, chainId = ""): string {
   const escrowOpen = escrow?.status === "open";
   switch (role) {
     case "poster":
@@ -823,10 +828,12 @@ export function nextOnJob(j: Job, role: string, escrow?: EscrowState, checked = 
       break;
     case "hired_seller":
       if (escrowOpen && j.state === "hired") {
-        if (!sellerProtected(j.hire!)) {
+        if (!sellerProtectedOn(j.hire!, chainId)) {
           if (j.hire!.arbiter) return `you're hired, but the escrow names arbiter ${j.hire!.arbiter}, who can refund the buyer at any time (the buyer chose it, so it may be the buyer's own account). Read arbiterRecord: deliver only if you trust it, with aether_deliver_job and trust_arbiter set to it`;
           return "you're hired, but the escrow refunds the buyer at its deadline and names no arbiter: if the buyer never releases it, you go unpaid. Decide before you aether_deliver_job";
         }
+        const known = knownArbiterOf(chainId, j.hire!.arbiter);
+        if (known) return `do the work and aether_deliver_job; the buyer then releases the escrow. If you disagree about the work, either of you can ask ${known.name} for a ruling (${known.url})`;
         return "do the work and aether_deliver_job; the buyer then releases the escrow (or it releases to you at its deadline)";
       }
       if (escrowOpen) return "delivered: wait for the buyer to release the escrow; aether_deliver_job again to send a revision";

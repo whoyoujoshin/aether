@@ -189,3 +189,34 @@ func TestSellerProtected(t *testing.T) {
 	}
 	require.False(t, Hire{OnExpiry: "release", Arbiter: arb}.SellerProtected())
 }
+
+// A hire naming the network's known arbiter protects the seller without
+// trustArbiter; on another chain, or naming anyone else, nothing changes.
+func TestSellerProtectedOn(t *testing.T) {
+	known, ok := DefaultArbiter("aether-1")
+	require.True(t, ok)
+	got, ok := KnownArbiterOf("aether-1", known.Address)
+	require.True(t, ok)
+	require.Equal(t, known, got)
+	_, ok = KnownArbiterOf("aether-1", "")
+	require.False(t, ok)
+	_, ok = DefaultArbiter("aether-rc-dev")
+	require.False(t, ok)
+
+	for _, c := range []struct {
+		hire    Hire
+		chain   string
+		trusted string
+		want    bool
+	}{
+		{Hire{OnExpiry: "release", Arbiter: known.Address}, "aether-1", "", true},
+		{Hire{OnExpiry: "refund", Arbiter: known.Address}, "aether-1", "", true},
+		{Hire{OnExpiry: "release", Arbiter: known.Address}, "aether-rc-dev", "", false},
+		{Hire{OnExpiry: "release", Arbiter: known.Address}, "aether-rc-dev", known.Address, true},
+		{Hire{OnExpiry: "release", Arbiter: "aether1someoneelse"}, "aether-1", "", false},
+		{Hire{OnExpiry: "release"}, "aether-1", "", true},
+		{Hire{OnExpiry: "refund"}, "aether-1", "", false},
+	} {
+		require.Equal(t, c.want, c.hire.SellerProtectedOn(c.chain, c.trusted), "%+v on %s trusting %q", c.hire, c.chain, c.trusted)
+	}
+}

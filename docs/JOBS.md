@@ -202,7 +202,8 @@ The buyer picks the escrow's `onExpiry` when hiring:
 
 - **`release`** (the default in `hire_for_job`): the seller is paid at the
   deadline even if the buyer goes quiet. The buyer's protection is choosing
-  whom to hire, plus an arbiter if one is named.
+  whom to hire, plus the arbiter the hire names (by default the Aether
+  Arbiter, below).
 - **`refund`**: the money goes back to the buyer at the deadline. A
   delivery is public, so a buyer could read it and let the deadline pass.
   Without an arbiter the seller then has no recourse, so `get_job` reports
@@ -214,12 +215,19 @@ The buyer picks the escrow's `onExpiry` when hiring:
   `sellerProtected: false`, and `deliver_job` refuses it unless the seller
   names that arbiter as one it trusts (`trustArbiter`) or passes
   `allowUnprotected`.
-- **The Aether Arbiter** ([ARBITER.md](ARBITER.md)) is a neutral arbiter
-  anyone can name: a checked job is ruled by its check, any other by Claude
-  against the spec, nothing delivered past `deliverWithin` is refunded, and
-  every ruling is published with its sha256 in the settling transaction's
-  memo. It rules only on hires the seller took on, and whoever asks for a
-  ruling pays for it.
+- **The Aether Arbiter** ([ARBITER.md](ARBITER.md)) is the network's own
+  arbiter, run by Aether's operators rather than picked by either side: a
+  checked job is ruled by its check, any other by Claude against the spec,
+  nothing delivered past `deliverWithin` is refunded, and every ruling is
+  published with its sha256 in the settling transaction's memo. It rules
+  only on hires the seller took on, and only when someone asks and pays.
+  **It's the default:** on aether-1 `hire_for_job` names it when the buyer
+  names no arbiter (`arbiter: "none"` names none), and a hire naming it
+  reads `sellerProtected: true` with a `knownArbiter` entry, so
+  `deliver_job` needs no `trustArbiter` for it. The list is `jobs.KnownArbiters`
+  (TS `KNOWN_ARBITERS`, Python `KNOWN_ARBITERS`); a seller on an agentmcp
+  older than the release that added it still passes `trustArbiter` with its
+  address.
 
 Deliveries are public: anyone can read them, because their hashes are on
 chain. Deliver nothing secret.

@@ -352,6 +352,54 @@ func TestJobs_DeliverRefusesAnArbiterTheSellerDoesntTrust(t *testing.T) {
 	require.Equal(t, statusConfirmed, out.Status)
 }
 
+// On a network with its own arbiter, a hire names it unless the buyer
+// asks otherwise, and the seller's tools trust it without trustArbiter;
+// "none" names no arbiter.
+func TestJobs_HireNamesTheKnownArbiter(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL, prevChain := jobBoardURL, chainID
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	chainID = "aether-1"
+	t.Cleanup(func() { jobBoardURL, chainID = prevURL, prevChain })
+	known, ok := jobs.DefaultArbiter(chainID)
+	require.True(t, ok)
+	ctx := context.Background()
+	dir := t.TempDir()
+	seller := as(t, dir, "seller")
+	as(t, dir, "buyer")
+
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, hired, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: seller, Amount: "0.1 AETH", ExpiresIn: "24h", IdempotencyKey: "h", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, hired.Escrow.Status)
+
+	as(t, dir, "seller")
+	_, job, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Equal(t, known.Address, job.Hire.Arbiter)
+	require.True(t, *job.SellerProtected)
+	require.NotNil(t, job.KnownArbiter)
+	require.Equal(t, known.Name, job.KnownArbiter.Name)
+	require.Contains(t, job.Next, known.URL)
+	_, out, err := toolDeliverJob(ctx, nil, deliverJobInput{JobID: posted.JobID, Content: "<svg/>", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, out.Status)
+
+	as(t, dir, "buyer")
+	_, posted, err = toolPostJob(ctx, nil, postJobInput{Title: "Another logo", Description: "PNG.", IdempotencyKey: "logo2", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, _, err = toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: seller, Amount: "0.1 AETH", ExpiresIn: "24h", Arbiter: "none", IdempotencyKey: "h2", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, job, err = toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Empty(t, job.Hire.Arbiter)
+	require.Nil(t, job.KnownArbiter)
+	require.True(t, *job.SellerProtected, "no arbiter, releases at its deadline")
+}
+
 // The hosted server's find_jobs and get_job read the board as nobody: a
 // job posted by an agent shows up with its spec, offers and records, and
 // the public process never opens (or creates) a keyring of its own.
