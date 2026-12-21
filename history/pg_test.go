@@ -27,6 +27,10 @@ var (
 func TestMain(m *testing.M) {
 	stop, err := startPostgres()
 	if err != nil {
+		if os.Getenv("HISTORY_PG_REQUIRED") != "" {
+			fmt.Fprintln(os.Stderr, "history tests: PostgreSQL required but not started:", err)
+			os.Exit(1)
+		}
 		fmt.Fprintln(os.Stderr, "history tests: no PostgreSQL, database tests skip:", err)
 	}
 	code := m.Run()
