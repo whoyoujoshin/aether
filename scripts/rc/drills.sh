@@ -138,7 +138,7 @@ mine() { # op
     --rpc http://127.0.0.1:$(rpcp $1) --grpc localhost:$(grpcp $1) --auto-submit --loop --fees 0uaeth --duty 0.15 >> $S/miner-$1.log 2>&1 &
 }
 register() { # op
-  local cmd; cmd=$($S/bin/v1/validatorkeygen --miner $(cat $S/m$1) --home $S/$1/.aether --chain-id $CID --fees 200uaeth | grep '^aetherd tx pow register')
+  local cmd; cmd=$($S/bin/v1/validatorkeygen --miner $(cat $S/m$1) --home $S/$1/.aether --chain-id $CID --fees 200uaeth --keyring-backend test | grep '^aetherd tx pow register')
   cmd=${cmd#aetherd }
   HOME=$S/$1 $B ${cmd} --node tcp://127.0.0.1:$(rpcp $1) --gas 400000 -o json 2>&1 | python3 -c 'import json,sys
 try: r=json.loads(sys.stdin.read()); print("register code", r.get("code"), r.get("raw_log","")[:120])
