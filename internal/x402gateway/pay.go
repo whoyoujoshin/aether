@@ -114,9 +114,46 @@ func (s *Server) paidHandler(ep Endpoint, next http.Handler) http.Handler {
 				http.Error(w, "payment verifier unavailable", http.StatusServiceUnavailable)
 			})
 		}
-		return pw.Middleware(next)
+		held := next
+		if ep.PriceUSDC > 0 {
+			held = s.budgetHeld(next)
+		}
+		return s.guardPaid(ep, pw.Middleware(held))
 	}
 	return s.baseOnlyGate(ep, next)
+}
+
+// guardPaid applies the same facilitator rate limit the Base-only gate
+// uses, so a mixed-price endpoint cannot skip it by going through the paywall.
+func (s *Server) guardPaid(ep Endpoint, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(paywall.HeaderPaymentSignature) != "" || r.Header.Get(paywall.HeaderPayment) != "" {
+			if !s.facLimit.Allow("facilitator", 120) {
+				http.Error(w, "payment facilitator busy; retry shortly", http.StatusTooManyRequests)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// budgetHeld counts upstream bytes against the global held-response budget
+// while the paywall holds a Base response until settlement.
+func (s *Server) budgetHeld(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.held.full() {
+			http.Error(w, "gateway busy holding paid responses; retry shortly", http.StatusServiceUnavailable)
+			return
+		}
+		rec := &capture{ResponseWriter: w, status: http.StatusOK, header: http.Header{}, budget: &s.held}
+		defer rec.release()
+		next.ServeHTTP(rec, r)
+		if rec.overflow {
+			http.Error(w, "the response is too large to sell this way; nothing was charged", http.StatusBadGateway)
+			return
+		}
+		rec.flush()
+	})
 }
 
 func (s *Server) dryRunGate(ep Endpoint, next http.Handler) http.Handler {

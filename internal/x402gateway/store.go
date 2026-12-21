@@ -226,7 +226,7 @@ func (s *Store) Prune(now time.Time, callRetention time.Duration) error {
 	if _, err := s.db.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`DELETE FROM redeemed WHERE until < ?`, now.Unix()); err != nil {
+	if _, err := s.db.Exec(`DELETE FROM redeemed WHERE until < ? AND id NOT LIKE 'exact:%'`, now.Unix()); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`DELETE FROM calls WHERE at < ?`, now.Add(-callRetention).Unix())
@@ -517,7 +517,12 @@ FROM calls WHERE endpoint_id = ? ORDER BY id DESC LIMIT 1`, endpointID).
 // after a restart is still refused.
 func (s *Store) Redeem(id string, until time.Time) bool {
 	now := time.Now().Unix()
-	_, _ = s.db.Exec(`DELETE FROM redeemed WHERE until < ?`, now)
+	// exact: keys name an on-chain payment that stays valid after the
+	// invoice TTL. Dropping them would let the same payment be served again.
+	_, _ = s.db.Exec(`DELETE FROM redeemed WHERE until < ? AND id NOT LIKE 'exact:%'`, now)
+	if strings.HasPrefix(id, "exact:") {
+		until = time.Unix(1<<62, 0)
+	}
 	_, err := s.db.Exec(`INSERT INTO redeemed(id, until) VALUES(?,?)`, id, until.Unix())
 	return err == nil
 }
