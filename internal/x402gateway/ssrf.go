@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/whoyoujoshin/aether/directory"
 )
@@ -47,9 +46,14 @@ func isBlockedIP(ip net.IP) bool {
 		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast()
 }
 
-func upstreamClient(allowPrivate bool, timeout time.Duration) *http.Client {
-	if timeout <= 0 {
-		timeout = 30 * time.Second
+func upstreamTransport(allowPrivate bool) http.RoundTripper {
+	return directory.SafeHTTPClient(allowPrivate, maxTimeout).Transport
+}
+
+func upstreamOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
 	}
-	return directory.SafeHTTPClient(allowPrivate, timeout)
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
 }

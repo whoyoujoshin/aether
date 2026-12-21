@@ -82,10 +82,11 @@ func (h *harness) signIn() (token, address string) {
 	defer resp.Body.Close()
 	require.Equal(h.t, http.StatusOK, resp.StatusCode)
 	var ch struct {
-		Nonce string `json:"nonce"`
+		Nonce   string `json:"nonce"`
+		Message string `json:"message"`
 	}
 	require.NoError(h.t, json.NewDecoder(resp.Body).Decode(&ch))
-	sig, err := priv.Sign([]byte(ChallengeMessage(address, ch.Nonce)))
+	sig, err := priv.Sign([]byte(ch.Message))
 	require.NoError(h.t, err)
 	resp = h.do(http.MethodPost, "/api/v1/auth/verify", "", map[string]string{
 		"address": address, "nonce": ch.Nonce,
@@ -370,9 +371,8 @@ func TestHealthAndMetrics(t *testing.T) {
 
 	resp, err = http.Get(h.srv.URL + "/metrics")
 	require.NoError(t, err)
-	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	require.Contains(t, string(b), "x402gateway_requests_total")
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
 }
 
 func TestSignedChallengeRejectsBadSig(t *testing.T) {

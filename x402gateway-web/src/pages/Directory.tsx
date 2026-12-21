@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type PublicService } from "../api";
+import { api, gatewayURL, type PublicService } from "../api";
 
 function snippet(s: PublicService): string {
-  const url = s.gatewayUrl.startsWith("http") ? s.gatewayUrl : `${location.origin}${s.gatewayUrl}`;
+  const url = gatewayURL(s.gatewayUrl);
   return `curl -i ${url}`;
 }
 
@@ -15,7 +15,9 @@ export default function Directory() {
 
   useEffect(() => {
     api
-      .catalog()
+      .config()
+      .catch(() => undefined)
+      .then(() => api.catalog())
       .then((c) => {
         setServices(c.services ?? []);
         setDryRun(c.dryRun);
@@ -41,7 +43,7 @@ export default function Directory() {
   return (
     <div className="page">
       <div className="gw-hero" style={{ paddingLeft: 0, paddingRight: 0 }}>
-        <div className="gw-kicker">Stripe for agent APIs</div>
+        <div className="gw-kicker">Metered x402 gateway</div>
         <h1 className="page-title">Paid endpoints, ready to call</h1>
         <div className="page-sub">
           Any HTTP or MCP upstream, metered in AETH and/or USDC on Base. Unpaid requests get a real x402 challenge.
@@ -111,7 +113,7 @@ export default function Directory() {
                   className="btn-outline"
                   onClick={() =>
                     void copy(
-                      `npx aether-mcp fetch_paid ${s.gatewayUrl.startsWith("http") ? s.gatewayUrl : location.origin + s.gatewayUrl}`,
+                      `npx aether-mcp fetch_paid ${gatewayURL(s.gatewayUrl)}`,
                       s.slug + "-agent",
                     )
                   }

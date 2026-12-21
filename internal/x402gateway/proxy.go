@@ -1,6 +1,7 @@
 package x402gateway
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -19,7 +20,23 @@ const (
 	defaultRate     = 60
 	maxTimeout      = 120 * time.Second
 	maxTimeoutMS    = 120_000
+	maxRateLimit    = 600
+	maxHeldBytes    = 256 << 20
+	callPathMax     = 256
+	callRetention   = 30 * 24 * time.Hour
 )
+
+type stripHopHeaders struct{ next http.RoundTripper }
+
+func (s stripHopHeaders) RoundTrip(req *http.Request) (*http.Response, error) {
+	r2 := req.Clone(req.Context())
+	r2.Header.Del("X-Forwarded-For")
+	r2.Header.Del("X-Forwarded-Host")
+	r2.Header.Del("X-Forwarded-Proto")
+	r2.Header.Del("X-Real-IP")
+	r2.Header.Del("Forwarded")
+	return s.next.RoundTrip(r2)
+}
 
 func (s *Server) proxyTo(ep Endpoint) http.Handler {
 	target, err := url.Parse(ep.UpstreamURL)
@@ -36,7 +53,7 @@ func (s *Server) proxyTo(ep Endpoint) http.Handler {
 		timeout = maxTimeout
 	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.Transport = upstreamClient(s.cfg.AllowPrivate, timeout).Transport
+	proxy.Transport = stripHopHeaders{next: s.upstream}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		enforceGatewayResponsePolicy(resp.Header)
 		if resp.ContentLength > maxUpstreamResponse {
@@ -54,6 +71,11 @@ func (s *Server) proxyTo(ep Endpoint) http.Handler {
 		r.Header.Del(paywall.HeaderPayment)
 		r.Header.Del(paywall.HeaderPaymentSignature)
 		r.Header.Del("X-Api-Key")
+		r.Header.Del("X-Forwarded-For")
+		r.Header.Del("X-Forwarded-Host")
+		r.Header.Del("X-Forwarded-Proto")
+		r.Header.Del("X-Real-IP")
+		r.Header.Del("Forwarded")
 		if ep.AuthHeader == "" || !strings.EqualFold(ep.AuthHeader, "Authorization") {
 			r.Header.Del("Authorization")
 		}
@@ -64,7 +86,11 @@ func (s *Server) proxyTo(ep Endpoint) http.Handler {
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
 	}
-	return proxy
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		proxy.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 func stripClientPayment(next http.Handler) http.Handler {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, type Call, type Endpoint, type Stats } from "../api";
+import { api, gatewayURL, loadConfig, type Call, type Endpoint, type Stats } from "../api";
 
 const windows = ["24h", "7d", "30d", "all"] as const;
 
@@ -22,12 +22,12 @@ export default function EndpointPage() {
   }
 
   useEffect(() => {
-    load().catch((e: Error) => setError(e.message));
+    loadConfig().catch(() => undefined).then(() => load()).catch((e: Error) => setError(e.message));
   }, [slug, window]);
 
   async function test402() {
     setChallenge("");
-    const res = await fetch(`/g/${slug}/`);
+    const res = await fetch(gatewayURL(`/g/${slug}/`));
     const body = await res.text();
     setChallenge(`HTTP ${res.status}\n${res.headers.get("PAYMENT-REQUIRED") ?? ""}\n\n${body}`);
     await load();

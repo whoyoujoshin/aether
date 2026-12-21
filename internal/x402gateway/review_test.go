@@ -43,11 +43,12 @@ func TestSignedLoginBech32AndUniquePayTo(t *testing.T) {
 
 	resp := h.do(http.MethodPost, "/api/v1/auth/challenge", "", map[string]string{"address": addr})
 	var ch struct {
-		Nonce string `json:"nonce"`
+		Nonce   string `json:"nonce"`
+		Message string `json:"message"`
 	}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&ch))
 	resp.Body.Close()
-	sig, err := priv.Sign([]byte(ChallengeMessage(addr, ch.Nonce)))
+	sig, err := priv.Sign([]byte(ch.Message))
 	require.NoError(t, err)
 	resp = h.do(http.MethodPost, "/api/v1/auth/verify", "", map[string]string{
 		"address": addr, "nonce": ch.Nonce,
@@ -88,11 +89,12 @@ func TestSignedLoginRejectsRotatedKey(t *testing.T) {
 	resp, err := http.Post(srv.URL+"/api/v1/auth/challenge", "application/json", bytes.NewReader(body))
 	require.NoError(t, err)
 	var ch struct {
-		Nonce string `json:"nonce"`
+		Nonce   string `json:"nonce"`
+		Message string `json:"message"`
 	}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&ch))
 	resp.Body.Close()
-	sig, err := oldPriv.Sign([]byte(ChallengeMessage(addr, ch.Nonce)))
+	sig, err := oldPriv.Sign([]byte(ch.Message))
 	require.NoError(t, err)
 	verify, _ := json.Marshal(map[string]string{
 		"address": addr, "nonce": ch.Nonce,
@@ -248,6 +250,7 @@ func TestBaseOnlyRequiresTxHashAndBoundsBody(t *testing.T) {
 	defer srv.Close()
 	h := &harness{t: t, store: store, srv: srv, up: up}
 	h.apiKey, h.payTo = h.signIn()
+	require.NoError(t, store.SetPayToBase(mustAccountID(t, store, h.payTo), "0x209693Bc6afc0C5328bA36FaF03C514EF312287C"))
 	resp := h.do(http.MethodPost, "/api/v1/endpoints", h.apiKey, EndpointInput{
 		Slug: "base", Title: "Base", UpstreamURL: up.URL, PayToAETH: h.payTo,
 		PayToBase: "0x209693Bc6afc0C5328bA36FaF03C514EF312287C", PriceUSDC: "0.001", Methods: []string{"GET"},
@@ -298,6 +301,15 @@ func TestMetricsLoopbackOnly(t *testing.T) {
 	req2.RemoteAddr = "8.8.8.8:9"
 	h.srv.Config.Handler.ServeHTTP(rec, req2)
 	require.Equal(t, http.StatusNotFound, rec.Code)
+
+	metrics := httptest.NewServer(NewServer(Config{AllowPrivate: true, Pay: PayConfig{DryRun: true, ChainID: "aether-1"}}, h.store).MetricsHandler())
+	defer metrics.Close()
+	ok, err := http.Get(metrics.URL + "/metrics")
+	require.NoError(t, err)
+	body, _ := io.ReadAll(ok.Body)
+	ok.Body.Close()
+	require.Equal(t, http.StatusOK, ok.StatusCode)
+	require.Contains(t, string(body), "x402gateway_requests_total")
 }
 
 func TestPayToMustMatchAccount(t *testing.T) {

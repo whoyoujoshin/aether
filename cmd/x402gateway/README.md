@@ -1,9 +1,12 @@
 # Aether x402 Gateway
 
-Self-serve **Stripe for agent APIs**: any developer can put an HTTP or MCP
-upstream behind Aether's x402 payment challenge, price it in AETH and/or
-USDC on Base, and get a metered gateway URL with on-chain verification,
-usage analytics, and catalog export for Aether's directory and hosted MCP.
+A self-serve gateway that puts a developer's HTTP or MCP upstream behind
+Aether's x402 payment challenge, prices each call in AETH and/or USDC on
+Base, and returns a metered gateway URL with on-chain verification, usage
+analytics, and catalog export for Aether's directory and hosted MCP.
+
+Run this process on its own host. Do not run it on the same machine as
+`aetherd` or the public RPC node.
 
 This binary is isolated from consensus and from the existing mainnet
 paywalls. It reuses `paywall` and `x402` for the 402 challenge and
@@ -102,7 +105,7 @@ Register body:
 
 `authValue` is encrypted at rest and never returned.
 
-Operator mode: `--admin-key` lets that bearer list every tenant's
+Operator mode: the token in `--admin-key-file` lets that bearer list every tenant's
 endpoints. Create endpoints with a developer key.
 
 ## Public discovery
@@ -141,7 +144,10 @@ need no chain. Production never accepts sandbox payloads.
 - AETH settlement claims live in `--data/settlement-claims` (`x402.FileClaims`), matching `paywall --settlement-claims`.
 - `/g/` responses strip `Service-Worker-Allowed`, `Set-Cookie`, `Clear-Site-Data`, `Content-Security-Policy`, `Link` and related headers, and send `Content-Security-Policy: sandbox` plus `X-Content-Type-Options: nosniff`.
 - Serve the console and `/g/` on **separate hosts** (`--console-host` and `--gateway-host`) so a seller's response cannot script the console origin.
-- `/metrics` answers only on loopback.
+- `/metrics` is served only on `--metrics-listen` (default `127.0.0.1:9108`). Do not reverse-proxy that port.
+- Use a CDP API key issued for this gateway alone. Do not reuse another service's CDP key.
+- `--admin-key-file` (or the systemd credential `admin-key`) holds the operator token. The token is not a CLI flag.
+- `--dry-run` starts only on a loopback `--listen`, or when `--allow-private` is set.
 - Accounts are created only by signed login; `payToAeth` is unique and endpoints must use the account's verified addresses.
 - Do not expose the upstream except through the gateway.
 
@@ -163,7 +169,9 @@ ExecStart=/opt/aether/bin/x402gateway \
   --web-dir /opt/aether/x402gateway-web \
   --gateway-host pay.example \
   --console-host console.example \
-  --cdp-key-file /etc/credstore/cdp-key
+  --metrics-listen 127.0.0.1:9108 \
+  --admin-key-file /etc/credstore/admin-key \
+  --cdp-key-file /etc/credstore/x402gateway-cdp-key
 Restart=on-failure
 NoNewPrivileges=true
 
@@ -188,6 +196,8 @@ pay.example {
 console.example {
   reverse_proxy 127.0.0.1:8408
 }
+
+# Do not proxy 127.0.0.1:9108. /metrics stays on loopback.
 ```
 
 ## Tests

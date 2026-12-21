@@ -34,13 +34,31 @@ func callerIP(r *http.Request) string {
 	ip := net.ParseIP(host)
 	if ip != nil && ip.IsLoopback() {
 		if fwd := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); fwd != "" {
-			return fwd
+			host = fwd
+			ip = net.ParseIP(host)
+		}
+	}
+	if ip != nil && ip.To4() == nil {
+		masked := ip.Mask(net.CIDRMask(64, 128))
+		if masked != nil {
+			return masked.String() + "/64"
 		}
 	}
 	if host == "" {
 		return "unknown"
 	}
 	return host
+}
+
+func (l *limiter) Prune(maxAge time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cutoff := l.now().Add(-maxAge)
+	for k, b := range l.buckets {
+		if b.last.Before(cutoff) {
+			delete(l.buckets, k)
+		}
+	}
 }
 
 func (l *limiter) Allow(key string, perMinute int) bool {

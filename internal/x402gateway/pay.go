@@ -228,6 +228,10 @@ func (s *Server) baseOnlyGate(ep Endpoint, next http.Handler) http.Handler {
 			http.Error(w, "payment facilitator unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		if !s.facLimit.Allow("facilitator", 120) {
+			http.Error(w, "payment facilitator busy; retry shortly", http.StatusTooManyRequests)
+			return
+		}
 		v, err := fac.Verify(r.Context(), pay, req)
 		if err != nil {
 			w.Header().Set("Retry-After", "10")
@@ -250,7 +254,12 @@ func (s *Server) baseOnlyGate(ep Endpoint, next http.Handler) http.Handler {
 				s.store.Release(id)
 			}
 		}()
-		rec := &capture{ResponseWriter: w, status: http.StatusOK, header: http.Header{}, left: maxUpstreamResponse}
+		if s.held.full() {
+			http.Error(w, "gateway busy holding paid responses; retry shortly", http.StatusServiceUnavailable)
+			return
+		}
+		rec := &capture{ResponseWriter: w, status: http.StatusOK, header: http.Header{}, budget: &s.held}
+		defer rec.release()
 		next.ServeHTTP(rec, r)
 		if rec.overflow {
 			http.Error(w, "the response is too large to sell this way; nothing was charged", http.StatusBadGateway)
@@ -258,6 +267,10 @@ func (s *Server) baseOnlyGate(ep Endpoint, next http.Handler) http.Handler {
 		}
 		if rec.status >= 400 {
 			rec.flush()
+			return
+		}
+		if !s.facLimit.Allow("facilitator", 120) {
+			http.Error(w, "payment facilitator busy; retry shortly", http.StatusTooManyRequests)
 			return
 		}
 		settled, err := fac.Settle(r.Context(), pay, req)
@@ -335,14 +348,53 @@ func (s *Server) now() time.Time {
 
 // capture holds a Base-paid response until settlement succeeds, matching
 // the paywall's EVM flow: a failed upstream costs the buyer nothing.
+type heldBudget struct {
+	mu   sync.Mutex
+	used int64
+	max  int64
+}
+
+func (b *heldBudget) full() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.used >= b.max
+}
+
+func (b *heldBudget) acquire(n int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.used+n > b.max {
+		return false
+	}
+	b.used += n
+	return true
+}
+
+func (b *heldBudget) release(n int64) {
+	b.mu.Lock()
+	b.used -= n
+	if b.used < 0 {
+		b.used = 0
+	}
+	b.mu.Unlock()
+}
+
 type capture struct {
 	http.ResponseWriter
 	header   http.Header
 	status   int
 	body     []byte
 	wrote    bool
-	left     int64
+	held     int64
+	budget   *heldBudget
 	overflow bool
+}
+
+func (c *capture) release() {
+	if c.budget != nil && c.held > 0 {
+		c.budget.release(c.held)
+		c.held = 0
+	}
 }
 
 func (c *capture) Header() http.Header {
@@ -353,6 +405,9 @@ func (c *capture) Header() http.Header {
 }
 
 func (c *capture) WriteHeader(status int) {
+	if status >= 100 && status < 200 {
+		return
+	}
 	if !c.wrote {
 		c.status = status
 		c.wrote = true
@@ -365,6 +420,11 @@ func (c *capture) Write(b []byte) (int, error) {
 		c.overflow = true
 		return 0, io.ErrUnexpectedEOF
 	}
+	if c.budget != nil && !c.budget.acquire(int64(len(b))) {
+		c.overflow = true
+		return 0, io.ErrUnexpectedEOF
+	}
+	c.held += int64(len(b))
 	c.body = append(c.body, b...)
 	return len(b), nil
 }

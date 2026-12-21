@@ -1,6 +1,7 @@
 package x402gateway
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -40,14 +41,17 @@ type Config struct {
 
 // Server is the gateway HTTP server.
 type Server struct {
-	cfg     Config
-	pay     PayConfig
-	store   *Store
-	limit   *limiter
-	pws     paywallCache
-	metrics metrics
-	admin   string
-	mux     *http.ServeMux
+	cfg      Config
+	pay      PayConfig
+	store    *Store
+	limit    *limiter
+	pws      paywallCache
+	metrics  metrics
+	admin    string
+	mux      *http.ServeMux
+	upstream http.RoundTripper
+	held     heldBudget
+	facLimit *limiter
 }
 
 func NewServer(cfg Config, store *Store) *Server {
@@ -61,12 +65,15 @@ func NewServer(cfg Config, store *Store) *Server {
 		cfg.Pay.ChainID = "aether-1"
 	}
 	s := &Server{
-		cfg:   cfg,
-		pay:   cfg.Pay,
-		store: store,
-		limit: newLimiter(),
-		pws:   paywallCache{items: map[string]cachedPaywall{}},
-		mux:   http.NewServeMux(),
+		cfg:      cfg,
+		pay:      cfg.Pay,
+		store:    store,
+		limit:    newLimiter(),
+		pws:      paywallCache{items: map[string]cachedPaywall{}},
+		mux:      http.NewServeMux(),
+		upstream: upstreamTransport(cfg.AllowPrivate),
+		held:     heldBudget{max: maxHeldBytes},
+		facLimit: newLimiter(),
 	}
 	if cfg.AdminKey != "" {
 		s.admin = hashKey(cfg.AdminKey)
@@ -79,7 +86,7 @@ func (s *Server) Handler() http.Handler { return s.isolateHosts(s.mux) }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("/healthz", s.handleHealth)
-	s.mux.HandleFunc("/metrics", s.handleMetrics)
+	s.mux.HandleFunc("/api/config", s.withCORS(s.handleConfig))
 	s.mux.HandleFunc("/api/catalog", s.withCORS(s.handleCatalog))
 	s.mux.HandleFunc("/openapi.json", s.withCORS(s.handleOpenAPI))
 	s.mux.HandleFunc("/api/openapi.json", s.withCORS(s.handleOpenAPI))
@@ -118,6 +125,46 @@ func (s *Server) routes() {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dryRun": s.pay.DryRun, "chainId": s.pay.ChainID})
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"chainId":     s.pay.ChainID,
+		"publicUrl":   s.cfg.PublicURL,
+		"gatewayHost": s.cfg.GatewayHost,
+		"consoleHost": s.cfg.ConsoleHost,
+		"dryRun":      s.pay.DryRun,
+	})
+}
+
+func (s *Server) MetricsHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/metrics", s.handleMetrics)
+	return mux
+}
+
+func (s *Server) StartJanitor(ctx context.Context) {
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-t.C:
+				s.limit.Prune(15 * time.Minute)
+				s.facLimit.Prune(15 * time.Minute)
+				_ = s.store.Prune(now, callRetention)
+			}
+		}
+	}()
+}
+
+func (s *Server) consoleOrigin(r *http.Request) string {
+	if s.cfg.ConsoleHost != "" {
+		return s.cfg.ConsoleHost
+	}
+	return r.Host
 }
 
 func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +268,7 @@ func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "rng"})
 		return
 	}
-	until := time.Now().Add(5 * time.Minute)
+	until := time.Now().Add(5 * time.Minute).UTC().Truncate(time.Second)
 	if err := s.store.PutChallenge(nonce, in.Address, until); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -229,15 +276,18 @@ func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"address":   in.Address,
 		"nonce":     nonce,
-		"message":   ChallengeMessage(in.Address, nonce),
+		"message":   ChallengeMessage(s.consoleOrigin(r), s.pay.ChainID, in.Address, nonce, until.UTC().Format(time.RFC3339)),
 		"expiresAt": until.UTC().Format(time.RFC3339),
+		"origin":    s.consoleOrigin(r),
+		"chainId":   s.pay.ChainID,
 	})
 }
 
 // ChallengeMessage is the bytes an account signs to prove it holds the
-// payout key. Hex-encoded signatures are accepted at /api/v1/auth/verify.
-func ChallengeMessage(address, nonce string) string {
-	return "aether-x402-gateway-auth\n" + address + "\n" + nonce
+// payout key. The console origin, chain ID and expiry are bound in so a
+// signature for one gateway cannot be replayed at another.
+func ChallengeMessage(origin, chainID, address, nonce, expires string) string {
+	return "aether-x402-gateway-auth\n" + origin + "\n" + chainID + "\n" + address + "\n" + nonce + "\n" + expires
 }
 
 func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
@@ -263,7 +313,8 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limited"})
 		return
 	}
-	if err := s.store.TakeChallenge(in.Nonce, in.Address, time.Now()); err != nil {
+	expires, err := s.store.TakeChallenge(in.Nonce, in.Address, time.Now())
+	if err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 		return
 	}
@@ -287,7 +338,7 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "public key does not sign for this address"})
 		return
 	}
-	if !pub.VerifySignature([]byte(ChallengeMessage(in.Address, in.Nonce)), sig) {
+	if !pub.VerifySignature([]byte(ChallengeMessage(s.consoleOrigin(r), s.pay.ChainID, in.Address, in.Nonce, expires.Format(time.RFC3339))), sig) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "signature did not verify"})
 		return
 	}
@@ -340,7 +391,7 @@ func (s *Server) handleBindBase(w http.ResponseWriter, r *http.Request, acc ctxA
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "payToBase must be a 0x address"})
 		return
 	}
-	if err := s.store.TakeChallenge(in.Nonce, acc.PayToAETH, time.Now()); err != nil {
+	if _, err := s.store.TakeChallenge(in.Nonce, acc.PayToAETH, time.Now()); err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 		return
 	}
@@ -429,9 +480,6 @@ func (s *Server) handleEndpoints(w http.ResponseWriter, r *http.Request, acc ctx
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "slug already registered"})
 			return
 		}
-		if ep.PayToBase != "" && acc.PayToBase == "" {
-			_ = s.store.SetPayToBase(acc.ID, ep.PayToBase)
-		}
 		ep.AuthValue = ""
 		writeJSON(w, http.StatusCreated, ep)
 	default:
@@ -453,7 +501,7 @@ func (s *Server) handleEndpointItem(w http.ResponseWriter, r *http.Request, acc 
 	}
 	switch action {
 	case "":
-		s.handleEndpointCRUD(w, r, ep)
+		s.handleEndpointCRUD(w, r, ep, acc.Admin)
 	case "pause":
 		s.setStatus(w, r, ep, StatusPaused)
 	case "resume":
@@ -481,7 +529,7 @@ func (s *Server) handleEndpointItem(w http.ResponseWriter, r *http.Request, acc 
 	}
 }
 
-func (s *Server) handleEndpointCRUD(w http.ResponseWriter, r *http.Request, ep Endpoint) {
+func (s *Server) handleEndpointCRUD(w http.ResponseWriter, r *http.Request, ep Endpoint, admin bool) {
 	switch r.Method {
 	case http.MethodGet:
 		ep.AuthValue = ""
@@ -490,6 +538,10 @@ func (s *Server) handleEndpointCRUD(w http.ResponseWriter, r *http.Request, ep E
 		var in EndpointInput
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+			return
+		}
+		if admin && in.UpstreamURL != "" && in.UpstreamURL != ep.UpstreamURL {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "admin cannot change upstreamUrl"})
 			return
 		}
 		acc, _ := s.store.AccountByID(ep.AccountID)
@@ -572,11 +624,15 @@ func (s *Server) endpointFromInput(acc Account, in EndpointInput, existing Endpo
 	if ep.Kind != KindHTTP && ep.Kind != KindMCP {
 		return Endpoint{}, fmt.Errorf("kind must be http or mcp")
 	}
+	prevURL := ep.UpstreamURL
 	if in.UpstreamURL != "" {
 		ep.UpstreamURL = in.UpstreamURL
 	}
 	if _, err := CheckUpstreamURL(ep.UpstreamURL, s.cfg.AllowPrivate); err != nil {
 		return Endpoint{}, err
+	}
+	if existing.ID != "" && in.UpstreamURL != "" && upstreamOrigin(prevURL) != upstreamOrigin(ep.UpstreamURL) && in.AuthValue == "" {
+		ep.AuthValue = ""
 	}
 	if len(in.Methods) > 0 {
 		ep.Methods = normalizeMethods(in.Methods)
@@ -591,15 +647,13 @@ func (s *Server) endpointFromInput(acc Account, in EndpointInput, existing Endpo
 		return Endpoint{}, fmt.Errorf("payToAeth must be the account's verified address")
 	}
 	ep.PayToAETH = acc.PayToAETH
-	if in.PayToBase != "" || existing.ID == "" {
-		if in.PayToBase != "" && acc.PayToBase != "" && !x402.SameEVMAddress(in.PayToBase, acc.PayToBase) {
-			return Endpoint{}, fmt.Errorf("payToBase must be the account's verified Base address")
-		}
-		if in.PayToBase != "" {
-			ep.PayToBase = in.PayToBase
-		} else if existing.ID == "" {
-			ep.PayToBase = acc.PayToBase
-		}
+	if in.PayToBase != "" && (acc.PayToBase == "" || !x402.SameEVMAddress(in.PayToBase, acc.PayToBase)) {
+		return Endpoint{}, fmt.Errorf("payToBase must be bound with a signed bind-base request")
+	}
+	if existing.ID == "" {
+		ep.PayToBase = acc.PayToBase
+	} else if in.PayToBase != "" {
+		ep.PayToBase = acc.PayToBase
 	}
 	if in.PriceUAETH != 0 || existing.ID == "" {
 		ep.PriceUAETH = in.PriceUAETH
@@ -619,11 +673,11 @@ func (s *Server) endpointFromInput(acc Account, in EndpointInput, existing Endpo
 			return Endpoint{}, fmt.Errorf("payToAeth must be an aether1 address when charging AETH")
 		}
 	}
-	if ep.PriceUSDC > 0 && !x402.ValidEVMAddress(ep.PayToBase) {
-		return Endpoint{}, fmt.Errorf("payToBase must be a 0x address when charging USDC")
-	}
-	if ep.PriceUSDC > 0 && acc.PayToBase != "" && !x402.SameEVMAddress(ep.PayToBase, acc.PayToBase) {
-		return Endpoint{}, fmt.Errorf("payToBase must be the account's verified Base address")
+	if ep.PriceUSDC > 0 {
+		if acc.PayToBase == "" || !x402.ValidEVMAddress(acc.PayToBase) {
+			return Endpoint{}, fmt.Errorf("bind a Base payout address with a signed bind-base request before charging USDC")
+		}
+		ep.PayToBase = acc.PayToBase
 	}
 	if in.AuthHeader != "" || existing.ID == "" {
 		ep.AuthHeader = in.AuthHeader
@@ -645,6 +699,9 @@ func (s *Server) endpointFromInput(acc Account, in EndpointInput, existing Endpo
 	}
 	if ep.RateLimit <= 0 {
 		ep.RateLimit = defaultRate
+	}
+	if ep.RateLimit > maxRateLimit {
+		return Endpoint{}, fmt.Errorf("rateLimit must be at most %d", maxRateLimit)
 	}
 	ep.UpdatedAt = now
 	ep.AuthSet = ep.AuthHeader != "" && ep.AuthValue != ""
@@ -696,12 +753,22 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 		if rec.status == http.StatusPaymentRequired {
 			s.metrics.challenges.Add(1)
 		}
+		if rec.status == http.StatusTooManyRequests {
+			s.metrics.rejected.Add(1)
+		}
 		if rec.status >= 500 {
 			s.metrics.upstream.Add(1)
 		}
+		if rec.status == http.StatusPaymentRequired || rec.status == http.StatusTooManyRequests {
+			return
+		}
+		path := "/" + pathRest
+		if len(path) > callPathMax {
+			path = path[:callPathMax]
+		}
 		_ = s.store.RecordCall(Call{
 			EndpointID: ep.ID, Slug: ep.Slug, At: start.UTC(), Method: r.Method,
-			Path: "/" + pathRest, Status: rec.status, LatencyMS: time.Since(start).Milliseconds(),
+			Path: path, Status: rec.status, LatencyMS: time.Since(start).Milliseconds(),
 			Paid: paid, Rail: rail, Payer: payer, TxHash: tx, Amount: amount,
 		})
 	}()
@@ -724,11 +791,9 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 		limit = ep.RateLimit
 	}
 	if !s.limit.Allow(bucket+ep.ID+":"+callerIP(r), limit) {
-		s.metrics.rejected.Add(1)
 		http.Error(rec, "rate limited", http.StatusTooManyRequests)
 		return
 	}
-
 	r2 := r.Clone(r.Context())
 	r2.URL.Path = "/" + pathRest
 	if r2.URL.Path == "//" {
@@ -749,6 +814,10 @@ type statusCapture struct {
 }
 
 func (s *statusCapture) WriteHeader(code int) {
+	if code >= 100 && code < 200 {
+		s.ResponseWriter.WriteHeader(code)
+		return
+	}
 	if !s.wrote {
 		s.status = code
 		s.wrote = true

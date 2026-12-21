@@ -8,11 +8,14 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/whoyoujoshin/aether/app"
@@ -25,26 +28,34 @@ func main() {
 	app.SetAddressPrefixes()
 
 	listen := flag.String("listen", "127.0.0.1:8408", "address to serve on")
+	metricsListen := flag.String("metrics-listen", "127.0.0.1:9108", "loopback address for /metrics; empty disables the metrics listener")
 	dataDir := flag.String("data", "./x402gateway-data", "directory for the SQLite ledger and encryption key")
-	publicURL := flag.String("public-url", "", "URL clients reach this gateway at, e.g. https://gateway.example")
+	publicURL := flag.String("public-url", "", "URL clients reach paid /g/ endpoints at, e.g. https://pay.example")
 	webDir := flag.String("web-dir", "", "optional path to x402gateway-web's built assets (same role as explorer --static)")
 	staticDir := flag.String("static", "", "alias of --web-dir")
 	grpcEndpoint := flag.String("grpc", "localhost:9090", "node gRPC endpoint used to verify AETH payments")
 	chainID := flag.String("chain-id", "aether-1", "chain ID AETH payments must be on")
 	dryRun := flag.Bool("dry-run", false, "sandbox payment verifier: accept dry-run PAYMENT-SIGNATURE payloads, no chain")
 	allowPrivate := flag.Bool("allow-private", false, "allow upstreams on loopback/private addresses (local dev and tests)")
-	adminKey := flag.String("admin-key", "", "operator bearer token; empty disables admin mode")
-	gatewayHost := flag.String("gateway-host", "", "Host header for /g/ and public catalogs; pair with --console-host so seller responses cannot reach the console origin")
+	adminKeyFile := flag.String("admin-key-file", "", "file holding the operator bearer token; CREDENTIALS_DIRECTORY/admin-key is used when this is empty")
+	gatewayHost := flag.String("gateway-host", "", "Host header for /g/; pair with --console-host so seller responses cannot reach the console origin")
 	consoleHost := flag.String("console-host", "", "Host header for the developer console and management API")
 	maxBody := flag.Int64("max-body", 1<<20, "maximum request body in bytes")
 	baseNetwork := flag.String("base-network", "base", `"base" or "base-sepolia"`)
 	baseFacilitator := flag.String("base-facilitator", "", "facilitator for Base USDC (default: Coinbase's on base, x402.org on base-sepolia)")
-	cdpKeyFile := flag.String("cdp-key-file", "", "Coinbase Developer Platform API key file for Coinbase's facilitator")
+	cdpKeyFile := flag.String("cdp-key-file", "", "Coinbase Developer Platform API key file for this gateway only; do not reuse another service's CDP key")
 	seedDemo := flag.Bool("seed-demo", false, "register a demo echo endpoint (needs --dry-run and --allow-private)")
 	flag.Parse()
 
 	if *webDir == "" {
 		*webDir = *staticDir
+	}
+	if *dryRun && !*allowPrivate && !listenLoopback(*listen) {
+		log.Fatal("--dry-run requires a loopback --listen or --allow-private")
+	}
+	adminKey, err := loadAdminKey(*adminKeyFile)
+	if err != nil {
+		log.Fatal(err)
 	}
 	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
 		log.Fatal(err)
@@ -109,12 +120,13 @@ func main() {
 		WebDir:       *webDir,
 		AllowPrivate: *allowPrivate,
 		MaxBody:      *maxBody,
-		AdminKey:     *adminKey,
+		AdminKey:     adminKey,
 		GatewayHost:  *gatewayHost,
 		ConsoleHost:  *consoleHost,
 		AccountKeys:  accountKeys,
 		Pay:          pay,
 	}, store)
+	gw.StartJanitor(context.Background())
 
 	if *seedDemo {
 		if !*dryRun || !*allowPrivate {
@@ -125,7 +137,59 @@ func main() {
 		}
 	}
 
+	if *metricsListen != "" {
+		if !listenLoopback(*metricsListen) {
+			log.Fatal("--metrics-listen must be a loopback address")
+		}
+		go func() {
+			srv := newHTTPServer(*metricsListen, gw.MetricsHandler())
+			log.Printf("x402gateway metrics on %s", *metricsListen)
+			log.Fatal(srv.ListenAndServe())
+		}()
+	}
+
 	log.Printf("x402gateway listening on %s (dry-run=%v chain=%s)", *listen, *dryRun, *chainID)
-	httpSrv := &http.Server{Addr: *listen, Handler: gw.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	log.Fatal(httpSrv.ListenAndServe())
+	log.Fatal(newHTTPServer(*listen, gw.Handler()).ListenAndServe())
+}
+
+func newHTTPServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+}
+
+func listenLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	if host == "" || host == "localhost" {
+		return host == "localhost"
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func loadAdminKey(path string) (string, error) {
+	if path == "" {
+		if dir := os.Getenv("CREDENTIALS_DIRECTORY"); dir != "" {
+			cand := filepath.Join(dir, "admin-key")
+			if _, err := os.Stat(cand); err == nil {
+				path = cand
+			}
+		}
+	}
+	if path == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
 }

@@ -85,7 +85,31 @@ async function req<T>(path: string, init: RequestInit = {}, auth = false): Promi
   return data as T;
 }
 
+export type GatewayConfig = {
+  chainId: string;
+  publicUrl: string;
+  gatewayHost: string;
+  consoleHost: string;
+  dryRun: boolean;
+};
+
+let gatewayBase = "";
+
+export async function loadConfig(): Promise<GatewayConfig> {
+  const cfg = await req<GatewayConfig>("/api/config");
+  if (cfg.publicUrl) gatewayBase = cfg.publicUrl.replace(/\/$/, "");
+  else if (cfg.gatewayHost) gatewayBase = `${location.protocol}//${cfg.gatewayHost}`;
+  return cfg;
+}
+
+export function gatewayURL(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  if (gatewayBase) return gatewayBase + path;
+  return path;
+}
+
 export const api = {
+  config: () => loadConfig(),
   catalog: () => req<{ services: PublicService[]; dryRun: boolean; openapi: string; mcp: string }>("/api/catalog"),
   challenge: (address: string) =>
     req<{ nonce: string; message: string }>("/api/v1/auth/challenge", { method: "POST", body: JSON.stringify({ address }) }),

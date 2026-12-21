@@ -104,13 +104,19 @@ func (s *Server) isolateHosts(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := hostOnly(r.Host)
 		path := r.URL.Path
-		onGateway := strings.HasPrefix(path, "/g/") || path == "/api/catalog" || path == "/openapi.json" || path == "/api/openapi.json" || path == "/mcp/catalog.json" || path == "/healthz"
+		onGateway := strings.HasPrefix(path, "/g/")
+		publicCatalog := path == "/api/catalog" || path == "/openapi.json" || path == "/api/openapi.json" || path == "/mcp/catalog.json" || path == "/healthz" || path == "/api/config"
 		if onGateway {
 			if host != gw {
 				http.NotFound(w, r)
 				return
 			}
-		} else if path != "/metrics" && host != console {
+		} else if publicCatalog {
+			if host != gw && host != console {
+				http.NotFound(w, r)
+				return
+			}
+		} else if host != console {
 			http.NotFound(w, r)
 			return
 		}

@@ -202,16 +202,35 @@ func (s *Store) PutChallenge(nonce, address string, until time.Time) error {
 	return err
 }
 
-func (s *Store) TakeChallenge(nonce, address string, now time.Time) error {
+func (s *Store) TakeChallenge(nonce, address string, now time.Time) (time.Time, error) {
+	var exp int64
+	err := s.db.QueryRow(`SELECT expires_at FROM challenges WHERE nonce = ? AND address = ? AND expires_at > ?`, nonce, address, now.Unix()).Scan(&exp)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("challenge expired or unknown")
+	}
 	res, err := s.db.Exec(`DELETE FROM challenges WHERE nonce = ? AND address = ? AND expires_at > ?`, nonce, address, now.Unix())
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	n, _ := res.RowsAffected()
 	if n != 1 {
-		return fmt.Errorf("challenge expired or unknown")
+		return time.Time{}, fmt.Errorf("challenge expired or unknown")
 	}
-	return nil
+	return time.Unix(exp, 0).UTC(), nil
+}
+
+func (s *Store) Prune(now time.Time, callRetention time.Duration) error {
+	if _, err := s.db.Exec(`DELETE FROM challenges WHERE expires_at <= ?`, now.Unix()); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM redeemed WHERE until < ?`, now.Unix()); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM calls WHERE at < ?`, now.Add(-callRetention).Unix())
+	return err
 }
 
 func (s *Store) PutSession(accountID, hash string, until time.Time) error {
