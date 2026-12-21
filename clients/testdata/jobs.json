@@ -991,6 +991,135 @@
       "aether1seller1": false
     }
   },
+  "knownArbiters": {
+    "aether-1": [
+      {
+        "address": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+        "name": "Aether Arbiter",
+        "url": "https://explorer.aethchain.org/svc/arbiter"
+      }
+    ]
+  },
+  "sellerProtectedOn": [
+    {
+      "hire": {
+        "escrowId": 0,
+        "seller": "",
+        "amount": "",
+        "arbiter": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+        "onExpiry": "release",
+        "expiresAt": 0,
+        "txHash": "",
+        "height": 0
+      },
+      "chainId": "aether-1",
+      "trusted": "",
+      "want": true
+    },
+    {
+      "hire": {
+        "escrowId": 0,
+        "seller": "",
+        "amount": "",
+        "arbiter": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+        "onExpiry": "refund",
+        "expiresAt": 0,
+        "txHash": "",
+        "height": 0
+      },
+      "chainId": "aether-1",
+      "trusted": "",
+      "want": true
+    },
+    {
+      "hire": {
+        "escrowId": 0,
+        "seller": "",
+        "amount": "",
+        "arbiter": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+        "onExpiry": "release",
+        "expiresAt": 0,
+        "txHash": "",
+        "height": 0
+      },
+      "chainId": "aether-rc-dev",
+      "trusted": "",
+      "want": false
+    },
+    {
+      "hire": {
+        "escrowId": 0,
+        "seller": "",
+        "amount": "",
+        "arbiter": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+        "onExpiry": "release",
+        "expiresAt": 0,
+        "txHash": "",
+        "height": 0
+      },
+      "chainId": "aether-rc-dev",
+      "trusted": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+      "want": true
+    },
+    {
+      "hire": {
+        "escrowId": 0,
+        "seller": "",
+        "amount": "",
+        "arbiter": "aether1arbiter",
+        "onExpiry": "release",
+        "expiresAt": 0,
+        "txHash": "",
+        "height": 0
+      },
+      "chainId": "aether-1",
+      "trusted": "",
+      "want": false
+    },
+    {
+      "hire": {
+        "escrowId": 0,
+        "seller": "",
+        "amount": "",
+        "arbiter": "aether1arbiter",
+        "onExpiry": "release",
+        "expiresAt": 0,
+        "txHash": "",
+        "height": 0
+      },
+      "chainId": "aether-1",
+      "trusted": "aether1arbiter",
+      "want": true
+    },
+    {
+      "hire": {
+        "escrowId": 0,
+        "seller": "",
+        "amount": "",
+        "onExpiry": "release",
+        "expiresAt": 0,
+        "txHash": "",
+        "height": 0
+      },
+      "chainId": "aether-1",
+      "trusted": "",
+      "want": true
+    },
+    {
+      "hire": {
+        "escrowId": 0,
+        "seller": "",
+        "amount": "",
+        "onExpiry": "refund",
+        "expiresAt": 0,
+        "txHash": "",
+        "height": 0
+      },
+      "chainId": "aether-1",
+      "trusted": "",
+      "want": false
+    }
+  ],
   "escrowMsgs": [
     {
       "name": "create",

@@ -86,21 +86,31 @@ type jobDockerArgsVector struct {
 }
 
 type jobsVectors struct {
-	Comment    string                        `json:"comment"`
-	Address    string                        `json:"address"`
-	Specs      []jobSpecVector               `json:"specs"`
-	OfferMemos []jobOfferMemoVector          `json:"offerMemos"`
-	Payments   []jobPaymentVector            `json:"payments"`
-	Escrows    []jobEscrowVector             `json:"escrows"`
-	Board      []jobs.Job                    `json:"board"`
-	States     map[string]jobStateVector     `json:"states"` // by escrow id
-	Sellers    map[string]jobs.SellerRecord  `json:"sellerRecords"`
-	Buyers     map[string]jobs.BuyerRecord   `json:"buyerRecords"`
-	Arbiters   map[string]jobs.ArbiterRecord `json:"arbiterRecords"`
-	Protected  map[string]map[string]bool    `json:"sellerProtected"` // job id -> trusted arbiter ("" none) -> protected
-	EscrowMsgs []jobMsgVector                `json:"escrowMsgs"`
-	Memos      map[string]map[string]string  `json:"memos"` // kind -> args -> memo
-	DockerArgs []jobDockerArgsVector         `json:"dockerArgs"`
+	Comment     string                         `json:"comment"`
+	Address     string                         `json:"address"`
+	Specs       []jobSpecVector                `json:"specs"`
+	OfferMemos  []jobOfferMemoVector           `json:"offerMemos"`
+	Payments    []jobPaymentVector             `json:"payments"`
+	Escrows     []jobEscrowVector              `json:"escrows"`
+	Board       []jobs.Job                     `json:"board"`
+	States      map[string]jobStateVector      `json:"states"` // by escrow id
+	Sellers     map[string]jobs.SellerRecord   `json:"sellerRecords"`
+	Buyers      map[string]jobs.BuyerRecord    `json:"buyerRecords"`
+	Arbiters    map[string]jobs.ArbiterRecord  `json:"arbiterRecords"`
+	Protected   map[string]map[string]bool     `json:"sellerProtected"` // job id -> trusted arbiter ("" none) -> protected
+	Known       map[string][]jobs.KnownArbiter `json:"knownArbiters"`   // jobs.KnownArbiters
+	ProtectedOn []jobProtectedOnVector         `json:"sellerProtectedOn"`
+	EscrowMsgs  []jobMsgVector                 `json:"escrowMsgs"`
+	Memos       map[string]map[string]string   `json:"memos"` // kind -> args -> memo
+	DockerArgs  []jobDockerArgsVector          `json:"dockerArgs"`
+}
+
+// jobProtectedOnVector is one hire's SellerProtectedOn on a chain.
+type jobProtectedOnVector struct {
+	Hire    jobs.Hire `json:"hire"`
+	ChainID string    `json:"chainId"`
+	Trusted string    `json:"trusted"`
+	Want    bool      `json:"want"`
 }
 
 func buildJobs(t *testing.T) jobsVectors {
@@ -279,6 +289,24 @@ func buildJobs(t *testing.T) jobsVectors {
 			continue
 		}
 		v.Protected[j.ID] = map[string]bool{"": j.Hire.SellerProtectedWith(""), arb: j.Hire.SellerProtectedWith(arb), s1: j.Hire.SellerProtectedWith(s1)}
+	}
+
+	v.Known = jobs.KnownArbiters
+	known, _ := jobs.DefaultArbiter("aether-1")
+	for _, c := range []struct {
+		hire           jobs.Hire
+		chain, trusted string
+	}{
+		{jobs.Hire{OnExpiry: "release", Arbiter: known.Address}, "aether-1", ""},
+		{jobs.Hire{OnExpiry: "refund", Arbiter: known.Address}, "aether-1", ""},
+		{jobs.Hire{OnExpiry: "release", Arbiter: known.Address}, "aether-rc-dev", ""},
+		{jobs.Hire{OnExpiry: "release", Arbiter: known.Address}, "aether-rc-dev", known.Address},
+		{jobs.Hire{OnExpiry: "release", Arbiter: arb}, "aether-1", ""},
+		{jobs.Hire{OnExpiry: "release", Arbiter: arb}, "aether-1", arb},
+		{jobs.Hire{OnExpiry: "release"}, "aether-1", ""},
+		{jobs.Hire{OnExpiry: "refund"}, "aether-1", ""},
+	} {
+		v.ProtectedOn = append(v.ProtectedOn, jobProtectedOnVector{Hire: c.hire, ChainID: c.chain, Trusted: c.trusted, Want: c.hire.SellerProtectedOn(c.chain, c.trusted)})
 	}
 
 	// The escrow messages a hire and its settlement sign.

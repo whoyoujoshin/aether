@@ -41,6 +41,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8404", "address to serve on")
 	grpcEndpoint := flag.String("grpc", "localhost:9090", "node gRPC endpoint")
 	dir := flag.String("dir", "aether-jobs", "directory the texts are stored in")
+	chainID := flag.String("chain-id", wallet.DefaultNetwork.ChainID, "the node's chain ID: a hire naming that network's own arbiter (jobs.KnownArbiters) reads as protecting its seller")
 	maxBytes := flag.Int64("max-bytes", 1<<30, "most bytes of texts stored in all; past it the oldest texts, withdrawn jobs' first, are deleted to make room")
 	flag.Parse()
 
@@ -55,9 +56,10 @@ func main() {
 		log.Printf("deleted text %s to make room", hash)
 	}
 	s = &server{
-		board: jobs.FromClient(dial),
-		store: st,
-		fresh: time.Second,
+		board:   jobs.FromClient(dial),
+		store:   st,
+		chainID: *chainID,
+		fresh:   time.Second,
 		escrow: func(ctx context.Context, id uint64) (jobs.EscrowState, error) {
 			c, err := dial()
 			if err != nil {
@@ -82,6 +84,8 @@ type server struct {
 	board  *jobs.Board
 	store  *store
 	escrow func(ctx context.Context, id uint64) (jobs.EscrowState, error)
+	// chainID picks the network's known arbiters ("" none).
+	chainID string
 	// fresh is how recent a view an upload that names an unknown hash
 	// rescans for: its memo has usually just landed. A miss within it
 	// is a 409 the uploader retries.
@@ -221,12 +225,13 @@ type deliveryDTO struct {
 
 type jobDTO struct {
 	jobs.Job
-	Spec       *specDTO          `json:"spec,omitempty"` // nil: the text isn't stored here
-	SpecURL    string            `json:"specUrl"`
-	Escrow     *jobs.EscrowState `json:"escrow,omitempty"`
-	Protected  *bool             `json:"sellerProtected,omitempty"`
-	Deliveries []deliveryDTO     `json:"deliveries"`
-	Note       string            `json:"note"`
+	Spec       *specDTO           `json:"spec,omitempty"` // nil: the text isn't stored here
+	SpecURL    string             `json:"specUrl"`
+	Escrow     *jobs.EscrowState  `json:"escrow,omitempty"`
+	Protected  *bool              `json:"sellerProtected,omitempty"`
+	Known      *jobs.KnownArbiter `json:"knownArbiter,omitempty"` // the hire names the network's own arbiter
+	Deliveries []deliveryDTO      `json:"deliveries"`
+	Note       string             `json:"note"`
 }
 
 func (s *server) handleJob(w http.ResponseWriter, r *http.Request) {
@@ -249,8 +254,11 @@ func (s *server) handleJob(w http.ResponseWriter, r *http.Request) {
 		out.Spec = &specDTO{Spec: *sp, Untrusted: "written by the poster"}
 	}
 	if j.Hire != nil {
-		p := j.Hire.SellerProtected()
+		p := j.Hire.SellerProtectedOn(s.chainID, "")
 		out.Protected = &p
+		if a, ok := jobs.KnownArbiterOf(s.chainID, j.Hire.Arbiter); ok {
+			out.Known = &a
+		}
 		if st, err := s.escrow(r.Context(), j.Hire.EscrowID); err == nil {
 			out.Escrow = &st
 		}

@@ -543,18 +543,19 @@ type jobDeliveryDTO struct {
 }
 
 type getJobOutput struct {
-	ID              string            `json:"id"`
-	State           string            `json:"state" jsonschema:"open (taking offers), closed, hired (an escrow pays a seller) or delivered"`
-	Poster          string            `json:"poster"`
-	TxHash          string            `json:"txHash"`
-	Height          int64             `json:"height"`
-	YourRole        string            `json:"yourRole" jsonschema:"poster, hired_seller, offered or none"`
-	Spec            *jobs.Spec        `json:"spec,omitempty" jsonschema:"the poster's spec, checked against its hash on chain; nil if the host doesn't have it"`
-	Offers          []jobs.Offer      `json:"offers"`
-	Hire            *jobs.Hire        `json:"hire,omitempty"`
-	Escrow          *jobs.EscrowState `json:"escrow,omitempty" jsonschema:"where the hire's money is now: open, released or refunded"`
-	SellerProtected *bool             `json:"sellerProtected,omitempty" jsonschema:"true if a seller who delivers can't simply go unpaid: the escrow releases to them at its deadline and names no arbiter. An escrow naming an arbiter reads false: the buyer picks the arbiter, which can refund the buyer at any time, so it could be the buyer itself (deliver_job takes trustArbiter for one you trust)"`
-	Deliveries      []jobDeliveryDTO  `json:"deliveries"`
+	ID              string             `json:"id"`
+	State           string             `json:"state" jsonschema:"open (taking offers), closed, hired (an escrow pays a seller) or delivered"`
+	Poster          string             `json:"poster"`
+	TxHash          string             `json:"txHash"`
+	Height          int64              `json:"height"`
+	YourRole        string             `json:"yourRole" jsonschema:"poster, hired_seller, offered or none"`
+	Spec            *jobs.Spec         `json:"spec,omitempty" jsonschema:"the poster's spec, checked against its hash on chain; nil if the host doesn't have it"`
+	Offers          []jobs.Offer       `json:"offers"`
+	Hire            *jobs.Hire         `json:"hire,omitempty"`
+	Escrow          *jobs.EscrowState  `json:"escrow,omitempty" jsonschema:"where the hire's money is now: open, released or refunded"`
+	SellerProtected *bool              `json:"sellerProtected,omitempty" jsonschema:"true if a seller who delivers can't simply go unpaid: the escrow releases to them at its deadline and names no arbiter, or it names the network's own arbiter (knownArbiter). Any other arbiter reads false: the buyer picks the arbiter, which can refund the buyer at any time, so it could be the buyer itself (deliver_job takes trustArbiter for one you trust)"`
+	KnownArbiter    *jobs.KnownArbiter `json:"knownArbiter,omitempty" jsonschema:"set when the hire names the network's own arbiter (the Aether Arbiter), run by Aether's operators rather than chosen by either side: either side asks it for a ruling at its url (paid), and it publishes every ruling. deliver_job trusts it without trustArbiter"`
+	Deliveries      []jobDeliveryDTO   `json:"deliveries"`
 	// What the board's history says about the people on this job.
 	PosterRecord     *jobs.BuyerRecord               `json:"posterRecord,omitempty" jsonschema:"the poster's past hires: how many it released itself, and how many delivered hires it left to their deadline"`
 	SellerRecords    map[string]*jobs.SellerRecord   `json:"sellerRecords,omitempty" jsonschema:"each offering or hired seller's past hires, by address: releasedByBuyer is accepted work; paidByDeadline means its buyers never released, the sign of work they didn't accept; paidUndelivered, nothing delivered at all. Read it before you hire"`
@@ -592,8 +593,11 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 		out.Spec = jobSpec(ctx, j.SpecHash)
 	}
 	if j.Hire != nil {
-		p := j.Hire.SellerProtected()
+		p := j.Hire.SellerProtectedOn(chainID, "")
 		out.SellerProtected = &p
+		if a, ok := jobs.KnownArbiterOf(chainID, j.Hire.Arbiter); ok {
+			out.KnownArbiter = &a
+		}
 		if st, err := hireEscrowState(c, j.Hire.EscrowID); err == nil {
 			out.Escrow = &st
 		}
@@ -742,6 +746,9 @@ func nextOnJob(j getJobOutput) string {
 				}
 				return "you're hired, but the escrow refunds the buyer at its deadline and names no arbiter: if the buyer never releases it, you go unpaid. Decide before you deliver_job"
 			}
+			if j.KnownArbiter != nil {
+				return fmt.Sprintf("do the work and deliver_job; the buyer then releases the escrow. If you disagree about the work, either of you can ask %s for a ruling (%s)", j.KnownArbiter.Name, j.KnownArbiter.URL)
+			}
 			return "do the work and deliver_job; the buyer then releases the escrow (or it releases to you at its deadline)"
 		}
 		if escrowOpen {
@@ -819,7 +826,7 @@ type hireForJobInput struct {
 	Amount         string `json:"amount" jsonschema:"what to lock for them, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\". It's paid when you release_escrow"`
 	ExpiresIn      string `json:"expiresIn" jsonschema:"the escrow's deadline from now, e.g. \"48h\": allow for the work and for checking it"`
 	OnExpiry       string `json:"onExpiry,omitempty" jsonschema:"what happens at the deadline if you haven't settled: release (default: the seller is paid, so a seller who delivers is never left unpaid) or refund (it comes back to you; sellers see that they're unprotected)"`
-	Arbiter        string `json:"arbiter,omitempty" jsonschema:"optional account both sides trust to release or refund in a dispute, at any time; agree it with the seller first: a seller's deliver_job refuses a hire naming an arbiter it hasn't said it trusts"`
+	Arbiter        string `json:"arbiter,omitempty" jsonschema:"who may release or refund in a dispute, at any time. Left out, the hire names the network's own arbiter (the Aether Arbiter, which rules only when asked and paid, and which sellers' tools trust); none names no arbiter. Any other account: agree it with the seller first, since a seller's deliver_job refuses an arbiter it hasn't said it trusts"`
 	IdempotencyKey string `json:"idempotencyKey" jsonschema:"unique per hire: retrying with the same key never locks money twice"`
 	WaitSeconds    int    `json:"waitSeconds,omitempty" jsonschema:"how long to wait for the escrow's block (default 90, max 300)"`
 }
@@ -842,6 +849,7 @@ func toolHireForJob(ctx context.Context, _ *mcp.CallToolRequest, in hireForJobIn
 	if err != nil {
 		return nil, out, err
 	}
+	in.Arbiter = hireArbiter(in.Arbiter, self, in.Seller)
 	c, err := dialChain()
 	if err != nil {
 		return nil, out, err
@@ -878,6 +886,23 @@ func toolHireForJob(ctx context.Context, _ *mcp.CallToolRequest, in hireForJobIn
 	return nil, out, nil
 }
 
+// hireArbiter is the arbiter a hire names: the one asked for, none for
+// "none", and the network's own arbiter when none was asked for (unless
+// it's a party to the hire).
+func hireArbiter(asked, self, seller string) string {
+	asked = strings.TrimSpace(asked)
+	if strings.EqualFold(asked, "none") {
+		return ""
+	}
+	if asked != "" {
+		return asked
+	}
+	if a, ok := jobs.DefaultArbiter(chainID); ok && a.Address != self && a.Address != seller {
+		return a.Address
+	}
+	return ""
+}
+
 // sentUnder reports whether this agent already sent something of kind
 // under key.
 func sentUnder(kind, key string) bool {
@@ -897,7 +922,7 @@ type deliverJobInput struct {
 	JobID             string `json:"jobId" jsonschema:"the job you were hired for"`
 	Content           string `json:"content" jsonschema:"the work itself, as text (up to 256 KiB): the host stores it and anyone can read it (its hash is on chain), so deliver nothing secret"`
 	AllowUnprotected  bool   `json:"allowUnprotected,omitempty" jsonschema:"deliver even though the escrow doesn't protect you (it refunds the buyer at its deadline, or names an arbiter you haven't said you trust): you could go unpaid"`
-	TrustArbiter      string `json:"trustArbiter,omitempty" jsonschema:"the address of the escrow's arbiter, if it names one you trust to rule fairly: an arbiter can refund the buyer at any time, and the buyer chose it, so it could be the buyer's own account"`
+	TrustArbiter      string `json:"trustArbiter,omitempty" jsonschema:"the address of the escrow's arbiter, if it names one you trust to rule fairly: an arbiter can refund the buyer at any time, and the buyer chose it, so it could be the buyer's own account. Not needed for the network's own arbiter (get_job's knownArbiter)"`
 	AllowFailingCheck bool   `json:"allowFailingCheck,omitempty" jsonschema:"deliver even though the job's check fails this work (the buyer can see it fails)"`
 	WaitSeconds       int    `json:"waitSeconds,omitempty" jsonschema:"how long to wait for the delivery's block (default 90, max 300)"`
 }
@@ -922,7 +947,7 @@ func mayDeliver(ctx context.Context, c chain, in deliverJobInput, self string) (
 	if st.Status != jobs.EscrowOpen {
 		return nil, newError(codeJobNotOpen, fmt.Sprintf("escrow %d is %s: nothing is left to deliver for", j.Hire.EscrowID, st.Status))
 	}
-	if !j.Hire.SellerProtectedWith(in.TrustArbiter) && !in.AllowUnprotected {
+	if !j.Hire.SellerProtectedOn(chainID, in.TrustArbiter) && !in.AllowUnprotected {
 		if j.Hire.Arbiter != "" {
 			return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d names arbiter %s, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account. Pass trustArbiter %s if you trust it, ask the buyer to rehire with onExpiry release and no arbiter, or pass allowUnprotected", j.Hire.EscrowID, j.Hire.Arbiter, j.Hire.Arbiter))
 		}

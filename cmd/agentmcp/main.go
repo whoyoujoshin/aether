@@ -962,14 +962,15 @@ func newServerFor(mainnet bool) *mcp.Server {
 	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "hire_for_job",
 		Description: "Hire a seller for your open job: locks amount in escrow for them, with the job's terms, through create_escrow (same limits, approval and idempotencyKey). " +
-			"onExpiry defaults to release, so a seller who delivers is paid at the deadline even if you go quiet; set an arbiter for disputes. " +
+			"onExpiry defaults to release, so a seller who delivers is paid at the deadline even if you go quiet. " +
+			"The hire names the network's own arbiter (the Aether Arbiter) unless you pass another or none: either side can ask it for a paid ruling in a dispute, and sellers' tools trust it. " +
 			"One hire per job. Then wait for deliver_job, check with get_job, and release_escrow.",
 	}), coded(toolHireForJob))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "deliver_job",
 		Description: "Deliver the work for a job you were hired for, as text up to 256 KiB. Costs 1 uaeth. The board's host stores it and anyone can read it. " +
-			"Refused if the escrow is no longer open, or (unless allowUnprotected) if it doesn't protect the seller: it refunds the buyer at its deadline, or it names an arbiter (who can refund at any time, and may be the buyer's own account) other than trustArbiter. " +
+			"Refused if the escrow is no longer open, or (unless allowUnprotected) if it doesn't protect the seller: it refunds the buyer at its deadline, or it names an arbiter (who can refund at any time, and may be the buyer's own account) other than trustArbiter or the network's own arbiter. " +
 			"Deliver again to send a revision. The buyer then releases the escrow to you. A job with a check: the check is run first (where checks are on) and failing work isn't sent.",
 	}), coded(toolDeliverJob))
 
