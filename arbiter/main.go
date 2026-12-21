@@ -1,0 +1,498 @@
+// Command arbiter is the Aether Arbiter (docs/ARBITER.md): a neutral
+// arbiter for the job board. A buyer names its address as the arbiter when
+// hiring; when the buyer and the seller disagree, either of them (or
+// anyone) asks it for a ruling, and it releases the escrow to the seller
+// or refunds it to the buyer:
+//
+//   - a job with a check (docs/VERIFIED-WORK.md) is decided by running the
+//     check on the latest delivery, when checks are on (--job-checks);
+//   - any other job is decided by Claude, reading the spec and the latest
+//     delivery;
+//   - a hire with nothing delivered is refunded once the spec's
+//     deliverWithin has passed.
+//
+// Every ruling is a JSON document whose sha256 is in the memo of the
+// settling transaction (arbiter:v1:<job id>:<sha256>), and GET /ruling
+// serves the document, so anyone can check what was decided and why.
+//
+// It runs behind cmd/paywall, which charges for POST / (a ruling) and
+// passes /ruling, /rulings and /help through free. It answers 2xx only
+// for a ruling it made, so a request it turns down costs nothing.
+//
+//	AETHER_KEYRING_PASSPHRASE_FILE=... ANTHROPIC_API_KEY=... \
+//	arbiter --listen 127.0.0.1:8502 --grpc localhost:9190 \
+//	  --keyring-dir /var/lib/aether-arbiter/keyring --dir /var/lib/aether-arbiter/rulings \
+//	  --job-board http://127.0.0.1:8404/jobs --public-url https://explorer.aethchain.org/svc/arbiter
+//
+// It holds a key that can settle only escrows naming it, with only enough
+// AETH for fees, in an encrypted keyring (arbiter init-key).
+//
+// It is its own Go module (arbiter/go.mod) so that the Anthropic SDK's
+// dependencies never move the main module's.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/cosmos/cosmos-sdk/codec"
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+
+	"github.com/whoyoujoshin/aether/app"
+	"github.com/whoyoujoshin/aether/crypto/mldsa"
+	"github.com/whoyoujoshin/aether/jobs"
+	"github.com/whoyoujoshin/aether/wallet"
+	"github.com/whoyoujoshin/aether/x/escrow"
+)
+
+func init() { app.SetAddressPrefixes() }
+
+func main() {
+	useCredentials()
+	if len(os.Args) > 1 && os.Args[1] == "init-key" {
+		initKey(os.Args[2:])
+		return
+	}
+	listen := flag.String("listen", "127.0.0.1:8502", "address to serve on (loopback: the paywall is in front)")
+	grpcEndpoint := flag.String("grpc", "localhost:9190", "node gRPC endpoint")
+	chainID := flag.String("chain-id", "aether-1", "chain ID")
+	keyringDir := flag.String("keyring-dir", "", "keyring directory holding --key")
+	keyringBackend := flag.String("keyring-backend", "file", "keyring backend (file: encrypted, opened with $"+wallet.KeyringPassphraseFileEnv+")")
+	key := flag.String("key", "arbiter", "keyring account the arbiter settles from")
+	dir := flag.String("dir", "", "state directory (the rulings)")
+	jobBoard := flag.String("job-board", "", "the job board host, e.g. http://127.0.0.1:8404/jobs (specs and deliveries)")
+	publicURL := flag.String("public-url", "", "the arbiter's public URL (the paywall's --public-url), for ruling links")
+	model := flag.String("model", "claude-opus-5-5", "Claude model that judges unchecked jobs")
+	effort := flag.String("effort", "medium", "the model's effort: low, medium, high, xhigh or max")
+	modelBaseURL := flag.String("model-base-url", "", "the Anthropic API's base URL (default: the SDK's)")
+	fallbacks := flag.Bool("model-fallbacks", true, "let the Claude API re-serve a refused request on another model (server-side fallbacks)")
+	noJudge := flag.Bool("no-judge", false, "rule only on checked jobs (no model, no API key)")
+	jobChecks := flag.String("job-checks", "off", `run checked jobs' checks: "docker" runs them with the docker CLI (the poster's code, sandboxed: see docs/VERIFIED-WORK.md), "off" turns checked jobs down`)
+	maxJudge := flag.Int("max-delivery-bytes", 64<<10, "longest delivery the model judges")
+	maxModelDay := flag.Int("max-model-rulings-per-day", 40, "model rulings a UTC day (0: no limit)")
+	confirmWait := flag.Duration("confirm-wait", 30*time.Second, "how long a ruling request waits for its settlement's block before answering 202")
+	feeSetting := wallet.FeeFlags(flag.CommandLine)
+	flag.Parse()
+
+	if *keyringDir == "" || *dir == "" || *jobBoard == "" {
+		log.Fatal("--keyring-dir, --dir and --job-board are required")
+	}
+	if err := feeSetting.Validate(); err != nil {
+		log.Fatal(err)
+	}
+	w := openWallet(*keyringBackend, *keyringDir)
+	acc, err := w.GetAccount(*key)
+	if err != nil {
+		log.Fatalf("--key %q: %v (make it with: arbiter init-key)", *key, err)
+	}
+	client, err := wallet.NewClient(*grpcEndpoint)
+	if err != nil {
+		log.Fatalf("connecting to %s: %v", *grpcEndpoint, err)
+	}
+	defer client.Close()
+	st, err := openStore(*dir)
+	if err != nil {
+		log.Fatalf("loading %s: %v", *dir, err)
+	}
+
+	svc := &service{
+		chain:         &walletChain{w: w, c: client, key: *key, addr: acc.Address, chainID: *chainID, fee: *feeSetting},
+		board:         jobs.FromClient(func() (*wallet.Client, error) { return wallet.NewClient(*grpcEndpoint) }),
+		texts:         &hostTexts{base: strings.TrimRight(*jobBoard, "/"), http: &http.Client{Timeout: 20 * time.Second}},
+		store:         st,
+		now:           time.Now,
+		maxJudgeBytes: *maxJudge,
+		maxModelDay:   *maxModelDay,
+		confirmWait:   *confirmWait,
+	}
+	if !*noJudge {
+		apiKey := os.Getenv("ANTHROPIC_API_KEY")
+		if apiKey == "" {
+			log.Fatal("set ANTHROPIC_API_KEY (or systemd's credential \"anthropic\"), or pass --no-judge to rule only on checked jobs")
+		}
+		svc.judge = newClaudeJudge(apiKey, *modelBaseURL, *model, *effort, *fallbacks)
+	}
+	switch *jobChecks {
+	case "docker":
+		svc.checks = jobs.DockerRunner{}
+	case "off", "":
+	default:
+		log.Fatalf(`--job-checks %q: "docker" or "off"`, *jobChecks)
+	}
+	if _, _, err := client.GetAccountInfo(acc.Address); err != nil {
+		log.Printf("warning: %s isn't on chain yet (%v): open and fund it before it can settle anything", acc.Address, err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	go svc.run(ctx, 10*time.Second)
+
+	h := &handler{svc: svc, publicURL: strings.TrimRight(*publicURL, "/"), checksOn: svc.checks != nil}
+	srv := &http.Server{Addr: *listen, Handler: h.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+	}()
+	judging := "off"
+	if svc.judge != nil {
+		judging = *model
+	}
+	log.Printf("arbiter %s on %s (model %s, checks %s) through %s", acc.Address, *listen, judging, *jobChecks, *grpcEndpoint)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
+
+// useCredentials points the keyring and the API key at systemd's
+// credentials "keyring" and "anthropic" (LoadCredentialEncrypted=...),
+// so a unit needs no Environment= line and the key is never in one.
+func useCredentials() {
+	d := os.Getenv("CREDENTIALS_DIRECTORY")
+	if d == "" {
+		return
+	}
+	if os.Getenv(wallet.KeyringPassphraseFileEnv) == "" {
+		if p := filepath.Join(d, "keyring"); fileExists(p) {
+			_ = os.Setenv(wallet.KeyringPassphraseFileEnv, p)
+		}
+	}
+	if os.Getenv("ANTHROPIC_API_KEY") == "" {
+		if b, err := os.ReadFile(filepath.Join(d, "anthropic")); err == nil {
+			_ = os.Setenv("ANTHROPIC_API_KEY", strings.TrimSpace(string(b)))
+		}
+	}
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+func openWallet(backend, dir string) *wallet.Wallet {
+	registry := codectypes.NewInterfaceRegistry()
+	mldsa.RegisterInterfaces(registry)
+	w, err := wallet.NewWallet("aetherd", backend, dir, codec.NewProtoCodec(registry))
+	if err != nil {
+		log.Fatalf("opening the keyring: %v", err)
+	}
+	return w
+}
+
+// initKey makes the arbiter's key and prints only its address.
+func initKey(args []string) {
+	fs := flag.NewFlagSet("init-key", flag.ExitOnError)
+	keyringDir := fs.String("keyring-dir", "", "keyring directory to make it in")
+	keyringBackend := fs.String("keyring-backend", "file", "keyring backend (file: encrypted, with the passphrase in $"+wallet.KeyringPassphraseFileEnv+")")
+	key := fs.String("key", "arbiter", "name of the key")
+	ifMissing := fs.Bool("if-missing", false, "if the key exists, print its address instead of failing")
+	_ = fs.Parse(args)
+	if *keyringDir == "" {
+		log.Fatal("--keyring-dir is required")
+	}
+	if *keyringBackend == "file" && os.Getenv(wallet.KeyringPassphraseFileEnv) == "" {
+		log.Fatalf("set %s to the passphrase file (0600, at least 8 characters), or run it with systemd's credential \"keyring\"", wallet.KeyringPassphraseFileEnv)
+	}
+	w := openWallet(*keyringBackend, *keyringDir)
+	if acc, err := w.GetAccount(*key); err == nil {
+		if *ifMissing {
+			fmt.Printf("Arbiter key %q: %s (already there)\n", acc.Name, acc.Address)
+			return
+		}
+		log.Fatalf("%q already exists: %s", *key, acc.Address)
+	}
+	acc, _, err := w.CreateAccount(*key)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("Arbiter key %q: %s\n", acc.Name, acc.Address)
+	fmt.Println("Its words aren't shown: it only ever holds fee money. If it's lost, make a new one; escrows that")
+	fmt.Println("name this address can then only be settled by their parties or their deadline. Open and fund it first.")
+}
+
+// walletChain is chain over a node's gRPC with the arbiter's key.
+type walletChain struct {
+	w       *wallet.Wallet
+	c       *wallet.Client
+	key     string
+	addr    string
+	chainID string
+	fee     wallet.FeeSetting
+}
+
+func (c *walletChain) Address() string { return c.addr }
+func (c *walletChain) ChainID() string { return c.chainID }
+
+func (c *walletChain) Height(context.Context) (int64, error) { return c.c.GetLatestHeight() }
+
+func (c *walletChain) Escrow(ctx context.Context, id uint64) (*escrow.Escrow, error) {
+	return c.c.Escrow(ctx, id)
+}
+
+func (c *walletChain) EscrowOutcome(ctx context.Context, id uint64) (*wallet.EscrowOutcome, error) {
+	return c.c.EscrowOutcome(ctx, id)
+}
+
+func (c *walletChain) Tx(_ context.Context, hash string) (*wallet.TransactionDetail, error) {
+	return c.c.GetTransactionByHash(hash)
+}
+
+// probeGas is the gas limit of the transaction simulated to size a
+// settlement: a refund that takes from the seller's bonds (x/escrow
+// bonds, from BondTakeHeight) uses more the more bonds name the arbiter.
+const probeGas = 5_000_000
+
+func (c *walletChain) Settle(ctx context.Context, id uint64, release bool, memo string, timeout uint64) (signedTx, error) {
+	number, sequence, err := c.c.GetAccountInfo(c.addr)
+	if err != nil {
+		return signedTx{}, fmt.Errorf("reading %s: %w", c.addr, err)
+	}
+	var msg sdk.Msg = &escrow.MsgRefundEscrow{Sender: c.addr, Id: id}
+	if release {
+		msg = &escrow.MsgReleaseEscrow{Sender: c.addr, Id: id}
+	}
+	params := wallet.TxParams{ChainID: c.chainID, AccountNumber: number, Sequence: sequence, GasLimit: probeGas, Memo: memo, TimeoutHeight: timeout}
+	probe, err := c.w.BuildAndSignMsgTx(c.key, msg, params)
+	if err != nil {
+		return signedTx{}, err
+	}
+	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	used, err := c.c.Simulate(sctx, probe.Bytes)
+	cancel()
+	if err != nil {
+		return signedTx{}, fmt.Errorf("simulating it: %w", err)
+	}
+	params.GasLimit = used*13/10 + 20_000
+	fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	params.Fees, err = c.c.Fee(fctx, c.fee, params.GasLimit, wallet.BaseDenom)
+	cancel()
+	if err != nil {
+		return signedTx{}, err
+	}
+	signed, err := c.w.BuildAndSignMsgTx(c.key, msg, params)
+	if err != nil {
+		return signedTx{}, err
+	}
+	return signedTx{Hash: wallet.TxHash(signed), raw: signed}, nil
+}
+
+func (c *walletChain) Broadcast(_ context.Context, tx signedTx) (uint32, string, error) {
+	signed, ok := tx.raw.(wallet.SignedTx)
+	if !ok {
+		return 0, "", errors.New("the signed transaction was lost (the arbiter restarted); it is signed again once its timeout passes")
+	}
+	res, err := c.c.BroadcastTx(signed)
+	if err != nil {
+		return 0, "", err
+	}
+	return res.Code, res.RawLog, nil
+}
+
+// hostTexts reads specs and deliveries from the job board's host.
+type hostTexts struct {
+	base string
+	http *http.Client
+}
+
+func (h *hostTexts) Get(ctx context.Context, hash string, max int) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.base+"/blobs/"+hash, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := h.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the host answered %d", res.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, int64(max)+1))
+	if err != nil {
+		return nil, err
+	}
+	if jobs.Hash(b) != hash {
+		return nil, errors.New("the host returned a text that isn't the one on chain")
+	}
+	return b, nil
+}
+
+// --- HTTP ---
+
+type handler struct {
+	svc       *service
+	publicURL string
+	checksOn  bool
+}
+
+func (h *handler) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /{$}", h.ruleRequest)
+	mux.HandleFunc("GET /ruling", h.ruling)
+	mux.HandleFunc("GET /rulings", h.rulings)
+	mux.HandleFunc("GET /help", h.help)
+	return mux
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// rulingOut is a ruling as the endpoints show it: Ruling to read, and
+// RulingJSON, the exact text whose sha256 is on chain.
+type rulingOut struct {
+	Status     string          `json:"status"`
+	Ruling     json.RawMessage `json:"ruling"`
+	RulingJSON string          `json:"rulingJson"`
+	Hash       string          `json:"rulingSha256"`
+	Memo       string          `json:"memo"`
+	TxHash     string          `json:"txHash"`
+	Height     int64           `json:"height,omitempty"`
+	Note       string          `json:"note,omitempty"`
+	RulingURL  string          `json:"rulingUrl,omitempty"`
+	Check      string          `json:"check"`
+}
+
+const howToCheck = "sha256 of rulingJson (its UTF-8 bytes) equals rulingSha256, and the transaction txHash on aether-1 succeeded, settled escrowId, and has memo arbiter:v1:<jobId>:<rulingSha256>"
+
+func (h *handler) out(rec *record) rulingOut {
+	o := rulingOut{Status: rec.Status, Ruling: json.RawMessage(rec.Doc), RulingJSON: rec.Doc, Hash: rec.Hash, Memo: memoFor(rec.ruling.JobID, rec.Hash),
+		TxHash: rec.TxHash, Height: rec.Height, Note: rec.Note, Check: howToCheck}
+	if h.publicURL != "" {
+		o.RulingURL = h.publicURL + "/ruling?" + url.Values{"job": {rec.ruling.JobID}}.Encode()
+	}
+	return o
+}
+
+func (h *handler) refused(w http.ResponseWriter, err error) {
+	var r *refusal
+	if !errors.As(err, &r) {
+		log.Printf("ruling: %v", err)
+		r = refuse(http.StatusInternalServerError, "internal", "%v", err)
+	}
+	if r.Retry != "" {
+		if t, err := time.Parse(time.RFC3339, r.Retry); err == nil {
+			secs := int(time.Until(t).Seconds())
+			if secs < 1 {
+				secs = 1
+			}
+			w.Header().Set("Retry-After", fmt.Sprint(secs))
+		}
+	}
+	writeJSON(w, r.HTTP, map[string]any{"error": r, "charged": false})
+}
+
+// ruleRequest is the paid request: {"jobId": "<16 hex>"}.
+func (h *handler) ruleRequest(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
+	if err != nil {
+		h.refused(w, refuse(http.StatusBadRequest, "bad_request", "%v", err))
+		return
+	}
+	var req struct {
+		JobID string `json:"jobId"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		h.refused(w, refuse(http.StatusBadRequest, "bad_request", `the body is JSON: {"jobId": "<the job's 16 hex digits>"}`))
+		return
+	}
+	rec, err := h.svc.rule(r.Context(), strings.ToLower(strings.TrimSpace(req.JobID)))
+	if err != nil {
+		h.refused(w, err)
+		return
+	}
+	log.Printf("ruled job %s: %s (%s), tx %s, %s", rec.ruling.JobID, rec.ruling.Verdict, rec.ruling.Method, rec.TxHash, rec.Status)
+	code := http.StatusOK
+	if rec.Status == statusPending {
+		code = http.StatusAccepted
+	}
+	writeJSON(w, code, h.out(rec))
+}
+
+// ruling is free: a job's ruling, with whether the chain shows it.
+func (h *handler) ruling(w http.ResponseWriter, r *http.Request) {
+	id := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("job")))
+	if !jobs.ValidID(id) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "?job=<the job's 16 hex digits>"})
+		return
+	}
+	rec := h.svc.store.forJob(id)
+	if rec == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no ruling for job " + id})
+		return
+	}
+	writeJSON(w, http.StatusOK, h.out(rec))
+}
+
+// rulings is free: the newest rulings (the arbiter's whole record is on
+// chain too: get_job's arbiterRecord counts how it ruled).
+func (h *handler) rulings(w http.ResponseWriter, _ *http.Request) {
+	all := h.svc.store.all()
+	if len(all) > 50 {
+		all = all[:50]
+	}
+	type item struct {
+		JobID   string `json:"jobId"`
+		Verdict string `json:"verdict"`
+		Method  string `json:"method"`
+		Status  string `json:"status"`
+		TxHash  string `json:"txHash"`
+		At      string `json:"decidedAt"`
+	}
+	out := []item{}
+	for _, rec := range all {
+		out = append(out, item{rec.ruling.JobID, rec.ruling.Verdict, rec.ruling.Method, rec.Status, rec.TxHash, rec.ruling.DecidedAt})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"arbiter": h.svc.chain.Address(), "rulings": out})
+}
+
+func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
+	judging := "off: only checked jobs are ruled on"
+	if j, ok := h.svc.judge.(*claudeJudge); ok {
+		judging = fmt.Sprintf("Claude (%s) reads the spec and the latest delivery, up to %d bytes; where the spec is vague it reads it in the seller's favour, since the buyer wrote it", j.model, h.svc.maxJudgeBytes)
+	}
+	checks := "off: a checked job is turned down (the escrow's deadline decides it)"
+	if h.checksOn {
+		checks = "on: a checked job is decided by running its check on the latest delivery, in a locked-down container"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"service": "Aether Arbiter",
+		"what":    "A neutral arbiter for the Aether job board. Name its address as the arbiter when you hire (hire_for_job arbiter, or as a seller trustArbiter / a bond's arbiters); when buyer and seller disagree, either asks it for a ruling, and it releases the escrow to the seller or refunds it to the buyer. Every ruling's sha256 is in the memo of the transaction that settles the escrow.",
+		"arbiter": h.svc.chain.Address(),
+		"chainId": h.svc.chain.ChainID(),
+		"ruling": map[string]string{
+			"request":  `POST / {"jobId": "<the job's 16 hex digits>"} (paid; anyone may ask, and the ruling is the same whoever does)`,
+			"response": "200 with the ruling once its transaction is in a block, or 202 while it's on its way; any other answer means no ruling was made and nothing was charged",
+			"rules":    "only on a job whose hire names this arbiter, once the job board shows the seller offered and was hired for no more than its offer; one ruling per job, final",
+		},
+		"decides": map[string]string{
+			"checked jobs": checks,
+			"other jobs":   judging,
+			"nothing yet":  "refunded once the spec's deliverWithin has passed since the hire; before that, turned down",
+			"bonds":        "a refund also pays the buyer from the seller's bonds that name this arbiter (x/escrow, from block 331,200)",
+			"record":       "get_job's arbiterRecord shows how often it was named, by how many posters, and how it ruled",
+		},
+		"free": "GET /ruling?job=<id> (a ruling and how to check it), GET /rulings (the newest), GET /help",
+		"docs": "https://github.com/whoyoujoshin/aether/blob/main/docs/ARBITER.md",
+	})
+}
