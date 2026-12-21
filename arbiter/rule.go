@@ -83,7 +83,8 @@ type judge interface {
 }
 
 // errDeclined is a judge declining to decide (a model's refusal): the
-// arbiter makes no ruling and the requester isn't charged.
+// arbiter makes no ruling, and a USDC payment on Base (settled only after
+// a ruling) isn't taken.
 var errDeclined = errors.New("the model declined to judge this delivery")
 
 // chain is what the arbiter reads and sends through a node, with its key.
@@ -164,17 +165,42 @@ func (s *service) rule(ctx context.Context, jobID string) (*record, error) {
 			Message: fmt.Sprintf("job %s was ruled on already (%s, escrow %d, %s): GET /ruling?job=%s", jobID, rec.ruling.Verdict, rec.ruling.EscrowID, rec.Status, jobID)}
 	}
 
-	r, err := s.decide(ctx, jobID)
+	r, err := s.decide(ctx, jobID, false)
 	if err != nil {
 		return nil, err
 	}
 	return s.send(ctx, r)
 }
 
+// precheck runs every test rule makes except the judgment itself (no
+// check is run and no model is asked), so a requester can learn for free
+// whether a paid request would get a ruling. It says how the job would be
+// decided. It can't promise a ruling: the model may still decline, and
+// the chain may move on before the request.
+func (s *service) precheck(ctx context.Context, jobID string) (string, error) {
+	if !jobs.ValidID(jobID) {
+		return "", refuse(http.StatusBadRequest, "bad_job_id", "jobId is the job's %d hex digits", jobs.IDLength)
+	}
+	if rec := s.store.forJob(jobID); rec != nil {
+		return "", &refusal{HTTP: http.StatusConflict, Code: "already_ruled",
+			Message: fmt.Sprintf("job %s was ruled on already (%s, escrow %d, %s): GET /ruling?job=%s", jobID, rec.ruling.Verdict, rec.ruling.EscrowID, rec.Status, jobID)}
+	}
+	r, err := s.decide(ctx, jobID, true)
+	if err != nil {
+		return "", err
+	}
+	return r.Method, nil
+}
+
 // decide reads the job and makes the ruling, without sending anything.
-func (s *service) decide(ctx context.Context, jobID string) (*Ruling, error) {
+// With dry set it stops before running a check or asking the model,
+// returning the ruling so far with its Method only.
+func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, error) {
 	me := s.chain.Address()
-	all, err := s.board.Fresh(ctx, 15*time.Second)
+	// Read the board as of now: a job, hire or delivery made seconds ago
+	// must count, and the scan cache keeps a fresh read to the newest
+	// blocks. Rulings come one at a time, so this doesn't pile up.
+	all, err := s.board.Fresh(ctx, 0)
 	if err != nil {
 		return nil, refuse(http.StatusServiceUnavailable, "board_unavailable", "couldn't read the job board from the chain: %v", err)
 	}
@@ -243,6 +269,10 @@ func (s *service) decide(ctx context.Context, jobID string) (*Ruling, error) {
 			return nil, refuse(http.StatusConflict, "checks_off",
 				"job %s has a check, and this arbiter doesn't run checks yet; the escrow's deadline decides it", jobID)
 		}
+		if dry {
+			r.Method = methodCheck
+			return r, nil
+		}
 		cctx, cancel := context.WithTimeout(ctx, spec.Check.Timeout()+6*time.Minute) // pull + run
 		res, err := s.checks.Run(cctx, *spec.Check, delivery)
 		cancel()
@@ -272,7 +302,11 @@ func (s *service) decide(ctx context.Context, jobID string) (*Ruling, error) {
 		return nil, &refusal{HTTP: http.StatusServiceUnavailable, Code: "daily_limit", Retry: day.Format(time.RFC3339),
 			Message: fmt.Sprintf("this arbiter has made its %d model rulings for today (UTC); ask again after midnight UTC", s.maxModelDay)}
 	}
-	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	if dry {
+		r.Method = methodModel
+		return r, nil
+	}
+	jctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	j, err := s.judge.Judge(jctx, spec, delivery)
 	cancel()
 	if errors.Is(err, errDeclined) {
@@ -371,7 +405,7 @@ func (s *service) send(ctx context.Context, r *Ruling) (*record, error) {
 	}
 	if err != nil {
 		// Not in a mempool: nothing was settled. Forget the ruling, so a
-		// later request (charged then) can make it again.
+		// later request can make it again.
 		_ = s.store.remove(rec)
 		if st, _ := jobs.EscrowStatusFrom(r.EscrowID, func(id uint64) error { _, err := s.chain.Escrow(ctx, id); return err },
 			func(id uint64) (*wallet.EscrowOutcome, error) { return s.chain.EscrowOutcome(ctx, id) }); st.Status == jobs.EscrowReleased || st.Status == jobs.EscrowRefunded {

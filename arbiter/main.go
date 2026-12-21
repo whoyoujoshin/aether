@@ -348,6 +348,7 @@ func (h *handler) routes() http.Handler {
 	mux.HandleFunc("POST /{$}", h.ruleRequest)
 	mux.HandleFunc("GET /ruling", h.ruling)
 	mux.HandleFunc("GET /rulings", h.rulings)
+	mux.HandleFunc("GET /check", h.check)
 	mux.HandleFunc("GET /help", h.help)
 	return mux
 }
@@ -399,7 +400,7 @@ func (h *handler) refused(w http.ResponseWriter, err error) {
 			w.Header().Set("Retry-After", fmt.Sprint(secs))
 		}
 	}
-	writeJSON(w, r.HTTP, map[string]any{"error": r, "charged": false})
+	writeJSON(w, r.HTTP, map[string]any{"error": r, "ruled": false})
 }
 
 // ruleRequest is the paid request: {"jobId": "<16 hex>"}.
@@ -427,6 +428,24 @@ func (h *handler) ruleRequest(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusAccepted
 	}
 	writeJSON(w, code, h.out(rec))
+}
+
+// check is free: whether a paid request for this job would get a ruling,
+// with every test but the judgment itself.
+func (h *handler) check(w http.ResponseWriter, r *http.Request) {
+	id := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("job")))
+	method, err := h.svc.precheck(r.Context(), id)
+	if err != nil {
+		h.refused(w, err)
+		return
+	}
+	how := map[string]string{
+		methodCheck:      "by running the job's check on the latest delivery",
+		methodModel:      "by Claude reading the spec and the latest delivery (it may decline, and then no ruling is made)",
+		methodNoDelivery: "by a refund: nothing was delivered within the spec's deliverWithin",
+	}[method]
+	writeJSON(w, http.StatusOK, map[string]any{"ready": true, "jobId": id, "method": method, "decidedBy": how,
+		"note": "the job can still change before you ask (a new delivery, a settlement); the paid request reads it again"})
 }
 
 // ruling is free: a job's ruling, with whether the chain shows it.
@@ -482,7 +501,8 @@ func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
 		"chainId": h.svc.chain.ChainID(),
 		"ruling": map[string]string{
 			"request":  `POST / {"jobId": "<the job's 16 hex digits>"} (paid; anyone may ask, and the ruling is the same whoever does)`,
-			"response": "200 with the ruling once its transaction is in a block, or 202 while it's on its way; any other answer means no ruling was made and nothing was charged",
+			"response": "200 with the ruling once its transaction is in a block, or 202 while it's on its way; any other answer means no ruling was made",
+			"before":   "GET /check?job=<id> (free) runs every test but the judgment: a payment in USDC on Base is settled only after a ruling, while a payment in AETH is settled before the request is served, so ask /check first when paying in AETH",
 			"rules":    "only on a job whose hire names this arbiter, once the job board shows the seller offered and was hired for no more than its offer; one ruling per job, final",
 		},
 		"decides": map[string]string{
@@ -492,7 +512,7 @@ func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
 			"bonds":        "a refund also pays the buyer from the seller's bonds that name this arbiter (x/escrow, from block 331,200)",
 			"record":       "get_job's arbiterRecord shows how often it was named, by how many posters, and how it ruled",
 		},
-		"free": "GET /ruling?job=<id> (a ruling and how to check it), GET /rulings (the newest), GET /help",
+		"free": "GET /check?job=<id> (would a request get a ruling?), GET /ruling?job=<id> (a ruling and how to check it), GET /rulings (the newest), GET /help",
 		"docs": "https://github.com/whoyoujoshin/aether/blob/main/docs/ARBITER.md",
 	})
 }

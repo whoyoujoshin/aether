@@ -200,7 +200,7 @@ func TestModelRulingSettlesAndNamesItsHash(t *testing.T) {
 	if r.Method != methodModel || r.Verdict != verdictRelease || r.Buyer != buyer || r.Seller != seller || r.EscrowID != 7 || r.Model == "" || len(r.Findings) != 1 {
 		t.Fatalf("ruling %+v", r)
 	}
-	// One ruling per job, and a second ask isn't charged (a refusal).
+	// One ruling per job: a second ask is refused.
 	if _, err := w.svc.rule(context.Background(), jobID); refusalCode(t, err) != "already_ruled" {
 		t.Fatal("ruled twice")
 	}
@@ -372,7 +372,23 @@ func TestHTTP(t *testing.T) {
 	srv := httptest.NewServer(h.routes())
 	defer srv.Close()
 
-	res, err := http.Post(srv.URL+"/", "application/json", strings.NewReader(`{"jobId":"0123456789ABCDEF"}`))
+	// The free check says how it would be decided, without asking the model
+	// or sending anything.
+	res, err := http.Get(srv.URL + "/check?job=" + jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chk struct {
+		Ready  bool   `json:"ready"`
+		Method string `json:"method"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&chk)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || !chk.Ready || chk.Method != methodModel || w.judge.calls != 0 || len(w.chain.sends) != 0 {
+		t.Fatalf("check: %d %+v, judge calls %d, sent %d", res.StatusCode, chk, w.judge.calls, len(w.chain.sends))
+	}
+
+	res, err = http.Post(srv.URL+"/", "application/json", strings.NewReader(`{"jobId":"0123456789ABCDEF"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,12 +399,20 @@ func TestHTTP(t *testing.T) {
 		t.Fatalf("%d %+v", res.StatusCode, out)
 	}
 
-	// A second ask is a 409 that says nothing was charged.
+	// A second ask is a 409 that says no ruling was made.
 	res, _ = http.Post(srv.URL+"/", "application/json", strings.NewReader(`{"jobId":"`+jobID+`"}`))
 	b, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != http.StatusConflict || !strings.Contains(string(b), `"charged":false`) || !strings.Contains(string(b), "already_ruled") {
+	if res.StatusCode != http.StatusConflict || !strings.Contains(string(b), `"ruled":false`) || !strings.Contains(string(b), "already_ruled") {
 		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+
+	// And the free check now says so too.
+	res, _ = http.Get(srv.URL + "/check?job=" + jobID)
+	b, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusConflict || !strings.Contains(string(b), "already_ruled") {
+		t.Fatalf("check after: %d %s", res.StatusCode, b)
 	}
 
 	// The free ruling page serves the exact bytes hashed.
