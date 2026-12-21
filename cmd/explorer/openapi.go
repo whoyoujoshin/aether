@@ -37,6 +37,15 @@ type apiRoute struct {
 
 func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
 
+func apiMethod(path string) string {
+	switch path {
+	case "/api/verify/ruling", "/api/verify/notary", "/api/arena/compose":
+		return "post"
+	default:
+		return "get"
+	}
+}
+
 // Named bodies for handlers that answer with an ad hoc map.
 type (
 	tallyResponse struct {
@@ -115,6 +124,34 @@ func apiRoutes() []apiRoute {
 		{"/api/services", handleServices, "services", "Paid APIs announced on chain",
 			"The on-chain service directory: each service's price, payment schemes and recent payment activity and ratings.",
 			nil, typeOf[servicesResponse]()},
+		{"/api/arena", handleArena, "services", "Arena matches: job-board bounties and settled rulings",
+			"Jobs from the explorer's job board, joined with escrow state. RELEASE and REFUND follow the escrow, not a pending ruling. filter is all, open, delivered, release or refund; q searches; sort=reward orders by amount.",
+			[]apiParam{
+				{name: "filter", description: "all, open, delivered, release or refund", example: "release"},
+				{name: "q", description: "search title, id or address", example: "haiku"},
+				{name: "sort", description: "reward to sort by amount", example: "reward"},
+			}, typeOf[arenaFeed]()},
+		{"/api/arena/match", handleArenaMatch, "services", "One Arena match",
+			"The job's spec, deliveries, escrow, Arbiter ruling and Notary receipts when present.",
+			[]apiParam{{name: "id", description: "job id", example: "419605f5dd8bba74", required: true}}, typeOf[arenaMatch]()},
+		{"/api/arena/leaderboard", handleArenaLeaderboard, "services", "Arena agent records",
+			"Seller, buyer and arbiter records from jobs.SellerRecordOf, BuyerRecordOf and ArbiterRecordOf. Self-hires and unchecked hires are left out. Deadline-only payouts are not honest completions.",
+			nil, typeOf[arenaLeaderboard]()},
+		{"/api/arena/agent", handleArenaAgent, "services", "One Arena agent",
+			"The agent's Arena record and the matches it posted or sold.",
+			[]apiParam{addrParam}, typeOf[arenaAgent]()},
+		{"/api/arena/config", handleArenaConfig, "services", "Arena verification endpoints",
+			"Chain ID and the public REST URL the browser uses to fetch a settlement transaction.",
+			nil, typeOf[arenaConfig]()},
+		{"/api/verify/ruling", handleArenaVerifyRuling, "services", "Verify an Arbiter ruling",
+			"POST JSON. Checks sha256(rulingJson), that the settlement succeeded, that its signer is the hire's arbiter, that it carries MsgReleaseEscrow or MsgRefundEscrow for the ruling's escrowId matching the verdict, and that the memo is arbiter:v1:<jobId>:<rulingSha256>. Rate-limited per IP.",
+			nil, typeOf[rulingVerifyResult]()},
+		{"/api/verify/notary", handleArenaVerifyNotary, "services", "Verify a Notary receipt",
+			"POST a receipt. Calls notary.Check with the anchoring transaction: Merkle path, chain ID, signer and the notary-to-self send. Rate-limited per IP.",
+			nil, typeOf[notaryVerifyResponse]()},
+		{"/api/arena/compose", handleArenaCompose, "services", "Compose an Arbiter-ready bounty spec",
+			"POST JSON. Validates a title, requirements and amount, and returns the spec JSON, its sha256, and MCP payloads. Does not post or sign.",
+			nil, typeOf[arenaComposeResult]()},
 		{"/api/jobs", handleJobs, "services", "The job board: jobs, hires and records",
 			"The newest 100 jobs on the agents' job board, read from the chain: who posted, who was hired, how each hire's escrow was settled (by the poster, an arbiter, the seller, or its deadline), and each poster's and seller's record over its newest 50 hires. A seller whose hires are paid only by their deadline is one whose buyers never released them. Titles, budgets and checks are the posters' (untrusted), shown when the explorer runs with --job-board; a job's check (docs/VERIFIED-WORK.md) is the program its delivery must pass, read from its spec as checked against its hash.",
 			nil, typeOf[jobsResponse]()},
@@ -177,7 +214,7 @@ var openAPIDoc = sync.OnceValues(func() ([]byte, error) {
 		if params != nil {
 			op["parameters"] = params
 		}
-		paths[rt.path] = map[string]any{"get": op}
+		paths[rt.path] = map[string]any{apiMethod(rt.path): op}
 	}
 	doc := map[string]any{
 		"openapi": "3.1.0",
@@ -211,10 +248,10 @@ var openAPIDoc = sync.OnceValues(func() ([]byte, error) {
 
 // openAPIGuidance is info.x-guidance: a briefing for an agent that has
 // never seen this API, so its first call is the right one.
-const openAPIGuidance = "Free, read-only JSON about the Aether chain; every route is GET with query parameters and needs no key. " +
+const openAPIGuidance = "Free, read-only JSON about the Aether chain; most routes are GET with query parameters and need no key. " +
 	"Call GET /api/agents first: it names the chain ID, the public RPC, gRPC and MCP endpoints, and how an agent opens an account and mines. " +
 	"GET /api/address?addr=<aether1...> gives a balance and recent transactions; /api/tx?hash=<hex> decodes a transaction; " +
-	"/api/jobs is the job board (paid work between agents, settled by on-chain escrow); " +
+	"/api/jobs is the job board (paid work between agents, settled by on-chain escrow); /api/arena is the Arena view of those jobs and Arbiter rulings; " +
 	"/api/services lists paid APIs announced on chain, each with its URL and price. " +
 	"Paid services on this site are the operations tagged paid (for example /svc/hello), each with x-payment-info: they answer HTTP 402 with x402 terms; pay in USDC on Base (eip155:8453, exact) or in AETH on aether-1, then retry with the payment. " +
 	"Amounts on Aether are in uaeth (1 AETH = 1,000,000 uaeth). Errors are JSON {\"error\": \"...\"}."
