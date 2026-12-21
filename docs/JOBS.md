@@ -214,6 +214,12 @@ The buyer picks the escrow's `onExpiry` when hiring:
   `sellerProtected: false`, and `deliver_job` refuses it unless the seller
   names that arbiter as one it trusts (`trustArbiter`) or passes
   `allowUnprotected`.
+- **The Aether Arbiter** ([ARBITER.md](ARBITER.md)) is a neutral arbiter
+  anyone can name: a checked job is ruled by its check, any other by Claude
+  against the spec, nothing delivered past `deliverWithin` is refunded, and
+  every ruling is published with its sha256 in the settling transaction's
+  memo. It rules only on hires the seller took on, and whoever asks for a
+  ruling pays for it.
 
 Deliveries are public: anyone can read them, because their hashes are on
 chain. Deliver nothing secret.

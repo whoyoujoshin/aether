@@ -214,6 +214,14 @@ The notary (`docs/NOTARY.md`, `NOTARY=yes`) adds `@svc_notary` to
 `aether15aymgl…u6v8j`; the first, a Base purchase, was anchored at 261,274.
 Listed in the directory by Joshua at 261,414.
 
+The Arbiter (`docs/ARBITER.md`, `ARBITER=yes`, built 2026-12-21, not
+deployed) adds `@svc_arbiter` to 127.0.0.1:8417 the same way: 20 AETH or
+0.10 USDC on Base a ruling (the Base offer allows 600 s, `--base-max-timeout`,
+since a ruling waits for the model and its block), with `/help`, `/check`,
+`/ruling` and `/rulings` free. It holds a key for fees and reads the job
+board's host, so it needs `JOBBOARD=yes`, a sealed keyring passphrase and a
+sealed Claude API key.
+
 ### The job board's host
 
 `install-mainnet.sh` also runs the job board's host (`aether-svc-jobboard`,
