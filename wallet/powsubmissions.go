@@ -30,21 +30,24 @@ type PoWSubmission struct {
 // (tx.fee_payer, emitted even for a zero fee) rather than by
 // message.sender, which only a successful one records.
 func (c *Client) PoWSubmissions(ctx context.Context, address string, limit uint64) ([]PoWSubmission, error) {
-	return powSubmissions(ctx, txtypes.NewServiceClient(c.conn), address, limit)
+	tip, err := c.GetLatestHeight()
+	if err != nil {
+		return nil, fmt.Errorf("pow submissions of %s: latest height: %w", address, err)
+	}
+	return powSubmissions(ctx, txtypes.NewServiceClient(c.conn), tip, address, limit)
 }
 
-func powSubmissions(ctx context.Context, s txSearcher, address string, limit uint64) ([]PoWSubmission, error) {
-	resp, err := s.GetTxsEvent(ctx, &txtypes.GetTxsEventRequest{
-		Query:   fmt.Sprintf("tx.fee_payer='%s'", address),
-		OrderBy: txtypes.OrderBy_ORDER_BY_DESC,
-		Limit:   limit,
-	})
+// powSubmissions reads height slabs back from tip (RecentTxs): a miner
+// submitting every minute has tens of thousands of transactions, and an
+// unbounded search loads them all.
+func powSubmissions(ctx context.Context, s txSearcher, tip int64, address string, limit uint64) ([]PoWSubmission, error) {
+	resps, txs, err := RecentTxs(ctx, s, fmt.Sprintf("tx.fee_payer='%s'", address), tip, int(limit))
 	if err != nil {
 		return nil, fmt.Errorf("pow submissions of %s: %w", address, err)
 	}
 	var out []PoWSubmission
-	for i, r := range resp.TxResponses {
-		if !carriesMsg(resp.Txs, i, MsgSubmitPoWTypeURL) {
+	for i, r := range resps {
+		if !carriesMsg(txs, i, MsgSubmitPoWTypeURL) {
 			continue
 		}
 		out = append(out, PoWSubmission{

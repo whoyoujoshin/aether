@@ -11,12 +11,19 @@ import (
 	"google.golang.org/grpc"
 )
 
+// feePayerSearcher answers the first (newest) slab with resp and every
+// older slab with nothing.
 type feePayerSearcher struct {
 	query string
+	calls int
 	resp  *txtypes.GetTxsEventResponse
 }
 
 func (f *feePayerSearcher) GetTxsEvent(_ context.Context, in *txtypes.GetTxsEventRequest, _ ...grpc.CallOption) (*txtypes.GetTxsEventResponse, error) {
+	f.calls++
+	if f.calls > 1 {
+		return &txtypes.GetTxsEventResponse{}, nil
+	}
 	f.query = in.Query
 	return f.resp, nil
 }
@@ -44,9 +51,10 @@ func TestPoWSubmissions_KeepsFailedOnesAndOnlySubmitPoW(t *testing.T) {
 			txWith(MsgSubmitPoWTypeURL),
 		},
 	}}
-	subs, err := powSubmissions(context.Background(), s, "aether1miner", 25)
+	subs, err := powSubmissions(context.Background(), s, 1000, "aether1miner", 25)
 	require.NoError(t, err)
-	require.Equal(t, "tx.fee_payer='aether1miner'", s.query, "found by fee payer, so failed ones are included")
+	require.Equal(t, "tx.fee_payer='aether1miner' AND tx.height>=881 AND tx.height<=1000", s.query,
+		"found by fee payer (so failed ones are included), newest height slab first")
 	require.Equal(t, []PoWSubmission{
 		{Hash: "NEW", Height: 25},
 		{Hash: "FAILED", Height: 20, Code: 5, Codespace: "pow", RawLog: "stale block hash"},
