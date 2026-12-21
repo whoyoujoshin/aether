@@ -37,6 +37,11 @@ jobs:
           test -z "$(gofmt -l .)"
           go vet ./...
           go test ./... -count=1 -timeout 10m
+      - name: Test the Arena indexer
+        env:
+          GOTOOLCHAIN: go1.26.10
+        run: |
+          go test ./internal/arena/ ./cmd/arena/ -count=1 -timeout 5m
       - name: Test the GPU kernel against Go's scrypt (pocl, an OpenCL driver for CPUs)
         env:
           GOTOOLCHAIN: go1.26.10
@@ -63,4 +68,19 @@ jobs:
       - name: Unit tests (the vault and what websites may ask)
         run: npm test
       - name: Build
+        run: npm run build
+
+  arena-web:
+    name: Arena web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: arena-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Typecheck and production build
         run: npm run build

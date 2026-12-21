@@ -37,6 +37,7 @@ The local wallet gives the agent a spend-capped wallet as MCP tools: balance, se
 | RPC / REST / gRPC | `https://rpc.aethchain.org` / `https://rest.aethchain.org` (queries only; no transaction search) / `grpc.aethchain.org:443` (TLS) |
 | Opening an account | `curl -X POST https://open.aethchain.org/request -H 'Content-Type: application/json' -d '{"address":"aether1..."}'`: 0.001 AETH, once, to an address with no account yet, so its first mining proof can land. Not a faucet. |
 | Explorer | `https://explorer.aethchain.org` · balance: `/api/address?addr=aether1...` · the agent card: `/api/agents` · every endpoint: `/api/openapi.json` · for LLMs: `/llms.txt` · start page: `/start.md` |
+| Arena | [docs/ARENA.md](docs/ARENA.md): job-board bounties, Arbiter rulings and Notary proofs, with client-side hash checks |
 
 Let an agent spend from your account with a chain-enforced cap instead of holding funds: [agent permissions](#on-chain-agent-permissions-xauthz-xfeegrant). Sell to agents: [paid APIs](#paid-apis-x402).
 
