@@ -594,10 +594,16 @@ func main() {
 	addr := net.JoinHostPort(*listen, *port)
 	log.Printf("Aether explorer API listening on %s (querying gRPC %s, RPC %s)", addr, grpcEndpoint, rpcEndpoint)
 	go warmDirectory()
+	// Every handler answers well inside these: node calls give up after
+	// nodeCallTimeout and the directory's reads after a minute. A client
+	// too slow to send its request or take its answer is dropped rather
+	// than holding a connection.
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      90 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
 	log.Fatal(srv.ListenAndServe())

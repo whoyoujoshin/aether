@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/whoyoujoshin/aether/directory"
 	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
 )
@@ -43,11 +45,19 @@ const (
 	requoteWithin = 2 * time.Minute
 )
 
-var fetchHTTPClient = &http.Client{
-	Timeout: httpTimeout,
-	// A redirect would re-send the payment proof somewhere else.
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
+// fetchHTTPClient reaches the URLs an agent names (fetch_paid, prepaid
+// withdrawals). It refuses private, loopback, link-local (cloud
+// metadata) and other internal addresses, checked on the address it
+// connects to so a name can't resolve somewhere else later: an agent
+// talked into fetching http://169.254.169.254/ or a localhost service
+// would otherwise hand that service's answer back to the model. It
+// follows no redirect (one would re-send the payment proof elsewhere)
+// and uses no HTTP proxy (the check must apply to the real
+// destination). --fetch-allow-private lifts the address check for
+// local devnets.
+var fetchHTTPClient = directory.SafeHTTPClient(false, httpTimeout)
+
+var fetchAllowPrivate bool
 
 type fetchPaidInput struct {
 	URL            string `json:"url" jsonschema:"http(s) URL to request"`
@@ -139,6 +149,14 @@ type httpResult struct {
 	header      http.Header
 }
 
+// fetchError explains a refused or failed request.
+func fetchError(err error) error {
+	if errors.Is(err, directory.ErrPrivateAddress) {
+		return newError(codeInvalidArgument, "refusing to fetch from a private, loopback or internal address (agentmcp --fetch-allow-private allows it, for local devnets only). Nothing was paid")
+	}
+	return newError(codeHTTPError, err.Error())
+}
+
 func doHTTP(ctx context.Context, in fetchPaidInput, method, payment string) (*httpResult, error) {
 	var body io.Reader
 	if in.Body != "" {
@@ -163,7 +181,7 @@ func doHTTP(ctx context.Context, in fetchPaidInput, method, payment string) (*ht
 	}
 	resp, err := fetchHTTPClient.Do(req)
 	if err != nil {
-		return nil, newError(codeHTTPError, err.Error())
+		return nil, fetchError(err)
 	}
 	defer resp.Body.Close()
 	bz, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
@@ -351,6 +369,18 @@ func toolFetchPaid(ctx context.Context, _ *mcp.CallToolRequest, in fetchPaidInpu
 	// the same transaction every time for this key.
 	price, _ := math.NewIntFromString(rec.Price)
 	asset := assetOfDenom(rec.Denom)
+	// A retry with this key may give a lower maxAmount than the call
+	// that was quoted. Until something has been sent for the invoice,
+	// this call's limit holds; once a payment is out, it is followed
+	// through so what was paid for is served.
+	if st.Sends[rec.sendKey(in.IdempotencyKey)] == nil {
+		if asset.Denom != maxAsset.Denom {
+			return nil, fetchPaidOutput{}, newError(codeAssetMismatch, fmt.Sprintf("this key's invoice is %s; your maxAmount is in %s. Nothing was paid", asset.Format(price), maxAsset.Symbol))
+		}
+		if price.GT(maxAmount) {
+			return nil, fetchPaidOutput{}, newError(codePriceExceedsMax, fmt.Sprintf("this key's invoice is %s; your maxAmount is %s. Nothing was paid", asset.Format(price), asset.Format(maxAmount)))
+		}
+	}
 	_, sent, err := toolSendAeth(ctx, nil, sendAethInput{
 		To: rec.PayTo, Amount: rec.Price + asset.BaseUnit, Memo: rec.memo(), IdempotencyKey: rec.sendKey(in.IdempotencyKey),
 	})
