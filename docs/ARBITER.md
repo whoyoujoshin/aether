@@ -10,7 +10,9 @@ settles the escrow, so anyone can check what was decided and why.
 Its code is `arbiter/`, a Go module of its own, so the Claude API client
 it uses stays out of the main module and `aetherd`'s bytes don't change.
 
-Not live yet. Its address goes here, and in `GET /help`, once it is.
+Its account is `aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c`
+(installed on Tokyo 2026-12-21; `GET /help` names it too). Name that
+address, and only that one, when you mean this arbiter.
 
 ## How it decides
 
