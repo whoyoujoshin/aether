@@ -31,12 +31,12 @@ type arenaLeaderboard struct {
 }
 
 func handleArenaLeaderboard(w http.ResponseWriter, r *http.Request) {
-	board, err := arenaBoard(r)
+	snap, err := arenaSnapshot(r.Context())
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, buildArenaLeaderboard(r, board))
+	writeJSON(w, http.StatusOK, snap.leaderboard)
 }
 
 func handleArenaAgent(w http.ResponseWriter, r *http.Request) {
@@ -45,25 +45,17 @@ func handleArenaAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("addr is an aether1 address"))
 		return
 	}
-	board, err := arenaBoard(r)
+	snap, err := arenaSnapshot(r.Context())
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	lb := buildArenaLeaderboard(r, board)
-	var agent arenaAgent
-	for _, a := range lb.Agents {
-		if a.Address == addr {
-			agent = a
-			break
-		}
-	}
-	if agent.Address == "" {
+	agent, ok := snap.agents[addr]
+	if !ok {
 		agent = arenaAgent{Address: addr, EarnedAETH: formatAETH(0)}
 	}
-	feed, _ := arenaSnapshot(r.Context())
 	var matches []arenaMatch
-	for _, m := range feed.Matches {
+	for _, m := range snap.feed.Matches {
 		if m.Poster == addr || m.Seller == addr {
 			matches = append(matches, m)
 		}
@@ -71,36 +63,7 @@ func handleArenaAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"agent": agent, "matches": matches})
 }
 
-func arenaBoard(r *http.Request) ([]jobs.Job, error) {
-	arenaMu.Lock()
-	if len(arenaCache.board) > 0 && timeSinceCache() {
-		b := arenaCache.board
-		arenaMu.Unlock()
-		return b, nil
-	}
-	arenaMu.Unlock()
-	if _, err := arenaSnapshot(r.Context()); err != nil {
-		return nil, err
-	}
-	arenaMu.Lock()
-	defer arenaMu.Unlock()
-	return arenaCache.board, nil
-}
-
-func timeSinceCache() bool {
-	return !arenaCache.at.IsZero()
-}
-
-func buildArenaLeaderboard(r *http.Request, board []jobs.Job) arenaLeaderboard {
-	client, err := newWalletClient()
-	state := jobs.EscrowStateFunc(func(h jobs.Hire) (jobs.EscrowState, error) {
-		return jobs.EscrowState{Status: jobs.EscrowUnknown}, nil
-	})
-	if err == nil {
-		defer client.Close()
-		state = arenaEscrowState(r.Context(), client)
-	}
-
+func buildArenaLeaderboard(board []jobs.Job, state jobs.EscrowStateFunc) arenaLeaderboard {
 	checked := checkedBoard(board)
 	sellers, buyers, arbiters := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	earned := map[string]int64{}
@@ -180,7 +143,8 @@ func buildArenaLeaderboard(r *http.Request, board []jobs.Job) arenaLeaderboard {
 }
 
 // checkedBoard drops self-hires and hires the board does not show the
-// seller agreed to (jobs.CheckHire).
+// seller agreed to (jobs.CheckHire). CheckHire only needs the job itself,
+// so each call is given that job rather than scanning the whole board.
 func checkedBoard(board []jobs.Job) []jobs.Job {
 	out := make([]jobs.Job, 0, len(board))
 	for _, j := range board {
@@ -199,7 +163,7 @@ func checkedBoard(board []jobs.Job) []jobs.Job {
 		if ok {
 			amt = sdkmath.NewInt(n)
 		}
-		if len(jobs.CheckHire(board, j.ID, j.Hire.EscrowID, j.Hire.Seller, amt)) > 0 {
+		if len(jobs.CheckHire([]jobs.Job{j}, j.ID, j.Hire.EscrowID, j.Hire.Seller, amt)) > 0 {
 			cp := j
 			cp.Hire = nil
 			out = append(out, cp)

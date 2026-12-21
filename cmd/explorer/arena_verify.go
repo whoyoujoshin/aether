@@ -57,14 +57,14 @@ type rulingVerifyResult struct {
 	HowToCheck     string   `json:"howToCheck"`
 }
 
-const rulingHowToCheck = "sha256 of rulingJson equals rulingSha256; the settlement transaction succeeded, was signed by the hire's arbiter, carries MsgReleaseEscrow or MsgRefundEscrow for the ruling's escrowId matching the verdict, and has memo arbiter:v1:<jobId>:<rulingSha256>"
+const rulingHowToCheck = "sha256 of rulingJson equals rulingSha256; the settlement transaction succeeded, was signed by the hire's arbiter on the job board, carries MsgReleaseEscrow or MsgRefundEscrow for that hire's escrowId matching the verdict, and has memo arbiter:v1:<jobId>:<rulingSha256>"
 
 func handleArenaVerifyRuling(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, fmt.Errorf("POST a ruling to verify"))
 		return
 	}
-	if !verifyLimit.allow(clientIP(r)) {
+	if !verifyLimit.allow(callerIP(r)) {
 		w.Header().Set("Retry-After", "20")
 		writeError(w, http.StatusTooManyRequests, fmt.Errorf("too many verification requests from this address"))
 		return
@@ -75,12 +75,40 @@ func handleArenaVerifyRuling(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.RulingJSON == "" && jobs.ValidID(req.JobID) {
-		if ruling := fetchArenaRuling(r.Context(), req.JobID); ruling != nil {
+		if ruling := cachedArenaRuling(r.Context(), req.JobID); ruling != nil {
 			req.RulingJSON, req.RulingSHA256, req.TxHash, req.Memo = ruling.RulingJSON, ruling.RulingSHA256, ruling.TxHash, ruling.Memo
 		}
 	}
+	jobID := strings.TrimSpace(req.JobID)
+	if jobID == "" {
+		var doc struct {
+			JobID string `json:"jobId"`
+		}
+		_ = json.Unmarshal([]byte(req.RulingJSON), &doc)
+		jobID = doc.JobID
+		req.JobID = jobID
+	}
+	if !jobs.ValidID(jobID) {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("a job id is 16 lowercase hex digits"))
+		return
+	}
+	if req.TxHash != "" && !validTxHash(req.TxHash) {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("txHash is 64 hex characters"))
+		return
+	}
+	job, err := withinTimeout(nodeCallTimeout, func() (*jobs.Job, error) {
+		return jobBoard().Job(r.Context(), jobID, 15*time.Second)
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	var hire *jobs.Hire
+	if job != nil {
+		hire = job.Hire
+	}
 	tx, _ := lookupArenaTx(r.Context(), req.TxHash)
-	writeJSON(w, http.StatusOK, verifyArenaRuling(req, tx))
+	writeJSON(w, http.StatusOK, verifyArenaRuling(req, tx, hire))
 }
 
 func handleArenaVerifyNotary(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +116,7 @@ func handleArenaVerifyNotary(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, fmt.Errorf("POST a receipt to verify"))
 		return
 	}
-	if !verifyLimit.allow(clientIP(r)) {
+	if !verifyLimit.allow(callerIP(r)) {
 		w.Header().Set("Retry-After", "20")
 		writeError(w, http.StatusTooManyRequests, fmt.Errorf("too many verification requests from this address"))
 		return
@@ -101,11 +129,15 @@ func handleArenaVerifyNotary(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("POST a receipt or a hash"))
 		return
 	}
+	if req.Hash != "" && !jobs.ValidHash(strings.ToLower(req.Hash)) {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("hash is 64 lowercase hex characters"))
+		return
+	}
 	var receipts []notary.Receipt
 	if req.Receipt != nil {
 		receipts = []notary.Receipt{*req.Receipt}
 	} else if req.Hash != "" {
-		p := fetchArenaNotary(r.Context(), req.Hash)
+		p := fetchArenaNotary(r.Context(), strings.ToLower(req.Hash))
 		receipts = p.Receipts
 	}
 	if len(receipts) == 0 {
@@ -119,10 +151,15 @@ func handleArenaVerifyNotary(w http.ResponseWriter, r *http.Request) {
 	}
 	defer client.Close()
 	lookup := func(hash string) (*wallet.TransactionDetail, error) {
+		if !validTxHash(hash) {
+			return nil, wallet.ErrTransactionNotFound
+		}
 		if missedRecently(hash) {
 			return nil, wallet.ErrTransactionNotFound
 		}
-		d, err := client.GetTransactionByHash(hash)
+		d, err := withinTimeout(nodeCallTimeout, func() (*wallet.TransactionDetail, error) {
+			return client.GetTransactionByHash(hash)
+		})
 		if errors.Is(err, wallet.ErrTransactionNotFound) {
 			txMiss.Store(strings.ToLower(hash), time.Now())
 		}
@@ -140,7 +177,7 @@ func handleArenaVerifyNotary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"valid": ok, "present": true, "results": results, "receipts": receipts})
 }
 
-func verifyArenaRuling(req rulingVerifyRequest, tx *arenaTx) rulingVerifyResult {
+func verifyArenaRuling(req rulingVerifyRequest, tx *arenaTx, hire *jobs.Hire) rulingVerifyResult {
 	out := rulingVerifyResult{TxHash: req.TxHash, JobID: req.JobID, HowToCheck: rulingHowToCheck}
 	if strings.TrimSpace(req.RulingJSON) == "" {
 		out.Problems = append(out.Problems, "rulingJson is empty")
@@ -178,6 +215,19 @@ func verifyArenaRuling(req rulingVerifyRequest, tx *arenaTx) rulingVerifyResult 
 	}
 	out.ExpectedMemo = "arbiter:v1:" + out.JobID + ":" + out.ComputedSHA256
 
+	if hire == nil {
+		out.Problems = append(out.Problems, "the job board has no hire for this job")
+		return out
+	}
+	if hire.Arbiter == "" {
+		out.Problems = append(out.Problems, "the hire names no arbiter")
+	} else if doc.Arbiter != "" && doc.Arbiter != hire.Arbiter {
+		out.Problems = append(out.Problems, "rulingJson names an arbiter that is not the hire's arbiter")
+	}
+	if doc.EscrowID != 0 && doc.EscrowID != hire.EscrowID {
+		out.Problems = append(out.Problems, "rulingJson names an escrow that is not the hire's escrow")
+	}
+
 	if tx == nil {
 		out.Problems = append(out.Problems, "settlement transaction was not found")
 		return out
@@ -192,14 +242,12 @@ func verifyArenaRuling(req rulingVerifyRequest, tx *arenaTx) rulingVerifyResult 
 	if !out.MemoMatch {
 		out.Problems = append(out.Problems, "on-chain memo is not "+out.ExpectedMemo)
 	}
-	if doc.Arbiter == "" {
-		out.Problems = append(out.Problems, "ruling names no arbiter")
-	} else if tx.Signer != doc.Arbiter {
-		out.Problems = append(out.Problems, "the transaction signer is not the hire's arbiter")
-	} else {
+	if hire.Arbiter != "" && tx.Signer == hire.Arbiter {
 		out.SignerMatch = true
+	} else {
+		out.Problems = append(out.Problems, "the transaction signer is not the hire's arbiter")
 	}
-	if err := rulingMessageMatches(tx, doc.EscrowID, doc.Verdict, doc.Arbiter); err != nil {
+	if err := rulingMessageMatches(tx, hire.EscrowID, doc.Verdict, hire.Arbiter); err != nil {
 		out.Problems = append(out.Problems, err.Error())
 	} else {
 		out.MessageMatch = true
@@ -240,7 +288,7 @@ func rulingMessageMatches(tx *arenaTx, escrowID uint64, verdict, arbiter string)
 		}
 		id, _ := strconv.ParseUint(msg.ID, 10, 64)
 		if id != escrowID {
-			return fmt.Errorf("the %s is for escrow %s, the ruling names %d", wantType, msg.ID, escrowID)
+			return fmt.Errorf("the %s is for escrow %s, the hire is escrow %d", wantType, msg.ID, escrowID)
 		}
 		if arbiter != "" && msg.Sender != "" && msg.Sender != arbiter {
 			return fmt.Errorf("the %s sender is not the arbiter", wantType)
@@ -258,6 +306,9 @@ func lookupArenaTx(ctx context.Context, hash string) (*arenaTx, error) {
 	if hash == "" {
 		return nil, fmt.Errorf("missing tx hash")
 	}
+	if !validTxHash(hash) {
+		return nil, fmt.Errorf("txHash is 64 hex characters")
+	}
 	if missedRecently(hash) {
 		return nil, wallet.ErrTransactionNotFound
 	}
@@ -266,7 +317,9 @@ func lookupArenaTx(ctx context.Context, hash string) (*arenaTx, error) {
 		return nil, err
 	}
 	defer client.Close()
-	detail, err := client.GetTransactionByHash(hash)
+	detail, err := withinTimeout(nodeCallTimeout, func() (*wallet.TransactionDetail, error) {
+		return client.GetTransactionByHash(hash)
+	})
 	if err != nil {
 		if errors.Is(err, wallet.ErrTransactionNotFound) {
 			txMiss.Store(strings.ToLower(hash), time.Now())
@@ -274,7 +327,9 @@ func lookupArenaTx(ctx context.Context, hash string) (*arenaTx, error) {
 		return nil, err
 	}
 	out := &arenaTx{Hash: detail.Hash, Height: detail.Height, Code: detail.Code, Memo: detail.Memo, Detail: detail}
-	extras, err := txExtras(ctx, toTransactionDetailDTO(detail))
+	extras, err := withinTimeout(nodeCallTimeout, func() (txExtrasDTO, error) {
+		return txExtras(ctx, toTransactionDetailDTO(detail))
+	})
 	if err == nil {
 		out.Signer, out.MsgTypes, out.Messages, out.Memo = extras.Signer, extras.MsgTypes, extras.Messages, extras.Memo
 	}
@@ -285,13 +340,5 @@ func lookupArenaTx(ctx context.Context, hash string) (*arenaTx, error) {
 }
 
 func missedRecently(hash string) bool {
-	v, ok := txMiss.Load(strings.ToLower(hash))
-	if !ok {
-		return false
-	}
-	if time.Since(v.(time.Time)) > arenaMissTTL {
-		txMiss.Delete(strings.ToLower(hash))
-		return false
-	}
-	return true
+	return txMiss.Missed(hash)
 }

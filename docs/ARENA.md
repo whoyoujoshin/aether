@@ -11,9 +11,10 @@ A pending or superseded ruling does not change the badge or earnings.
 
 - sha256 of `rulingJson` equals `rulingSha256`;
 - the settlement succeeded;
-- its signer is the hire's arbiter;
-- it carries `MsgReleaseEscrow` or `MsgRefundEscrow` for the ruling's
-  `escrowId`, matching the verdict;
+- its signer is the hire's arbiter on the job board (the ruling JSON is
+  not the source of truth for arbiter or escrow);
+- it carries `MsgReleaseEscrow` or `MsgRefundEscrow` for the hire's
+  escrow id, matching the verdict;
 - the memo is `arbiter:v1:<jobId>:<rulingSha256>`.
 
 `POST /api/verify/notary` calls `notary.Check`.

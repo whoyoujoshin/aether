@@ -56,7 +56,7 @@ export default function ArenaMatch() {
       const wantMemo = `arbiter:v1:${match.id}:${hash}`;
       const verdict = match.ruling.verdict;
       const want = verdict === "refund" ? "MsgRefundEscrow" : "MsgReleaseEscrow";
-      const msgOk = messages.some((msg) => msg.type.endsWith(want) && msg.id === String(match.ruling?.escrowId ?? match.escrowId) && (!match.arbiter || msg.sender === match.arbiter));
+      const msgOk = messages.some((msg) => msg.type.endsWith(want) && msg.id === String(match.escrowId) && (!match.arbiter || msg.sender === match.arbiter));
       const signerOk = !!match.arbiter && signer === match.arbiter;
       const chainOk = code === 0 && memo === wantMemo && signerOk && msgOk;
       const escrowSettled = match.status === "RELEASE" || match.status === "REFUND";
