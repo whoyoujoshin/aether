@@ -1,0 +1,180 @@
+# Aether x402 Gateway
+
+Self-serve **Stripe for agent APIs**: any developer can put an HTTP or MCP
+upstream behind Aether's x402 payment challenge, price it in AETH and/or
+USDC on Base, and get a metered gateway URL with on-chain verification,
+usage analytics, and catalog export for Aether's directory and hosted MCP.
+
+This binary is isolated from consensus and from the existing mainnet
+paywalls. It reuses `paywall` and `x402` for the 402 challenge and
+settlement, and `directory.SafeHTTPClient` for SSRF checks.
+
+## Architecture
+
+```
+  Developer console / API key
+            |
+            v
+   +------------------+        SQLite ledger
+   |  cmd/x402gateway |------> accounts, endpoints,
+   |  management API  |        calls, receipts, replay
+   +------------------+
+            |
+            |  /g/<slug>/*
+            v
+   +------------------+     402 + PAYMENT-REQUIRED
+   |  x402 paywall    |--------------------> agent / curl
+   |  AETH + Base     |<-------------------- PAYMENT-SIGNATURE
+   +------------------+
+            |
+            |  paid request (auth header injected)
+            v
+        upstream API / MCP
+            |
+            +--> /api/catalog
+            +--> /openapi.json
+            +--> /mcp/catalog.json
+```
+
+## Local quickstart
+
+```bash
+# Gateway in sandbox mode (no chain, loopback upstreams allowed)
+go run ./cmd/x402gateway --dry-run --allow-private --seed-demo \
+  --listen 127.0.0.1:8408 --data ./x402gateway-data --web-dir x402gateway-web/dist
+
+# Dashboard (dev)
+cd x402gateway-web && npm ci && npm run dev
+```
+
+`--seed-demo` prints a developer API key and registers `/g/demo-echo/`.
+Unpaid `curl -i http://127.0.0.1:8408/g/demo-echo/` returns HTTP 402.
+
+Production payments need a node:
+
+```bash
+go run ./cmd/x402gateway \
+  --listen 127.0.0.1:8408 \
+  --public-url https://gateway.example \
+  --grpc grpc.aethchain.org:443 \
+  --chain-id aether-1 \
+  --data /var/lib/x402gateway \
+  --web-dir /opt/aether/x402gateway-web \
+  --cdp-key-file /etc/credstore/cdp-key
+```
+
+## Management API
+
+Authenticate with `Authorization: Bearer <apiKey>` (SHA-256 hashed at
+rest) or a session token from the signed-challenge flow.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/accounts` | Create a tenant; returns `apiKey` once |
+| POST | `/api/v1/auth/challenge` | Issue a nonce for an `aether1` address |
+| POST | `/api/v1/auth/verify` | Verify an ML-DSA-44 signature; returns a session token |
+| POST | `/api/v1/keys/rotate` | Rotate the API key |
+| GET/POST | `/api/v1/endpoints` | List or register endpoints |
+| GET/PATCH/DELETE | `/api/v1/endpoints/{slug}` | Read, edit, or delete |
+| POST | `/api/v1/endpoints/{slug}/pause` | Pause |
+| POST | `/api/v1/endpoints/{slug}/resume` | Resume |
+| GET | `/api/v1/endpoints/{slug}/stats?window=24h\|7d\|30d\|all` | Usage and revenue |
+| GET | `/api/v1/endpoints/{slug}/calls` | Recent calls and receipts |
+
+Register body:
+
+```json
+{
+  "slug": "weather",
+  "title": "Weather",
+  "description": "Forecast by city",
+  "kind": "http",
+  "upstreamUrl": "https://api.example.com",
+  "methods": ["GET"],
+  "payToAeth": "aether1...",
+  "priceUaeth": 1000,
+  "payToBase": "0x...",
+  "priceUsdc": "0.001",
+  "authHeader": "Authorization",
+  "authValue": "Bearer upstream-secret"
+}
+```
+
+`authValue` is encrypted at rest and never returned.
+
+Operator mode: `--admin-key` lets that bearer list every tenant's
+endpoints. Create endpoints with a developer key.
+
+## Public discovery
+
+- `GET /api/catalog` — active services, pricing, health, 24h volume
+- `GET /openapi.json` — OpenAPI 3.1 with `x-x402` pricing metadata
+- `GET /mcp/catalog.json` — catalog for Aether's hosted MCP
+- `GET /healthz`
+- `GET /metrics` (Prometheus text; `?format=json` for JSON)
+
+## Payment flow
+
+1. Client calls `/g/<slug>/...` with no payment.
+2. Gateway answers **HTTP 402** with Aether's x402 `PAYMENT-REQUIRED`
+   (exact scheme on `cosmos:aether-1` and/or USDC on Base).
+3. Client retries with `PAYMENT-SIGNATURE`.
+4. AETH is verified and settled through the same facilitator `cmd/paywall`
+   uses. Base USDC is verified and settled through the configured
+   facilitator (Coinbase's on Base mainnet).
+5. A replay of the same payment is refused.
+6. The paid request is proxied upstream. Payment headers are stripped;
+   `X-Aether-Payer` and `X-Aether-Payment-Tx` are added.
+
+`--dry-run` accepts a sandbox `PAYMENT-SIGNATURE` so tests and demos
+need no chain. Production never accepts sandbox payloads.
+
+## Security
+
+- Upstream auth values are AES-GCM encrypted; API responses omit them.
+- API keys are stored as SHA-256 hashes.
+- Default SSRF guard blocks loopback, private, link-local, and
+  unspecified upstreams. `--allow-private` is for local dev and tests.
+- Request bodies are capped (`--max-body`, default 1 MiB).
+- Each endpoint has a timeout and a per-minute rate limit.
+- Payment replay is recorded in SQLite and survives restarts.
+- Do not expose the upstream except through the gateway.
+
+## systemd
+
+```ini
+[Unit]
+Description=Aether x402 Gateway
+After=network-online.target
+
+[Service]
+User=aether-gw
+ExecStart=/opt/aether/bin/x402gateway \
+  --listen 127.0.0.1:8408 \
+  --public-url https://gateway.example \
+  --grpc grpc.aethchain.org:443 \
+  --chain-id aether-1 \
+  --data /var/lib/x402gateway \
+  --web-dir /opt/aether/x402gateway-web \
+  --cdp-key-file /etc/credstore/cdp-key
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+## Caddy
+
+```
+gateway.example {
+  reverse_proxy 127.0.0.1:8408
+}
+```
+
+## Tests
+
+```bash
+go test ./internal/x402gateway/ ./cmd/x402gateway/
+cd x402gateway-web && npm ci && npm run build
+```

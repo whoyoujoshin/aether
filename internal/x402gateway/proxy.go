@@ -1,0 +1,115 @@
+package x402gateway
+
+import (
+	"io"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/whoyoujoshin/aether/paywall"
+)
+
+const (
+	headerPayer     = "X-Aether-Payer"
+	headerPaymentTx = "X-Aether-Payment-Tx"
+	defaultMaxBody  = 1 << 20
+	defaultTimeout  = 30 * time.Second
+	defaultRate     = 60
+)
+
+func (s *Server) proxyTo(ep Endpoint) http.Handler {
+	target, err := url.Parse(ep.UpstreamURL)
+	if err != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "invalid upstream", http.StatusBadGateway)
+		})
+	}
+	timeout := time.Duration(ep.TimeoutMS) * time.Millisecond
+	if timeout <= 0 {
+		timeout = defaultTimeout
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.Transport = upstreamClient(s.cfg.AllowPrivate, timeout).Transport
+	original := proxy.Director
+	proxy.Director = func(r *http.Request) {
+		incoming := r.URL.Path
+		original(r)
+		r.URL.Path = joinURLPath(target.Path, incoming)
+		r.Host = target.Host
+		r.Header.Del(paywall.HeaderPayment)
+		r.Header.Del(paywall.HeaderPaymentSignature)
+		r.Header.Del("X-Api-Key")
+		if ep.AuthHeader == "" || !strings.EqualFold(ep.AuthHeader, "Authorization") {
+			r.Header.Del("Authorization")
+		}
+		if ep.AuthHeader != "" && ep.AuthValue != "" {
+			r.Header.Set(ep.AuthHeader, ep.AuthValue)
+		}
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		http.Error(w, "upstream unavailable", http.StatusBadGateway)
+	}
+	return proxy
+}
+
+func stripClientPayment(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Del(headerPayer)
+		r.Header.Del(headerPaymentTx)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func withPayerHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if payer, tx := paywall.Settlement(w.Header()); payer != "" || tx != "" {
+			r.Header.Set(headerPayer, payer)
+			r.Header.Set(headerPaymentTx, tx)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func limitBody(max int64, next http.Handler) http.Handler {
+	if max <= 0 {
+		max = defaultMaxBody
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, max)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func methodAllowed(ep Endpoint, method string) bool {
+	if method == http.MethodHead {
+		method = http.MethodGet
+	}
+	if len(ep.Methods) == 0 {
+		return method == http.MethodGet || method == http.MethodPost
+	}
+	for _, m := range ep.Methods {
+		if strings.EqualFold(m, method) {
+			return true
+		}
+	}
+	return false
+}
+
+func joinURLPath(base, incoming string) string {
+	if base == "" || base == "/" {
+		if incoming == "" {
+			return "/"
+		}
+		return incoming
+	}
+	if incoming == "" || incoming == "/" {
+		return base
+	}
+	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(incoming, "/")
+}
+
+func copyLimited(dst io.Writer, src io.Reader, n int64) (int64, error) {
+	return io.Copy(dst, io.LimitReader(src, n))
+}
