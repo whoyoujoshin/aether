@@ -9,6 +9,7 @@
 //	historyd serve --chain-id aether-1 --grpc-listen 10.0.0.5:9095
 //	historyd check --chain-id aether-1            # state now; exit 1 if not serving
 //	historyd reindex --chain-id aether-1 --from H --to H
+//	historyd compare --history 10.0.0.5:9095 --node localhost:9090 --query "..." # same answers?
 package main
 
 import (
@@ -55,8 +56,10 @@ func main() {
 		err = check(args)
 	case "reindex":
 		err = reindex(args)
+	case "compare":
+		err = compare(args)
 	default:
-		err = fmt.Errorf("unknown command %q (serve, schema, check, reindex)", cmd)
+		err = fmt.Errorf("unknown command %q (serve, schema, check, reindex, compare)", cmd)
 	}
 	if err != nil {
 		log.Fatal(err)

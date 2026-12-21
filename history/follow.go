@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -80,11 +81,19 @@ func NewFollower(store *Store, chain Chain, sink Sink, chainID string) *Follower
 
 // Run checks and repairs every interval until ctx ends.
 func (f *Follower) Run(ctx context.Context, interval time.Duration) {
+	lastLogged := ""
 	for {
-		if err := f.Cycle(ctx); err != nil && ctx.Err() == nil {
+		err := f.Cycle(ctx)
+		if err != nil && ctx.Err() == nil {
 			f.mu.Lock()
 			f.lastErr = err
 			f.mu.Unlock()
+			if msg := err.Error(); msg != lastLogged {
+				log.Printf("historyd: %v", err)
+				lastLogged = msg
+			}
+		} else if err == nil {
+			lastLogged = ""
 		}
 		f.transition()
 		select {

@@ -75,6 +75,12 @@ What CometBFT v0.38.27's Postgres sink does and doesn't do (read from
   same key twice would make that transaction's write fail, and so be lost. Our schema
   (`historyd schema`, `history/schema.sql`) drops that constraint; a test indexes such an
   event.
+- **Every signed transaction carries `tx.signature`, 3,228 characters for an ML-DSA-44
+  signature.** A B-tree index entry can't exceed about 2.7 kB, so indexing whole values
+  would make the sink's insert fail for almost every transaction (found by the devnet
+  rehearsal: every find was lost, and repair failed the same way). The schema indexes the
+  first 256 characters of each value, and searches compare that prefix, then the whole
+  value. `history/parity_test.go` carries a signature-sized value.
 - The sink is unbuffered: a slow database slows that node's block processing. That is fine
   on a node no validator depends on, and it is one reason this never runs on Tokyo or
   London.
@@ -99,7 +105,14 @@ historyd schema                     # the schema, for psql
 historyd serve   --chain-id aether-1 --grpc-listen <private IP>:9095
 historyd check   --chain-id aether-1   # state as JSON; exit 1 if not serving
 historyd reindex --chain-id aether-1 --from H [--to H]
+historyd compare --history <private IP>:9095 --node localhost:9090 --query "...AND tx.height>=A AND tx.height<=B"
 ```
+
+`compare` runs each query against historyd and a kv-indexed node, oldest first and newest
+first, page by page, and checks every response is the same byte for byte. The node runs its
+kv search, which loads every match, so `compare` refuses a query without a `tx.height`
+range unless `--allow-unbounded` (devnets). Against Tokyo, use the public node (9190) and a
+range of a few hundred blocks, never Tokyo main.
 
 - **`GetTxsEvent`** parses the query with CometBFT's own parser and translates it to SQL.
   It serves what our services send: `=` on an attribute with a quoted value, `CONTAINS` on
@@ -244,6 +257,9 @@ a step, remove the line and restart that one service.
 2. The explorer: the address page of a validator shows history past the slab limit.
 3. The hosted MCP: `get_job` records (bonds, bond takes, arbiter record) match.
 4. Paywalls (`address` report), the job board, agentservices.
+
+Before step 1, and after each step, `historyd compare` against the public node (9190) on a
+few busy addresses over the last few hundred blocks must print `same` for every line.
 5. London's powminer: not moved (Joshua's default). The bounded slab walk is enough for it,
    and moving it would mean another firewall rule on London.
 
@@ -255,10 +271,25 @@ Akamai (Linode) Shared 8 GB in Tokyo 3, about $48 a month (approved 2026-12-21).
 server would hold `aetherd` (about 1–2 GB) and Postgres, but the backfill and the trigram
 index need the headroom.
 
+## Rehearsal
+
+`scripts/rc/history.sh` (2026-12-21, PASS): a one-validator `aether-rc-history` chain whose
+validator keeps the kv index, an indexer node beside it writing to a throwaway PostgreSQL
+16 through the psql sink, and historyd in front of it.
+
+1. The indexer node block-syncs and indexes; historyd checks every block and serves.
+2. Native finds, bank sends and job escrows: `historyd compare` finds all 32 comparisons
+   (eight queries, both orders, before and after step 3) the same as the validator's kv
+   index.
+3. The `attributes` table renamed for a few blocks while the chain runs: the sink loses
+   those blocks, historyd stops serving (503, `Unavailable`) and posts a notice, repairs
+   them from the node once the table is back, and serves again; the answers match again
+   and the two nodes' app hashes agree.
+
 ## Who does what
 
 - Claude: `history` and `cmd/historyd`, the `wallet` option and fallback, tests (parity
-  with CometBFT's kv index on a real PostgreSQL 16, gap repair, the gRPC codec), a devnet
+  with CometBFT's kv index on a real PostgreSQL 16, gap repair, the gRPC codec), the devnet
   rehearsal, and this runbook.
 - Gitty: the server, Postgres, the indexer node and its backfill, historyd from a prebuild,
   the alert, then the cutover.

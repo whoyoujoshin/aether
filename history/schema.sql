@@ -66,7 +66,12 @@ CREATE VIEW tx_events AS
 
 -- ---- Indexes for historyd's searches ----
 
-CREATE INDEX attr_key_value ON attributes (composite_key, value);
+-- Only the first 256 characters of a value: a B-tree entry can't exceed about
+-- 2.7 kB, and every signed transaction carries tx.signature, 3,228 characters
+-- for an ML-DSA-44 signature. With the whole value indexed, the sink's insert
+-- would fail and lose almost every transaction. Searches compare the prefix
+-- through this index, then the whole value.
+CREATE INDEX attr_key_value ON attributes (composite_key, left(value, 256));
 CREATE INDEX attr_event     ON attributes (event_id);
 CREATE INDEX events_tx      ON events (tx_id);
 CREATE INDEX events_block   ON events (block_id);

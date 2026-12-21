@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,7 +55,9 @@ func eventsFor(h int64, i int) []abci.Event {
 	ev := []abci.Event{
 		{Type: "message", Attributes: []abci.EventAttribute{attr("action", "/cosmos.bank.v1beta1.MsgSend"), attr("sender", fmt.Sprintf("aether1s%d", n%3))}},
 		{Type: "transfer", Attributes: []abci.EventAttribute{attr("recipient", "aether1busy"), attr("amount", "1uaeth")}},
-		{Type: "tx", Attributes: []abci.EventAttribute{attr("fee_payer", fmt.Sprintf("aether1s%d", n%3))}},
+		{Type: "tx", Attributes: []abci.EventAttribute{attr("fee_payer", fmt.Sprintf("aether1s%d", n%3)),
+			// An ML-DSA-44 signature in base64: past a B-tree entry's limit.
+			attr("signature", fmt.Sprintf("%04d", n)+strings.Repeat("S", 3224))}},
 	}
 	if n%7 == 0 {
 		ev = append(ev, abci.Event{Type: "transfer", Attributes: []abci.EventAttribute{attr("recipient", "aether1rare"), attr("amount", "2uaeth")}})
@@ -177,6 +180,7 @@ var parityQueries = []string{
 	"tx.height>=1",
 	"tx.height=7",
 	"tx.height>=59",
+	"tx.signature='0130" + strings.Repeat("S", 3224) + "'", // a whole long value
 }
 
 func TestParity_SameTransactionsSameOrder(t *testing.T) {

@@ -193,7 +193,9 @@ func sqlFor(p Plan, chainID string, desc bool, limit, offset int) (string, []any
 			if c.Contains {
 				b.WriteString(" AND " + a + ".value LIKE " + arg(likePattern(c.Value)))
 			} else {
-				b.WriteString(" AND " + a + ".value = " + arg(c.Value))
+				v := arg(c.Value)
+				// The prefix matches the index (schema.sql: attr_key_value).
+				b.WriteString(" AND left(" + a + ".value, 256) = left(" + v + ", 256) AND " + a + ".value = " + v)
 			}
 		}
 		b.WriteString(" WHERE e.tx_id IS NOT NULL)")
