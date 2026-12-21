@@ -1,0 +1,26 @@
+[Unit]
+Description=Aether instant agent funding portal
+After=network-online.target
+
+[Service]
+User=aether-onramp
+Group=aether-onramp
+Environment=AETHER_KEYRING_PASSPHRASE_FILE=%d/keyring
+LoadCredentialEncrypted=keyring:/etc/credstore.encrypted/aether-onramp-keyring
+EnvironmentFile=-/etc/aether-onramp.env
+ExecStart=/opt/aether/bin/onramp \
+  --listen 127.0.0.1:8418 \
+  --db /var/lib/aether-onramp/onramp.db \
+  --static /opt/aether/onramp-web \
+  --public-url https://fund.example \
+  --grpc grpc.aethchain.org:443 \
+  --keyring-dir /var/lib/aether-onramp/keyring \
+  --from onramp-treasury \
+  --opener https://open.aethchain.org/request \
+  --base-pay-to 0xYourBaseUsdcAddress
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

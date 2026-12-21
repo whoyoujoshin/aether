@@ -64,3 +64,24 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  onramp:
+    name: Instant agent funding portal
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.10"
+      - name: Test the on-ramp backend
+        env:
+          GOTOOLCHAIN: go1.26.10
+        run: go test ./internal/onramp/ ./cmd/onramp/ -count=1 -timeout 10m
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the funding portal
+        working-directory: onramp-web
+        run: |
+          npm ci
+          npm run build

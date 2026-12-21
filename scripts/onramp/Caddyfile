@@ -1,0 +1,5 @@
+# Example reverse proxy for the funding portal. Replace fund.example
+# with the operator's hostname. The onramp process stays on loopback.
+fund.example {
+	reverse_proxy 127.0.0.1:8418
+}
