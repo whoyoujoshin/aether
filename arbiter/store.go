@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -65,13 +66,34 @@ func openStore(dir string) (*store, error) {
 	return s, nil
 }
 
+// jobFileRe is a job id as a file name: 16 lower-case hex digits.
+var jobFileRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// path is the file for job id, refusing anything but a job id (callers
+// check already; the store doesn't rely on it) and anything that would
+// land outside the store's directory.
+func (s *store) path(id string) (string, error) {
+	if !jobFileRe.MatchString(id) {
+		return "", fmt.Errorf("not a job id: %q", id)
+	}
+	dir := filepath.Clean(s.dir)
+	p := filepath.Clean(filepath.Join(dir, id+".json"))
+	if !strings.HasPrefix(p, dir+string(filepath.Separator)) {
+		return "", fmt.Errorf("job %s: path outside the store", id)
+	}
+	return p, nil
+}
+
 // put writes rec durably (a temporary file, fsynced, renamed over).
 func (s *store) put(rec *record) error {
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(s.dir, rec.ruling.JobID+".json")
+	path, err := s.path(rec.ruling.JobID)
+	if err != nil {
+		return err
+	}
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -105,7 +127,11 @@ func (s *store) remove(rec *record) error {
 	s.mu.Lock()
 	delete(s.jobs, rec.ruling.JobID)
 	s.mu.Unlock()
-	err := os.Remove(filepath.Join(s.dir, rec.ruling.JobID+".json"))
+	path, err := s.path(rec.ruling.JobID)
+	if err != nil {
+		return err
+	}
+	err = os.Remove(path)
 	if os.IsNotExist(err) {
 		return nil
 	}

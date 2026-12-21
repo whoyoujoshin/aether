@@ -496,3 +496,22 @@ func TestClaudeJudge(t *testing.T) {
 		t.Fatalf("a refusal: %v", err)
 	}
 }
+
+func TestStoreRefusesNonJobIDs(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"../../etc/passwd", "0123456789ABCDEF", "0123456789abcde", "0123456789abcdef/..", ""} {
+		rec := &record{Doc: "{}", ruling: Ruling{JobID: id}}
+		if err := st.put(rec); err == nil {
+			t.Errorf("put %q: no error", id)
+		}
+		if err := st.remove(rec); err == nil {
+			t.Errorf("remove %q: no error", id)
+		}
+	}
+	if err := st.put(&record{Doc: "{}", ruling: Ruling{JobID: "0123456789abcdef"}}); err != nil {
+		t.Fatal(err)
+	}
+}
