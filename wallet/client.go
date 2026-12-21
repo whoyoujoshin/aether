@@ -243,6 +243,10 @@ func historyLine(address, queryDirection string, events []abci.Event) (amount, d
 // single query -- then merges and sorts the results.
 func (c *Client) GetTransactionHistory(address string, limit uint64) ([]Transaction, error) {
 	txClient := txtypes.NewServiceClient(c.conn)
+	tip, err := c.GetLatestHeight()
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the latest height: %w", err)
+	}
 
 	var all []Transaction
 
@@ -257,16 +261,14 @@ func (c *Client) GetTransactionHistory(address string, limit uint64) ([]Transact
 		// transaction): the find's pow_payout event names it.
 		{fmt.Sprintf("%s.recipient='%s'", payoutEvent, address), "received"},
 	} {
-		resp, err := txClient.GetTxsEvent(context.Background(), &txtypes.GetTxsEventRequest{
-			Query:   q.query,
-			OrderBy: txtypes.OrderBy_ORDER_BY_DESC,
-			Limit:   limit,
-		})
+		// Bounded by height slabs: an unbounded "newest N" makes the node
+		// load the address's whole history (RecentTxs).
+		resps, txs, err := RecentTxs(context.Background(), txClient, q.query, tip, int(limit))
 		if err != nil {
 			return nil, fmt.Errorf("failed to query %s transactions: %w", q.direction, err)
 		}
 
-		for i, txResp := range resp.TxResponses {
+		for i, txResp := range resps {
 			amount, direction, counterparty := historyLine(address, q.direction, txResp.Events)
 			if direction == "received" {
 				// A lone find's top-up, paid by its block's EndBlock.
@@ -279,10 +281,10 @@ func (c *Client) GetTransactionHistory(address string, limit uint64) ([]Transact
 				Direction:          direction,
 				Amount:             amount,
 				Timestamp:          txResp.Timestamp,
-				Memo:               memoAt(resp.Txs, i),
+				Memo:               memoAt(txs, i),
 				Counterparty:       counterparty,
 				CounterpartyModule: moduleAccountName(counterparty),
-				MsgType:            msgTypeAt(resp.Txs, i),
+				MsgType:            msgTypeAt(txs, i),
 			})
 		}
 	}
@@ -473,27 +475,25 @@ func msgTypeFromURL(typeURL string) string {
 }
 
 // GetRecentTransactions returns the most recent real transactions
-// chain-wide, newest first -- not scoped to any one address. Uses the
-// same Cosmos SDK tx service GetTransactionHistory already relies on;
-// "tx.height>0" is a deliberate always-true event filter, since the
-// tx-service query language requires at least one condition and has
-// no dedicated "match everything" syntax.
+// chain-wide, newest first -- not scoped to any one address. It reads
+// height slabs back from the tip (RecentTxs): a single "tx.height>0"
+// search made the node load every transaction on the chain.
 func (c *Client) GetRecentTransactions(limit uint64) ([]RecentTransaction, error) {
 	txClient := txtypes.NewServiceClient(c.conn)
-
-	resp, err := txClient.GetTxsEvent(context.Background(), &txtypes.GetTxsEventRequest{
-		Query:   "tx.height>0",
-		OrderBy: txtypes.OrderBy_ORDER_BY_DESC,
-		Limit:   limit,
-	})
+	tip, err := c.GetLatestHeight()
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the latest height: %w", err)
+	}
+	resps, decoded, err := RecentTxs(context.Background(), txClient, "", tip, int(limit))
 	if err != nil {
 		return nil, fmt.Errorf("failed to query recent transactions: %w", err)
 	}
+	resp := &txtypes.GetTxsEventResponse{TxResponses: resps, Txs: decoded}
 
 	txs := make([]RecentTransaction, 0, len(resp.TxResponses))
 	for i, txResp := range resp.TxResponses {
 		msgType := ""
-		if i < len(resp.Txs) && resp.Txs[i].Body != nil && len(resp.Txs[i].Body.Messages) > 0 {
+		if i < len(resp.Txs) && resp.Txs[i] != nil && resp.Txs[i].Body != nil && len(resp.Txs[i].Body.Messages) > 0 {
 			msgType = msgTypeFromURL(resp.Txs[i].Body.Messages[0].TypeUrl)
 		}
 		txs = append(txs, RecentTransaction{

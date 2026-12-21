@@ -13,6 +13,8 @@ import (
 	cmttypes "github.com/cometbft/cometbft/types"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 // searchedTx is one indexed transaction, decoded only as far as its events
@@ -29,27 +31,45 @@ type searchedTx struct {
 // recentActionTxs is the newest transactions whose message.action is
 // typeURL, up to limit. The node's indexer has to be recording that
 // event; a failure is returned so the caller can say so instead of
-// showing an empty list as if nothing had happened.
+// showing an empty list as if nothing had happened. It searches back
+// from the tip in height slabs (wallet.WalkRecent): the node loads every
+// match of a search before paging, so an unbounded one costs the whole
+// history of that message type.
 func recentActionTxs(ctx context.Context, rpc *cometrpchttp.HTTP, typeURL string, limit int) ([]searchedTx, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	page := 1
-	res, err := rpc.TxSearch(ctx, fmt.Sprintf("message.action='%s'", typeURL), false, &page, &limit, "desc")
+	st, err := rpc.Status(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]searchedTx, 0, len(res.Txs))
-	heights := make([]int64, 0, len(res.Txs))
-	for _, r := range res.Txs {
-		heights = append(heights, r.Height)
-		out = append(out, searchedTx{
-			hash:   strings.ToUpper(hex.EncodeToString(cmttypes.Tx(r.Tx).Hash())),
-			height: r.Height,
-			code:   r.TxResult.Code,
-			events: r.TxResult.Events,
-			raw:    r.Tx,
-		})
+	out := make([]searchedTx, 0, limit)
+	heights := make([]int64, 0, limit)
+	err = wallet.WalkRecent(fmt.Sprintf("message.action='%s'", typeURL), st.SyncInfo.LatestBlockHeight, limit, func(q string, want int) (int, error) {
+		page, per := 1, want
+		res, err := rpc.TxSearch(ctx, q, false, &page, &per, "desc")
+		if err != nil {
+			return 0, err
+		}
+		got := 0
+		for _, r := range res.Txs {
+			if got == want {
+				break
+			}
+			heights = append(heights, r.Height)
+			out = append(out, searchedTx{
+				hash:   strings.ToUpper(hex.EncodeToString(cmttypes.Tx(r.Tx).Hash())),
+				height: r.Height,
+				code:   r.TxResult.Code,
+				events: r.TxResult.Events,
+				raw:    r.Tx,
+			})
+			got++
+		}
+		return got, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	times := blockTimes(ctx, rpc, heights)
 	for i := range out {

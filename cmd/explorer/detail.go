@@ -27,6 +27,7 @@ import (
 	cmttypes "github.com/cometbft/cometbft/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	txtypes "github.com/cosmos/cosmos-sdk/types/tx"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/gogoproto/proto"
 	"golang.org/x/crypto/scrypt"
 	"google.golang.org/grpc"
@@ -674,7 +675,7 @@ type addressExtrasDTO struct {
 	Escrow      escrowDTO `json:"escrow"`
 	Banned      bool      `json:"banned"`
 	IsValidator bool      `json:"isValidator"`
-	TxsSigned   int       `json:"txsSigned"` // every tx this address signed, not just the recent ones listed
+	TxsSigned   int       `json:"txsSigned"` // every tx this address signed (its account sequence), not just the recent ones listed
 }
 
 func addressExtras(ctx context.Context, addr string) addressExtrasDTO {
@@ -698,11 +699,11 @@ func addressExtras(ctx context.Context, addr string) addressExtrasDTO {
 				}
 			}
 		}
-	}
-	if rpc, err := newRPC(); err == nil {
-		one := 1
-		if res, err := rpc.TxSearch(ctx, fmt.Sprintf("message.sender='%s'", addr), false, &one, &one, "desc"); err == nil {
-			out.TxsSigned = res.TotalCount
+		// The account's sequence counts every transaction it signed that
+		// reached a block, failed ones too. A message.sender search for
+		// its total made the node load the address's whole history.
+		if info, err := authtypes.NewQueryClient(conn).AccountInfo(ctx, &authtypes.QueryAccountInfoRequest{Address: addr}); err == nil && info.Info != nil {
+			out.TxsSigned = int(info.Info.Sequence)
 		}
 	}
 	return out
