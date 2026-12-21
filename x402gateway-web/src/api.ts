@@ -60,14 +60,15 @@ export type Call = {
   amount?: string;
 };
 
-const KEY = "aether-x402-gateway-key";
+// Kept in memory for this tab only: an API key is a bearer secret and
+// must not land in localStorage or sessionStorage.
+let memoryKey = "";
 
 export function getKey(): string {
-  return localStorage.getItem(KEY) ?? "";
+  return memoryKey;
 }
 export function setKey(v: string) {
-  if (v) localStorage.setItem(KEY, v);
-  else localStorage.removeItem(KEY);
+  memoryKey = v;
 }
 
 async function req<T>(path: string, init: RequestInit = {}, auth = false): Promise<T> {
