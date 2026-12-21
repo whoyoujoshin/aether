@@ -13,7 +13,7 @@ require (
 	cosmossdk.io/x/upgrade v0.1.4
 	github.com/99designs/keyring v1.2.1
 	github.com/cloudflare/circl v1.6.4
-	github.com/cometbft/cometbft v0.38.26
+	github.com/cometbft/cometbft v0.38.27
 	github.com/cosmos/cosmos-db v1.1.1
 	github.com/cosmos/cosmos-proto v1.0.0-beta.5
 	github.com/cosmos/cosmos-sdk v0.50.14
