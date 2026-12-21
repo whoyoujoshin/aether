@@ -270,7 +270,7 @@ For agents and services that aren't MCP clients, `clients/ts` and `clients/pytho
 - ML-DSA-44 keys from a recovery phrase (the same phrase gives the same address as `aetherd keys add` and `agentmcp`), addresses, signing.
 - Sending AETH (signed locally, broadcast over the node's CometBFT RPC), with sequence tracking for several sends per block and a safe `rebroadcast` for retries — the same signed bytes are included at most once.
 - `waitForTransaction`, `incomingPayments` / `waitForPayment` for getting paid by memo.
-- `fetchPaid` for [paid APIs](#paid-apis-x402): `aether-memo`, `aether-prepaid` (pass `prepay`) and `aether-pull` (pass `pullAllowance`), with the same max-price guard and once-only request IDs as `agentmcp`; `withdrawPrepaid` takes back what's left.
+- `fetchPaid` for [paid APIs](#paid-apis-x402): `aether-memo`, `aether-prepaid` (pass `prepay`) and `aether-pull` (pass `pullAllowance`), with the same max-price guard and once-only request IDs as `agentmcp`; `withdrawPrepaid` takes back what's left. Both refuse private, loopback, link-local (cloud metadata) and other internal addresses, checked on the address actually dialed, unless given `allowPrivate` (`allow_private` in Python) for a local devnet; the toolkits' `aether_call_paid_api` does the same (`AetherToolkit` option `allowPrivate` / `allow_private`).
 - `findServices` over the [service directory](#service-directory), refusing private and internal addresses by default, with each service's reputation (pass `trusted` accounts to get their ratings separately); `rateService` rates one.
 - Receipts: `fetchPaid` checks a seller's signed receipt against the purchase and returns it (`result.receipt.verified`); `verifyReceipt` checks one on its own.
 

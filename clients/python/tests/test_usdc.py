@@ -170,19 +170,19 @@ class USDCTest(unittest.TestCase):
         try:
             key = Key.random()
             with self.assertRaises(PaymentError) as e:
-                fetch_paid(c, key, url, max_amount="1 AETH")
+                fetch_paid(c, key, url, max_amount="1 AETH", allow_private=True)
             self.assertEqual(e.exception.code, "ASSET_MISMATCH")
             self.assertIn("0.05 USDC", str(e.exception))
             with self.assertRaises(PaymentError) as e:
-                fetch_paid(c, key, url, max_amount="0.04 USDC")
+                fetch_paid(c, key, url, max_amount="0.04 USDC", allow_private=True)
             self.assertEqual(e.exception.code, "PRICE_EXCEEDS_MAX")
             with self.assertRaises(PaymentError) as e:
-                fetch_paid(chain.client(None), key, url, max_amount="1 AETH")
+                fetch_paid(chain.client(None), key, url, max_amount="1 AETH", allow_private=True)
             self.assertEqual(e.exception.code, "PAYMENT_UNSUPPORTED")
             self.assertIn(USDC.denom, str(e.exception))
             self.assertEqual(chain.msgs, [], "nothing was paid")
 
-            r = fetch_paid(c, key, url, max_amount="0.10 USDC", confirm_timeout=1)
+            r = fetch_paid(c, key, url, max_amount="0.10 USDC", confirm_timeout=1, allow_private=True)
             self.assertEqual(r.status, "paid")
             self.assertEqual(r.response.body, b"paid in dollars")
             self.assertEqual((r.asset, r.amount, r.amount_uaeth), (USDC, 50_000, None), "a USDC amount never shows up as uaeth")
@@ -198,15 +198,15 @@ class USDCTest(unittest.TestCase):
         try:
             key = Key.random()
             with self.assertRaises(PaymentError) as e:
-                fetch_paid(c, key, url, max_amount="0.10 USDC", pull_allowance="1 AETH")
+                fetch_paid(c, key, url, max_amount="0.10 USDC", pull_allowance="1 AETH", allow_private=True)
             self.assertEqual(e.exception.code, "ASSET_MISMATCH")
             self.assertEqual(chain.msgs, [])
 
-            r = fetch_paid(c, key, url, max_amount="0.10 USDC", pull_allowance="1 USDC", confirm_timeout=1)
+            r = fetch_paid(c, key, url, max_amount="0.10 USDC", pull_allowance="1 USDC", confirm_timeout=1, allow_private=True)
             self.assertEqual((r.status, r.scheme, r.asset), ("paid", "aether-pull", USDC))
             self.assertTrue(r.grant_tx_hash)
             self.assertEqual(chain.msgs, [(MSG_GRANT_TYPE_URL, USDC.denom, 1_000_000)], "one allowance, in USDC")
-            fetch_paid(c, key, url, max_amount="0.10 USDC", pull_allowance="1 USDC")
+            fetch_paid(c, key, url, max_amount="0.10 USDC", pull_allowance="1 USDC", allow_private=True)
             self.assertEqual(len(chain.msgs), 1, "no transaction per request")
         finally:
             srv.shutdown()

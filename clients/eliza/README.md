@@ -75,6 +75,7 @@ The `AETHER_WALLET` provider tells the agent its address and what's left of its 
 | `AETHER_OPENER_URL` | aether-1's opener | The account opener's `/request` URL; `none` turns `AETHER_OPEN_ACCOUNT` off. |
 | `AETHER_MINING` | `on` | `off` keeps the agent from mining on this computer's CPU. |
 | `AETHER_JOB_CHECKS` | unset (off) | `docker` lets the agent run job checks: the poster's program in a locked-down container (no network, read-only, memory and time limits) on this computer. Needs Docker and the check's image pulled by digest. |
+| `AETHER_FETCH_ALLOW_PRIVATE` | unset (off) | `yes` lets `AETHER_CALL_PAID_API` reach loopback, private, link-local (cloud metadata) and other internal addresses. The model names the URL, so they're refused by default, checked on the address actually dialed; turn it on only for a local devnet. |
 | `AETHER_USDC_PATH`, `AETHER_USDC_BASE_DENOM`, `AETHER_USDC_ISSUER` | unset (AETH only) | The USDC to know, once aether-1's USDC path is open (Circle's USDC from Injective). To spend USDC, give the limits in USDC. |
 
 ## Safety

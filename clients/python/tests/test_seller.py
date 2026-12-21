@@ -352,29 +352,29 @@ class SellerTest(unittest.TestCase):
 
         s.chain.on_broadcast = lambda tx: {"code": 5, "codespace": "sdk", "log": "insufficient funds"}
         with self.assertRaises(PaymentError) as e:
-            withdraw_prepaid(s.client, agent, s.url, withdrawal_id="w1")
+            withdraw_prepaid(s.client, agent, s.url, withdrawal_id="w1", allow_private=True)
         self.assertEqual(e.exception.code, "WITHDRAWAL_FAILED")
         self.assertEqual(FileLedger(path).balance(agent.address), 40_000)
 
         def reset(tx):
             raise OSError("connection reset")
         s.chain.on_broadcast = reset
-        first = withdraw_prepaid(s.client, agent, s.url + "/any", withdrawal_id="w1")
+        first = withdraw_prepaid(s.client, agent, s.url + "/any", withdrawal_id="w1", allow_private=True)
         self.assertEqual((first.status, first.amount_uaeth, first.balance_uaeth), ("pending", 40_000, 0))
         s.chain.on_broadcast = lambda tx: {"code": 0}
-        second = withdraw_prepaid(s.client, agent, s.url, withdrawal_id="w1")
+        second = withdraw_prepaid(s.client, agent, s.url, withdrawal_id="w1", allow_private=True)
         self.assertEqual(second.tx_hash, first.tx_hash)
         self.assertEqual(s.chain.broadcasts[-1], s.chain.broadcasts[-2], "the same bytes, never a second payout")
         s.chain.include(s.chain.broadcasts[-1], first.tx_hash)
-        self.assertEqual(withdraw_prepaid(s.client, agent, s.url, withdrawal_id="w1").status, "confirmed")
+        self.assertEqual(withdraw_prepaid(s.client, agent, s.url, withdrawal_id="w1", allow_private=True).status, "confirmed")
         n = len(s.chain.broadcasts)
-        self.assertEqual(withdraw_prepaid(s.client, agent, s.url, withdrawal_id="w1").status, "confirmed")
+        self.assertEqual(withdraw_prepaid(s.client, agent, s.url, withdrawal_id="w1", allow_private=True).status, "confirmed")
         self.assertEqual(len(s.chain.broadcasts), n)
         with self.assertRaises(PaymentError) as e:
-            withdraw_prepaid(s.client, agent, s.url, withdrawal_id="w2")
+            withdraw_prepaid(s.client, agent, s.url, withdrawal_id="w2", allow_private=True)
         self.assertEqual(e.exception.code, "INSUFFICIENT_PREPAID_BALANCE")
         with self.assertRaises(PaymentError) as e:
-            withdraw_prepaid(s.client, agent, s.url, amount="0.03 AETH", withdrawal_id="w1")
+            withdraw_prepaid(s.client, agent, s.url, amount="0.03 AETH", withdrawal_id="w1", allow_private=True)
         self.assertEqual(e.exception.code, "IDEMPOTENCY_CONFLICT")
 
     def test_python_buyer_pays_python_seller(self):
@@ -386,12 +386,12 @@ class SellerTest(unittest.TestCase):
             s.chain.include(tx, hashlib.sha256(tx).hexdigest().upper(), 0, [(buyer.address, s.seller.address, amount["n"])])
             return {"code": 0}
         s.chain.on_broadcast = include
-        r = fetch_paid(s.client, buyer, s.url + "/forecast", max_amount="0.01 AETH", confirm_timeout=5)
+        r = fetch_paid(s.client, buyer, s.url + "/forecast", max_amount="0.01 AETH", confirm_timeout=5, allow_private=True)
         self.assertEqual((r.status, r.response.status), ("paid", 200))
         amount["n"] = 50_000
-        r = fetch_paid(s.client, buyer, s.url + "/forecast", max_amount="0.01 AETH", prepay="0.05 AETH", request_id="p1", confirm_timeout=5)
+        r = fetch_paid(s.client, buyer, s.url + "/forecast", max_amount="0.01 AETH", prepay="0.05 AETH", request_id="p1", confirm_timeout=5, allow_private=True)
         self.assertEqual(r.balance_uaeth, 40_000)
-        r = fetch_paid(s.client, buyer, s.url + "/forecast", max_amount="0.01 AETH", prepay="0.05 AETH", request_id="p2")
+        r = fetch_paid(s.client, buyer, s.url + "/forecast", max_amount="0.01 AETH", prepay="0.05 AETH", request_id="p2", allow_private=True)
         self.assertEqual(r.balance_uaeth, 30_000)
         self.assertEqual([p.scheme for p in s.served], ["aether-memo", "aether-prepaid", "aether-prepaid"])
 
@@ -399,7 +399,7 @@ class SellerTest(unittest.TestCase):
         s = self.s = Seller(payout=True)
         s.pw.manifest = lambda: {"x402Version": 1, "network": CHAIN, "payTo": s.seller.address, "withdrawPath": "@evil.example/w"}
         with self.assertRaises(PaymentError) as e:
-            withdraw_prepaid(s.client, Key.random(), s.url)
+            withdraw_prepaid(s.client, Key.random(), s.url, allow_private=True)
         self.assertEqual(e.exception.code, "PAYMENT_UNSUPPORTED")
 
     def _auto_include(self, s, buyer, amount):
@@ -412,12 +412,12 @@ class SellerTest(unittest.TestCase):
         s = self.s = Seller(receipts=True)
         buyer, amount = Key.random(), {"n": 10_000}
         self._auto_include(s, buyer, amount)
-        r = fetch_paid(s.client, buyer, s.url + "/forecast/s%C3%A3o?x=1", method="POST", body=b'{"d":1}', max_amount="0.01 AETH", confirm_timeout=5)
+        r = fetch_paid(s.client, buyer, s.url + "/forecast/s%C3%A3o?x=1", method="POST", body=b'{"d":1}', max_amount="0.01 AETH", confirm_timeout=5, allow_private=True)
         self.assertTrue(r.receipt.verified, r.receipt.problem)
         self.assertEqual(r.receipt.receipt["path"], "/forecast/são")
         self.assertEqual(json.loads(r.response.body)["body"], '{"d":1}', "the app still reads the body")
         amount["n"] = 50_000
-        p = fetch_paid(s.client, buyer, s.url + "/forecast", max_amount="0.01 AETH", prepay="0.05 AETH", request_id="p1", confirm_timeout=5)
+        p = fetch_paid(s.client, buyer, s.url + "/forecast", max_amount="0.01 AETH", prepay="0.05 AETH", request_id="p1", confirm_timeout=5, allow_private=True)
         self.assertTrue(p.receipt.verified, p.receipt.problem)
         self.assertEqual(p.receipt.receipt["payment"], "p1")
 
@@ -426,7 +426,7 @@ class SellerTest(unittest.TestCase):
         s = self.s = Seller(receipts=True, response=big)
         buyer = Key.random()
         self._auto_include(s, buyer, {"n": 10_000})
-        r = fetch_paid(s.client, buyer, s.url + "/big", max_amount="0.01 AETH", confirm_timeout=5)
+        r = fetch_paid(s.client, buyer, s.url + "/big", max_amount="0.01 AETH", confirm_timeout=5, allow_private=True)
         self.assertEqual(len(r.response.body), 5 << 20)
         self.assertTrue(r.receipt.verified, r.receipt.problem)
         self.assertNotIn("responseHash", r.receipt.receipt)

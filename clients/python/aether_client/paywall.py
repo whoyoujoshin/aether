@@ -25,6 +25,7 @@ from .client import AetherClient
 from .tx import grant_send_msg
 from .keys import Key
 from .receipt import RECEIPT_HEADER, ReceiptCheck, check_receipt, decode_receipt
+from .safe_http import NoRedirect, PrivateAddressError, build_opener
 
 SCHEME_MEMO = "aether-memo"
 SCHEME_PREPAID = "aether-prepaid"
@@ -168,24 +169,32 @@ def _amounts(asset: Asset, **amounts) -> dict:
     return out
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None  # a redirect would send the payment proof elsewhere
+_NoRedirect = NoRedirect  # a redirect would send the payment proof elsewhere
 
-
-_opener = urllib.request.build_opener(_NoRedirect)
+# Neither follows redirects. The default refuses internal addresses on the
+# address actually dialed (aether_client.safe_http); allow_private dials anything.
+_openers = {False: build_opener(False), True: build_opener(True)}
 
 
 _MAX_RESPONSE = 10 << 20
 
 
-def _http(method: str, url: str, body: bytes, headers: dict, timeout: float = 30) -> HttpResponse:
+def _http(method: str, url: str, body: bytes, headers: dict, timeout: float = 30, allow_private: bool = False) -> HttpResponse:
+    """One request, no redirects. Unless allow_private, only public addresses
+    are dialed: an internal one raises PaymentError PRIVATE_ADDRESS."""
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        raise PaymentError("INVALID_ARGUMENT", f"{url!r} is not an http(s) URL")
     req = urllib.request.Request(url, data=body or None, method=method, headers=headers)
     try:
-        with _opener.open(req, timeout=timeout) as r:
+        with _openers[bool(allow_private)].open(req, timeout=timeout) as r:
             status, hdrs, data = r.status, dict(r.headers), r.read(_MAX_RESPONSE + 1)
     except urllib.error.HTTPError as e:
         status, hdrs, data = e.code, dict(e.headers), e.read(_MAX_RESPONSE + 1)
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, PrivateAddressError):
+            raise PaymentError(PrivateAddressError.code, f"{e.reason} ({urllib.parse.urlsplit(url).hostname}); "
+                                                         "allow_private=True permits it, for local devnets") from None
+        raise
     truncated = len(data) > _MAX_RESPONSE
     return HttpResponse(status, hdrs, data[:_MAX_RESPONSE], truncated)
 
@@ -212,6 +221,19 @@ def _with_receipt(r: "FetchPaidResult", **want) -> "FetchPaidResult":
     return r
 
 
+def _after_payment(tx_hash: str, request):
+    """Runs a request made after a payment, deposit or allowance went out: a
+    failure keeps the tx hash, so the caller knows money moved."""
+    try:
+        return request()
+    except PaymentError as e:
+        if e.tx_hash:
+            raise
+        raise PaymentError(e.code, str(e), tx_hash) from e
+    except Exception as e:  # noqa: BLE001
+        raise PaymentError("REQUEST_FAILED", f"paid, but the request failed: {e}", tx_hash) from e
+
+
 def _signing_host(url: str) -> str:
     # urllib sends the URL's host[:port] as written; the seller verifies against it.
     return urllib.parse.urlsplit(url).netloc
@@ -219,7 +241,7 @@ def _signing_host(url: str) -> str:
 
 def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, prepay: Optional[str] = None,
                pull_allowance: Optional[str] = None, method: str = "GET", body: bytes = b"", headers: Optional[dict] = None,
-               request_id: Optional[str] = None, confirm_timeout: float = 150) -> FetchPaidResult:
+               request_id: Optional[str] = None, confirm_timeout: float = 150, allow_private: bool = False) -> FetchPaidResult:
     """Requests url; if it answers 402 with an Aether payment option, pays and
     returns the response. If this returns payment_pending (or raises with a
     tx_hash), the payment was made: finish with present_payment, don't pay again.
@@ -231,7 +253,13 @@ def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, pre
     pull_allowance ("1 AETH"), preferred over prepay: if the seller offers
     aether-pull, grant it an on-chain allowance of this much (payable only to
     it, for 7 days, revocable) when it has none or it runs low, then pay each
-    request instantly by signature. The seller collects what you owe later."""
+    request instantly by signature. The seller collects what you owe later.
+
+    url may come from anyone (a model, a listing), so by default only public
+    addresses are dialed: loopback, private, link-local (cloud metadata), CGNAT
+    and other internal addresses are refused with PaymentError PRIVATE_ADDRESS,
+    checked on the address actually connected to. allow_private=True dials
+    anything, for local devnets. Redirects are never followed."""
     asset, maximum = client.assets.parse(max_amount)
 
     def same(field: str, s: str) -> int:
@@ -251,7 +279,7 @@ def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, pre
         h = dict(hdrs)
         if payment:
             h["X-PAYMENT"] = payment
-        return _http(method, url, body, h)
+        return _http(method, url, body, h, allow_private=allow_private)
 
     first = send()
     if first.status != 402:
@@ -302,19 +330,21 @@ def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, pre
     base = dict(scheme=SCHEME_MEMO, tx_hash=sent.hash, invoice=invoice, **_amounts(asset, amount=price))
     if conf.status == "pending":
         return FetchPaidResult("payment_pending", **base)
-    r = present_payment(client, url, invoice, sent.hash, send=send)
+    r = present_payment(client, url, invoice, sent.hash, send=send, allow_private=allow_private)
     parts = urllib.parse.urlsplit(url)
     return _with_receipt(FetchPaidResult(r.status, r.response, **base), network=client.chain_id, pay_to=memo["payTo"],
                          payer=key.address, scheme=SCHEME_MEMO, payment=sent.hash, amount=price, denom=asset.denom, method=method,
                          host=_signing_host(url), path=urllib.parse.unquote(parts.path or "/"), request_body=body)
 
 
-def present_payment(client: AetherClient, url: str, invoice: str, tx_hash: str, send=None) -> FetchPaidResult:
-    """Repeats a request with proof of an aether-memo payment (e.g. after payment_pending)."""
-    send = send or (lambda p: _http("GET", url, b"", {"X-PAYMENT": p}))
+def present_payment(client: AetherClient, url: str, invoice: str, tx_hash: str, send=None,
+                    allow_private: bool = False) -> FetchPaidResult:
+    """Repeats a request with proof of an aether-memo payment (e.g. after payment_pending).
+    allow_private as fetch_paid's."""
+    send = send or (lambda p: _http("GET", url, b"", {"X-PAYMENT": p}, allow_private=allow_private))
     proof = memo_payment_header(client.chain_id, invoice, tx_hash)
     for attempt in range(5):
-        resp = send(proof)
+        resp = _after_payment(tx_hash, lambda: send(proof))
         if resp.status != 402:
             return FetchPaidResult("paid", resp)
         pr = json.loads(resp.body)
@@ -367,7 +397,7 @@ def _fetch_prepaid(client, key, url, method, body, req, asset, maximum, prepay, 
     if conf.status == "pending":
         return FetchPaidResult("payment_pending", scheme=SCHEME_PREPAID, tx_hash=dep.hash, **_amounts(asset, amount=prepay))
     for i in range(5):
-        resp = attempt(dep.hash)
+        resp = _after_payment(dep.hash, lambda: attempt(dep.hash))
         if resp.status != 402:
             return done(resp, dep.hash)
         pr = json.loads(resp.body)
@@ -430,7 +460,7 @@ def _fetch_pull(client, key, url, method, body, req, asset, maximum, allowance, 
         raise PaymentError("TX_FAILED", f"the allowance failed on chain: {conf.log}", g.hash)
     if conf.status == "pending":
         return FetchPaidResult("payment_pending", scheme=SCHEME_PULL, tx_hash=g.hash, grant_tx_hash=g.hash, **_amounts(asset, amount=allowance))
-    resp = attempt()
+    resp = _after_payment(g.hash, attempt)
     if resp.status != 402:
         return done(resp)
     again = json.loads(resp.body)

@@ -53,6 +53,10 @@ export function toolkitFromSettings(runtime: IAgentRuntime): AetherToolkit {
     // program in a locked-down container on this computer
     // (docs/VERIFIED-WORK.md). Off unless set.
     jobChecks: setting(runtime, "AETHER_JOB_CHECKS").toLowerCase() === "docker" ? "docker" : null,
+    // AETHER_FETCH_ALLOW_PRIVATE=yes lets AETHER_CALL_PAID_API reach
+    // loopback, private and other internal addresses: local devnets only.
+    // Off by default, since the model names the URL.
+    allowPrivate: ["yes", "true", "on", "1"].includes(setting(runtime, "AETHER_FETCH_ALLOW_PRIVATE").toLowerCase()),
   });
 }
 

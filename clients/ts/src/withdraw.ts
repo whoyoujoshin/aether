@@ -3,7 +3,7 @@ import { AetherClient } from "./client.js";
 import { Key } from "./keys.js";
 import { DENOM, parseUaeth, type Asset } from "./amount.js";
 import { MANIFEST_PATH, type Manifest } from "./directory.js";
-import { PaymentError, prepaidPaymentHeader } from "./paywall.js";
+import { PaymentError, paidFetch, prepaidPaymentHeader } from "./paywall.js";
 
 // Taking back unspent prepaid balance. The seller pays it back on chain
 // to the signing account itself; each withdrawalId pays out at most
@@ -14,6 +14,10 @@ export interface WithdrawOptions {
   amount?: string;
   /** Reuse it to retry: the seller pays each ID out once. Default: random. */
   withdrawalId?: string;
+  /** As fetchPaid's: by default internal addresses are refused (PRIVATE_ADDRESS); true dials anything, for local devnets. */
+  allowPrivate?: boolean;
+  /** Your own fetch, used as given: it must not follow redirects. */
+  fetch?: typeof fetch;
 }
 
 export interface WithdrawResult {
@@ -61,7 +65,8 @@ export async function withdrawPrepaid(client: AetherClient, key: Key, service: s
   const amount = wanted ? wanted.amount.toString() : "all";
   const withdrawalId = opts.withdrawalId ?? bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
 
-  const mresp = await fetch(u.origin + MANIFEST_PATH, { redirect: "manual" });
+  const doFetch = paidFetch(opts);
+  const mresp = await doFetch(u.origin + MANIFEST_PATH, { redirect: "manual" });
   if (mresp.status !== 200) throw new PaymentError("PAYMENT_UNSUPPORTED", `${u.origin}${MANIFEST_PATH} answered HTTP ${mresp.status}: not an Aether paid service`);
   const m = (await mresp.json()) as Manifest;
   if (m.network !== client.chainId) throw new PaymentError("PAYMENT_UNSUPPORTED", `the service is on network ${m.network}, not ${client.chainId}`);
@@ -79,7 +84,7 @@ export async function withdrawPrepaid(client: AetherClient, key: Key, service: s
     network: client.chainId, payTo: m.payTo, host: u.host, method: "POST", path: m.withdrawPath,
     body, maxPrice: 0n, timestamp: Math.floor(Date.now() / 1000), requestId: withdrawalId,
   });
-  const resp = await fetch(u.origin + m.withdrawPath, {
+  const resp = await doFetch(u.origin + m.withdrawPath, {
     method: "POST", redirect: "manual", headers: { "Content-Type": "application/json", "X-PAYMENT": header },
     body: body as unknown as BodyInit,
   });
