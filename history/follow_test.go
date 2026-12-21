@@ -36,7 +36,9 @@ func (c *fakeChain) Blocks(_ context.Context, lo, hi int64) ([]BlockInfo, error)
 	return out, nil
 }
 
-func (c *fakeChain) BlockTime(_ context.Context, h int64) (time.Time, error) { return c.f.times[h], nil }
+func (c *fakeChain) BlockTime(_ context.Context, h int64) (time.Time, error) {
+	return c.f.times[h], nil
+}
 
 func (c *fakeChain) BlockAndResults(_ context.Context, h int64) (*cmttypes.Block, *coretypes.ResultBlockResults, error) {
 	res := &coretypes.ResultBlockResults{Height: h}

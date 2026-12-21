@@ -36,6 +36,8 @@ type Client struct {
 	conn       *grpc.ClientConn
 	bankClient banktypes.QueryClient
 	authClient authtypes.QueryClient
+	// history is historyd, for the wide searches (history.go), or nil.
+	history *grpc.ClientConn
 }
 
 // NewClient connects to a node's gRPC endpoint, e.g. "localhost:9090" for a
@@ -46,14 +48,22 @@ func NewClient(grpcEndpoint string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{
+	c := &Client{
 		conn:       conn,
 		bankClient: banktypes.NewQueryClient(conn),
 		authClient: authtypes.NewQueryClient(conn),
-	}, nil
+	}
+	if err := c.useHistoryFromEnv(); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("%s: %w", HistoryEnv, err)
+	}
+	return c, nil
 }
 
 func (c *Client) Close() error {
+	if c.history != nil {
+		c.history.Close()
+	}
 	return c.conn.Close()
 }
 
@@ -263,7 +273,7 @@ func (c *Client) GetTransactionHistory(address string, limit uint64) ([]Transact
 	} {
 		// Bounded by height slabs: an unbounded "newest N" makes the node
 		// load the address's whole history (RecentTxs).
-		resps, txs, err := RecentTxs(context.Background(), txClient, q.query, tip, int(limit))
+		resps, txs, err := RecentTxs(context.Background(), c.wideSearcher(), q.query, tip, int(limit))
 		if err != nil {
 			return nil, fmt.Errorf("failed to query %s transactions: %w", q.direction, err)
 		}
@@ -479,12 +489,11 @@ func msgTypeFromURL(typeURL string) string {
 // height slabs back from the tip (RecentTxs): a single "tx.height>0"
 // search made the node load every transaction on the chain.
 func (c *Client) GetRecentTransactions(limit uint64) ([]RecentTransaction, error) {
-	txClient := txtypes.NewServiceClient(c.conn)
 	tip, err := c.GetLatestHeight()
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the latest height: %w", err)
 	}
-	resps, decoded, err := RecentTxs(context.Background(), txClient, "", tip, int(limit))
+	resps, decoded, err := RecentTxs(context.Background(), c.wideSearcher(), "", tip, int(limit))
 	if err != nil {
 		return nil, fmt.Errorf("failed to query recent transactions: %w", err)
 	}

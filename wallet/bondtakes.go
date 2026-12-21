@@ -29,11 +29,10 @@ type BondTake struct {
 // past maxResults. Repeat calls ask the node only for what's new
 // (scancache.go).
 func (c *Client) BondTakes(ctx context.Context, sinceHeight int64, maxResults int) ([]BondTake, error) {
-	s := txtypes.NewServiceClient(c.conn)
 	return bondTakeScans.scan(c.conn.Target()+"|bondtakes", sinceHeight, maxResults,
 		func(t BondTake) int64 { return t.Height },
 		func(from int64, max int) ([]BondTake, error) {
-			return bondTakes(ctx, s, from, max)
+			return bondTakes(ctx, c.searcherFrom(from), from, max)
 		})
 }
 
