@@ -113,6 +113,7 @@ func main() {
 	basePayTo := flag.String("base-pay-to", "", "0x address that receives the USDC on Base (with --base-usdc-price)")
 	baseAgent := flag.String("base-erc8004-agent", "", `the seller's ERC-8004 agent as chainId:agentId (e.g. "8453:1237117"), named in the Base offer's extra.erc8004 so payee checks (ERC-8478) can confirm --base-pay-to is that agent's wallet (with --base-usdc-price)`)
 	baseNetwork := flag.String("base-network", "base", `"base" (mainnet, eip155:8453) or "base-sepolia" (testnet, eip155:84532)`)
+	baseMaxTimeout := flag.Int("base-max-timeout", 0, "seconds a buyer's Base authorization must stay valid (the offer's maxTimeoutSeconds; default 120). A Base payment is settled after the request is served, so an upstream that can take long (the arbiter: a model's ruling and its block) needs more")
 	baseFacilitator := flag.String("base-facilitator", "", "facilitator that verifies and settles Base payments (default: Coinbase's for base, which needs --cdp-key-file; x402.org's free one for base-sepolia)")
 	bazaarFile := flag.String("bazaar-file", "", "JSON file describing the endpoint for discovery catalogs (x402's bazaar extension): method, example query or body, required fields, example output, serviceName, tags, iconUrl. Sent in every PAYMENT-REQUIRED, so the facilitator that settles a payment (Coinbase's, for Base) can list the service")
 	cdpKeyFile := flag.String("cdp-key-file", "", "Coinbase Developer Platform API key file for Coinbase's facilitator: the JSON the portal downloads, or two lines (key id, secret); mode 600, e.g. a systemd credential")
@@ -220,14 +221,18 @@ func main() {
 	if *baseUSDCPrice != "" {
 		cfg.EVM = baseConfig(*baseUSDCPrice, *basePayTo, *baseNetwork, *baseFacilitator, *cdpKeyFile)
 		cfg.EVM.Redeemed = redeemed
+		if *baseMaxTimeout < 0 || *baseMaxTimeout > 3600 {
+			log.Fatalf("--base-max-timeout %d: 0 (the default, 120) to 3600 seconds", *baseMaxTimeout)
+		}
+		cfg.EVM.MaxTimeoutSeconds = *baseMaxTimeout
 		if *baseAgent != "" {
 			if cfg.EVM.ERC8004, err = parseERC8004Agent(*baseAgent); err != nil {
 				log.Fatalf("--base-erc8004-agent: %v", err)
 			}
 		}
 		log.Printf("paywall: also %s USDC per request on %s to %s, settled by %s", paywall.FormatUSDC(cfg.EVM.Price), cfg.EVM.Network, cfg.EVM.PayTo, cfg.EVM.Facilitator.(*x402.RemoteFacilitator).URL)
-	} else if *basePayTo != "" || *cdpKeyFile != "" || *baseFacilitator != "" || *baseAgent != "" {
-		log.Fatal("--base-pay-to, --base-facilitator, --base-erc8004-agent and --cdp-key-file need --base-usdc-price")
+	} else if *basePayTo != "" || *cdpKeyFile != "" || *baseFacilitator != "" || *baseAgent != "" || *baseMaxTimeout != 0 {
+		log.Fatal("--base-pay-to, --base-facilitator, --base-erc8004-agent, --base-max-timeout and --cdp-key-file need --base-usdc-price")
 	}
 	var prepaidFile *paywall.FileLedger
 	if *prepaidLedger != "" {
