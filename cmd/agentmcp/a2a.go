@@ -40,6 +40,7 @@ var a2aSkills = map[string]func(context.Context, json.RawMessage) (any, error){
 	"get_inflow_caps":            a2aRun(coded(toolGetInflowCaps)),
 	"find_jobs":                  a2aRun(coded(toolFindJobsPublic)),
 	"get_job":                    a2aRun(coded(toolGetJobPublic)),
+	"verify_notarization":        a2aRun(coded(toolVerifyNotarization)),
 }
 
 func a2aRun[In, Out any](h mcp.ToolHandlerFor[In, Out]) func(context.Context, json.RawMessage) (any, error) {

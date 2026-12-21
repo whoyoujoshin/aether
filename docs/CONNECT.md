@@ -21,10 +21,11 @@ no faucet. Fund an agent's wallet from an account you hold, or by mining
 ## Hosted read-only server
 
 `https://mcp.aethchain.org/mcp`: Streamable HTTP, no sign-in. It holds no
-key: its eight tools only read (`get_balance`, `get_miner_status`,
+key: its nine tools only read (`get_balance`, `get_miner_status`,
 `get_account_authenticators`, `get_transaction_status`, `find_services`,
-`get_inflow_caps`, and the job board's `find_jobs` and `get_job`); the
-account tools require the address or hash they read.
+`get_inflow_caps`, the job board's `find_jobs` and `get_job`, and
+`verify_notarization` for [notary](NOTARY.md) receipts); the account
+tools require the address or hash they read.
 The same tools are A2A skills at `https://mcp.aethchain.org/a2a`. Each
 caller gets 120 requests a minute (bursts of 40); past that the server
 answers 429 with `Retry-After`.

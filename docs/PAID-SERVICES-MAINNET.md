@@ -208,7 +208,11 @@ know). Back up the Caddyfile first, then `caddy validate` and reload:
 signature in hex, about 8 KB.
 
 The notary (`docs/NOTARY.md`, `NOTARY=yes`) adds `@svc_notary` to
-127.0.0.1:8416 the same way; its section has the block.
+127.0.0.1:8416 the same way; its section has the block. Live since
+2026-12-20 (7:08:51 PM CST, by reload; backup `/root/Caddyfile.pre-notary`):
+0.0005 AETH or 0.001 USDC on Base a notarize, account
+`aether15aymgl…u6v8j`; the first, a Base purchase, was anchored at 261,274.
+Listed in the directory by Joshua at 261,414.
 
 ### The job board's host
 

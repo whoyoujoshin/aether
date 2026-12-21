@@ -276,7 +276,10 @@ func Check(r Receipt, chainID string, lookup func(hash string) (*wallet.Transact
 // (docs/NOTARY.md, "The notary's account"). Receipts from an earlier one
 // still check.
 var Known = map[string][]string{
-	"aether-1": {},
+	"aether-1": {
+		// From 2026-12-20, block 257,342 (opened by the opener in EF0A5832…4B19).
+		"aether15aymgl76wkvlnnf5vkqe7738jp4e2dudsfyv5pmw7h8gjjcqw23qxu6v8j",
+	},
 }
 
 // IsKnown says whether addr is one of chainID's notary accounts in Known.
