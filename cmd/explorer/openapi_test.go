@@ -20,14 +20,8 @@ func TestOpenAPI_DescribesEveryRoute(t *testing.T) {
 	var doc struct {
 		OpenAPI string `json:"openapi"`
 		Paths   map[string]struct {
-			Get struct {
-				Summary    string `json:"summary"`
-				Parameters []struct {
-					Name     string `json:"name"`
-					Required bool   `json:"required"`
-				} `json:"parameters"`
-				Responses map[string]json.RawMessage `json:"responses"`
-			} `json:"get"`
+			Get  openAPIOp `json:"get"`
+			Post openAPIOp `json:"post"`
 		} `json:"paths"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
@@ -36,18 +30,31 @@ func TestOpenAPI_DescribesEveryRoute(t *testing.T) {
 	routes := apiRoutes()
 	require.Len(t, doc.Paths, len(routes))
 	for _, rt := range routes {
-		op, ok := doc.Paths[rt.path]
+		path, ok := doc.Paths[rt.path]
 		require.True(t, ok, rt.path)
-		require.NotEmpty(t, op.Get.Summary, rt.path)
-		require.Contains(t, string(op.Get.Responses["200"]), `"properties"`, "%s has no response schema", rt.path)
+		op := path.Get
+		if apiMethod(rt.path) == "post" {
+			op = path.Post
+		}
+		require.NotEmpty(t, op.Summary, rt.path)
+		require.Contains(t, string(op.Responses["200"]), `"properties"`, "%s has no response schema", rt.path)
 		for _, p := range rt.params {
 			found := false
-			for _, q := range op.Get.Parameters {
+			for _, q := range op.Parameters {
 				found = found || (q.Name == p.name && q.Required == p.required)
 			}
 			require.True(t, found, "%s: parameter %s", rt.path, p.name)
 		}
 	}
+}
+
+type openAPIOp struct {
+	Summary    string `json:"summary"`
+	Parameters []struct {
+		Name     string `json:"name"`
+		Required bool   `json:"required"`
+	} `json:"parameters"`
+	Responses map[string]json.RawMessage `json:"responses"`
 }
 
 // Every /api/ route main serves comes from apiRoutes (so it's in the
@@ -63,7 +70,7 @@ func TestOpenAPI_NoRouteRegisteredOutsideTheTable(t *testing.T) {
 
 // Each handler reads exactly the query parameters its route documents.
 func TestOpenAPI_ParametersMatchHandlers(t *testing.T) {
-	files := []string{"main.go", "detail.go", "grants.go", "ibc.go", "aa.go", "miner.go", "services.go", "agents.go", "helix.go", "locations_optin.go"}
+	files := []string{"main.go", "detail.go", "grants.go", "ibc.go", "aa.go", "miner.go", "services.go", "agents.go", "helix.go", "locations_optin.go", "arena.go", "arena_leaderboard.go"}
 	var src strings.Builder
 	for _, f := range files {
 		bz, err := os.ReadFile(f)

@@ -875,6 +875,65 @@ export interface AgentInfo {
   aetherOutcomes?: { count: number; average: string };
 }
 
+export interface ArenaMatch {
+  id: string;
+  status: string;
+  title?: string;
+  budget?: string;
+  amount?: string;
+  poster: string;
+  seller?: string;
+  offers: number;
+  description?: string;
+  arbiter?: string;
+  escrowId?: number;
+  deliveries?: { hash: string; content?: string }[];
+  ruling?: {
+    status: string;
+    rulingJson: string;
+    rulingSha256: string;
+    txHash: string;
+    verdict?: string;
+    reasons?: string;
+    findings?: { requirement: string; met: boolean; note: string }[];
+    escrowId?: number;
+  };
+  notary?: { hash: string; present: boolean };
+}
+
+export interface ArenaFeed {
+  matches: ArenaMatch[];
+  stats: { jobs: number; releases: number; refunds: number; rulings: number; escrowedAeth: string };
+  note: string;
+}
+
+export interface ArenaAgent {
+  address: string;
+  earnedAeth: string;
+  honestPaid: number;
+}
+
+export interface ArenaLeaderboard {
+  agents: ArenaAgent[];
+  note: string;
+}
+
+export interface ArenaConfig {
+  chainId: string;
+  rest: string;
+}
+
+export interface ArenaCompose {
+  specJson: string;
+  specSha256: string;
+  prompt: string;
+}
+
+export async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export const api = {
   stats: () => getJSON<Stats>("/api/stats"),
   validators: () => getJSON<ValidatorInfo[]>("/api/validators"),
@@ -909,6 +968,13 @@ export const api = {
   locationSelf: (address: string) =>
     getJSON<LocationSelf>(`/api/locations/self?address=${encodeURIComponent(address)}`),
   shareLocation: (body: unknown) => postJSON<LocationSelf>("/api/locations", body),
+  arena: (filter: string, q: string, sort: string) =>
+    getJSON<ArenaFeed>(`/api/arena?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent(q)}&sort=${encodeURIComponent(sort)}`),
+  arenaMatch: (id: string) => getJSON<ArenaMatch>(`/api/arena/match?id=${encodeURIComponent(id)}`),
+  arenaLeaderboard: () => getJSON<ArenaLeaderboard>("/api/arena/leaderboard"),
+  arenaAgent: (addr: string) => getJSON<{ agent: ArenaAgent; matches: ArenaMatch[] }>(`/api/arena/agent?addr=${encodeURIComponent(addr)}`),
+  arenaConfig: () => getJSON<ArenaConfig>("/api/arena/config"),
+  arenaCompose: (body: unknown) => postJSON<ArenaCompose>("/api/arena/compose", body),
   faucetStats: () => getJSON<FaucetStats>("/api/faucet/stats"),
   faucetDrips: (limit = 20) => getJSON<{ drips: Drip[] | null }>(`/api/faucet/drips?limit=${limit}`),
   faucetChallenge: (address: string) =>

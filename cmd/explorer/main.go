@@ -536,6 +536,7 @@ func main() {
 	usdc := wallet.USDCFlags(flag.CommandLine, wallet.USDCSetting{}) // labels that USDC; other tokens show by denom
 	registerPriceFlags(flag.CommandLine)
 	registerJobFlags(flag.CommandLine)
+	registerArenaFlags(flag.CommandLine)
 	flag.Parse()
 	if err := checkPriceFlags(); err != nil {
 		log.Fatal(err)
@@ -548,6 +549,7 @@ func main() {
 		log.Fatal(err)
 	}
 	resolvePublicEndpoints()
+	resolveArenaEndpoints()
 
 	// Deliberately use our own dedicated mux, never the shared global
 	// http.DefaultServeMux -- the same real issue found live in the
