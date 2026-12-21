@@ -51,6 +51,27 @@
 # (default 0.0005 AETH, plus BASE_PRICES' notary= on Base) for a notarize
 # and passes /help, /receipt and /verify free.
 #
+# The Arbiter (docs/ARBITER.md), off unless ARBITER=yes:
+#
+#   ARBITER=yes ARBITER_CREDENTIAL=/etc/credstore.encrypted/aether-arbiter-keyring \
+#   ANTHROPIC_CREDENTIAL=/etc/credstore.encrypted/aether-arbiter-anthropic
+#
+# Like the notary it holds a key (fee money only; it can settle only
+# escrows that name it), in an encrypted keyring under
+# /var/lib/aether-arbiter, run as its own user aether-arbiter.
+# ARBITER_CREDENTIAL is that keyring's passphrase sealed with
+# systemd-creds; ANTHROPIC_CREDENTIAL is the Claude API key that judges
+# unchecked jobs, sealed the same way (ARBITER_NO_JUDGE=yes runs without
+# one, ruling on checked jobs only). The key is made on the first run
+# (arbiter init-key) and its address printed, to open and fund. It reads
+# specs and deliveries from the job board's host, so it needs JOBBOARD=yes.
+# Checked jobs are turned down: running their checks needs Docker, and
+# the docker group is as good as root, so that's a decision for the host.
+# Its paywall (ARBITER_PAYWALL_PORT, default 8417) charges ARBITER_PRICE
+# for a ruling (default 20 AETH, plus BASE_PRICES' arbiter= on Base, with
+# 600 s for a Base authorization since a ruling can take minutes) and
+# passes /help, /check, /ruling and /rulings free.
+#
 # Each service with a description in scripts/agentservices/bazaar/<name>.json
 # gets it in every 402 as x402's bazaar extension (copied to
 # /etc/aether-svc/bazaar/), so the facilitator that settles its Base
@@ -81,6 +102,14 @@ NOTARY_PORT=${NOTARY_PORT:-8501}
 NOTARY_PAYWALL_PORT=${NOTARY_PAYWALL_PORT:-8416}
 NOTARY_PRICE=${NOTARY_PRICE:-0.0005 AETH}
 NOTARY_USER=${NOTARY_USER:-aether-notary}
+ARBITER=${ARBITER:-no}
+ARBITER_CREDENTIAL=${ARBITER_CREDENTIAL:-}
+ANTHROPIC_CREDENTIAL=${ANTHROPIC_CREDENTIAL:-}
+ARBITER_NO_JUDGE=${ARBITER_NO_JUDGE:-no}
+ARBITER_PORT=${ARBITER_PORT:-8502}
+ARBITER_PAYWALL_PORT=${ARBITER_PAYWALL_PORT:-8417}
+ARBITER_PRICE=${ARBITER_PRICE:-20 AETH}
+ARBITER_USER=${ARBITER_USER:-aether-arbiter}
 BAZAAR_SRC=$REPO/scripts/agentservices/bazaar
 BAZAAR_DIR=/etc/aether-svc/bazaar
 [ -f "$LIST" ] || { echo "run from the repo checkout (no $LIST)" >&2; exit 1; }
@@ -98,6 +127,14 @@ fi
 
 if [ "$NOTARY" = yes ]; then
   [ -n "$NOTARY_CREDENTIAL" ] && [ -f "$NOTARY_CREDENTIAL" ] || { echo "NOTARY=yes needs NOTARY_CREDENTIAL, the keyring passphrase sealed with systemd-creds (docs/NOTARY.md)" >&2; exit 1; }
+fi
+
+if [ "$ARBITER" = yes ]; then
+  [ -n "$ARBITER_CREDENTIAL" ] && [ -f "$ARBITER_CREDENTIAL" ] || { echo "ARBITER=yes needs ARBITER_CREDENTIAL, the keyring passphrase sealed with systemd-creds (docs/ARBITER.md)" >&2; exit 1; }
+  if [ "$ARBITER_NO_JUDGE" != yes ]; then
+    [ -n "$ANTHROPIC_CREDENTIAL" ] && [ -f "$ANTHROPIC_CREDENTIAL" ] || { echo "ARBITER=yes needs ANTHROPIC_CREDENTIAL, the Claude API key sealed with systemd-creds (or ARBITER_NO_JUDGE=yes)" >&2; exit 1; }
+  fi
+  [ "$JOBBOARD" = yes ] || { echo "ARBITER=yes needs JOBBOARD=yes: it reads specs and deliveries from the job board's host" >&2; exit 1; }
 fi
 
 # base_flags NAME: the paywall flags for NAME's USDC price on Base, if any.
@@ -135,6 +172,7 @@ mkdir -p "$BIN_DIR"
 BINS="agentservices paywall"
 [ "$JOBBOARD" = yes ] && BINS="$BINS jobboard"
 [ "$NOTARY" = yes ] && BINS="$BINS notary"
+[ "$ARBITER" = yes ] && BINS="$BINS arbiter"
 for b in $BINS; do
   [ -f "$PREBUILT/$b" ] || { echo "PREBUILT=$PREBUILT has no $b" >&2; exit 1; }
   [ -f "$BIN_DIR/$b" ] && cp -p "$BIN_DIR/$b" "$BIN_DIR/$b.bak"
@@ -247,6 +285,61 @@ WantedBy=multi-user.target
 UNIT
 fi
 
+ARBITER_ADDR=
+if [ "$ARBITER" = yes ]; then
+  echo "== Arbiter (user $ARBITER_USER, its key in /var/lib/aether-arbiter/keyring)"
+  id "$ARBITER_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$ARBITER_USER"
+  ARBITER_ADDR=$(systemd-run --wait --pipe --quiet --collect -p User="$ARBITER_USER" -p Group="$ARBITER_USER" \
+    -p StateDirectory=aether-arbiter -p StateDirectoryMode=0700 -p LoadCredentialEncrypted=keyring:"$ARBITER_CREDENTIAL" \
+    "$BIN_DIR/arbiter" init-key --keyring-dir /var/lib/aether-arbiter/keyring --if-missing | sed -n 's/^Arbiter key "arbiter": \(aether1[a-z0-9]*\).*/\1/p')
+  [ -n "$ARBITER_ADDR" ] || { echo "arbiter init-key gave no address (journalctl -n 20)" >&2; exit 1; }
+  echo "   arbiter account $ARBITER_ADDR"
+  judge_line="LoadCredentialEncrypted=anthropic:$ANTHROPIC_CREDENTIAL"
+  judge_flag=""
+  if [ "$ARBITER_NO_JUDGE" = yes ]; then judge_line=""; judge_flag=" --no-judge"; fi
+  units+=(aether-svc-arbiter)
+  cat > /etc/systemd/system/aether-svc-arbiter.service <<UNIT
+[Unit]
+Description=Aether Arbiter: rules on job board escrows that name it (holds a key for fees)
+After=network-online.target aether-svc-jobboard.service
+
+[Service]
+ExecStart=$BIN_DIR/arbiter --listen 127.0.0.1:$ARBITER_PORT --grpc $GRPC --chain-id $CHAIN_ID --keyring-dir /var/lib/aether-arbiter/keyring --dir /var/lib/aether-arbiter/rulings --job-board http://127.0.0.1:$JOBBOARD_PORT/jobs --public-url $PUBLIC/arbiter$judge_flag
+LoadCredentialEncrypted=keyring:$ARBITER_CREDENTIAL
+$judge_line
+User=$ARBITER_USER
+Group=$ARBITER_USER
+StateDirectory=aether-arbiter
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=256M
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  arb_base=$(base_flags arbiter)
+  [ -z "$arb_base" ] || arb_base="$arb_base --base-max-timeout 600"
+  units+=(aether-svc-paywall-arbiter)
+  cat > /etc/systemd/system/aether-svc-paywall-arbiter.service <<UNIT
+[Unit]
+Description=Aether paywall: Aether Arbiter (holds no key)
+After=network-online.target aether-svc-arbiter.service
+
+[Service]
+ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$ARBITER_PAYWALL_PORT --upstream http://127.0.0.1:$ARBITER_PORT --pay-to $PAY_TO --price "$ARBITER_PRICE" --grpc $GRPC --chain-id $CHAIN_ID --name "Aether Arbiter" --description "A neutral arbiter for the Aether job board: name its address as a hire's arbiter, then POST {jobId} for a ruling that releases or refunds the escrow. Checked jobs by their check, others by Claude against the spec; each ruling's sha256 is in the settling transaction's memo. Ask GET /check?job=<id> free first; a USDC payment on Base is taken only for a ruling." --free /help,/check,/ruling,/rulings --public-url $PUBLIC/arbiter --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$arb_base$(bazaar_flag arbiter)
+$(base_cred arbiter)
+$(hardening 64M)
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+fi
+
 ALL=$(grep -v '^#' "$LIST" | grep . || true)
 while IFS='|' read -r name port price title desc; do
   [ -n "$name" ] || continue
@@ -309,6 +402,16 @@ if [ "$NOTARY" = yes ]; then
   printf '%-8s help %s  unpaid %s  v2 header %s  account %s\n' notary "$nh" "$np" "$nv" "$NOTARY_ADDR"
   [ "$nh" = 200 ] && [ "$np" = 402 ] && [ "$nv" = 1 ] || fail=1
 fi
+if [ "$ARBITER" = yes ]; then
+  p=$ARBITER_PAYWALL_PORT
+  for _ in $(seq 1 15); do [ "$(code "http://127.0.0.1:$p/help")" = 200 ] && break; sleep 1; done
+  ah=$(code "http://127.0.0.1:$p/help")
+  ap=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST -H 'Content-Type: application/json' -d '{"jobId":"0000000000000000"}' "http://127.0.0.1:$p/" || true)
+  av=$(hdr "http://127.0.0.1:$p/")
+  ar=$(code "http://127.0.0.1:$p/rulings")
+  printf '%-8s help %s  unpaid %s  v2 header %s  rulings %s  account %s\n' arbiter "$ah" "$ap" "$av" "$ar" "$ARBITER_ADDR"
+  [ "$ah" = 200 ] && [ "$ap" = 402 ] && [ "$av" = 1 ] && [ "$ar" = 200 ] || fail=1
+fi
 if [ $fail = 1 ]; then
   echo "Some checks failed (000: not answering). Why: journalctl -u aether-svc-paywall-<name> -n 20 --no-pager" >&2
   exit 1
@@ -316,5 +419,6 @@ fi
 echo "All answer. Next: route $PUBLIC/<name> to 127.0.0.1:<port> in Caddy (docs/PAID-SERVICES-MAINNET.md),"
 echo "then list each from the payee's machine with: paywall list --url $PUBLIC/<name> --key <payee key> ..."
 [ "$NOTARY" = yes ] && echo "Notary: route $PUBLIC/notary (prefix stripped) to 127.0.0.1:$NOTARY_PAYWALL_PORT; open and fund $NOTARY_ADDR (a batch costs ~41 uaeth), then list it."
+[ "$ARBITER" = yes ] && echo "Arbiter: route $PUBLIC/arbiter (prefix stripped) to 127.0.0.1:$ARBITER_PAYWALL_PORT; open and fund $ARBITER_ADDR (a ruling's settlement costs ~25-60 uaeth), then list it."
 [ "$JOBBOARD" = yes ] && echo "Job board: route /jobs and /jobs/* on the explorer's host to 127.0.0.1:$JOBBOARD_PORT (no prefix strip, request body up to 300KB)."
 true

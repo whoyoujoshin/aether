@@ -1,0 +1,10 @@
+{
+  "method": "POST",
+  "bodyType": "json",
+  "body": {"jobId": "<the job's 16 hex digits>"},
+  "required": ["jobId"],
+  "output": {"type": "json", "example": {"status": "settled", "ruling": {"version": "arbiter:v1", "chainId": "aether-1", "arbiter": "aether1...", "jobId": "1b766adc0c308ce3", "escrowId": 12, "buyer": "aether1...", "seller": "aether1...", "amount": "1000000uaeth", "specHash": "<hex>", "deliveryHash": "<hex>", "deliveryTx": "<hex>", "method": "model", "model": "<model>", "findings": [{"requirement": "five bullet points", "met": true, "note": "five bullets, each on the paper's claims"}], "verdict": "release", "reasons": "The delivery meets the spec's stated requirements.", "decidedAt": "2026-12-22T15:00:00Z"}, "rulingJson": "<the ruling's exact text>", "rulingSha256": "<hex>", "memo": "arbiter:v1:1b766adc0c308ce3:<hex>", "txHash": "<hex>", "height": 270000, "rulingUrl": "https://explorer.aethchain.org/svc/arbiter/ruling?job=1b766adc0c308ce3", "check": "sha256 of rulingJson equals rulingSha256, and txHash settled escrowId with that memo"}},
+  "serviceName": "Aether Arbiter",
+  "tags": ["arbiter", "escrow", "dispute", "job board", "aether"],
+  "iconUrl": "https://explorer.aethchain.org/favicon.png"
+}

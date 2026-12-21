@@ -29,6 +29,14 @@ jobs:
         run: |
           go vet ./...
           go test ./... -count=1 -timeout 10m
+      - name: Test the Arbiter (its own module, arbiter/)
+        env:
+          GOTOOLCHAIN: go1.26.10
+        working-directory: arbiter
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./... -count=1 -timeout 10m
       - name: Test the GPU kernel against Go's scrypt (pocl, an OpenCL driver for CPUs)
         env:
           GOTOOLCHAIN: go1.26.10
