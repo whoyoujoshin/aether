@@ -34,6 +34,11 @@ for c in agentmcp agentservices paywall facilitator jobboard explorer aetherd ch
   GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-buildid= -X main.buildCommit=$COMMIT" -o "$OUT/$c" "./cmd/$c"
   echo "   $c"
 done
+# The Arbiter is its own module (arbiter/), so the Anthropic SDK it uses
+# stays out of the main module and aetherd's bytes don't move.
+out_abs=$(cd "$OUT" && pwd)
+(cd arbiter && GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-buildid=" -o "$out_abs/arbiter" .)
+echo "   arbiter"
 if [ -z "${NO_WEB:-}" ]; then
   web=$(cd "$OUT" && pwd)/explorer-web-dist
   (cd explorer-web && npm ci --no-audit --no-fund && npm run build -- --outDir "$web" --emptyOutDir)
