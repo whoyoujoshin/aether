@@ -199,7 +199,10 @@ test("aether-memo: a confirmed payment of the invoice is served exactly once", a
       [s.chain.pay(s.seller.address, 10_000n, memoFor(inv2), 5), "payment_failed"],
     ];
     for (const [h, want] of cases) assert.equal(((await (await present(h, inv2)).json()) as { error: string }).error, want);
-    const forged = inv2.slice(0, -2) + (inv2.endsWith("AA") ? "AB" : "AA");
+    // Change a middle character: the last one of a 61-byte invoice carries only
+    // padding bits, so changing it can leave the same bytes (and a valid MAC).
+    const i = Math.floor(inv2.length / 2);
+    const forged = inv2.slice(0, i) + (inv2[i] === "A" ? "B" : "A") + inv2.slice(i + 1);
     assert.equal(((await (await present(hash, forged)).json()) as { error: string }).error, "invalid_invoice");
 
     s.now.t += 25 * 3600_000;

@@ -253,7 +253,10 @@ class SellerTest(unittest.TestCase):
                          (s.chain.pay(s.seller.address, 10_000, inv2), "memo_mismatch"),
                          (s.chain.pay(s.seller.address, 10_000, memo_for(inv2), code=5), "payment_failed")]:
             self.assertEqual(json.loads(present(h2, inv2)[2])["error"], want)
-        forged = inv2[:-2] + ("AB" if inv2.endswith("AA") else "AA")
+        # change a middle character: the last one of a 61-byte invoice carries only
+        # padding bits, so changing it can leave the same bytes (and a valid MAC)
+        i = len(inv2) // 2
+        forged = inv2[:i] + ("B" if inv2[i] == "A" else "A") + inv2[i + 1:]
         self.assertEqual(json.loads(present(h, forged)[2])["error"], "invalid_invoice")
         s.t += 25 * 3600
         self.assertEqual(json.loads(present(s.chain.pay(s.seller.address, 10_000, memo_for(inv2)), inv2)[2])["error"], "invoice_expired")
