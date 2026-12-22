@@ -334,22 +334,39 @@ func submitAndConfirm(wal *wallet.Wallet, client *wallet.Client, fromKey, minerS
 
 	// Poll for genuine on-chain confirmation, matching this project's
 	// standing rule: a successful broadcast is not the same as a
-	// successful, executed transaction.
-	for i := 0; i < 15; i++ {
-		time.Sleep(5 * time.Second)
-		txs, err := client.GetTransactionHistory(minerStr, 5)
+	// successful, executed transaction. The find is looked up by its
+	// hash, never by searching the miner's history: a validator's miner
+	// address matches nearly every find on the chain, so a history search
+	// on the validator's own node was the heaviest thing powminer did.
+	return waitForInclusion(client, result.TxHash, confirmTries, confirmEvery)
+}
+
+// The wait for a find's inclusion: 15 lookups 5 s apart, as before.
+const (
+	confirmTries = 15
+	confirmEvery = 5 * time.Second
+)
+
+// txLookup is the one call waitForInclusion makes; *wallet.Client has it.
+type txLookup interface {
+	GetTransactionByHash(hash string) (*wallet.TransactionDetail, error)
+}
+
+// waitForInclusion looks the transaction up by hash until the node has it
+// (one GetTx each time, which the node answers from its index by key) and
+// reports how it ended. Not found yet, or any other error, means try again.
+func waitForInclusion(c txLookup, hash string, tries int, every time.Duration) error {
+	for i := 0; i < tries; i++ {
+		time.Sleep(every)
+		d, err := c.GetTransactionByHash(hash)
 		if err != nil {
 			continue
 		}
-		for _, tx := range txs {
-			if tx.Hash == result.TxHash {
-				if tx.Code == 0 {
-					fmt.Printf("Confirmed at height %d: real reward minted and distributed.\n\n", tx.Height)
-					return nil
-				}
-				return fmt.Errorf("included but failed on-chain: code %d", tx.Code)
-			}
+		if d.Code != 0 {
+			return fmt.Errorf("included but failed on-chain: code %d", d.Code)
 		}
+		fmt.Printf("Confirmed at height %d: real reward minted and distributed.\n\n", d.Height)
+		return nil
 	}
 	return fmt.Errorf("submitted but not confirmed within the wait window -- check manually")
 }
