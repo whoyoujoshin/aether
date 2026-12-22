@@ -123,6 +123,7 @@ func serve(args []string) error {
 	maxLag := fs.Int64("max-lag", 30, "stop serving when the checked height is more than this behind the node")
 	maxAge := fs.Duration("max-age", 2*time.Minute, "stop serving when the node's newest block is older than this")
 	timeout := fs.Duration("timeout", 5*time.Second, "limit on each search (Postgres statement_timeout)")
+	maxSearches := fs.Int("max-searches", 12, "searches allowed at once (the store keeps 16 database connections; the rest are the follower's); one more is refused Unavailable at once (0: no limit)")
 	webhook := fs.String("discord-webhook", "", "Discord webhook for stop/resume notices; defaults to $HISTORYD_DISCORD_WEBHOOK (keep it out of unit files); empty: log only")
 	_ = fs.Parse(args)
 	if err := privateListen(*listen, *allowAny); err != nil {
@@ -159,6 +160,7 @@ func serve(args []string) error {
 	enc := app.MakeEncodingConfig()
 	srv := history.NewServer(store, enc.TxConfig, chain)
 	srv.Ready = fol.Ready
+	srv.Limit(*maxSearches)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

@@ -1,8 +1,10 @@
 # Transaction history indexer
 
-Status: approved by Joshua 2026-12-21 (the server, about $48 a month, and the private-only
-rule below). Code on the branch: package `history`, `cmd/historyd`, and the `wallet`
-option (`AETHER_HISTORY_GRPC`). Nothing deployed yet.
+Status: approved by Joshua 2026-12-21 (the server, about $48 a month). Merged as #383
+(`2248031`): package `history`, `cmd/historyd`, and the `wallet` option
+(`AETHER_HISTORY_GRPC`). Nothing deployed yet. Also decided by Joshua on 2026-12-21: once it
+has proven itself, historyd answers the public's `GetTxsEvent` too, through Caddy on
+`grpc.aethchain.org`, in place of the 403 (see "Public searches").
 
 ## Why
 
@@ -130,6 +132,11 @@ range of a few hundred blocks, never Tokyo main.
   page × limit ≥ Total, which stays correct.
 - **`GetTx`** by hash.
 - Each search runs read-only with `statement_timeout` 5 s; a timeout is `DeadlineExceeded`.
+- **At most 12 searches at once** (`--max-searches`; the store keeps 16 database
+  connections, the rest are the follower's). One more is refused `Unavailable` at once, never
+  queued, so a burst from the public endpoint can't pile up. A malformed query is refused
+  before it takes a slot. Our services fall back to their node's bounded search on
+  `Unavailable`, as on any error.
 - **Checks every block.** Every 5 s the follower reads the node's tip and, for each new
   height up to two behind it, compares the block's transaction count (from
   `blockchain_info`) with the rows the sink wrote, records the header time, and records a
@@ -140,8 +147,8 @@ range of a few hundred blocks, never Tokyo main.
   height is over 30 blocks behind. `/healthz` (JSON, 503 when not serving) reports tip,
   checked height, gaps and database size. Stop and resume notices go to Discord if
   `HISTORYD_DISCORD_WEBHOOK` is set.
-- **Private only:** `--grpc-listen` refuses `0.0.0.0` and `::` unless
-  `--allow-any-address`.
+- **No public port:** `--grpc-listen` refuses `0.0.0.0` and `::` unless
+  `--allow-any-address`. The public reaches it only through Caddy on Tokyo.
 
 It holds no key. `aetherd` doesn't import it.
 
@@ -211,13 +218,14 @@ years of room.
 
 ## Privacy and limits
 
-The database holds only public chain data. Fast "everything this address ever did" lookups
-are still more exposed than today's capped ones, so:
+The database holds only public chain data: every answer is one a kv-indexed node would give
+to anyone who asked it. So:
 
-- historyd listens only on the private network. There is no public hostname, no SQL access
-  from outside the server, and no bulk export endpoint.
-- Only our services call it. What they show the public is what they show today (the
-  explorer's address page, agentmcp's history), with paging.
+- historyd listens only on the private network. There is no SQL access from outside the
+  server and no bulk export endpoint.
+- Our services call it directly. The public reaches exactly one method, `GetTxsEvent`,
+  through Caddy on `grpc.aethchain.org`, with historyd's limits (100 a page, 200,000 deep,
+  5 s, 12 at once). Nothing else of historyd is routed.
 - The database is not backed up off the server: it can be rebuilt from the chain.
 
 ## Setup (Gitty)
@@ -260,10 +268,42 @@ a step, remove the line and restart that one service.
 
 Before step 1, and after each step, `historyd compare` against the public node (9190) on a
 few busy addresses over the last few hundred blocks must print `same` for every line.
-5. London's powminer: not moved (Joshua's default). The bounded slab walk is enough for it,
-   and moving it would mean another firewall rule on London.
+5. London's powminer: nothing to move. Since #384 it confirms each find by its tx hash and
+   searches no history.
 
-The Caddy 403s stay throughout.
+The Caddy 403s stay until the next section.
+
+## Public searches
+
+Since 2026-12-21 Caddy answers 403 to `GetTxsEvent` on `grpc.aethchain.org` (the public
+node's stalls). That also breaks everyone who searches over the public gRPC: Aether Pay's
+Activity tab, and the job board, escrow reads and payment scans of every `agentmcp` that
+uses the public endpoints. The TS and Python clients search over RPC and aren't affected.
+
+Joshua's decision (2026-12-21): historyd answers those searches. Turn it on only when all of
+these hold:
+
+1. historyd has caught up, `historyd check` prints `"ok": true` and `"gaps": 0`, and it has
+   run 24 hours with no stop notice.
+2. `historyd compare` against the public node (9190) prints `same` for every line on at
+   least five busy addresses and a few height ranges of a few hundred blocks.
+3. The cutover's steps 1–4 are done and steady.
+
+Then, in the `grpc.aethchain.org` site on Tokyo (back up the Caddyfile first), replace the
+403 for that one path with a route to historyd over the private network:
+
+```
+@txsearch path /cosmos.tx.v1beta1.Service/GetTxsEvent
+reverse_proxy @txsearch h2c://<private IP>:9095
+```
+
+and reload Caddy (no restart). Check from outside: Aether Pay's Activity tab fills, and a
+local `agentmcp` pointed at the public endpoints answers `find_jobs`. While historyd isn't
+serving (gaps, lag, busy), callers get `Unavailable` instead of the 403. To undo, put the
+403 back and reload.
+
+`rpc.aethchain.org/tx_search` and `/block_search` keep their 403: they would reach the node,
+not historyd.
 
 ## Server
 

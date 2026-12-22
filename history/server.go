@@ -47,6 +47,34 @@ type Server struct {
 	// Ready reports why searches can't be served right now (gaps, lag), or
 	// nil. Callers get Unavailable and fall back to their own node.
 	Ready func() error
+
+	// slots, when set by Limit, caps the searches running at once; one more
+	// is refused Unavailable at once instead of waiting, so a burst from the
+	// public endpoint can't pile up behind the database.
+	slots chan struct{}
+}
+
+// Limit allows at most n searches (GetTxsEvent and GetTx together) at once;
+// n <= 0 means no limit.
+func (s *Server) Limit(n int) {
+	if n <= 0 {
+		s.slots = nil
+		return
+	}
+	s.slots = make(chan struct{}, n)
+}
+
+// acquire takes a slot or refuses Unavailable; the returned func gives it back.
+func (s *Server) acquire() (func(), error) {
+	if s.slots == nil {
+		return func() {}, nil
+	}
+	select {
+	case s.slots <- struct{}{}:
+		return func() { <-s.slots }, nil
+	default:
+		return nil, status.Errorf(codes.Unavailable, "busy: %d searches already running, try again shortly", cap(s.slots))
+	}
 }
 
 // NewServer builds a server with the default CONTAINS keys.
@@ -83,6 +111,11 @@ func (s *Server) GetTxsEvent(ctx context.Context, req *txtypes.GetTxsEventReques
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
+	release, err := s.acquire()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	page, limit := int(req.Page), int(req.Limit)
 	if page <= 0 {
 		page = 1
@@ -124,6 +157,11 @@ func (s *Server) GetTx(ctx context.Context, req *txtypes.GetTxRequest) (*txtypes
 	if _, err := hex.DecodeString(req.Hash); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
+	release, err := s.acquire()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	rows, _, err := s.Store.Search(ctx, Plan{Hash: strings.ToUpper(req.Hash)}, false, 1, 0)
 	if err != nil {
 		return nil, searchErr(err)
