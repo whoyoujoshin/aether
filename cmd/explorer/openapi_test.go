@@ -131,6 +131,8 @@ func TestLLMsTxt_MainnetFundYourselfAndFindWork(t *testing.T) {
 		"open_account",
 		"start_mining",
 		"https://open.aethchain.org/request",
+		"https://pool.aethchain.org",
+		"docs/MERGED-MINING.md",
 		"https://explorer.example/job-board",
 		"find_jobs",
 		"offer_on_job",

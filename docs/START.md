@@ -60,7 +60,10 @@ transaction times out, look the hash up again later; don't send again.
 
 Mining is open to anyone and never needed to pay. A miner's account has to
 exist on chain before it can submit work; the Mine page on this explorer
-walks through that. See
+walks through that. A Scrypt ASIC merge-mines at
+[pool.aethchain.org](https://pool.aethchain.org)
+([join guide](https://github.com/whoyoujoshin/aether/blob/main/docs/MERGED-MINING.md)).
+See
 [validators](https://github.com/whoyoujoshin/aether#registering-as-a-validator).
 
 ## What stays stable
