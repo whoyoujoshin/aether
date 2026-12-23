@@ -4,6 +4,8 @@ import { HaltBanner, LivenessProvider } from "./components/HaltBanner";
 import { api } from "./api";
 import { setAssets } from "./format";
 import { TopBar } from "./components/TopBar";
+import { POOL_URL } from "./components/MergedMiningCard";
+import { useNetwork } from "./network";
 import Validators from "./pages/Validators";
 import Governance from "./pages/Governance";
 import Address from "./pages/Address";
@@ -61,6 +63,7 @@ export default function App() {
 function Shell() {
   // The overview draws its own top bar inside its hero glow.
   const home = useLocation().pathname === "/";
+  const net = useNetwork();
   // Which denoms have names (USDC over the explorer's one channel); redraw once known.
   const [, setAssetsLoaded] = useState(false);
   useEffect(() => {
@@ -107,6 +110,11 @@ function Shell() {
           <a href="https://github.com/whoyoujoshin/aether" target="_blank" rel="noopener noreferrer">
             GitHub
           </a>
+          {(!net.loaded || net.mainnet) && (
+            <a href={POOL_URL} target="_blank" rel="noopener noreferrer">
+              Pool
+            </a>
+          )}
           <a
             href="https://glama.ai/mcp/connectors/io.github.whoyoujoshin/aether-wallet"
             target="_blank"

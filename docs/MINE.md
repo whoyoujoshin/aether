@@ -1,5 +1,10 @@
 # Mining from a browser or the desktop app
 
+A Scrypt ASIC (Antminer, Goldshell, Lucky Miner LG07) merge-mines at
+[pool.aethchain.org](https://pool.aethchain.org):
+[docs/MERGED-MINING.md](MERGED-MINING.md). The two paths below are native
+CPU mining.
+
 Two ways to mine `aether-1` without a node or a command line:
 
 - **The explorer's Mine page** (`/mine`): scrypt in Web Workers on the

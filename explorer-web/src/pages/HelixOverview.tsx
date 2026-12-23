@@ -4,6 +4,7 @@ import { useApi } from "../hooks";
 import { AETHER_COLOR, IBC_COLOR, useChain, type ChainView } from "../chain";
 import { TopBar } from "../components/TopBar";
 import { PoolPrice } from "../components/PoolPrice";
+import { MergedMiningCard } from "../components/MergedMiningCard";
 import { TxHash } from "../components/Hash";
 import { ErrorBanner, MsgTag, NoticeBanner } from "../components/ui";
 import {
@@ -185,6 +186,8 @@ export default function HelixOverview() {
         )}
 
         <PoolPrice price={price.data} />
+
+        <MergedMiningCard />
 
         <div className="helix-feeds">
           <div className="card">

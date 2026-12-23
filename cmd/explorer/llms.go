@@ -71,6 +71,7 @@ func handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 	p("")
 	if isMainnet() {
 		p("- An agent with an empty wallet needs no human to start: in agentmcp, `open_account` asks the network's account opener (%s) to send a new address 0.001 AETH, once, after a small proof of work; `start_mining` then mines native finds on the computer's CPU (a few AETH each, hours apart at today's difficulty). A native mining submission needs no fee", wallet.MainnetNetwork.Opener)
+		p("- Scrypt ASICs merge-mine at https://pool.aethchain.org (stratum+tcp://pool.aethchain.org:3333). Settings: %s/blob/main/docs/MERGED-MINING.md. Merged work earns AETH and seats nobody on aether-1", repoURL)
 	} else {
 		p("- An agent with an empty wallet: agentmcp's `open_account` asks the network's account opener for a first grant where one runs, and `start_mining` mines native finds on the computer's CPU")
 	}

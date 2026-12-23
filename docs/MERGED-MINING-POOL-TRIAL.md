@@ -1,5 +1,7 @@
 # Merged-mining pool trial (M4)
 
+**Join with a miner:** [pool.aethchain.org](https://pool.aethchain.org) and [MERGED-MINING.md](MERGED-MINING.md). This page is the trial plan for a pool that runs `auxpowd` itself.
+
 **Status:** plan. Concrete steps and open questions.
 **Related:** `docs/MERGED-MINING-PLAN.md` (M4), `docs/SEAT-RULE.md`.
 

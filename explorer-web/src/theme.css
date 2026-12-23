@@ -2333,6 +2333,43 @@ input::placeholder {
   }
 }
 
+/* --- merged mining pool --- */
+.merged-pool {
+  margin: 20px 0 8px;
+}
+.merged-pool .muted a {
+  color: var(--bone);
+}
+.merged-pool-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+  margin: 16px 0 0;
+}
+.merged-pool-settings dt {
+  font-size: 12px;
+  color: var(--muted-2);
+}
+.merged-pool-settings dd {
+  margin: 4px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .merged-pool-settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.merged-pool .btn-red,
+.merged-pool .btn-outline {
+  text-decoration: none;
+}
+.merged-pool .btn-outline {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+}
+
 /* --- Mine --- */
 .mine-body {
   margin-top: 24px;

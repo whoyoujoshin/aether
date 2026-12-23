@@ -52,7 +52,7 @@ Let an agent spend from your account with a chain-enforced cap instead of holdin
 | Validator bonding, equivocation slashing, escrow release | Built, tested, live-verified |
 | Downtime / liveness detection (distinct from equivocation) | Built, tested, live-verified |
 | Ancestor validation | Built, tested, live-verified |
-| AuxPoW (LTC/DOGE-family merged mining) | Built and tested; verified live only with synthetic proofs. Real pool work needs the chain changes and bridge in [docs/MERGED-MINING-PLAN.md](docs/MERGED-MINING-PLAN.md) |
+| AuxPoW (LTC/DOGE-family merged mining) | Live on aether-1. Join at [pool.aethchain.org](https://pool.aethchain.org) ([docs/MERGED-MINING.md](docs/MERGED-MINING.md)). Merged work earns rewards and seats nobody on mainnet ([docs/SEAT-RULE.md](docs/SEAT-RULE.md)). |
 | Post-quantum account signatures (ML-DSA-44), mandatory from genesis | Built, tested, live-verified |
 | Governance (deposit, tenure-weighted voting, treasury execution) | Built, tested, live-verified |
 | `uaeth` / `aether` bech32 prefix | Built, migrated, live-verified |
@@ -65,7 +65,7 @@ Let an agent spend from your account with a chain-enforced cap instead of holdin
 | Escrow between accounts (`x/escrow`: release, refund, arbiter, deadline) | Live since block 161,000 ([docs/ESCROW.md](docs/ESCROW.md)) |
 | Ligase: someone on another chain funds, releases and withdraws Aether escrows with IBC transfers carrying an instruction; such instructions can never move AETH | Live since block 161,000; proven on a two-chain devnet ([docs/LIGASE.md](docs/LIGASE.md)) |
 | Helicase: the block proposer relays IBC packets, acknowledgements and timeouts onto Aether, unsigned and proof-checked, so no relayer signs on Aether; `cmd/outbound` relays the other way with the other chain's own keys | Live since block 161,000; both directions proven unattended on a two-chain devnet ([docs/HELICASE.md](docs/HELICASE.md)) |
-| Mining | In a browser at the explorer's `/mine`, or the desktop app's Mine tab (native speed), or `cmd/powminer`. Real submissions, paid to your own account ([docs/MINE.md](docs/MINE.md)). |
+| Mining | Native: the explorer's `/mine`, the desktop app's Mine tab, or `cmd/powminer` ([docs/MINE.md](docs/MINE.md)). Scrypt ASICs: [pool.aethchain.org](https://pool.aethchain.org) ([docs/MERGED-MINING.md](docs/MERGED-MINING.md)). |
 | DEX | Reference desk in [dex/](dex/). Local integer AMM for agents. Not a chain module. Nothing is broadcast. |
 | Independent professional security audit | Not yet performed |
 
@@ -89,7 +89,7 @@ Launched 2026-12-05 at 06:00 UTC as a solo launch: one genesis validator, and ev
 | **RPC** | `https://rpc.aethchain.org` |
 | **REST** | `https://rest.aethchain.org` (queries only; transaction searches are refused) |
 | **gRPC** | `grpc.aethchain.org:443` (TLS) |
-| **Explorer** | `https://explorer.aethchain.org` (mine in the browser at `/mine`) |
+| **Explorer** | `https://explorer.aethchain.org` (mine in the browser at `/mine`; Scrypt ASICs at [pool.aethchain.org](https://pool.aethchain.org)) |
 | **Wallet** | Aether Pay: the desktop app from the [latest release](../../releases), or the browser extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/aether-pay/loignmfakhphihfikkclaokhihaifoej) (Chrome, Brave, Edge) |
 | **Binaries** | the [latest release](../../releases): `aetherd` is built reproducibly (`scripts/rc/build-aetherd.sh`), so check it by sha256 |
 
@@ -424,7 +424,11 @@ Webhook URLs and the HMAC secret come from `--webhook` / `--discord-webhook` / `
 
 ## Merged mining (AuxPoW)
 
-Litecoin/Dogecoin-family AuxPoW (chain ID **17776**) may satisfy PoW and earn the reward + retarget difficulty. From block **396,000** (the [seat rule](docs/SEAT-RULE.md)) merged-mined work also counts toward validator seats, credited to the reward address its proof commits to, and seats are held only by addresses with a registered consensus key; before that height only native work picked validators. Pools connect through `cmd/auxpowd`, a bridge speaking the merged-mining RPC Namecoin and Dogecoin use (`createauxblock` / `submitauxblock`); it hands out work from `MergedMiningActivationHeight` (205,000 on the testnet). Plan and status: [docs/MERGED-MINING-PLAN.md](docs/MERGED-MINING-PLAN.md). See also `cmd/auxpowtest` and the whitepaper.
+A Scrypt ASIC or Litecoin miner joins by pointing at the public pool: [docs/MERGED-MINING.md](docs/MERGED-MINING.md). Live pool: [https://pool.aethchain.org](https://pool.aethchain.org) (`stratum+tcp://pool.aethchain.org:3333`, solo `:3334`). The worker name is your Aether address plus a worker label. You do not run a Litecoin node or `auxpowd`.
+
+On `aether-1`, merged work earns its share of the block reward and seats nobody ([docs/SEAT-RULE.md](docs/SEAT-RULE.md)). Native mining is what picks validators.
+
+Litecoin-family AuxPoW uses chain ID **17776**. A pool that wants its own node and stratum still uses `cmd/auxpowd` (`createauxblock` / `submitauxblock`). Plan and history: [docs/MERGED-MINING-PLAN.md](docs/MERGED-MINING-PLAN.md). See also `cmd/auxpowtest` and the whitepaper.
 
 ## Block reward schedule
 
@@ -497,6 +501,7 @@ aetherd query governance proposal <proposal-id>
 ## Multi-node and further docs
 
 - [Ops runbook](docs/OPS-RUNBOOK.md) — chainwatch height and halt alerts, safe-to-stop, and the dry-run cutover / rollback scripts
+- [Merged mining: join the pool](docs/MERGED-MINING.md) — stratum settings for a Scrypt ASIC or Litecoin miner
 - [Technical Whitepaper](docs/WHITEPAPER.md) — the seat rule and its security analysis, accounts, monetary policy, governance, launch and open problems
 - [Agent & Bot Integration](docs/AGENT_INTEGRATION.md) — participating as software agents (current surface + proposed APIs/policy)
 - [Agent-to-agent payment demo](docs/AGENT_DEMO.md) — a real spend-capped grant and payment, reproducible against any network

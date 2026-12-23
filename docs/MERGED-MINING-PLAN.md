@@ -1,5 +1,7 @@
 # Merged mining: a pool bridge for mainnet
 
+**Join with a miner:** point a Scrypt ASIC at [pool.aethchain.org](https://pool.aethchain.org). Settings: [MERGED-MINING.md](MERGED-MINING.md). This page is the bridge a pool runs itself.
+
 Aether accepts merged-mining proof-of-work (AuxPoW) from the Litecoin
 family under AuxPoW chain ID 17776. It earns the block reward and
 retargets difficulty (`submitAuxPoW` in `x/pow/msg_server.go`).

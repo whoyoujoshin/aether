@@ -9,6 +9,7 @@ import { fetchAccount, Miner, type MineAccount, type MinerState, type Submission
 import { forgetKey, loadKey, newKey, saveKey } from "../mine/keystore";
 import { publishLocation } from "../mine/location";
 import type { Key } from "../mine/chain";
+import { MergedMiningCard } from "../components/MergedMiningCard";
 
 // Mining in the browser. The hashing runs on this computer; the explorer
 // only hands out the block to mine on (one cached read for everyone) and
@@ -477,6 +478,7 @@ export default function Mine() {
           </div>
         </div>
       </div>
+      <MergedMiningCard />
       <div className="mine-body">
         {error && <div className="error-banner">{error}</div>}
         {!key ? (
