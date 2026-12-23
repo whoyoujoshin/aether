@@ -28,6 +28,14 @@ func TestA2AAgentCard(t *testing.T) {
 	handleAgentCard(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 
+	alias := httptest.NewRecorder()
+	aliasReq := httptest.NewRequest(http.MethodGet, "/.well-known/agent.json", nil)
+	aliasReq.Host = "explorer.example"
+	aliasReq.Header.Set("X-Forwarded-Proto", "https")
+	handleAgentCard(alias, aliasReq)
+	require.Equal(t, http.StatusOK, alias.Code)
+	require.Equal(t, rec.Body.String(), alias.Body.String())
+
 	var card map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &card))
 	for _, f := range []string{"name", "description", "supportedInterfaces", "version", "capabilities", "defaultInputModes", "defaultOutputModes", "skills"} {

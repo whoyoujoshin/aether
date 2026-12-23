@@ -195,8 +195,9 @@ func newPublicServer() *mcp.Server {
 }
 
 // publicMux serves Streamable HTTP at /mcp, the same tools as A2A
-// skills at /a2a (a2a.go), and a liveness check at /healthz. Every other
-// path but the root's plain-text guide is a 404, never an HTML app.
+// skills at /a2a (a2a.go), a liveness check at /healthz, and the
+// discovery files agents probe (public_discovery.go). Every other path
+// but the root's plain-text guide is a 404, never an HTML app.
 func publicMux(server *mcp.Server) http.Handler {
 	// Stateless: a public process must not keep a session per caller.
 	// Localhost protection is off because this listens on loopback
@@ -213,6 +214,7 @@ func publicMux(server *mcp.Server) http.Handler {
 	mux.HandleFunc("/a2a", handleA2A)
 	mux.HandleFunc("/healthz", handlePublicHealth)
 	mux.HandleFunc("GET /{$}", handlePublicRoot)
+	registerPublicDiscovery(mux)
 	return mux
 }
 

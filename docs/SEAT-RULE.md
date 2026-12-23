@@ -1,13 +1,13 @@
 # The seat rule
 
-**Status:** built. It switches on at block **396,000**
-(`SeatRuleActivationHeight`, `x/pow/seats.go`), about 03:30 UTC on
-22 October 2026 at 5.6-second blocks. The upgrade runbook is
+**Status:** live. On `aether-1` the seat rule is on from block 1. On the
+retired testnet it switched on at block **396,000**
+(`SeatRuleActivationHeight`, `x/pow/seats.go`); the upgrade runbook is
 `docs/UPGRADE-SEAT-RULE.md`. This is phase 0 of `docs/MAINNET.md`.
 
 ## Why
 
-Under the current rule:
+Under the rule that ran on the testnet before 396,000:
 - A miner's work is the number of native submissions it got accepted.
 - One accepted submission and a consensus key qualify it for a seat.
 - With 21 or fewer qualified miners, every one is seated.

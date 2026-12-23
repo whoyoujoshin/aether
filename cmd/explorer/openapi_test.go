@@ -182,6 +182,13 @@ func TestOpenAPI_AlsoAtTheRoot(t *testing.T) {
 	require.Contains(t, string(src), `mux.HandleFunc("/openapi.json", withCORS(withNodeLimit(handleOpenAPI)))`)
 }
 
+// Older A2A clients probe agent.json; it is the same card as agent-card.json.
+func TestA2A_AgentJSONAliasRegistered(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	require.NoError(t, err)
+	require.Contains(t, string(src), `mux.HandleFunc("/.well-known/agent.json", withCORS(handleAgentCard))`)
+}
+
 // info.x-guidance is set: catalogs of x402 services read it.
 func TestOpenAPI_HasGuidance(t *testing.T) {
 	doc, err := openAPIDoc()

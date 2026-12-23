@@ -12,7 +12,8 @@ Both mine native submissions (`MsgSubmitPoW`), signed by the miner's own
 ML-DSA-44 key. An accepted one pays the block reward to that account
 (85%; of the other 15%, 13 points go to the active validators and 2 to the treasury) and counts as seat work. A miner becomes a
 validator only with enough of the work and its own node with a registered
-consensus key (`docs/SEAT-RULE.md`). Testnet AETH has no market value.
+consensus key (`docs/SEAT-RULE.md`). aether-1 is the mainnet: mined AETH
+is real.
 
 ## What it costs the servers
 
@@ -90,8 +91,7 @@ back to the node over `--grpc`. It ships with the next desktop release.
 
 ## Deploying
 
-Live on the seed since 2026-11-01 (`8f597e4`); the desktop tab shipped in `v0.2.17-testnet`. To redeploy: no chain change. Build on a workstation with `scripts/prebuild.sh`, then
-`PREBUILT=<folder> bash scripts/deploy-explorer.sh` on the seed: the
-explorer binary gains `/api/mine/*` and the web build gains the Mine page.
-Caddy already routes `/api/` to the explorer. The desktop tab arrives with
-the next release tag.
+The Mine page is on `https://explorer.aethchain.org/mine`. New accounts
+open through the account opener. The desktop Mine tab ships with current
+releases. A redeploy is an explorer binary and web build, not a chain
+change.
