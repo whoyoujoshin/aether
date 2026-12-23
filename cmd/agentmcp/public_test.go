@@ -145,6 +145,43 @@ func TestPublicHTTP(t *testing.T) {
 	require.NotContains(t, string(body), "<html")
 	require.NotContains(t, string(body), "index.html")
 
+	for _, path := range []string{
+		"/.well-known/agent-card.json",
+		"/.well-known/agent.json",
+		"/.well-known/mcp.json",
+		"/.well-known/mcp/server-card.json",
+		"/llms.txt",
+	} {
+		res, err = http.Get(srv.URL + path)
+		require.NoError(t, err)
+		body, err = io.ReadAll(res.Body)
+		require.NoError(t, err)
+		res.Body.Close()
+		require.Equal(t, http.StatusOK, res.StatusCode, path)
+		require.Equal(t, "*", res.Header.Get("Access-Control-Allow-Origin"), path)
+		require.NotContains(t, string(body), "<html", path)
+	}
+	res, err = http.Get(srv.URL + "/.well-known/agent.json")
+	require.NoError(t, err)
+	body, err = io.ReadAll(res.Body)
+	require.NoError(t, err)
+	res.Body.Close()
+	require.Contains(t, string(body), `"supportedInterfaces"`)
+	require.Contains(t, string(body), `/a2a`)
+	res, err = http.Get(srv.URL + "/.well-known/mcp.json")
+	require.NoError(t, err)
+	body, err = io.ReadAll(res.Body)
+	require.NoError(t, err)
+	res.Body.Close()
+	require.Contains(t, string(body), `/mcp`)
+	res, err = http.Get(srv.URL + "/llms.txt")
+	require.NoError(t, err)
+	body, err = io.ReadAll(res.Body)
+	require.NoError(t, err)
+	res.Body.Close()
+	require.Contains(t, string(body), "/mcp")
+	require.Contains(t, string(body), "get_balance")
+
 	// The root is a short plain-text guide naming every tool; a POST there
 	// is still refused.
 	res, err = http.Get(srv.URL + "/")

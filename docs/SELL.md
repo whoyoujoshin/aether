@@ -125,8 +125,9 @@ The TypeScript and Python clients (`aether-chain-client` on npm and PyPI)
 include a seller kit that does the same inside a Node or Python service:
 the 402 answers, the manifest for the directory, receipts, and USDC
 prices. See [the README](../README.md#ai-agent-wallet-mcp) ("Selling,
-too"). A service using another x402 server SDK can settle through the
-public facilitator ([X402.md](X402.md)). List either with `paywall list`
+too"). A service using another x402 server SDK can settle through a
+facilitator you run (`cmd/facilitator`; [X402.md](X402.md)). aether-1
+has no public facilitator. List either with `paywall list`
 or by sending the 1 uaeth yourself (memo `x402-service:<URL>` to the
 directory address `paywall` prints).
 

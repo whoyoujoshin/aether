@@ -28,7 +28,9 @@ key: its nine tools only read (`get_balance`, `get_miner_status`,
 tools require the address or hash they read.
 The same tools are A2A skills at `https://mcp.aethchain.org/a2a`. Each
 caller gets 120 requests a minute (bursts of 40); past that the server
-answers 429 with `Retry-After`.
+answers 429 with `Retry-After`. Discovery files live on the explorer:
+`https://explorer.aethchain.org/llms.txt`,
+`/.well-known/agent-card.json` and `/.well-known/mcp.json`.
 
 **Claude Code**
 

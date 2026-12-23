@@ -7,12 +7,14 @@ import (
 	"github.com/whoyoujoshin/aether/a2a"
 )
 
-// --- GET /.well-known/agent-card.json ---
+// --- GET /.well-known/agent-card.json (and /.well-known/agent.json) ---
 //
 // The A2A v1.0 Agent Card (package a2a, docs/A2A.md). It is served only
 // when --public-a2a names the endpoint it describes (agentmcp --http's
 // /a2a behind the reverse proxy): a card is a promise that an A2A
 // endpoint answers, so without one this path stays a 404.
+// /.well-known/agent.json is the same card, for clients that still
+// probe the older path.
 
 // publicA2A is the public A2A JSON-RPC endpoint to advertise.
 var publicA2A string

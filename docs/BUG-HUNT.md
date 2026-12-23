@@ -1,5 +1,10 @@
 # Testnet bug hunt
 
+> **Closed.** The public testnet hunt ran 2026-11-06 to 2026-11-20 and
+> the testnet was retired on 2026-12-05. This page is history. For
+> aether-1, see the [README](../README.md#aether-1-mainnet). Do not
+> connect to the hosts named below.
+
 Aether's mainnet plan opens with this: before `aether-rc-1` and `aether-1`,
 the public testnet invites anyone to break it. The launch plan's first
 phase ends after two weeks with no successful takeover and alerts that

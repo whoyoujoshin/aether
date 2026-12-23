@@ -3,9 +3,7 @@
 This guide takes an operator from nothing to a validator seat. `aether-1`
 has been live since 2026-12-05, so **start with "Joining aether-1" just
 below**: it is the whole path for a new operator today. Sections 1 to 7
-are the reference it points into; they were written for operators named
-in a genesis file (the `aether-rc-1` rehearsal, which drew no operators),
-so read their `aether-rc-1` as `aether-1` and skip what concerns genesis.
+are the reference it points into, written for `aether-1`.
 
 ## Joining aether-1
 
@@ -108,13 +106,12 @@ above a third of the power (`docs/MAINNET.md` §3). An operator:
   connection was voted out twice and halted the chain once); a sentry node
   in front; the consensus key in one place only.
 - **Is reachable:** a contact who can swap a binary before an upgrade
-  height, and who has done one on `aether-rc-1`.
+  height.
 
 ## What you need
 
 - **A server for the validator**, with 4 vCPUs, 8 GB of RAM and 80 GB of
-  disk. The testnet's busiest node used about 2 GB with its services
-  beside it; give aetherd room (`GOMEMLIMIT` below the box's memory).
+  disk. Give aetherd room (`GOMEMLIMIT` below the box's memory).
 - **A second, smaller server for the sentry** (2 vCPUs, 4 GB), in another
   data center if you can.
 - **CPU for mining.** Native mining is scrypt; the desktop miner does
@@ -147,7 +144,7 @@ gave identical binaries for Linux and for Windows.
 On the validator server:
 
 ```bash
-aetherd init <your-name> --chain-id aether-rc-1
+aetherd init <your-name> --chain-id aether-1
 aetherd keys add miner --keyring-backend file      # the miner's ML-DSA-44 key
 aetherd comet show-validator                       # the node's consensus public key
 aetherd keys show miner -a --keyring-backend file  # the miner's address
@@ -170,19 +167,19 @@ send a private key or a recovery phrase.
 
 ## 3. The genesis file
 
-The coordinator builds it with `cmd/rcgenesis` (see "For the coordinator")
-and shares it with its sha256. Check the hash before you use it:
+On `aether-1` the genesis is already published. From the release after
+`v1.0.9`, `aetherd init <name> --chain-id aether-1` writes it (embedded
+in the binary). Otherwise copy [`mainnet/genesis.json`](../mainnet/genesis.json)
+to `~/.aether/config/genesis.json`. Check:
 
 ```bash
-sha256sum genesis.json     # must match the hash the coordinator posted
-cp genesis.json ~/.aether/config/genesis.json
+sha256sum ~/.aether/config/genesis.json
+# d61e98355f456efbf97b10c08915e09bcc51731237331e0df1dbd8907dda760c
 ```
 
-It lists every operator's consensus key as a genesis validator, all with
-the same power, and every operator's miner account **with a balance of
-zero**. Nobody starts with AETH (the fair launch). Your miner account
-exists from block 1, so it can mine straight away: a mining submission
-needs no fee.
+A new miner's account is opened by the account opener (0.001 AETH, once)
+before the first proof can land; see "Joining aether-1" above. A mining
+submission needs no fee.
 
 ## 4. Configure the node
 
@@ -211,8 +208,7 @@ In `app.toml`, or with the flag:
   size = 20000` (about 80 MB of transactions; the default is 5,000), and
   in `app.toml` `[mempool] max-txs = 20000` to match (left at -1, aetherd
   holds 5,000).
-- `iavl-cache-size` can come down from 781,250 if memory is tight; the
-  testnet seed runs 200,000.
+- `iavl-cache-size` can come down from 781,250 if memory is tight.
 
 **A remote signer** (tmkms, or horcrux for a threshold key) keeps the
 consensus key off the validator: CometBFT's `priv_validator_laddr` points
@@ -220,15 +216,13 @@ at it. Aether's consensus keys are ordinary ed25519: **tmkms 0.15 works**
 (checked on a devnet 2026-12-12; setup and caveats in
 [REMOTE-SIGNER.md](REMOTE-SIGNER.md)). horcrux is untried.
 
-## 5. Launch day
+## 5. Start the miner
 
-Start the node before the genesis time; it waits for it, and blocks start
-once more than two thirds of the power is online. Then **start the miner
-at once**:
+Once the node has caught up (`catching_up: false`), **start the miner**:
 
 ```bash
 powminer --miner <your miner address> --from miner --keyring-backend file \
-  --chain-id aether-rc-1 --rpc http://127.0.0.1:26657 --grpc localhost:9090 \
+  --chain-id aether-1 --rpc http://127.0.0.1:26657 --grpc localhost:9090 \
   --auto-submit --loop --fees 0uaeth
 ```
 
@@ -240,21 +234,20 @@ thread). On the validator's own machine leave it cores to sign with (on
 (`nice -n 19`, or `Nice=19` in its systemd unit). A find takes about as
 many hashes as the difficulty, on average.
 
-**Why at once:** your genesis seat starts at equal power, but the seat
-rule moves power toward the miners who do the work, by up to 10 points of
-the total each epoch (1,440 blocks, about 2.4 hours). A seat whose miner
-does nothing loses its share to those who mine.
+**Why at once:** the seat rule moves power toward the miners who do the
+work, by up to 10 points of the total each epoch (1,440 blocks, about
+2.4 hours). A seat whose miner does nothing loses its share to those who
+mine.
 
 ## 6. Register your consensus key to your miner
 
-Your genesis seat starts out under a placeholder account derived from the
-consensus key. Registering the key to your miner account takes the seat
-over, so your miner's work counts for it. It costs one ordinary fee, which
-your first reward (4.25 AETH) pays:
+Registering the consensus key to your miner account is what lets that
+miner's work count for a seat. It costs one ordinary fee, which the
+first reward pays:
 
 ```bash
 validatorkeygen --miner <your miner address> --home ~/.aether \
-  --chain-id aether-rc-1 --fees 200uaeth --keyring-backend file
+  --chain-id aether-1 --fees 200uaeth --keyring-backend file
 # then run the aetherd tx pow register-validator-pubkey command it prints,
 # adding --gas 400000
 ```
@@ -369,9 +362,9 @@ power is back (`docs/UPGRADE-INFLOWCAP-FEES.md` is a worked example).
 2. Build the genesis:
 
    ```bash
-   aetherd init coordinator --chain-id aether-rc-1 --home /tmp/base
+   aetherd init coordinator --chain-id aether-rc-dev --home /tmp/base
    go run ./cmd/rcgenesis --base /tmp/base/config/genesis.json \
-     --operators operators.json --chain-id aether-rc-1 \
+     --operators operators.json --chain-id aether-rc-dev \
      --genesis-time 2026-12-01T16:00:00Z --out genesis.json
    ```
 

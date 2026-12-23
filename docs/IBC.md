@@ -1,5 +1,8 @@
 # IBC
 
+On `aether-1`, IBC is on from genesis. The rest of this page records how
+it was activated on the retired testnet.
+
 Core IBC, ICS-20 (fungible token transfer), and ICS-27 (interchain
 accounts) are built, wired into `app/app.go`, and covered by real
 integration tests (`app/ibc_handshake_test.go`, `app/ibc_ica_test.go`).

@@ -577,6 +577,9 @@ func main() {
 	mux.HandleFunc("/.well-known/mcp/server-card.json", withCORS(handleServerCard))
 	mux.HandleFunc("/.well-known/mcp.json", withCORS(handleServerCard))
 	mux.HandleFunc("/.well-known/agent-card.json", withCORS(handleAgentCard))
+	// Older A2A clients still probe agent.json; same card, same 404 when
+	// --public-a2a is unset.
+	mux.HandleFunc("/.well-known/agent.json", withCORS(handleAgentCard))
 	mux.HandleFunc("/.well-known/agent-registration.json", withCORS(handleERC8004Registration))
 	// Any other /.well-known/ path is a 404, not the SPA's index.html:
 	// crawlers probe these (agent-card.json, ai-plugin.json, ...) and a

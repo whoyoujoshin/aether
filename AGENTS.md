@@ -28,8 +28,8 @@ The explorer serves machine-readable descriptions:
 - `https://explorer.aethchain.org/llms.txt`
 - `/api/agents`
 - `/api/openapi.json`
-- `/.well-known/agent-card.json`
-- `/.well-known/mcp/server-card.json`
+- `/.well-known/agent-card.json` (same card at `/.well-known/agent.json`)
+- `/.well-known/mcp/server-card.json` (same card at `/.well-known/mcp.json`)
 
 ### Act, with your own key: agentmcp
 

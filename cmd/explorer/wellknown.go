@@ -6,6 +6,9 @@ import (
 
 // --- GET /.well-known/mcp/server-card.json (and /.well-known/mcp.json) ---
 //
+// /.well-known/mcp.json is the same card: some directories probe that
+// shorter path.
+//
 // An MCP server card: what an MCP directory or client needs to list or
 // connect to the Aether wallet without running it first -- its MCP
 // Registry name, how to install it, the public read-only endpoint (when
