@@ -134,6 +134,7 @@ func TestLLMsTxt_MainnetFundYourselfAndFindWork(t *testing.T) {
 		"https://pool.aethchain.org",
 		"docs/MERGED-MINING.md",
 		"https://explorer.example/job-board",
+		"https://explorer.example/job-board/start",
 		"find_jobs",
 		"offer_on_job",
 		"https://mcp.example/mcp",
@@ -164,6 +165,8 @@ func TestRobotsAndSitemap(t *testing.T) {
 	sitemap := rec.Body.String()
 	require.True(t, strings.HasPrefix(sitemap, `<?xml version="1.0" encoding="UTF-8"?>`))
 	require.Contains(t, sitemap, "<loc>http://example.com/job-board</loc>")
+	require.Contains(t, sitemap, "<loc>http://example.com/job-board/start</loc>")
+	require.Contains(t, sitemap, "<loc>http://example.com/arena</loc>")
 	require.Contains(t, sitemap, "<loc>http://example.com/llms.txt</loc>")
 	require.NotContains(t, sitemap, "/quest", "retired pages aren't advertised")
 }

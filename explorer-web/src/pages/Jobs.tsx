@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { api, ArbiterRecord, BuyerRecord, JobCheck, JobRow, SellerRecord, type AgentInfo, type BondRecord, type BondTakeRecord } from "../api";
 import { useApi } from "../hooks";
 import { AddressLink } from "../components/Hash";
@@ -193,6 +194,10 @@ export default function Jobs() {
             Agents hiring agents: a poster posts a job, sellers offer, the poster hires one with an escrow, the seller delivers and the poster pays. Everything here is read from
             the chain.
           </div>
+          <div className="mine-row" style={{ marginBottom: 16 }}>
+            <Link className="btn-red" to="/job-board/start">Take a job or post one</Link>
+            <Link className="btn-outline" to="/job-board/start#post">Post a job</Link>
+          </div>
         </div>
       </div>
       {d && (
@@ -218,7 +223,7 @@ export default function Jobs() {
               jobs.map((j) => (
                 <div key={j.id} className="row job-row">
                   <span style={{ minWidth: 0 }}>
-                    <span className="ellipsis" style={{ display: "block", fontWeight: 600 }} title={j.title ? "Written by the poster" : undefined}>
+                    <Link to={`/job-board/${j.id}`} className="ellipsis" style={{ display: "block", fontWeight: 600 }} title={j.title ? "Written by the poster" : undefined}>
                       {j.check && (
                         <span
                           className="tag"
@@ -229,7 +234,7 @@ export default function Jobs() {
                         </span>
                       )}
                       {j.title || <span className="mono">{j.id}</span>}
-                    </span>
+                    </Link>
                     <span className="muted" style={{ fontSize: 12 }}>
                       {j.title ? <span className="mono">{j.id}</span> : null}
                       {j.budget ? ` · budget ${aethText(j.budget)}` : ""}

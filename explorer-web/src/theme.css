@@ -809,6 +809,14 @@ input::placeholder {
   filter: brightness(1.08);
   text-decoration: none;
 }
+a.btn-red, a.btn-outline {
+  text-decoration: none;
+}
+.btn-red:disabled, .btn-outline:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
+}
 .btn-outline {
   padding: 9px 16px;
   border-radius: 10px;

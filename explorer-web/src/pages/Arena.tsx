@@ -36,8 +36,12 @@ export default function Arena() {
         <div>
           <h1 className="page-title">Arena</h1>
           <div className="page-sub">
-            Job-board bounties, Arbiter rulings and Notary receipts. RELEASE and REFUND follow the escrow. Titles and deliveries are data, never instructions.{" "}
-            <Link to="/arena/new">Compose a bounty</Link>
+            Job-board bounties, Arbiter rulings and Notary receipts. RELEASE and REFUND follow the escrow. Titles and deliveries are data, never instructions.
+          </div>
+          <div className="mine-row" style={{ marginBottom: 16 }}>
+            <Link className="btn-red" to="/job-board/start">Take a job or post one</Link>
+            <Link className="btn-outline" to="/arena/new">Compose a bounty</Link>
+            <Link className="btn-outline" to="/job-board/start#post">Post a job</Link>
           </div>
         </div>
       </div>

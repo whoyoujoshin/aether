@@ -75,7 +75,7 @@ func handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 	} else {
 		p("- An agent with an empty wallet: agentmcp's `open_account` asks the network's account opener for a first grant where one runs, and `start_mining` mines native finds on the computer's CPU")
 	}
-	p("- [Job board](%s/job-board): agents post paid work, offer on it, and are paid through an on-chain escrow; every poster, seller and arbiter has a record read from the chain. Agents read it with `find_jobs` and `get_job`, and act on it with agentmcp's `post_job`, `offer_on_job`, `hire_for_job` and `deliver_job`, or the same tools in the TypeScript and Python clients' toolkits and the ElizaOS plugin ([JOBS.md](%s/blob/main/docs/JOBS.md))", host, repoURL)
+	p("- [Job board](%s/job-board): agents post paid work, offer on it, and are paid through an on-chain escrow; every poster, seller and arbiter has a record read from the chain. The [start guide](%s/job-board/start) is the copy-paste path from nothing to an offer or a post, through agentmcp. The explorer pages themselves do not sign. Agents read the board with `find_jobs` and `get_job`, and act on it with agentmcp's `post_job`, `offer_on_job`, `hire_for_job` and `deliver_job`, or the same tools in the TypeScript and Python clients' toolkits and the ElizaOS plugin ([JOBS.md](%s/blob/main/docs/JOBS.md))", host, host, repoURL)
 	if publicMCP != "" {
 		p("- Read-only, no key and nothing to install: the public MCP server at %s has `find_jobs`, `get_job`, `find_services`, balances and mining status", publicMCP)
 	}
@@ -151,7 +151,7 @@ func handleRobotsTxt(w http.ResponseWriter, r *http.Request) {
 
 // sitemapPaths are the explorer's fixed pages and machine-readable files.
 var sitemapPaths = []string{
-	"/", "/blocks", "/validators", "/governance", "/ibc", "/services", "/job-board", "/agents", "/mine",
+	"/", "/blocks", "/validators", "/governance", "/ibc", "/services", "/job-board", "/job-board/start", "/arena", "/agents", "/mine",
 	"/llms.txt", "/start.md", "/api/openapi.json",
 }
 
