@@ -3,6 +3,7 @@ package app
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"cosmossdk.io/log"
@@ -38,4 +39,43 @@ func TestRegisterAPIRoutes_RoutesStandardQueries(t *testing.T) {
 	} {
 		require.NotEqual(t, unrouted, status(p), "%s isn't routed", p)
 	}
+}
+
+// grpc-gateway v1.16.0 lets a form-encoded POST reach a GET route, with
+// X-HTTP-Method-Override or by its path fallback (GHSA-6gx8-r37x-4vw8).
+// Through the API's router (as the SDK's Start mounts the gateway) such a
+// request is refused, while GET and JSON POSTs route as before.
+func TestRegisterAPIRoutes_RefusesFormPostsToTheGateway(t *testing.T) {
+	app := newTestApp(t, dbm.NewMemDB())
+	srv := api.New(client.Context{}, log.NewNopLogger(), nil)
+	app.RegisterAPIRoutes(srv, config.APIConfig{})
+	srv.Router.PathPrefix("/").Handler(srv.GRPCGatewayRouter)
+
+	const path = "/cosmos/auth/v1beta1/params"
+	do := func(h http.Handler, method, contentType, override string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(""))
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		if override != "" {
+			req.Header.Set("X-HTTP-Method-Override", override)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	// The gateway alone routes both kinds of form POST to the GET route:
+	// it answers as the GET does, not 501/405.
+	get := do(srv.GRPCGatewayRouter, http.MethodGet, "", "")
+	require.NotEqual(t, http.StatusNotImplemented, get)
+	require.Equal(t, get, do(srv.GRPCGatewayRouter, http.MethodPost, "application/x-www-form-urlencoded", "GET"))
+	require.Equal(t, get, do(srv.GRPCGatewayRouter, http.MethodPost, "application/x-www-form-urlencoded", ""))
+
+	// Through the API's router both are refused, GET is unchanged, and a
+	// JSON POST still reaches the gateway (no POST route here: 405/501, not 415).
+	require.Equal(t, get, do(srv.Router, http.MethodGet, "", ""))
+	require.Equal(t, http.StatusUnsupportedMediaType, do(srv.Router, http.MethodPost, "application/x-www-form-urlencoded", "GET"))
+	require.Equal(t, http.StatusUnsupportedMediaType, do(srv.Router, http.MethodPost, "application/x-www-form-urlencoded; charset=utf-8", ""))
+	require.NotEqual(t, http.StatusUnsupportedMediaType, do(srv.Router, http.MethodPost, "application/json", ""))
 }
