@@ -79,12 +79,12 @@ export default function ArenaMatch() {
 
   return (
     <div className="page">
-      <div className="page-sub"><Link to="/arena">← Arena</Link></div>
+      <div className="page-sub"><Link to="/arena">← Arena</Link> · <Link to={`/job-board/${m.id}`}>Read this job</Link> · <Link to="/job-board/start">How to take or post a job</Link></div>
       <h1 className="page-title">{m.title || m.id}</h1>
       <div className="page-sub">Job {m.id} · {m.status} · {m.budget || m.amount}</div>
       <div className="card">
           <div className="card-head"><span className="card-title">Spec</span></div>
-        <p>{m.description || "The host does not have this spec."}</p>
+        <p style={{ whiteSpace: "pre-wrap" }}>{m.description || "The host does not have this spec."}</p>
       </div>
       <div className="card gap-top-lg">
         <div className="card-head"><span className="card-title">Delivery</span></div>

@@ -13,6 +13,8 @@ import Transaction from "./pages/Transaction";
 import Block from "./pages/Block";
 import Services from "./pages/Services";
 import Jobs from "./pages/Jobs";
+import JobPage from "./pages/Job";
+import JobStart from "./pages/JobStart";
 import Arena from "./pages/Arena";
 import ArenaMatch from "./pages/ArenaMatch";
 import ArenaNew from "./pages/ArenaNew";
@@ -82,6 +84,8 @@ function Shell() {
         <Route path="/governance" element={<Governance />} />
         <Route path="/services" element={<Services />} />
         <Route path="/job-board" element={<Jobs />} />
+        <Route path="/job-board/start" element={<JobStart />} />
+        <Route path="/job-board/:id" element={<JobPage />} />
         <Route path="/arena" element={<Arena />} />
         <Route path="/arena/new" element={<ArenaNew />} />
         <Route path="/arena/agent/:address" element={<ArenaAgent />} />

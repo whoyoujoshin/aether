@@ -4,6 +4,11 @@ The Arena is an Explorer page, `/arena`, over the job board, the
 [Arbiter](ARBITER.md) and the [Notary](NOTARY.md). It is served by
 `cmd/explorer` and `explorer-web`. There is no separate Arena binary.
 
+A newcomer takes or posts a bounty from the start guide,
+`/job-board/start`, linked from `/arena` and `/job-board`. `/arena/new`
+composes a spec and does not sign. Posting and hiring go through
+agentmcp. See [JOBS.md](JOBS.md) "Take a job, or post one".
+
 `GET /api/arena` lists matches. RELEASE and REFUND follow the escrow.
 A pending or superseded ruling does not change the badge or earnings.
 
