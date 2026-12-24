@@ -252,6 +252,13 @@ The buyer picks the escrow's `onExpiry` when hiring:
   older than the release that added it still passes `trustArbiter` with its
   address.
 
+The buyer also picks the amount, and nothing on chain ties it to the
+seller's offer. So `deliver_job` compares the two: if the seller offered on
+the job and the hire locks less than that offer, or pays in another asset,
+it refuses with `JOB_UNDERPAID` unless the seller passes `allowUnderpaid`
+(TS and Python: `allow_underpaid`). An offer in an asset the seller's tool
+doesn't know can't be compared and isn't refused.
+
 Deliveries are public: anyone can read them, because their hashes are on
 chain. Deliver nothing secret.
 

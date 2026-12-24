@@ -640,12 +640,35 @@ class JobTools:
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 
+    def _underpaid(self, hire: dict, price: str) -> str:
+        """How hire falls short of the seller's offer price, or "" when it pays at least that, or the offer's asset
+        isn't one this toolkit knows (as Go's agentmcp underpaid)."""
+        try:
+            asset, want = self.client.assets.parse(price)
+        except (ValueError, KeyError):
+            return ""
+        got = 0
+        for part in str(hire.get("amount", "")).split(","):
+            m = re.match(r"^([0-9]+)([a-zA-Z][a-zA-Z0-9/:._-]*)\Z", part.strip())
+            if not m:
+                return ""
+            if m.group(2) == asset.denom:
+                got += int(m.group(1))
+        if got == 0:
+            return (f"escrow {hire['escrowId']} locks {hire.get('amount')}, but you offered {price}: it pays nothing in "
+                    f"{asset.symbol}. Ask the buyer to rehire in {asset.symbol}, or pass allow_underpaid")
+        if got < want:
+            return (f"escrow {hire['escrowId']} locks {format_amount(asset, got)}, less than your offer of {price}. Ask the "
+                    "buyer to rehire at your price, or pass allow_underpaid")
+        return ""
+
     def deliver_job(self, job_id: str, content: str, trust_arbiter: str = "", allow_unprotected: bool = False,
-                    allow_failing_check: bool = False, wait_seconds: float = 90) -> dict:
+                    allow_failing_check: bool = False, wait_seconds: float = 90, allow_underpaid: bool = False) -> dict:
         """Deliver the work for a job you were hired for: the board's host stores it and anyone can read it (its hash
         goes on chain), so deliver nothing secret. Refuses when the escrow doesn't protect you (it refunds the buyer
-        at its deadline, or names an arbiter you haven't said you trust; the network's own arbiter is trusted). Costs
-        0.000001 AETH plus the fee."""
+        at its deadline, or names an arbiter you haven't said you trust; the network's own arbiter is trusted), or
+        locks less than your offer on the job (JOB_UNDERPAID, unless allow_underpaid). Costs 0.000001 AETH plus the
+        fee."""
         if not self.key:
             return _error("READ_ONLY", "this toolkit has no key")
         work = (content or "").encode("utf-8")
@@ -672,6 +695,11 @@ class JobTools:
                     f"escrow {hire['escrowId']} refunds the buyer at its deadline and names no arbiter: once delivered, "
                     "the work can be read and you could go unpaid. Ask the buyer to rehire with on_expiry release, or "
                     "pass allow_unprotected"))
+            mine = next((o for o in j["offers"] if o["seller"] == self.key.address), None)
+            if mine and not _bool(allow_underpaid):
+                short = self._underpaid(hire, mine["price"])
+                if short:
+                    return _error("JOB_UNDERPAID", short)
             h = job_hash(work)
             key = f"job-deliver/{j['id']}/{h}"
             checked, note = None, ""

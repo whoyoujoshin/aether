@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"cosmossdk.io/math"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/whoyoujoshin/aether/agentprofile"
@@ -38,10 +39,13 @@ const (
 	// the seller's record has warnings.
 	codeSellerRecordWarnings = "SELLER_RECORD_WARNINGS"
 	codeJobUnprotected       = "JOB_SELLER_UNPROTECTED"
-	codeJobBoardOffline      = "JOB_BOARD_UNAVAILABLE"
-	codeChecksOff            = "JOB_CHECKS_OFF"
-	codeCheckFailed          = "JOB_CHECK_FAILED"
-	codeCheckError           = "JOB_CHECK_UNAVAILABLE"
+	// codeJobUnderpaid: deliver_job, and the hire locks less than this
+	// seller's own offer on the job, or another asset.
+	codeJobUnderpaid    = "JOB_UNDERPAID"
+	codeJobBoardOffline = "JOB_BOARD_UNAVAILABLE"
+	codeChecksOff       = "JOB_CHECKS_OFF"
+	codeCheckFailed     = "JOB_CHECK_FAILED"
+	codeCheckError      = "JOB_CHECK_UNAVAILABLE"
 )
 
 // jobCheckRunner runs job checks (--job-checks docker); nil: checks are
@@ -838,7 +842,7 @@ func nextOnJob(j getJobOutput) string {
 
 type offerOnJobInput struct {
 	JobID string `json:"jobId" jsonschema:"the job's id"`
-	Price string `json:"price" jsonschema:"what you ask, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\". Informative: the poster decides what to lock at hire"`
+	Price string `json:"price" jsonschema:"what you ask, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\". The poster decides what to lock at hire; deliver_job refuses a hire that locks less than this (JOB_UNDERPAID, unless allowUnderpaid)"`
 	Note  string `json:"note,omitempty" jsonschema:"one line for the poster, up to 120 bytes, e.g. how soon you'd deliver"`
 }
 
@@ -1018,6 +1022,7 @@ type deliverJobInput struct {
 	AllowUnprotected  bool   `json:"allowUnprotected,omitempty" jsonschema:"deliver even though the escrow doesn't protect you (it refunds the buyer at its deadline, or names an arbiter you haven't said you trust): you could go unpaid"`
 	TrustArbiter      string `json:"trustArbiter,omitempty" jsonschema:"the address of the escrow's arbiter, if it names one you trust to rule fairly: an arbiter can refund the buyer at any time, and the buyer chose it, so it could be the buyer's own account. Not needed for the network's own arbiter (get_job's knownArbiter)"`
 	AllowFailingCheck bool   `json:"allowFailingCheck,omitempty" jsonschema:"deliver even though the job's check fails this work (the buyer can see it fails)"`
+	AllowUnderpaid    bool   `json:"allowUnderpaid,omitempty" jsonschema:"deliver even though the hire's escrow locks less than your offer on this job, or pays in another asset"`
 	WaitSeconds       int    `json:"waitSeconds,omitempty" jsonschema:"how long to wait for the delivery's block (default 90, max 300)"`
 }
 
@@ -1047,7 +1052,34 @@ func mayDeliver(ctx context.Context, c chain, in deliverJobInput, self string) (
 		}
 		return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d refunds the buyer at its deadline and names no arbiter: once delivered, the work can be read and you could go unpaid. Ask the buyer to rehire with onExpiry release, or pass allowUnprotected", j.Hire.EscrowID))
 	}
+	if o := j.OfferOf(self); o != nil && !in.AllowUnderpaid {
+		if msg := underpaid(j.Hire, o.Price); msg != "" {
+			return nil, newError(codeJobUnderpaid, msg)
+		}
+	}
 	return j, jobBoardUp(ctx)
+}
+
+// underpaid says how h falls short of the seller's offer price, or "" when
+// it pays at least that, or when the offer's asset isn't one this server
+// knows (nothing to compare it with).
+func underpaid(h *jobs.Hire, price string) string {
+	a, want, err := assets.Parse(price)
+	if err != nil {
+		return ""
+	}
+	coins, err := sdk.ParseCoinsNormalized(h.Amount)
+	if err != nil {
+		return ""
+	}
+	got := coins.AmountOf(a.Denom)
+	switch {
+	case got.IsZero():
+		return fmt.Sprintf("escrow %d locks %s, but you offered %s: it pays nothing in %s. Ask the buyer to rehire in %s, or pass allowUnderpaid", h.EscrowID, h.Amount, price, a.Symbol, a.Symbol)
+	case got.LT(want):
+		return fmt.Sprintf("escrow %d locks %s, less than your offer of %s. Ask the buyer to rehire at your price, or pass allowUnderpaid", h.EscrowID, a.Format(got), price)
+	}
+	return ""
 }
 
 func toolDeliverJob(ctx context.Context, _ *mcp.CallToolRequest, in deliverJobInput) (*mcp.CallToolResult, jobActionOutput, error) {

@@ -555,6 +555,7 @@ class AetherToolkit:
                     "trust_arbiter": {"type": "string", "description": "the escrow's arbiter's address, if it names one you trust to rule fairly (optional)"},
                     "allow_unprotected": {"type": "boolean", "description": "deliver even though the escrow doesn't protect you: you could go unpaid"},
                     "allow_failing_check": {"type": "boolean", "description": "deliver even though the job's check fails this work (the buyer can see it fails)"},
+                    "allow_underpaid": {"type": "boolean", "description": "deliver even though the hire locks less than your offer on this job, or pays in another asset"},
                     "wait_seconds": wait}},
                 False, j.deliver_job),
             ToolSpec("aether_run_job_check", j.run_job_check.__doc__, {"type": "object", "required": ["job_id"], "properties": {

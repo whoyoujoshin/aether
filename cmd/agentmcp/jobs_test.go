@@ -451,3 +451,34 @@ func TestPublicJobTools_NeverOpenTheKeyring(t *testing.T) {
 	_, statErr := os.Stat(filepath.Join(dir, "public"))
 	require.True(t, os.IsNotExist(statErr), "the public job tools created nothing on disk")
 }
+
+func TestJobs_DeliverRefusesAHireBelowTheOffer(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	seller := as(t, dir, "seller")
+	as(t, dir, "buyer")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+
+	as(t, dir, "seller")
+	_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.5 AETH"})
+	require.NoError(t, err)
+	as(t, dir, "buyer")
+	_, hired, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: seller, Amount: "0.1 AETH", ExpiresIn: "24h", Arbiter: "none", IdempotencyKey: "h", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, hired.Escrow.Status)
+
+	as(t, dir, "seller")
+	_, _, err = toolDeliverJob(ctx, nil, deliverJobInput{JobID: posted.JobID, Content: "<svg/>", WaitSeconds: 1})
+	requireCode(t, err, codeJobUnderpaid)
+	require.Contains(t, err.Error(), "less than your offer of 0.5 AETH")
+	_, out, err := toolDeliverJob(ctx, nil, deliverJobInput{JobID: posted.JobID, Content: "<svg/>", AllowUnderpaid: true, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, out.Status)
+}

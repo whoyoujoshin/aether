@@ -286,3 +286,16 @@ test("invitations: aether_invite_to_job sends one memo; the invitee finds the jo
   const pitems = (await asPoster.jobInboxTool()).items as unknown as { kind: string; declines?: number }[];
   assert.deepEqual(pitems.map((i) => [i.kind, i.declines]), [["awaiting_offers", 1]]);
 });
+
+test("deliver: a hire that locks less than the seller's offer, or another asset, is underpaid (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, Assets } = await import("../src/index.js");
+  const tools = new JobTools({ chainId: "aether-rc-dev", assets: new Assets() } as never, Key.generate().key, {} as never, {} as never);
+  const hire = (amount: string) => ({ escrowId: 7, amount });
+  assert.match(tools.underpaid(hire("900000uaeth"), "1 AETH"), /less than your offer of 1 AETH/);
+  assert.equal(tools.underpaid(hire("900000uaeth"), "0.9 AETH"), "", "exactly the offer");
+  assert.equal(tools.underpaid(hire("900000uaeth"), "0.5 AETH"), "", "more than the offer");
+  assert.equal(tools.underpaid(hire("900000uaeth"), "5 FOO"), "", "an asset it doesn't know: nothing to compare");
+  assert.match(tools.underpaid(hire("1ibc/064D"), "1 AETH"), /pays nothing in AETH/);
+  assert.equal(tools.underpaid(hire("not coins"), "1 AETH"), "", "unreadable: nothing to compare");
+});

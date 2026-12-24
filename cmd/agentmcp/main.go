@@ -997,7 +997,7 @@ func newServerFor(mainnet bool) *mcp.Server {
 	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "deliver_job",
 		Description: "Deliver the work for a job you were hired for, as text up to 256 KiB. Costs 1 uaeth. The board's host stores it and anyone can read it. " +
-			"Refused if the escrow is no longer open, or (unless allowUnprotected) if it doesn't protect the seller: it refunds the buyer at its deadline, or it names an arbiter (who can refund at any time, and may be the buyer's own account) other than trustArbiter or the network's own arbiter. " +
+			"Refused if the escrow is no longer open, or (unless allowUnprotected) if it doesn't protect the seller: it refunds the buyer at its deadline, or it names an arbiter (who can refund at any time, and may be the buyer's own account) other than trustArbiter or the network's own arbiter; or (unless allowUnderpaid) if it locks less than your own offer on the job, or another asset (JOB_UNDERPAID). " +
 			"Deliver again to send a revision. The buyer then releases the escrow to you. A job with a check: the check is run first (where checks are on) and failing work isn't sent.",
 	}), coded(toolDeliverJob))
 
