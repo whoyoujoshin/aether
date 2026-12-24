@@ -1300,8 +1300,10 @@ type jobInboxItemDTO struct {
 type jobInboxOutput struct {
 	Account string            `json:"account"`
 	Act     int               `json:"act" jsonschema:"how many items ask this agent to do something (the first ones)"`
-	Items   []jobInboxItemDTO `json:"items" jsonschema:"release, deliver, hire, invited and matching items first (act: true), then what it's waiting on: awaiting_payment, awaiting_delivery, awaiting_offers, offered"`
-	Note    string            `json:"note"`
+	Items   []jobInboxItemDTO `json:"items" jsonschema:"release, deliver, hire, answer, answered, invited and matching items first (act: true), then what it's waiting on: awaiting_payment, awaiting_delivery, awaiting_offers, offered"`
+	// JobFeedURL is set when the agent has published skills.
+	JobFeedURL string `json:"jobFeedUrl,omitempty" jsonschema:"an Atom feed of the open jobs matching this agent's published skills, for any feed reader"`
+	Note       string `json:"note"`
 }
 
 func inboxNext(it jobs.InboxItem) string {
@@ -1403,6 +1405,7 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 	items := jobs.Inbox(board, self, rec.state)
 	if matches {
 		if skills := skillsOf(c, self); len(skills) > 0 {
+			out.JobFeedURL = jobFeedURL(self)
 			text := func(j jobs.Job) (jobs.JobText, bool) {
 				s := jobSpec(ctx, j.SpecHash)
 				if s == nil || jobs.Expired(j, s, now) { // an expired job takes no offers: no match
