@@ -682,6 +682,75 @@ def test_withdraw_offer_takes_it_back_and_the_same_price_can_be_offered_again():
     assert offer_memo(jid, "1 AETH") == sent[-1]
 
 
+def test_full_job_refuses_an_uninvited_offer_and_keeps_an_invited_one():
+    from aether_client.job_tools import JobTools
+    from aether_client.jobs import MAX_OFFERS, derive_board, invite_memo, offer_memo, post_memo
+    from aether_client.keys import Key
+
+    poster, seller = Key.random(), Key.random()
+    post_hash = "D1B2C3D4E5F60719" + "0" * 48
+    jid = post_hash[:16].lower()
+    pays = [{"hash": post_hash, "height": 10, "code": 0, "from": poster.address, "amountUaeth": 1, "memo": post_memo("a" * 64)}]
+    pays += [{"hash": f"F{i}".ljust(64, "0"), "height": 11, "code": 0, "from": f"aether1filler{i:02d}", "amountUaeth": 1,
+              "memo": offer_memo(jid, "0.1 AETH")} for i in range(MAX_OFFERS)]
+    sent = []
+
+    class Asset:
+        denom = "uaeth"
+
+    class Res:
+        status, signed, log = "ok", b"", ""
+
+        def __init__(self, h):
+            self.hash = h
+
+    class Tx:
+        status, log = "confirmed", ""
+
+    class Client:
+        chain_id = "aether-rc-dev"
+
+        def send(self, key, to, amount, memo=""):
+            h = f"E{len(sent) + 1}".ljust(64, "0")
+            sent.append(memo)
+            pays.append({"hash": h, "height": 20 + len(pays), "code": 0, "from": seller.address, "amountUaeth": 1, "memo": memo})
+            return Res(h)
+
+        def wait_for_transaction(self, h, timeout=0):
+            return Tx()
+
+        def get_transaction(self, h):
+            return Tx()
+
+    class Board:
+        host = ""
+
+        def up(self):
+            pass
+
+        def jobs(self):
+            return derive_board(pays, [])
+
+        def job(self, want):
+            return next((j for j in derive_board(pays, []) if j["id"] == want), None)
+
+        def board_payments(self, max_age=None):
+            return pays
+
+        def states_for(self, board, keep):
+            return lambda h: None
+
+    tools = JobTools(Client(), seller, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    refused = tools.offer_on_job(jid, "0.5 AETH", wait_seconds=1)
+    assert refused["error"]["code"] == "JOB_FULL", refused
+    assert sent == []
+    pays.append({"hash": "A1".ljust(64, "0"), "height": 12, "code": 0, "from": poster.address, "amountUaeth": 1,
+                 "memo": invite_memo(jid, seller.address)})
+    assert tools.offer_on_job(jid, "0.5 AETH", wait_seconds=1)["status"] == "confirmed"
+    offers = derive_board(pays, [])[0]["offers"]
+    assert len(offers) == MAX_OFFERS + 1 and offers[-1]["seller"] == seller.address
+
+
 def test_ask_about_job_and_answer_question():
     from aether_client.job_tools import JobTools
     from aether_client.jobs import derive_board, job_inbox, post_memo

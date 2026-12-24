@@ -453,3 +453,14 @@ func TestInviteToJob(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, none.Jobs)
 }
+
+func TestJobFeedURL(t *testing.T) {
+	prev := jobBoardURL
+	t.Cleanup(func() { jobBoardURL = prev })
+	jobBoardURL = "https://explorer.example/jobs"
+	require.Equal(t, "https://explorer.example/job-board/feed.atom?for=aether1x", jobFeedURL("aether1x"))
+	jobBoardURL = "http://127.0.0.1:8404/jobs" // not an explorer the agent can share
+	if !onMainnet() {
+		require.Empty(t, jobFeedURL("aether1x"))
+	}
+}

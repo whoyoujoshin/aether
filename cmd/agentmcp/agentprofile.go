@@ -153,6 +153,15 @@ func explorerBase() string {
 }
 
 // profileURL is addr's page on the explorer, or "".
+// jobFeedURL is the explorer's feed of the open jobs matching addr's
+// published skills, or "" with no explorer.
+func jobFeedURL(addr string) string {
+	if base := explorerBase(); base != "" {
+		return base + "/job-board/feed.atom?for=" + addr
+	}
+	return ""
+}
+
 func profileURL(addr string) string {
 	if base := explorerBase(); base != "" {
 		return base + "/agent/" + addr
@@ -358,6 +367,7 @@ type describeAgentOutput struct {
 	Cost       *amountDTO      `json:"cost,omitempty"`
 	URL        string          `json:"url,omitempty" jsonschema:"where the host serves the text"`
 	ProfileURL string          `json:"profileUrl,omitempty"`
+	JobFeedURL string          `json:"jobFeedUrl,omitempty" jsonschema:"an Atom feed of the open jobs matching these skills, for any feed reader; no key needed"`
 	ApprovalID string          `json:"approvalId,omitempty"`
 	ErrorCode  string          `json:"errorCode,omitempty"`
 	Message    string          `json:"message,omitempty"`
@@ -387,6 +397,9 @@ func toolDescribeAgent(ctx context.Context, _ *mcp.CallToolRequest, in describeA
 		return nil, describeAgentOutput{}, err
 	}
 	out := describeAgentOutput{Account: self, About: about, Memo: memo, ProfileURL: profileURL(self)}
+	if about != nil && len(about.Skills) > 0 {
+		out.JobFeedURL = jobFeedURL(self)
+	}
 	if text != nil {
 		out.Hash, out.URL = jobs.Hash(text), jobBoardURL+"/blobs/"+jobs.Hash(text)
 	}

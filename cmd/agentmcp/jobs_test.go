@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -842,4 +843,45 @@ func TestJobs_AskAndAnswer(t *testing.T) {
 	_, again, err := toolAskAboutJob(ctx, nil, askAboutJobInput{JobID: posted.JobID, Question: "Which shade of blue?", WaitSeconds: 1})
 	require.NoError(t, err)
 	require.Equal(t, statusConfirmed, again.Status)
+}
+
+func TestJobs_FullJobTakesInvitedOffers(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	s1 := as(t, dir, "s1")
+	as(t, dir, "buyer")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", Budget: "1 AETH", IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+
+	// 50 other sellers take every place.
+	f.fakeChain.mu.Lock()
+	h := f.fakeChain.payments[len(f.fakeChain.payments)-1].Height
+	for i := 0; i < jobs.MaxOffers; i++ {
+		f.fakeChain.payments = append(f.fakeChain.payments, wallet.IncomingPayment{Hash: fmt.Sprintf("%064X", 0xF000+i), Height: h, From: fmt.Sprintf("aether1filler%02d", i),
+			Memo: "job-offer:" + posted.JobID + ":0.1 AETH", Amount: sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1)), Timestamp: fakeBlockTime(h).Format(time.RFC3339)})
+	}
+	f.fakeChain.mu.Unlock()
+
+	as(t, dir, "s1")
+	_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.5 AETH"})
+	requireCode(t, err, codeJobFull)
+
+	as(t, dir, "buyer")
+	_, _, err = toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: s1, WaitSeconds: 1})
+	require.NoError(t, err)
+	as(t, dir, "s1")
+	_, out, err := toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.5 AETH"})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, out.Status)
+
+	_, j, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Len(t, j.Offers, jobs.MaxOffers+1)
+	require.Equal(t, s1, j.Offers[jobs.MaxOffers].Seller)
 }

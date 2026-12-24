@@ -16,7 +16,7 @@ from .agent_profile import (MAX_FIND, NAME_NONE, PROFILE_NOTE, claimants_of, fac
 from .match import skills_for
 from .erc8004 import BASE_CHAIN_ID, IDENTITY_REGISTRY, link_memo, link_on, parse_link_memo, parse_links
 from .escrow import create_escrow_msg, escrow_created_id, get_escrow, refund_escrow_msg, release_escrow_msg
-from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, invite_memo, invited_seller, decline_memo, declined_by, withdraw_memo, ask_memo, answer_memo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, OFFER_PREFIX, job_inbox, matching_jobs, sort_inbox, drop_expired, _rfc3339_seconds, JobBoard, JobBoardError, arbiter_record_of,
+from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, MAX_OFFERS, job_feed_url, invite_memo, invited_seller, decline_memo, declined_by, withdraw_memo, ask_memo, answer_memo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, OFFER_PREFIX, job_inbox, matching_jobs, sort_inbox, drop_expired, _rfc3339_seconds, JobBoard, JobBoardError, arbiter_record_of,
                    buyer_record_of, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
                    post_memo, seller_protected, seller_protected_on, known_arbiter_of, default_arbiter, seller_record_of, spec_error, valid_job_id, TERMS_PREFIX)
 from .bonds import BOND_TAKE_UNCHECKED, bond_take_on, check_hire
@@ -533,6 +533,10 @@ class JobTools:
             # Keyed by the offer it replaces too, so going back to an earlier price, or offering again after a
             # withdrawal, sends.
             mine = next((o for o in j["offers"] if o["seller"] == self.key.address), None)
+            if mine is None and len(j["offers"]) >= MAX_OFFERS and not invited_seller(j, self.key.address):
+                return _error("JOB_FULL", f"job {j['id']} already has {MAX_OFFERS} offers, the most it keeps from sellers it didn't "
+                                          "invite: an offer now would not count. Ask the poster to invite you, or wait for an offer "
+                                          "to be withdrawn")
             _, _, price_note = memo[len(OFFER_PREFIX):].partition(":")
             o_price, _, o_note = price_note.partition(":")
             if mine and mine["price"] == o_price and mine.get("note", "") == o_note:
@@ -866,9 +870,11 @@ class JobTools:
             now = time.time()
             expired = {j["id"] for j in board if self.board.host and j["state"] == "open"
                        and _board_expired(self.board, j, self.board.spec(j["specHash"]), now)}
+            feed = ""
             if not _bool(no_matches):
                 skills = self._skills_of(me)
                 if skills:
+                    feed = job_feed_url(self.board.host or "", me)
                     texts = {}
                     for j in board:
                         if j["state"] == "open" and self.board.host and j["id"] not in expired:
@@ -886,7 +892,10 @@ class JobTools:
                 d["next"] = _inbox_next(it) + (f" (escrow deadline {it['expiresAt']})" if it.get("expiresAt") else "")
                 act += 1 if it["act"] else 0
                 items.append(d)
-            return {"account": me, "act": act, "items": items, "note": _UNTRUSTED}
+            out = {"account": me, "act": act, "items": items, "note": _UNTRUSTED}
+            if feed:
+                out["jobFeedUrl"] = feed
+            return out
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 
@@ -1469,6 +1478,9 @@ class JobTools:
             base = {"account": me}
             if about:
                 base.update(about=about, hash=h, url=f"{self.board.host}/blobs/{h}")
+                feed = job_feed_url(self.board.host or "", me) if about.get("skills") else ""
+                if feed:
+                    base["jobFeedUrl"] = feed
             if remove and not current:
                 return {"status": "not_described", **base, "message": "this account has no description: nothing to remove"}
             if text and current and current["hash"] == h:

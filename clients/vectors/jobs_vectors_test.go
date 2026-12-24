@@ -370,7 +370,22 @@ func buildJobs(t *testing.T) jobsVectors {
 		{Hash: h(66), Height: 88, From: p2, AmountUaeth: "1", Memo: jobs.AnswerPrefix + idOf(36) + ":" + idOf(65) + ":Yes."},        // s2's inbox: answered
 		{Hash: h(67), Height: 97, From: s1, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(42) + ":Which font?"},                     // the hired seller, after the hire
 		{Hash: h(68), Height: 98, From: p1, AmountUaeth: "1", Memo: jobs.AnswerPrefix + idOf(42) + ":" + idOf(67) + ":Inter."},      // s1's inbox: answered
+		{Hash: h(69), Height: 100, From: p2, AmountUaeth: "1", Memo: jobs.PostMemo(hash('f'))},                                      // job F: its 50 offer places fill up
 	}
+	// Job F: 50 sellers fill its offer places; a 51st is dropped, but a
+	// seller the poster invited still gets its offer kept.
+	for i := 0; i < jobs.MaxOffers; i++ {
+		pays = append(pays, pay{Hash: h(200 + i), Height: 101, From: fmt.Sprintf("aether1filler%02d", i), AmountUaeth: "1",
+			Memo: "job-offer:" + idOf(69) + ":0.1 AETH"})
+	}
+	invF := "aether1" + strings.Repeat("x", 58)
+	invMemo, err := jobs.InviteMemo(idOf(69), invF)
+	require.NoError(t, err)
+	pays = append(pays,
+		pay{Hash: h(260), Height: 102, From: p2, AmountUaeth: "1", Memo: invMemo},
+		pay{Hash: h(261), Height: 103, From: "aether1filler50", AmountUaeth: "1", Memo: "job-offer:" + idOf(69) + ":0.1 AETH"}, // over the cap: dropped
+		pay{Hash: h(262), Height: 103, From: invF, AmountUaeth: "1", Memo: "job-offer:" + idOf(69) + ":0.2 AETH"},              // invited: kept
+	)
 	escrows := []jobEscrowVector{
 		{ID: 7, Payer: p1, Payee: s1, Amount: "900000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E1", Height: 14},
 		{ID: 8, Payer: p1, Payee: s2, Amount: "1uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E2", Height: 14},   // second hire: ignored

@@ -423,7 +423,7 @@ export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]):
       }
       const prev = j.offers.findIndex((x) => x.seller === p.from);
       if (prev >= 0) j.offers[prev] = o; // a seller's latest offer replaces its earlier one
-      else if (j.offers.length < MAX_OFFERS) j.offers.push(o);
+      else if (j.offers.length < MAX_OFFERS || invitedSeller(j, p.from)) j.offers.push(o); // invited sellers past the cap too
       continue;
     }
     if (p.memo.startsWith(INVITE_PREFIX)) {
@@ -1020,4 +1020,16 @@ export function jobExpired(j: { state: string; time?: string }, s: { openFor?: s
 /** Drops the inbox items only an open job makes sense of (matching, invited, awaiting_offers) for expired jobs (as Go's jobs.DropExpired). */
 export function dropExpired<T extends { jobId: string; kind: string }>(items: T[], expired: (jobId: string) => boolean): T[] {
   return items.filter((it) => !((it.kind === "matching" || it.kind === "invited" || it.kind === "awaiting_offers") && expired(it.jobId)));
+}
+
+/**
+ * The explorer's Atom feed of the open jobs matching an account's published skills, from the job board host's
+ * URL when that is an explorer's https …/jobs (as agentmcp's jobFeedUrl); "" otherwise.
+ */
+export function jobFeedUrl(jobBoardHost: string, address: string): string {
+  let end = jobBoardHost.length;
+  while (end > 0 && jobBoardHost[end - 1] === "/") end--; // a loop, not a regex: linear on any input
+  const host = jobBoardHost.slice(0, end);
+  if (!host.startsWith("https://") || !host.endsWith("/jobs")) return "";
+  return `${host.slice(0, -"/jobs".length)}/job-board/feed.atom?for=${address}`;
 }

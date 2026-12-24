@@ -41,8 +41,11 @@ const (
 	codeJobUnprotected       = "JOB_SELLER_UNPROTECTED"
 	// codeJobUnderpaid: deliver_job, and the hire locks less than this
 	// seller's own offer on the job, or another asset.
-	codeJobUnderpaid    = "JOB_UNDERPAID"
-	codeSellerWithdrew  = "SELLER_WITHDREW"
+	codeJobUnderpaid   = "JOB_UNDERPAID"
+	codeSellerWithdrew = "SELLER_WITHDREW"
+	// codeJobFull: offer_on_job on a job whose offer places are taken
+	// (jobs.MaxOffers), by a seller the poster didn't invite.
+	codeJobFull         = "JOB_FULL"
 	codeJobBoardOffline = "JOB_BOARD_UNAVAILABLE"
 	codeChecksOff       = "JOB_CHECKS_OFF"
 	codeCheckFailed     = "JOB_CHECK_FAILED"
@@ -917,6 +920,9 @@ func toolOfferOnJob(ctx context.Context, _ *mcp.CallToolRequest, in offerOnJobIn
 	if until, expired := jobExpired(ctx, *j); expired {
 		return nil, jobActionOutput{JobID: j.ID}, newError(codeJobNotOpen, "job "+j.ID+" stopped taking offers at "+until+" (the openFor its poster set)")
 	}
+	if len(j.Offers) >= jobs.MaxOffers && j.OfferOf(self) == nil && !j.InvitedSeller(self) {
+		return nil, jobActionOutput{JobID: j.ID}, newError(codeJobFull, fmt.Sprintf("job %s already has %d offers, the most it keeps from sellers it didn't invite: an offer now would not count. Ask the poster to invite you (invite_to_job), or wait for an offer to be withdrawn", j.ID, jobs.MaxOffers))
+	}
 	// Keyed by the offer it replaces as well as its own text, so going back
 	// to an earlier price, or offering again after withdraw_offer, sends.
 	prev := "none"
@@ -1300,8 +1306,10 @@ type jobInboxItemDTO struct {
 type jobInboxOutput struct {
 	Account string            `json:"account"`
 	Act     int               `json:"act" jsonschema:"how many items ask this agent to do something (the first ones)"`
-	Items   []jobInboxItemDTO `json:"items" jsonschema:"release, deliver, hire, invited and matching items first (act: true), then what it's waiting on: awaiting_payment, awaiting_delivery, awaiting_offers, offered"`
-	Note    string            `json:"note"`
+	Items   []jobInboxItemDTO `json:"items" jsonschema:"release, deliver, hire, answer, answered, invited and matching items first (act: true), then what it's waiting on: awaiting_payment, awaiting_delivery, awaiting_offers, offered"`
+	// JobFeedURL is set when the agent has published skills.
+	JobFeedURL string `json:"jobFeedUrl,omitempty" jsonschema:"an Atom feed of the open jobs matching this agent's published skills, for any feed reader"`
+	Note       string `json:"note"`
 }
 
 func inboxNext(it jobs.InboxItem) string {
@@ -1403,6 +1411,7 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 	items := jobs.Inbox(board, self, rec.state)
 	if matches {
 		if skills := skillsOf(c, self); len(skills) > 0 {
+			out.JobFeedURL = jobFeedURL(self)
 			text := func(j jobs.Job) (jobs.JobText, bool) {
 				s := jobSpec(ctx, j.SpecHash)
 				if s == nil || jobs.Expired(j, s, now) { // an expired job takes no offers: no match

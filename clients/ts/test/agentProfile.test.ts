@@ -476,6 +476,46 @@ test("withdraw_offer takes the offer back, and the same price can be offered aga
   assert.equal(sent.at(-1), offerMemo(id, "1 AETH"));
 });
 
+test("a full job refuses an uninvited seller's offer (JOB_FULL) and keeps an invited one's (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH } = await import("../src/index.js");
+  const { deriveBoard, postMemo, offerMemo, inviteMemo, MAX_OFFERS } = await import("../src/jobs.js");
+  const poster = Key.generate().key;
+  const seller = Key.generate().key;
+  const postHash = "D1B2C3D4E5F60719" + "0".repeat(48);
+  const id = postHash.slice(0, 16).toLowerCase();
+  const pays: BoardPayment[] = [{ hash: postHash, height: 10, code: 0, from: poster.address, amountUaeth: 1n, memo: postMemo("a".repeat(64)) }];
+  for (let i = 0; i < MAX_OFFERS; i++) {
+    pays.push({ hash: `F${i}`.padEnd(64, "0"), height: 11, code: 0, from: `aether1filler${String(i).padStart(2, "0")}`, amountUaeth: 1n, memo: offerMemo(id, "0.1 AETH") });
+  }
+  const board = {
+    host: "", up: async () => {}, jobs: async () => deriveBoard(pays, []), job: async (j: string) => deriveBoard(pays, []).find((x) => x.id === j),
+    boardPayments: async () => pays, statesFor: async () => () => undefined, sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+  };
+  const sent: string[] = [];
+  const client = {
+    chainId: "aether-rc-dev",
+    send: async (_k: unknown, _to: string, _amt: string, o: { memo: string }) => {
+      sent.push(o.memo);
+      const hash = `E${sent.length}`.padEnd(64, "0");
+      pays.push({ hash, height: 20 + sent.length, code: 0, from: seller.address, amountUaeth: 1n, memo: o.memo });
+      return { status: "ok", hash, signed: {} };
+    },
+    waitForTransaction: async () => ({ status: "confirmed" }),
+    getTransaction: async (hash: string) => ({ hash, status: "confirmed" }),
+  };
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const tools = new JobTools(client as never, seller, board as never, spending as never, () => Date.parse("2026-12-24T00:00:00Z"));
+  const refused = await tools.offerOnJob({ job_id: id, price: "0.5 AETH", wait_seconds: 1 });
+  assert.equal((refused.error as { code: string }).code, "JOB_FULL", JSON.stringify(refused));
+  assert.equal(sent.length, 0);
+  pays.push({ hash: "A1".padEnd(64, "0"), height: 12, code: 0, from: poster.address, amountUaeth: 1n, memo: inviteMemo(id, seller.address) });
+  assert.equal((await tools.offerOnJob({ job_id: id, price: "0.5 AETH", wait_seconds: 1 })).status, "confirmed");
+  const offers = deriveBoard(pays, [])[0].offers;
+  assert.equal(offers.length, MAX_OFFERS + 1);
+  assert.equal(offers.at(-1)!.seller, seller.address);
+});
+
 test("ask_about_job and answer_question (as Go's agentmcp)", async () => {
   const { JobTools } = await import("../src/jobTools.js");
   const { Key, AETH } = await import("../src/index.js");
