@@ -1034,7 +1034,7 @@ export class JobTools {
         const j = board.find((x) => x.id === it.jobId)!;
         const spec = this.board.host ? await this.board.spec(j.specHash) : undefined;
         if (it.act) act++;
-        items.push({ ...it, ...(spec?.title ? { title: spec.title } : {}), next: INBOX_NEXT[it.kind](it) } as unknown as ToolResult);
+        items.push({ ...it, ...(spec?.title ? { title: spec.title } : {}), next: INBOX_NEXT[it.kind](it) + (it.expiresAt ? ` (escrow deadline ${it.expiresAt})` : "") } as unknown as ToolResult);
       }
       return { account: me, act, items: items as unknown as ToolResult[], note: UNTRUSTED };
     } catch (e) {

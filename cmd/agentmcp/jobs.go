@@ -1416,6 +1416,9 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 	}
 	for _, it := range items {
 		d := jobInboxItemDTO{InboxItem: it, Key: it.JobID + ":" + it.Kind, Next: inboxNext(it)}
+		if it.ExpiresAt != "" {
+			d.Next += " (escrow deadline " + it.ExpiresAt + ")"
+		}
 		if jobBoardURL != "" {
 			if s := jobSpec(ctx, byID[it.JobID].SpecHash); s != nil {
 				d.Title = s.Title

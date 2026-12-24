@@ -1,6 +1,9 @@
 package jobs
 
-import "sort"
+import (
+	"sort"
+	"time"
+)
 
 // Inbox kinds: what's waiting on an agent across the board. The first
 // five ask it to act (matching too, from Matching); the last four only say
@@ -36,6 +39,10 @@ type InboxItem struct {
 	// awaiting_offers): time to invite someone else.
 	Declines int    `json:"declines,omitempty"`
 	EscrowID uint64 `json:"escrowId,omitempty"`
+	// ExpiresAt is when the hire's escrow reaches its deadline (RFC 3339,
+	// UTC): it then pays the seller (onExpiry release) or refunds the
+	// poster (refund). Set with EscrowID.
+	ExpiresAt string `json:"expiresAt,omitempty"`
 	// Escrow is the hire's escrow status as read: open, or unknown when it
 	// couldn't be read or the node didn't know (the item is listed as if
 	// open, as the records count it unsettled).
@@ -145,7 +152,7 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 					kind = InboxRelease
 				}
 				it := add(j, kind)
-				it.EscrowID, it.Escrow = j.Hire.EscrowID, st
+				it.EscrowID, it.Escrow, it.ExpiresAt = j.Hire.EscrowID, st, unixUTC(j.Hire.ExpiresAt)
 			}
 		case j.Hire != nil && j.Hire.Seller == self:
 			st, open := escrow(j.Hire)
@@ -157,7 +164,7 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 				kind = InboxAwaitingPayment
 			}
 			it := add(j, kind)
-			it.EscrowID, it.Escrow = j.Hire.EscrowID, st
+			it.EscrowID, it.Escrow, it.ExpiresAt = j.Hire.EscrowID, st, unixUTC(j.Hire.ExpiresAt)
 		case j.State == StateOpen && j.OfferOf(self) != nil:
 			add(j, InboxOffered)
 		case j.State == StateOpen && j.InvitedSeller(self) && !j.DeclinedBy(self):
@@ -166,4 +173,12 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 	}
 	SortInbox(out)
 	return out
+}
+
+// unixUTC is unix seconds as RFC 3339 in UTC, or "" for none.
+func unixUTC(sec int64) string {
+	if sec <= 0 {
+		return ""
+	}
+	return time.Unix(sec, 0).UTC().Format(time.RFC3339)
 }

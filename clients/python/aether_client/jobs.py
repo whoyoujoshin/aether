@@ -893,12 +893,16 @@ def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
                     continue
                 it = add(j, "release" if j["state"] == "delivered" else "awaiting_delivery")
                 it.update(escrowId=j["hire"]["escrowId"], escrow=st)
+                if j["hire"].get("expiresAt", 0) > 0:
+                    it["expiresAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(j["hire"]["expiresAt"]))
         elif "hire" in j and j["hire"]["seller"] == self_addr:
             st, is_open = escrow(j["hire"])
             if not is_open:
                 continue
             it = add(j, "awaiting_payment" if j["deliveries"] else "deliver")
             it.update(escrowId=j["hire"]["escrowId"], escrow=st)
+            if j["hire"].get("expiresAt", 0) > 0:
+                it["expiresAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(j["hire"]["expiresAt"]))
         elif j["state"] == "open" and any(o["seller"] == self_addr for o in j["offers"]):
             add(j, "offered")
         elif j["state"] == "open" and invited_seller(j, self_addr) and not declined_by(j, self_addr):

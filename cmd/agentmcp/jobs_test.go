@@ -745,4 +745,14 @@ func TestJobs_WithdrawOffer(t *testing.T) {
 	require.NoError(t, err)
 	_, err = withdraw("s2")
 	requireCode(t, err, codeJobNotOpen)
+
+	// The hired seller's inbox says when the escrow reaches its deadline.
+	_, inbox, err := toolJobInbox(ctx, nil, jobInboxInput{NoMatches: true})
+	require.NoError(t, err)
+	require.Len(t, inbox.Items, 1)
+	require.Equal(t, jobs.InboxDeliver, inbox.Items[0].Kind)
+	due, err := time.Parse(time.RFC3339, inbox.Items[0].ExpiresAt)
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now().Add(48*time.Hour), due, 5*time.Minute)
+	require.Contains(t, inbox.Items[0].Next, "escrow deadline "+inbox.Items[0].ExpiresAt)
 }

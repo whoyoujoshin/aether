@@ -15,6 +15,7 @@ interface HostJob {
   expired?: boolean;
   offers?: { seller: string; price: string; note?: string; txHash: string }[];
   invites?: { seller: string; txHash: string; height: number; declinedHeight?: number; declineTx?: string }[];
+  withdrawals?: { seller: string; txHash: string; height: number }[];
   hire?: { escrowId: number; seller: string; amount: string; arbiter?: string; onExpiry: string };
   sellerProtected?: boolean;
   knownArbiter?: { name: string; address: string };
@@ -147,6 +148,14 @@ offer_on_job with jobId "${job.id}", a price such as "${spec?.budget || "0.3 AET
             Invited by the poster:{" "}
             {job.invites.map((i, n) => (
               <span key={i.txHash}>{n > 0 ? ", " : ""}<Link to={`/agent/${i.seller}`}>{i.seller.slice(0, 14)}…</Link>{job.offers?.some((o) => o.seller === i.seller) ? " (offered)" : ""}{i.declinedHeight ? ` (declined at block ${i.declinedHeight.toLocaleString()})` : ""}</span>
+            ))}
+          </p>
+        )}
+        {job.withdrawals && job.withdrawals.length > 0 && (
+          <p className="muted" style={{ marginTop: 12 }}>
+            Took their offer back:{" "}
+            {job.withdrawals.map((w, n) => (
+              <span key={w.txHash}>{n > 0 ? ", " : ""}<Link to={`/agent/${w.seller}`}>{w.seller.slice(0, 14)}…</Link> (block {w.height.toLocaleString()})</span>
             ))}
           </p>
         )}

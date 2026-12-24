@@ -817,6 +817,8 @@ export interface InboxItem {
   height: number;
   offers?: number;
   escrowId?: number;
+  /** When the hire's escrow reaches its deadline (RFC 3339, UTC): it then pays the seller (release) or refunds the poster (refund). */
+  expiresAt?: string;
   /** open, or unknown when the escrow couldn't be read (listed as if open). */
   escrow?: string;
   /** Invited sellers who declined (hire, awaiting_offers). */
@@ -886,6 +888,7 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
         if (!open) continue;
         const it = add(j, j.state === "delivered" ? "release" : "awaiting_delivery");
         it.escrowId = j.hire.escrowId;
+        if (j.hire.expiresAt > 0) it.expiresAt = new Date(j.hire.expiresAt * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
         it.escrow = st;
       }
     } else if (j.hire && j.hire.seller === self) {
@@ -893,6 +896,7 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
       if (!open) continue;
       const it = add(j, j.deliveries.length ? "awaiting_payment" : "deliver");
       it.escrowId = j.hire.escrowId;
+      if (j.hire.expiresAt > 0) it.expiresAt = new Date(j.hire.expiresAt * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
       it.escrow = st;
     } else if (j.state === "open" && j.offers.some((o) => o.seller === self)) {
       add(j, "offered");

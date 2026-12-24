@@ -877,7 +877,7 @@ class JobTools:
                 spec = self.board.spec(by_id[it["jobId"]]["specHash"]) if self.board.host else None
                 if spec and spec.get("title"):
                     d["title"] = spec["title"]
-                d["next"] = _inbox_next(it)
+                d["next"] = _inbox_next(it) + (f" (escrow deadline {it['expiresAt']})" if it.get("expiresAt") else "")
                 act += 1 if it["act"] else 0
                 items.append(d)
             return {"account": me, "act": act, "items": items, "note": _UNTRUSTED}
