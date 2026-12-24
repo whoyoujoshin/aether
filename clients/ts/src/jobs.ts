@@ -122,7 +122,44 @@ export function checkError(c: JobCheck): string | undefined {
   return undefined;
 }
 
-export interface Offer { seller: string; price: string; note?: string; txHash: string; height: number }
+/** arbiterTerms: the arbiters the seller accepts on a hire, from the front of its note ("none", or an address); absent for any. */
+export interface Offer { seller: string; price: string; note?: string; arbiterTerms?: string; txHash: string; height: number }
+
+/** Starts an offer note's arbiter terms: "arbiters=none" or "arbiters=<address>", then a space and the rest (as Go's). */
+export const ARBITERS_PREFIX = "arbiters=";
+/** How many arbiters an offer's terms list: one, since an address is about 65 bytes and a note at most MAX_NOTE. */
+export const MAX_OFFER_ARBITERS = 1;
+const ARBITER_ADDR_RE = /^aether1[02-9ac-hj-np-z]{38,90}$/;
+
+/** An offer note's arbiter terms off its front, and the rest; a front that isn't well-formed terms leaves the note whole. */
+export function splitArbiterTerms(note: string): [terms: string, rest: string] {
+  if (!note.startsWith(ARBITERS_PREFIX)) return ["", note];
+  const [tok, rest] = cut(note.slice(ARBITERS_PREFIX.length), " ");
+  if (tok === "none") return [tok, rest];
+  const parts = tok.split(",");
+  if (parts.length > MAX_OFFER_ARBITERS) return ["", note];
+  for (let i = 0; i < parts.length; i++) {
+    if (!ARBITER_ADDR_RE.test(parts[i]) || parts.slice(0, i).includes(parts[i])) return ["", note];
+  }
+  return [tok, rest];
+}
+
+/** An offer's note with arbiter terms in front (as Go's jobs.OfferNote): none for any arbiter, ["none"], or one address. */
+export function offerNote(arbiters: string[], note: string): string {
+  if (!arbiters.length) return note;
+  const terms = arbiters.join(",");
+  const full = ARBITERS_PREFIX + terms + (note ? ` ${note}` : "");
+  if (splitArbiterTerms(full)[0] !== terms) throw new Error(`arbiters is "none" alone or up to ${MAX_OFFER_ARBITERS} distinct aether1 addresses`);
+  if (byteLength(full) > MAX_NOTE) throw new Error(`the arbiter terms and note come to ${byteLength(full)} bytes, over ${MAX_NOTE}: shorten the note`);
+  return full;
+}
+
+/** Whether an offer's terms accept a hire naming arbiter ("" for none, which every offer accepts), as Go's. */
+export function offerAcceptsArbiter(o: Pick<Offer, "arbiterTerms">, arbiter: string): boolean {
+  if (!o.arbiterTerms || !arbiter) return true;
+  if (o.arbiterTerms === "none") return false;
+  return o.arbiterTerms.split(",").includes(arbiter);
+}
 export interface Hire {
   escrowId: number;
   seller: string;
@@ -416,7 +453,8 @@ export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]):
       const j = byId.get(id);
       if (!j || p.from === j.poster || p.height < j.height || !validPrice(price) || byteLength(note) > MAX_NOTE ||
         (j.hire && p.height > j.hire.height) || (j.closedHeight && p.height > j.closedHeight)) continue;
-      const o: Offer = { seller: p.from, price, ...(note ? { note } : {}), txHash: p.hash, height: p.height };
+      const [terms, freeNote] = splitArbiterTerms(note);
+      const o: Offer = { seller: p.from, price, ...(freeNote ? { note: freeNote } : {}), ...(terms ? { arbiterTerms: terms } : {}), txHash: p.hash, height: p.height };
       if (j.withdrawals) {
         j.withdrawals = j.withdrawals.filter((w) => w.seller !== p.from);
         if (!j.withdrawals.length) delete j.withdrawals;

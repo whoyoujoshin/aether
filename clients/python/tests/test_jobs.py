@@ -117,6 +117,16 @@ def test_records_and_protection_are_gos():
     for a, want in V["arbiterRecords"].items():  # from only arbiter_record_scope's states (states_for)
         ids = {j["hire"]["escrowId"] for j in board if jobs.arbiter_record_scope(board, a)(j)}
         assert arbiter_record_of(board, a, lambda h, ids=ids: state(h) if h["escrowId"] in ids else None) == want, a
+    offers_h = {o["seller"]: o for j in board for o in j["offers"]}
+    for a in V["offerArbiters"]:
+        for arb, want in a["accepts"].items():
+            assert jobs.offer_accepts_arbiter(offers_h[a["seller"]], arb) == want, (a["seller"], arb)
+    for n in V["offerNotes"]:
+        if n.get("error"):
+            with pytest.raises(ValueError):
+                jobs.offer_note(n.get("arbiters") or [], n["note"])
+        else:
+            assert jobs.offer_note(n.get("arbiters") or [], n["note"]) == n["want"]
     for c in V["arbiterWarningCases"]:
         assert jobs.arbiter_warnings(c["record"]) == c["warnings"], c["name"]
     for jid, by_trusted in V["sellerProtected"].items():
