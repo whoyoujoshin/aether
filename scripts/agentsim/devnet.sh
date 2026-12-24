@@ -35,7 +35,9 @@ DURATION=${DURATION:-10m}
 THREADS=${THREADS:-1}
 BUDGET=${BUDGET:-1000000}
 HIRE_MODE=${HIRE_MODE:-release}
-ARBITER_TRUST=${ARBITER_TRUST:-record}  # record, any or known (sim/agentsim/jobs.go)
+ARBITER_TRUST=${ARBITER_TRUST:-record}  # record, warnings, any or known (sim/agentsim/jobs.go)
+SHILL_RELEASE_EVERY=${SHILL_RELEASE_EVERY:-0}  # a shill releases one ruling in this many (0: never)
+ARBITER_WARNINGS_IGNORE=${ARBITER_WARNINGS_IGNORE:-}  # warning codes --arbiter-trust warnings doesn't count
 PPROF=${PPROF:-}  # e.g. localhost:6060 to serve aetherd's pprof (heap profiles of a long run)
 MODEL=${MODEL:-claude-opus-5-5}; MODEL_EFFORT=${MODEL_EFFORT:-medium}; MODEL_EVERY=${MODEL_EVERY:-45s}; MODEL_MAX_USD=${MODEL_MAX_USD:-3}
 pkill -f "$S/bin/" 2>/dev/null; sleep 1
@@ -177,6 +179,7 @@ echo "== agents: $ROLES for $DURATION"
 $S/bin/agentsim --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \
   --opener http://127.0.0.1:18080/request --work $S/agents --roles "$ROLES" --duration "$DURATION" \
   --threads $THREADS --budget $BUDGET --job-board http://127.0.0.1:18404/jobs --hire-mode $HIRE_MODE --arbiter-trust $ARBITER_TRUST \
+  --shill-release-every "$SHILL_RELEASE_EVERY" --arbiter-warnings-ignore "$ARBITER_WARNINGS_IGNORE" \
   --model "$MODEL" --model-effort "$MODEL_EFFORT" --model-every "$MODEL_EVERY" --model-max-usd "$MODEL_MAX_USD" \
   --out $S/results.json
 echo "== opener left $(bal $OPENER), payee holds $(bal $PAYEE)"

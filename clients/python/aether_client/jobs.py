@@ -472,7 +472,7 @@ def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dic
             jid, _, text = memo[len(ASK_PREFIX):].partition(":")
             j = by_id.get(jid)
             if (j is None or p["from"] == j["poster"] or p["height"] < j["height"] or not _valid_question_text(text)
-                    or len(j.get("questions", [])) >= MAX_QUESTIONS or (j.get("closedHeight") and p["height"] > j["closedHeight"])
+                    or (len(j.get("questions", [])) >= MAX_QUESTIONS and not invited_seller(j, p["from"])) or (j.get("closedHeight") and p["height"] > j["closedHeight"])
                     or ("hire" in j and p["height"] > j["hire"]["height"] and p["from"] != j["hire"]["seller"])):
                 continue
             qid = job_id_of(p["hash"])
@@ -598,9 +598,50 @@ def buyer_record_of(board: List[dict], poster: str, state: StateOf) -> dict:
     return r
 
 
+ARBITER_WARN_AFTER = 3  # how many hires (or refunded deliveries) a pattern needs before it's a warning
+
+
+def arbiter_warnings(r: dict) -> List[dict]:
+    """The warnings in an arbiter's record, in a fixed order (as Go's jobs.ArbiterWarnings): own_hires, one_poster,
+    never_released (refunded delivered hires and never released one itself)."""
+    out = []
+    if r["ownHires"] > 0:
+        out.append({"code": "own_hires", "message": f"it was the poster or the seller on {r['ownHires']} of the hires that named it"})
+    if r["named"] >= ARBITER_WARN_AFTER and r["topPosterHires"] == r["named"]:
+        out.append({"code": "one_poster",
+                    "message": f"all {r['named']} hires that named it came from one poster: likely the buyer's own account"})
+    if r["refundedDelivered"] >= ARBITER_WARN_AFTER and r["releasedToSeller"] == 0:
+        out.append({"code": "never_released",
+                    "message": f"it refunded the buyer on {r['refundedDelivered']} delivered hires and never released one to a seller"})
+    if r["refundedPaidSellers"] >= ARBITER_WARN_AFTER and 2 * r["refundedPaidSellers"] > r["refundedDelivered"]:
+        out.append({"code": "refunds_paid_sellers",
+                    "message": f"{r['refundedPaidSellers']} of its {r['refundedDelivered']} refunds after delivery went to sellers "
+                               "that buyers or other arbiters paid on other hires"})
+    return out
+
+
+def _paid_elsewhere(board: List[dict], seller: str, arbiter: str, job: str, state: StateOf) -> bool:
+    """Whether a buyer or an arbiter other than arbiter released an escrow to seller on one of its newest hires other
+    than job (never one paid only at its deadline), as Go's."""
+    for j in _newest_hires(board, lambda j: j["hire"]["seller"] == seller and j["id"] != job):
+        st = state(j["hire"])
+        by = (st or {}).get("by") or ""
+        if st and st.get("status") == "released" and by and by not in ("expiry", arbiter, seller):
+            return True
+    return False
+
+
+def arbiter_record_scope(board: List[dict], arbiter: str):
+    """The hires whose escrow states arbiter_record_of reads: those naming arbiter, and the other hires of their
+    sellers (refundedPaidSellers). A reader that fetches states for some hires only (JobBoard.states_for) adds these."""
+    sellers = {j["hire"]["seller"] for j in board if "hire" in j and j["hire"].get("arbiter") == arbiter}
+    return lambda j: bool(arbiter) and "hire" in j and (j["hire"].get("arbiter") == arbiter or j["hire"]["seller"] in sellers)
+
+
 def arbiter_record_of(board: List[dict], arbiter: str, state: StateOf) -> dict:
     r = dict(named=0, posters=0, topPosterHires=0, sellers=0, sellersPaid=0, ownHires=0, ruled=0, releasedToSeller=0,
-             refundedToBuyer=0, refundedDelivered=0, refundedUndelivered=0, releasedUndelivered=0, settledOtherwise=0, open=0)
+             refundedToBuyer=0, refundedDelivered=0, refundedPaidSellers=0, refundedUndelivered=0, releasedUndelivered=0,
+             settledOtherwise=0, open=0)
     if not arbiter:
         return r
     posters: Dict[str, int] = {}
@@ -629,7 +670,12 @@ def arbiter_record_of(board: List[dict], arbiter: str, state: StateOf) -> dict:
         else:
             r["ruled"] += 1
             r["refundedToBuyer"] += 1
-            r["refundedDelivered" if delivered else "refundedUndelivered"] += 1
+            if delivered:
+                r["refundedDelivered"] += 1
+                if _paid_elsewhere(board, h["seller"], arbiter, j["id"], state):
+                    r["refundedPaidSellers"] += 1
+            else:
+                r["refundedUndelivered"] += 1
     r["posters"], r["sellers"], r["sellersPaid"] = len(posters), len(sellers), len(paid)
     r["topPosterHires"] = max(posters.values(), default=0)
     return r

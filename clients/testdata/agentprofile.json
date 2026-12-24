@@ -490,6 +490,7 @@
           "releasedToSeller": 0,
           "refundedToBuyer": 0,
           "refundedDelivered": 0,
+          "refundedPaidSellers": 0,
           "refundedUndelivered": 0,
           "releasedUndelivered": 0,
           "settledOtherwise": 0,
@@ -753,7 +754,7 @@
           "account": "aether1seller2",
           "name": "sol",
           "label": "sol",
-          "summary": "2 delivered",
+          "summary": "2 delivered · 1 released",
           "warnings": [
             "Refunded to the buyer on 1 hire."
           ],
@@ -765,7 +766,7 @@
           "account": "aether1seller2",
           "name": "sol",
           "label": "sol",
-          "summary": "2 delivered",
+          "summary": "2 delivered · 1 released",
           "warnings": [
             "Refunded to the buyer on 1 hire."
           ],
@@ -835,7 +836,7 @@
           "account": "aether1seller2",
           "name": "sol",
           "label": "sol",
-          "summary": "2 delivered",
+          "summary": "2 delivered · 1 released",
           "warnings": [
             "Refunded to the buyer on 1 hire."
           ],

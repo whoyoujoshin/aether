@@ -17,6 +17,7 @@ import { isAddress, type Key } from "./keys.js";
 import { DEFAULT_GAS_LIMIT, type SignedTx } from "./tx.js";
 import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
+import { arbiterRecordScope, arbiterWarnings, type ArbiterRecord, type EscrowStateOf } from "./jobs.js";
 import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, MAX_OFFERS, jobFeedUrl } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
 import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
@@ -229,7 +230,8 @@ export class JobTools {
       const board = await this.board.jobs();
       const people = new Set<string>([j.poster, ...j.offers.map((o) => o.seller), ...(j.hire ? [j.hire.seller] : [])]);
       const arbiter = j.hire?.arbiter ?? "";
-      const stateOf = await this.board.statesFor(board, (x) => people.has(x.poster) || (!!x.hire && people.has(x.hire.seller)) || (!!arbiter && x.hire?.arbiter === arbiter));
+      const arbScope = arbiterRecordScope(board, arbiter);
+      const stateOf = await this.board.statesFor(board, (x) => people.has(x.poster) || (!!x.hire && people.has(x.hire.seller)) || arbScope(x));
       const out: ToolResult = {
         id: j.id, state: j.state, poster: j.poster, txHash: j.txHash, height: j.height, yourRole: this.roleIn(j),
         offers: [...j.offers].sort((a, b) => a.height - b.height),
@@ -271,7 +273,11 @@ export class JobTools {
       for (const o of j.offers) sellers[o.seller] = sellerRecordOf(board, o.seller, stateOf);
       if (j.hire) sellers[j.hire.seller] = sellerRecordOf(board, j.hire.seller, stateOf);
       out.sellerRecords = sellers;
-      if (arbiter) out.arbiterRecord = arbiterRecordOf(board, arbiter, stateOf);
+      if (arbiter) {
+        out.arbiterRecord = arbiterRecordOf(board, arbiter, stateOf);
+        const warnings = arbiterWarnings(out.arbiterRecord as unknown as ArbiterRecord);
+        if (warnings.length) out.arbiterWarnings = warnings;
+      }
       const bonds = await this.board.sellerBonds(Object.keys(sellers)).catch(() => undefined);
       if (bonds && Object.keys(bonds).length) out.sellerBonds = bonds;
       const taken = await this.board.sellerBondsTaken(Object.keys(sellers)).catch(() => undefined);
@@ -526,7 +532,8 @@ export class JobTools {
     try {
       const board = await this.board.jobs();
       const payments = await this.board.boardPayments();
-      const touches = (j: Job) => j.poster === addr || j.hire?.seller === addr || j.hire?.arbiter === addr;
+      const arbScope = arbiterRecordScope(board, addr);
+      const touches = (j: Job) => j.poster === addr || j.hire?.seller === addr || arbScope(j);
       const stateOf = await this.board.statesFor(board, touches);
       const p: Omit<AgentProfile, "facts" | "note"> = { account: addr };
       const unavailable: string[] = [];
@@ -591,7 +598,8 @@ export class JobTools {
     try {
       const board = await this.board.jobs();
       const payments = await this.board.boardPayments();
-      const touches = (j: Job) => j.poster === addr || j.hire?.seller === addr || j.hire?.arbiter === addr;
+      const arbScope = arbiterRecordScope(board, addr);
+      const touches = (j: Job) => j.poster === addr || j.hire?.seller === addr || arbScope(j);
       const stateOf = await this.board.statesFor(board, touches);
       const p: Omit<AgentProfile, "facts" | "note"> = { account: addr };
       const name = parseNames(payments)[addr];
@@ -950,7 +958,11 @@ export class JobTools {
       const trust = str(args.trust_arbiter).trim();
       if (!sellerProtectedOn(j.hire, this.client.chainId, trust) && !bool(args.allow_unprotected)) {
         if (j.hire.arbiter) {
-          return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} names arbiter ${j.hire.arbiter}, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account. Read arbiterRecord in aether_get_job, then pass trust_arbiter ${j.hire.arbiter} if you trust it, ask the buyer to rehire with on_expiry release and no arbiter, or pass allow_unprotected`);
+          const board = await this.board.jobs().catch(() => [] as Job[]);
+          const stateOf = await this.board.statesFor(board, arbiterRecordScope(board, j.hire.arbiter)).catch(() => (() => undefined) as EscrowStateOf);
+          const warnings = arbiterWarnings(arbiterRecordOf(board, j.hire.arbiter, stateOf));
+          const warns = warnings.length ? ` Its record warns: ${warnings.map((w) => w.message).join("; ")}.` : "";
+          return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} names arbiter ${j.hire.arbiter}, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.${warns} Read arbiterRecord in aether_get_job, then pass trust_arbiter ${j.hire.arbiter} if you trust it, ask the buyer to rehire with on_expiry release and no arbiter, or pass allow_unprotected`);
         }
         return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} refunds the buyer at its deadline and names no arbiter: once delivered, the work can be read and you could go unpaid. Ask the buyer to rehire with on_expiry release, or pass allow_unprotected`);
       }
@@ -1006,13 +1018,21 @@ export class JobTools {
   }
 
   /** What's waiting on this agent across the job board, as agentmcp's job_inbox. */
-  async jobInboxTool(args: Record<string, unknown> = {}): Promise<ToolResult> {
+  /** How waitForInbox pauses between reads; tests replace it. */
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async jobInboxTool(args: Record<string, unknown> = {}, maxAgeMs?: number): Promise<ToolResult> {
     const me = str(args.address).trim() || this.key?.address || "";
     if (!me) return error("INVALID_ARGUMENT", "address is required: this toolkit has no key of its own");
     if (!isAddress(me)) return error("INVALID_ADDRESS", `not an Aether address: ${me}`);
     try {
-      const board = await this.board.jobs();
-      const stateOf = await this.board.statesFor(board, (j) => j.poster === me || j.hire?.seller === me);
+      const board = await this.board.jobs(maxAgeMs);
+      // The arbiters of hires of this account (not the network's own): their records' warnings go on deliver items.
+      const arbiters = [...new Set(board.filter((j) => j.hire?.seller === me && j.hire.arbiter && !knownArbiterOf(this.client.chainId, j.hire.arbiter))
+        .map((j) => j.hire!.arbiter!))];
+      const scopes = arbiters.map((a) => arbiterRecordScope(board, a));
+      const stateOf = await this.board.statesFor(board, (j) => j.poster === me || j.hire?.seller === me || scopes.some((s) => s(j)));
+      const warned = new Map(arbiters.map((a) => [a, arbiterWarnings(arbiterRecordOf(board, a, stateOf))]));
       let found = jobInbox(board, me, stateOf);
       // Open jobs past their spec's openFor take no offers: no matches, invitations or "awaiting offers" for them.
       const expired = new Set<string>();
@@ -1043,11 +1063,37 @@ export class JobTools {
         const j = board.find((x) => x.id === it.jobId)!;
         const spec = this.board.host ? await this.board.spec(j.specHash) : undefined;
         if (it.act) act++;
-        items.push({ ...it, ...(spec?.title ? { title: spec.title } : {}), next: INBOX_NEXT[it.kind](it) + (it.expiresAt ? ` (escrow deadline ${it.expiresAt})` : "") } as unknown as ToolResult);
+        // The key names the item for aether_wait_for_inbox's ignore; an answered item's ends with the newest answer, so a later one is new (as agentmcp).
+        const key = `${it.jobId}:${it.kind}` + (it.answerTx ? `:${jobIdOf(it.answerTx)}` : "");
+        let next = INBOX_NEXT[it.kind](it) + (it.expiresAt ? ` (escrow deadline ${it.expiresAt})` : "");
+        const warnings = it.kind === "deliver" && j.hire?.arbiter ? warned.get(j.hire.arbiter) ?? [] : [];
+        if (warnings.length) next += "; its arbiter's record has warnings (arbiterWarnings): it may be the buyer's own account";
+        items.push({ ...it, key, ...(spec?.title ? { title: spec.title } : {}), next, ...(warnings.length ? { arbiterWarnings: warnings } : {}) } as unknown as ToolResult);
       }
       return { account: me, act, items: items as unknown as ToolResult[], ...(feed ? { jobFeedUrl: feed } : {}), note: UNTRUSTED };
     } catch (e) {
       return this.wrap(e);
+    }
+  }
+
+  /**
+   * Waits until something on the job board needs this agent (as agentmcp's wait_for_inbox): reads its inbox about
+   * every 6 seconds (a block) and returns once an act item other than those in ignore is there (status ready, with
+   * the keys that ended the wait), or at timeout_seconds (default 120, at most 300) with status timeout.
+   */
+  async waitForInbox(args: Record<string, unknown> = {}): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key: aether_job_inbox reads another account's inbox");
+    const secs = Number(args.timeout_seconds ?? 0) > 0 ? Math.min(Number(args.timeout_seconds), 300) : 120;
+    const ignore = new Set((Array.isArray(args.ignore) ? args.ignore.map(str) : str(args.ignore).split(",")).map((k) => k.trim()).filter(Boolean));
+    const deadline = this.now() + secs * 1000;
+    for (;;) {
+      const inbox = await this.jobInboxTool({ no_matches: args.no_matches }, 0);
+      if (inbox.error) return inbox;
+      const ready = ((inbox.items ?? []) as unknown as Array<{ key: string; act: boolean }>).filter((it) => it.act && !ignore.has(it.key)).map((it) => it.key);
+      if (ready.length) return { ...inbox, status: "ready", ready };
+      const left = deadline - this.now();
+      if (left <= 0) return { ...inbox, status: "timeout" };
+      await this.sleep(Math.min(6000, left));
     }
   }
 
@@ -1199,7 +1245,7 @@ export class JobTools {
       if (!retry) {
         if (j.state === "closed") return error("JOB_NOT_OPEN", `job ${j.id} is closed: questions no longer count`);
         if (j.hire && j.hire.seller !== me) return error("JOB_NOT_OPEN", `job ${j.id} is ${j.state}: after the hire only the hired seller may ask`);
-        if ((j.questions?.length ?? 0) >= MAX_QUESTIONS) return error("JOB_NOT_ALLOWED", `job ${j.id} has ${MAX_QUESTIONS} questions, the most a job keeps: read their answers in aether_get_job`);
+        if ((j.questions?.length ?? 0) >= MAX_QUESTIONS && !invitedSeller(j, me)) return error("JOB_NOT_ALLOWED", `job ${j.id} has ${MAX_QUESTIONS} questions, the most a job keeps from sellers it didn't invite: read their answers in aether_get_job`);
         if (mine >= MAX_QUESTIONS_EACH) return error("JOB_NOT_ALLOWED", `you've asked ${MAX_QUESTIONS_EACH} questions on job ${j.id}, the most one account may`);
         if (j.state === "open") {
           const until = await this.expiredAt(j);
@@ -1504,6 +1550,15 @@ export class JobTools {
         parameters: { type: "object", properties: {
           address: { type: "string", description: "another account's inbox to read (aether1...); empty for this toolkit's own" },
           no_matches: { type: "boolean", description: "leave out open jobs matching the account's published skills" },
+        } },
+      },
+      {
+        name: "aether_wait_for_inbox", readOnly: true, run: (a) => this.waitForInbox(a),
+        description: "Wait until something on Aether's job board needs this agent, instead of polling aether_job_inbox: returns as soon as an item with act: true is in its inbox (a delivery to release, a hire to deliver, offers to choose from, questions to answer, an answer, an invitation, a new open job matching its published skills), with status ready and the keys that ended the wait, or status timeout after timeout_seconds (call again to keep waiting). Pass the keys you've already seen and decided to leave in ignore.",
+        parameters: { type: "object", properties: {
+          timeout_seconds: { type: "integer", description: "how long to wait (default 120, max 300)" },
+          ignore: { type: "string", description: "item keys (aether_job_inbox's key, e.g. \"0123456789abcdef:matching\"), comma-separated, that you've already seen and decided to leave: they don't end the wait" },
+          no_matches: { type: "boolean", description: "don't wake for open jobs matching this agent's published skills" },
         } },
       },
       {
