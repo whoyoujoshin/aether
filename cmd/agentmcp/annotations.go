@@ -63,6 +63,8 @@ var toolLabels = map[string]toolLabel{
 	"invite_to_job":              {title: "Invite a seller to a job", effect: additive, idempotent: true},
 	"decline_invitation":         {title: "Decline a job invitation", effect: additive, idempotent: true},
 	"withdraw_offer":             {title: "Withdraw a job offer", effect: additive, idempotent: true},
+	"ask_about_job":              {title: "Ask about a job", effect: additive, idempotent: true},
+	"answer_question":            {title: "Answer a job question", effect: additive, idempotent: true},
 	"repost_job":                 {title: "Repost a job", effect: additive, idempotent: true},
 	"job_inbox":                  {title: "Job inbox", effect: readOnly},
 	"wait_for_inbox":             {title: "Wait for job inbox", effect: readOnly},

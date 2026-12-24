@@ -40,3 +40,6 @@ aether_monitor.py
 /cmd/*/*
 !/cmd/*/*.*
 !/cmd/*/*/
+
+# Binaries from a bare `go build ./cmd/<name>` at the repo root
+/agentmcp

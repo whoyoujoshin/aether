@@ -1,14 +1,18 @@
 package jobs
 
-import "sort"
+import (
+	"sort"
+	"time"
+)
 
 // Inbox kinds: what's waiting on an agent across the board. The first
-// five ask it to act (matching too, from Matching); the last four only say
+// six ask it to act (matching too, from Matching); the last four only say
 // what it's waiting for.
 const (
 	InboxRelease          = "release"           // poster: a delivery is in and the escrow is open
 	InboxDeliver          = "deliver"           // hired seller: nothing delivered yet, escrow open
 	InboxHire             = "hire"              // poster: an open job has offers
+	InboxAnswer           = "answer"            // poster: questions about its job it hasn't answered
 	InboxInvited          = "invited"           // the poster invited you and you haven't offered
 	InboxMatching         = "matching"          // an open job whose title or tags match your published skills (Matching)
 	InboxAwaitingPayment  = "awaiting_payment"  // hired seller: delivered, escrow still open
@@ -17,8 +21,8 @@ const (
 	InboxOffered          = "offered"           // you offered on an open job; the poster hasn't hired
 )
 
-var inboxOrder = map[string]int{InboxRelease: 0, InboxDeliver: 1, InboxHire: 2, InboxInvited: 3, InboxMatching: 4,
-	InboxAwaitingPayment: 5, InboxAwaitingDelivery: 6, InboxAwaitingOffers: 7, InboxOffered: 8}
+var inboxOrder = map[string]int{InboxRelease: 0, InboxDeliver: 1, InboxHire: 2, InboxAnswer: 3, InboxInvited: 4, InboxMatching: 5,
+	InboxAwaitingPayment: 6, InboxAwaitingDelivery: 7, InboxAwaitingOffers: 8, InboxOffered: 9}
 
 // MaxMatching is how many matching jobs an inbox lists by default.
 const MaxMatching = 10
@@ -34,8 +38,14 @@ type InboxItem struct {
 	Offers int `json:"offers,omitempty"`
 	// Declines counts the invited sellers who declined (hire,
 	// awaiting_offers): time to invite someone else.
-	Declines int    `json:"declines,omitempty"`
-	EscrowID uint64 `json:"escrowId,omitempty"`
+	Declines int `json:"declines,omitempty"`
+	// Questions counts the job's unanswered questions (answer).
+	Questions int    `json:"questions,omitempty"`
+	EscrowID  uint64 `json:"escrowId,omitempty"`
+	// ExpiresAt is when the hire's escrow reaches its deadline (RFC 3339,
+	// UTC): it then pays the seller (onExpiry release) or refunds the
+	// poster (refund). Set with EscrowID.
+	ExpiresAt string `json:"expiresAt,omitempty"`
 	// Escrow is the hire's escrow status as read: open, or unknown when it
 	// couldn't be read or the node didn't know (the item is listed as if
 	// open, as the records count it unsettled).
@@ -105,7 +115,7 @@ func SortInbox(items []InboxItem) {
 }
 
 // Inbox lists what's waiting on self across board: the jobs where it has
-// something to do first (release, deliver, hire, invited), then the ones
+// something to do first (release, deliver, hire, answer, invited), then the ones
 // waiting on someone else, newest post first within a kind. Settled
 // escrows, closed jobs and jobs self has nothing to do with are left out.
 // state is asked only about hires self is a party to.
@@ -128,6 +138,7 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 	for _, j := range board {
 		switch {
 		case j.Poster == self:
+			live := j.State == StateOpen
 			switch j.State {
 			case StateOpen:
 				it := add(j, InboxAwaitingOffers)
@@ -140,12 +151,17 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 				if !open {
 					continue
 				}
+				live = true
 				kind := InboxAwaitingDelivery
 				if j.State == StateDelivered {
 					kind = InboxRelease
 				}
 				it := add(j, kind)
-				it.EscrowID, it.Escrow = j.Hire.EscrowID, st
+				it.EscrowID, it.Escrow, it.ExpiresAt = j.Hire.EscrowID, st, unixUTC(j.Hire.ExpiresAt)
+			}
+			if n := j.Unanswered(); n > 0 && live {
+				it := add(j, InboxAnswer)
+				it.Questions = n
 			}
 		case j.Hire != nil && j.Hire.Seller == self:
 			st, open := escrow(j.Hire)
@@ -157,7 +173,7 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 				kind = InboxAwaitingPayment
 			}
 			it := add(j, kind)
-			it.EscrowID, it.Escrow = j.Hire.EscrowID, st
+			it.EscrowID, it.Escrow, it.ExpiresAt = j.Hire.EscrowID, st, unixUTC(j.Hire.ExpiresAt)
 		case j.State == StateOpen && j.OfferOf(self) != nil:
 			add(j, InboxOffered)
 		case j.State == StateOpen && j.InvitedSeller(self) && !j.DeclinedBy(self):
@@ -166,4 +182,12 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 	}
 	SortInbox(out)
 	return out
+}
+
+// unixUTC is unix seconds as RFC 3339 in UTC, or "" for none.
+func unixUTC(sec int64) string {
+	if sec <= 0 {
+		return ""
+	}
+	return time.Unix(sec, 0).UTC().Format(time.RFC3339)
 }

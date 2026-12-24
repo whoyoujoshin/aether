@@ -41,6 +41,11 @@ CLOSE_PREFIX = "job-close:"
 INVITE_PREFIX = "job-invite:"
 DECLINE_PREFIX = "job-decline:"  # an invited seller's no: "job-decline:<job id>"
 WITHDRAW_PREFIX = "job-withdraw:"  # a seller taking back its offer: "job-withdraw:<job id>"
+ASK_PREFIX = "job-ask:"  # a public question about a job: "job-ask:<job id>:<text>"
+ANSWER_PREFIX = "job-answer:"  # the poster's answer: "job-answer:<job id>:<question id>:<text>"
+MAX_QUESTIONS = 20
+MAX_QUESTIONS_EACH = 5
+MAX_QUESTION_TEXT = 200
 TERMS_PREFIX = "job:"  # a hire's escrow terms: "job:<job id>"
 ACTION_AMOUNT = 1  # uaeth sent with each memo
 ID_LENGTH = 16
@@ -262,6 +267,40 @@ def decline_memo(job_id: str) -> str:
     return DECLINE_PREFIX + job_id
 
 
+def _valid_question_text(s: str) -> bool:
+    try:
+        n = len(s.encode("utf-8"))
+    except UnicodeEncodeError:
+        return False
+    return s.strip() != "" and n <= MAX_QUESTION_TEXT
+
+
+def ask_memo(job_id: str, text: str) -> str:
+    """A public question about job_id (counts from anyone but the poster while open; after the hire, from the hired
+    seller only). Raises on bad input."""
+    if not valid_job_id(job_id):
+        raise ValueError(f"job id {job_id!r} is {ID_LENGTH} lowercase hex digits")
+    if not _valid_question_text(text):
+        raise ValueError(f"the question is 1 to {MAX_QUESTION_TEXT} bytes of text (the chain limits a memo to 256)")
+    return f"{ASK_PREFIX}{job_id}:{text}"
+
+
+def answer_memo(job_id: str, qid: str, text: str) -> str:
+    """The poster's answer to question qid on job_id; a later answer replaces an earlier one. Raises on bad input."""
+    if not valid_job_id(job_id):
+        raise ValueError(f"job id {job_id!r} is {ID_LENGTH} lowercase hex digits")
+    if not valid_job_id(qid):
+        raise ValueError(f"question id {qid!r} is {ID_LENGTH} lowercase hex digits")
+    if not _valid_question_text(text):
+        raise ValueError(f"the answer is 1 to {MAX_QUESTION_TEXT} bytes of text (the chain limits a memo to 256)")
+    return f"{ANSWER_PREFIX}{job_id}:{qid}:{text}"
+
+
+def unanswered(job: dict) -> int:
+    """The questions the poster hasn't answered."""
+    return sum(1 for q in job.get("questions", []) if not q.get("answerTx"))
+
+
 def withdraw_memo(job_id: str) -> str:
     """Takes back the sender's offer on job_id (counts while the job is open; a later offer counts again).
     Raises on a malformed id."""
@@ -428,6 +467,28 @@ def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dic
                     or invited_seller(j, seller) or len(j.get("invites", [])) >= MAX_INVITES):
                 continue
             j.setdefault("invites", []).append({"seller": seller, "txHash": p["hash"], "height": p["height"]})
+            continue
+        if memo.startswith(ASK_PREFIX):
+            jid, _, text = memo[len(ASK_PREFIX):].partition(":")
+            j = by_id.get(jid)
+            if (j is None or p["from"] == j["poster"] or p["height"] < j["height"] or not _valid_question_text(text)
+                    or len(j.get("questions", [])) >= MAX_QUESTIONS or (j.get("closedHeight") and p["height"] > j["closedHeight"])
+                    or ("hire" in j and p["height"] > j["hire"]["height"] and p["from"] != j["hire"]["seller"])):
+                continue
+            qid = job_id_of(p["hash"])
+            if qid and sum(1 for q in j.get("questions", []) if q["asker"] == p["from"]) < MAX_QUESTIONS_EACH:
+                j.setdefault("questions", []).append({"id": qid, "asker": p["from"], "text": text, "txHash": p["hash"], "height": p["height"]})
+            continue
+        if memo.startswith(ANSWER_PREFIX):
+            jid, _, rest = memo[len(ANSWER_PREFIX):].partition(":")
+            qid, _, text = rest.partition(":")
+            j = by_id.get(jid)
+            if j is None or p["from"] != j["poster"] or not _valid_question_text(text):
+                continue
+            for q in j.get("questions", []):
+                if q["id"] == qid and p["height"] >= q["height"]:
+                    q.update(answer=text, answerTx=p["hash"], answerHeight=p["height"])
+                    break
             continue
         if memo.startswith(WITHDRAW_PREFIX):
             j = by_id.get(memo[len(WITHDRAW_PREFIX):])
@@ -820,8 +881,8 @@ class JobBoard:
         return lambda h: got.get(h["escrowId"])
 
 
-_INBOX_ORDER = {"release": 0, "deliver": 1, "hire": 2, "invited": 3, "matching": 4, "awaiting_payment": 5,
-                "awaiting_delivery": 6, "awaiting_offers": 7, "offered": 8}
+_INBOX_ORDER = {"release": 0, "deliver": 1, "hire": 2, "answer": 3, "invited": 4, "matching": 5, "awaiting_payment": 6,
+                "awaiting_delivery": 7, "awaiting_offers": 8, "offered": 9}
 
 MAX_MATCHING = 10  # how many matching jobs an inbox lists by default (Go's jobs.MaxMatching)
 
@@ -887,18 +948,26 @@ def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
                     it["offers"] = len(j["offers"])
                 if declines_of(j):
                     it["declines"] = declines_of(j)
+                if unanswered(j):
+                    add(j, "answer")["questions"] = unanswered(j)
             elif j["state"] in ("hired", "delivered") and "hire" in j:
                 st, is_open = escrow(j["hire"])
                 if not is_open:
                     continue
                 it = add(j, "release" if j["state"] == "delivered" else "awaiting_delivery")
                 it.update(escrowId=j["hire"]["escrowId"], escrow=st)
+                if j["hire"].get("expiresAt", 0) > 0:
+                    it["expiresAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(j["hire"]["expiresAt"]))
+                if unanswered(j):
+                    add(j, "answer")["questions"] = unanswered(j)
         elif "hire" in j and j["hire"]["seller"] == self_addr:
             st, is_open = escrow(j["hire"])
             if not is_open:
                 continue
             it = add(j, "awaiting_payment" if j["deliveries"] else "deliver")
             it.update(escrowId=j["hire"]["escrowId"], escrow=st)
+            if j["hire"].get("expiresAt", 0) > 0:
+                it["expiresAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(j["hire"]["expiresAt"]))
         elif j["state"] == "open" and any(o["seller"] == self_addr for o in j["offers"]):
             add(j, "offered")
         elif j["state"] == "open" and invited_seller(j, self_addr) and not declined_by(j, self_addr):

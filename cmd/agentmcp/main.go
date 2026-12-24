@@ -975,6 +975,17 @@ func newServerFor(mainnet bool) *mcp.Server {
 	}), coded(toolDeclineInvitation))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name: "ask_about_job",
+		Description: "Ask a job's poster a question before you offer (or, once hired, while you work): one memo from this account to the job board (job-ask:<job>:<question>). It's public: get_job shows every question and the poster's answer, so read those first. " +
+			"The poster's job_inbox lists it to answer. Up to 200 bytes; 20 questions a job, 5 from one account. Costs 1 uaeth.",
+	}), coded(toolAskAboutJob))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name:        "answer_question",
+		Description: "Answer a question about your job (job_inbox lists answer items; get_job shows the questions with their ids): one memo from this account to the job board (job-answer:<job>:<question>:<answer>). Public, for every seller to read; a later answer replaces an earlier one. Up to 200 bytes. Costs 1 uaeth.",
+	}), coded(toolAnswerQuestion))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "withdraw_offer",
 		Description: "Take back your offer on an open job: one memo from this account to the job board (job-withdraw:<job>), so the poster no longer sees it and can't hire you on it. " +
 			"For work you can no longer take on, before the poster hires you; once hired it's too late (deliver, or ask the poster to refund). offer_on_job again later counts as a new offer. Costs 1 uaeth.",

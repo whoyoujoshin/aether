@@ -817,6 +817,86 @@
       "from": "aether1seller3",
       "amountUaeth": "0",
       "memo": "job-withdraw:000001698db1d5f8"
+    },
+    {
+      "hash": "000002285F96CE02000000000000000000000000000000000000000000000000",
+      "height": 83,
+      "code": 0,
+      "from": "aether1seller3",
+      "amountUaeth": "1",
+      "memo": "job-ask:000001698db1d5f8:Is SVG fine?"
+    },
+    {
+      "hash": "000002326AA2DB10000000000000000000000000000000000000000000000000",
+      "height": 83,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-ask:000001698db1d5f8:my own job"
+    },
+    {
+      "hash": "0000023C75AEE81E000000000000000000000000000000000000000000000000",
+      "height": 84,
+      "code": 0,
+      "from": "aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+      "amountUaeth": "1",
+      "memo": "job-ask:000001698db1d5f8:When: by Friday?"
+    },
+    {
+      "hash": "0000024680BAF52C000000000000000000000000000000000000000000000000",
+      "height": 85,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-answer:000001698db1d5f8:000002285f96ce02:Yes, SVG."
+    },
+    {
+      "hash": "000002508BC7023A000000000000000000000000000000000000000000000000",
+      "height": 85,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-answer:000001698db1d5f8:0000023c75aee81e:Friday."
+    },
+    {
+      "hash": "0000025A96D30F48000000000000000000000000000000000000000000000000",
+      "height": 86,
+      "code": 0,
+      "from": "aether1seller3",
+      "amountUaeth": "1",
+      "memo": "job-ask:000001698db1d5f8:"
+    },
+    {
+      "hash": "00000282C3034380000000000000000000000000000000000000000000000000",
+      "height": 86,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-answer:000001698db1d5f8:000002285f96ce02:SVG or PDF."
+    },
+    {
+      "hash": "00000264A1DF1C56000000000000000000000000000000000000000000000000",
+      "height": 16,
+      "code": 0,
+      "from": "aether1seller2",
+      "amountUaeth": "1",
+      "memo": "job-ask:0000000a0b0c0d0e:after the hire?"
+    },
+    {
+      "hash": "0000026EACEB2964000000000000000000000000000000000000000000000000",
+      "height": 16,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-ask:0000000a0b0c0d0e:which colours?"
+    },
+    {
+      "hash": "00000278B7F73672000000000000000000000000000000000000000000000000",
+      "height": 23,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-ask:0000008c9aa8b6c4:still open?"
     }
   ],
   "escrows": [
@@ -1026,6 +1106,25 @@
           "txHash": "000001EC1D4E7FAE000000000000000000000000000000000000000000000000",
           "height": 85
         }
+      ],
+      "questions": [
+        {
+          "id": "000002285f96ce02",
+          "asker": "aether1seller3",
+          "text": "Is SVG fine?",
+          "txHash": "000002285F96CE02000000000000000000000000000000000000000000000000",
+          "height": 83,
+          "answer": "SVG or PDF.",
+          "answerTx": "00000282C3034380000000000000000000000000000000000000000000000000",
+          "answerHeight": 86
+        },
+        {
+          "id": "0000023c75aee81e",
+          "asker": "aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+          "text": "When: by Friday?",
+          "txHash": "0000023C75AEE81E000000000000000000000000000000000000000000000000",
+          "height": 84
+        }
       ]
     },
     {
@@ -1194,6 +1293,15 @@
         {
           "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "txHash": "000000646E78828C000000000000000000000000000000000000000000000000",
+          "height": 16
+        }
+      ],
+      "questions": [
+        {
+          "id": "0000026eaceb2964",
+          "asker": "aether1seller1",
+          "text": "which colours?",
+          "txHash": "0000026EACEB2964000000000000000000000000000000000000000000000000",
           "height": 16
         }
       ]
@@ -1581,6 +1689,21 @@
     }
   ],
   "memos": {
+    "answer": {
+      "0123456789abcdef|FEDCBA9876543210|Yes.": "",
+      "0123456789abcdef|fedcba9876543210|": "",
+      "0123456789abcdef|fedcba9876543210|Yes.": "job-answer:0123456789abcdef:fedcba9876543210:Yes.",
+      "0123|fedcba9876543210|Yes.": ""
+    },
+    "ask": {
+      "0123456789abcdef|": "",
+      "0123456789abcdef|   ": "",
+      "0123456789abcdef|Is SVG fine?": "job-ask:0123456789abcdef:Is SVG fine?",
+      "0123456789abcdef|colon: fine": "job-ask:0123456789abcdef:colon: fine",
+      "0123456789abcdef|qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": "job-ask:0123456789abcdef:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "0123456789abcdef|qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": "",
+      "0123|Hi?": ""
+    },
     "close": {
       "0123456789abcdef": "job-close:0123456789abcdef"
     },
@@ -1625,6 +1748,7 @@
         "act": false,
         "height": 70,
         "escrowId": 14,
+        "expiresAt": "2027-01-15T08:00:00Z",
         "escrow": "open"
       }
     ],
@@ -1635,6 +1759,7 @@
         "act": false,
         "height": 95,
         "escrowId": 17,
+        "expiresAt": "2027-01-15T08:00:00Z",
         "escrow": "unknown"
       },
       {
@@ -1652,6 +1777,7 @@
         "act": true,
         "height": 90,
         "escrowId": 16,
+        "expiresAt": "2027-01-15T08:00:00Z",
         "escrow": "open"
       },
       {
@@ -1661,6 +1787,13 @@
         "height": 80,
         "offers": 2,
         "declines": 1
+      },
+      {
+        "jobId": "000001698db1d5f8",
+        "kind": "answer",
+        "act": true,
+        "height": 80,
+        "questions": 1
       }
     ],
     "aether1seller1": [
@@ -1670,6 +1803,7 @@
         "act": true,
         "height": 95,
         "escrowId": 17,
+        "expiresAt": "2027-01-15T08:00:00Z",
         "escrow": "unknown"
       }
     ],
@@ -1680,6 +1814,7 @@
         "act": false,
         "height": 90,
         "escrowId": 16,
+        "expiresAt": "2027-01-15T08:00:00Z",
         "escrow": "open"
       }
     ],
@@ -1690,6 +1825,7 @@
         "act": true,
         "height": 70,
         "escrowId": 14,
+        "expiresAt": "2027-01-15T08:00:00Z",
         "escrow": "open"
       },
       {
@@ -1766,6 +1902,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -1823,6 +1960,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -1887,6 +2025,7 @@
           "act": false,
           "height": 90,
           "escrowId": 16,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "open"
         }
       ]
@@ -1930,6 +2069,7 @@
           "act": true,
           "height": 70,
           "escrowId": 14,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "open"
         },
         {
@@ -2015,6 +2155,7 @@
           "act": true,
           "height": 90,
           "escrowId": 16,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "open"
         },
         {
@@ -2024,6 +2165,13 @@
           "height": 80,
           "offers": 2,
           "declines": 1
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "answer",
+          "act": true,
+          "height": 80,
+          "questions": 1
         }
       ]
     },
@@ -2055,6 +2203,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         }
       ]
@@ -2085,6 +2234,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         }
       ]
@@ -2443,6 +2593,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -2475,6 +2626,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -2496,6 +2648,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -2529,6 +2682,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         }
       ]
@@ -2541,6 +2695,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -2571,6 +2726,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -2602,6 +2758,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -2625,6 +2782,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         }
       ]
@@ -2637,6 +2795,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -2661,6 +2820,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         }
       ]
@@ -2673,6 +2833,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -2694,6 +2855,7 @@
           "act": true,
           "height": 95,
           "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
         },
         {
@@ -2726,6 +2888,7 @@
           "act": false,
           "height": 90,
           "escrowId": 16,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "open"
         }
       ],
@@ -2739,6 +2902,7 @@
           "act": false,
           "height": 90,
           "escrowId": 16,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "open"
         }
       ]
@@ -2761,6 +2925,7 @@
           "act": false,
           "height": 90,
           "escrowId": 16,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "open"
         }
       ],
@@ -2775,6 +2940,7 @@
           "act": false,
           "height": 90,
           "escrowId": 16,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "open"
         }
       ]
@@ -2797,6 +2963,7 @@
           "act": false,
           "height": 90,
           "escrowId": 16,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "open"
         }
       ],
@@ -2818,6 +2985,7 @@
           "act": false,
           "height": 90,
           "escrowId": 16,
+          "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "open"
         }
       ]

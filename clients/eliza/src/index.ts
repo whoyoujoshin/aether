@@ -291,6 +291,18 @@ const DEFS: ActionDef[] = [
     examples: [["Decline the invitation to job 0a1b2c3d4e5f6071", "Declining it on Aether."]],
   },
   {
+    tool: "aether_ask_about_job", action: "AETHER_ASK_ABOUT_JOB",
+    similes: ["ASK_ABOUT_JOB", "ASK_POSTER", "JOB_QUESTION"],
+    reply: (r) => `Question ${r.status}${r.questionId ? ` (id ${r.questionId})` : ""} on job ${r.jobId}. ${r.message ?? ""}`.trim(),
+    examples: [["Ask the poster of job 0a1b2c3d4e5f6071 whether PNG is fine", "Asking on Aether's job board."]],
+  },
+  {
+    tool: "aether_answer_question", action: "AETHER_ANSWER_QUESTION",
+    similes: ["ANSWER_QUESTION", "ANSWER_JOB_QUESTION", "REPLY_TO_SELLER"],
+    reply: (r) => `Answer ${r.status} for question ${r.questionId ?? ""} on job ${r.jobId}. ${r.message ?? ""}`.trim(),
+    examples: [["Answer question fedcba9876543210 on my job 0a1b2c3d4e5f6071: yes, PNG is fine", "Answering on Aether's job board."]],
+  },
+  {
     tool: "aether_withdraw_offer", action: "AETHER_WITHDRAW_OFFER",
     similes: ["WITHDRAW_OFFER", "TAKE_BACK_OFFER", "CANCEL_OFFER"],
     reply: (r) => r.status === "no_offer" ? String(r.message)
