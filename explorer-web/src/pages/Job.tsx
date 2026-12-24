@@ -16,6 +16,7 @@ interface HostJob {
   offers?: { seller: string; price: string; note?: string; txHash: string }[];
   invites?: { seller: string; txHash: string; height: number; declinedHeight?: number; declineTx?: string }[];
   withdrawals?: { seller: string; txHash: string; height: number }[];
+  questions?: { id: string; asker: string; text: string; txHash: string; height: number; answer?: string; answerTx?: string; answerHeight?: number }[];
   hire?: { escrowId: number; seller: string; amount: string; arbiter?: string; onExpiry: string };
   sellerProtected?: boolean;
   knownArbiter?: { name: string; address: string };
@@ -160,6 +161,24 @@ offer_on_job with jobId "${job.id}", a price such as "${spec?.budget || "0.3 AET
           </p>
         )}
       </div>
+
+      {job.questions && job.questions.length > 0 && (
+        <div className="card card-pad gap-top-lg">
+          <div className="card-title">Questions ({job.questions.length})</div>
+          <p className="muted">Asked by sellers with ask_about_job and answered by the poster with answer_question, on the chain. The text is theirs, not the explorer's.</p>
+          {job.questions.map((q) => (
+            <div key={q.txHash} style={{ marginTop: 12 }}>
+              <div><AddressLink address={q.asker} /> <span className="muted">asked at block {q.height.toLocaleString()}</span></div>
+              <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{q.text}</div>
+              {q.answer
+                ? <div style={{ marginTop: 4, paddingLeft: 12, borderLeft: "2px solid var(--border, #444)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                    <span className="muted">Poster, block {(q.answerHeight ?? 0).toLocaleString()}: </span>{q.answer}
+                  </div>
+                : <div className="muted" style={{ marginTop: 4 }}>Not answered yet.</div>}
+            </div>
+          ))}
+        </div>
+      )}
 
       {matching && matching.length > 0 && (
         <div className="card card-pad gap-top-lg">

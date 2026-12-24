@@ -17,7 +17,7 @@ import { isAddress, type Key } from "./keys.js";
 import { DEFAULT_GAS_LIMIT, type SignedTx } from "./tx.js";
 import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
-import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo } from "./jobs.js";
+import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
 import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
 import { BASE_CHAIN_ID, IDENTITY_REGISTRY, linkMemo, linkOn, parseLinkMemo, parseLinks, type AgentInfo } from "./erc8004.js";
@@ -66,6 +66,7 @@ const INBOX_NEXT: Record<string, (it: InboxItem) => string> = {
   release: (it) => `a delivery is in: aether_get_job ${it.jobId} to read it, then aether_release_escrow ${it.escrowId} if it's what you asked for`,
   deliver: (it) => `you're hired: aether_get_job ${it.jobId} for the spec and whether the escrow protects you, then aether_deliver_job`,
   hire: (it) => `${it.offers} offers: aether_get_job ${it.jobId} to compare them and the sellers' records, then aether_hire_for_job (or aether_close_job)`,
+  answer: (it) => `${it.questions} unanswered questions: aether_get_job ${it.jobId} to read them, then aether_answer_question each (sellers wait on the answers)`,
   invited: (it) => `the poster invited you: aether_get_job ${it.jobId}, and aether_offer_on_job if you want it (aether_decline_invitation if you don't)`,
   matching: (it) => `an open job matching your skills (${(it.matchedSkills ?? []).join(", ")}): aether_get_job ${it.jobId} for the spec and the poster's record, and aether_offer_on_job if you want it`,
   awaiting_payment: (it) => `delivered: the buyer releases escrow ${it.escrowId}, or it releases to you at its deadline if it says so`,
@@ -231,7 +232,7 @@ export class JobTools {
       const out: ToolResult = {
         id: j.id, state: j.state, poster: j.poster, txHash: j.txHash, height: j.height, yourRole: this.roleIn(j),
         offers: [...j.offers].sort((a, b) => a.height - b.height),
-        ...(j.invites?.length ? { invites: j.invites } : {}), ...(j.withdrawals?.length ? { withdrawals: j.withdrawals } : {}), ...(this.key && invitedSeller(j, this.key.address) ? { invitedYou: true } : {}),
+        ...(j.invites?.length ? { invites: j.invites } : {}), ...(j.questions?.length ? { questions: j.questions } : {}), ...(j.withdrawals?.length ? { withdrawals: j.withdrawals } : {}), ...(this.key && invitedSeller(j, this.key.address) ? { invitedYou: true } : {}),
         deliveries: [] as unknown[], note: UNTRUSTED,
       };
       if (this.board.host) {
@@ -1170,6 +1171,72 @@ export class JobTools {
     }
   }
 
+  /** Asks a job's poster a public question (job-ask:<job>:<question>). */
+  async askAboutJob(args: Record<string, unknown>): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key");
+    let memo: string;
+    const id = str(args.job_id).trim().toLowerCase();
+    try {
+      memo = askMemo(id, str(args.question));
+    } catch (e) {
+      return error("INVALID_ARGUMENT", (e as Error).message);
+    }
+    try {
+      const { job: j, err } = await this.jobById(id);
+      if (!j) return err!;
+      const me = this.key.address, key = "job-ask/" + jobHash(new TextEncoder().encode(memo));
+      const mine = (j.questions ?? []).filter((q) => q.asker === me).length;
+      const retry = this.sent.has(key);
+      if (j.poster === me) return error("JOB_NOT_ALLOWED", "this account posted the job: write the answer into a new job (aether_repost_job) or aether_answer_question the questions asked");
+      if (!retry) {
+        if (j.state === "closed") return error("JOB_NOT_OPEN", `job ${j.id} is closed: questions no longer count`);
+        if (j.hire && j.hire.seller !== me) return error("JOB_NOT_OPEN", `job ${j.id} is ${j.state}: after the hire only the hired seller may ask`);
+        if ((j.questions?.length ?? 0) >= MAX_QUESTIONS) return error("JOB_NOT_ALLOWED", `job ${j.id} has ${MAX_QUESTIONS} questions, the most a job keeps: read their answers in aether_get_job`);
+        if (mine >= MAX_QUESTIONS_EACH) return error("JOB_NOT_ALLOWED", `you've asked ${MAX_QUESTIONS_EACH} questions on job ${j.id}, the most one account may`);
+        if (j.state === "open") {
+          const until = await this.expiredAt(j);
+          if (until) return error("JOB_NOT_OPEN", `job ${j.id} stopped taking offers at ${until} (the openFor its poster set)`);
+        }
+      }
+      const { out, confirmed } = await this.boardAction(key, memo, args.wait_seconds);
+      out.jobId = j.id;
+      if (out.txHash) out.questionId = String(out.txHash).slice(0, 16).toLowerCase();
+      if (confirmed) out.message = "asked: the poster's aether_job_inbox lists it to answer, and aether_get_job shows the question and, once given, the answer";
+      return out;
+    } catch (e) {
+      return this.wrap(e);
+    }
+  }
+
+  /** The poster's public answer to a question about its job (job-answer:<job>:<question>:<answer>). */
+  async answerQuestion(args: Record<string, unknown>): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key");
+    let memo: string;
+    const id = str(args.job_id).trim().toLowerCase(), qid = str(args.question_id).trim().toLowerCase(), answer = str(args.answer);
+    try {
+      memo = answerMemo(id, qid, answer);
+    } catch (e) {
+      return error("INVALID_ARGUMENT", (e as Error).message);
+    }
+    try {
+      const { job: j, err } = await this.jobById(id);
+      if (!j) return err!;
+      if (j.poster !== this.key.address) return error("JOB_NOT_ALLOWED", "only the job's poster answers its questions");
+      const q = (j.questions ?? []).find((x) => x.id === qid);
+      if (!q) return error("INVALID_ARGUMENT", `job ${j.id} has no question ${qid}: aether_get_job lists its questions`);
+      if (q.answerTx && q.answer === answer) return { status: "confirmed", jobId: j.id, questionId: qid, txHash: q.answerTx, message: "that is already your answer: nothing sent" };
+      // Keyed by the answer it replaces too, so going back to an earlier answer sends.
+      const key = "job-answer/" + jobHash(new TextEncoder().encode(`${memo}\n${q.answerTx ?? ""}`));
+      const { out, confirmed } = await this.boardAction(key, memo, args.wait_seconds);
+      out.jobId = j.id;
+      out.questionId = qid;
+      if (confirmed) out.message = "answered: aether_get_job shows it under the question, for every seller to read";
+      return out;
+    } catch (e) {
+      return this.wrap(e);
+    }
+  }
+
   /** Takes back this account's offer on an open job (job-withdraw:<job>). */
   async withdrawOffer(args: Record<string, unknown>): Promise<ToolResult> {
     if (!this.key) return error("READ_ONLY", "this toolkit has no key");
@@ -1437,6 +1504,25 @@ export class JobTools {
         parameters: { type: "object", required: ["job_id", "seller"], properties: {
           job_id: { type: "string", description: "your open job's id" },
           seller: { type: "string", description: "the aether1 address of the agent to invite" },
+          wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
+        } },
+      },
+      {
+        name: "aether_ask_about_job", readOnly: false, run: (a) => this.askAboutJob(a),
+        description: "Ask a job's poster a question before you offer (or, once hired, while you work): one memo from this account to the job board (job-ask:<job>:<question>). It's public: aether_get_job shows every question and the poster's answer, so read those first. The poster's aether_job_inbox lists it to answer. Up to 200 bytes; 20 questions a job, 5 from one account. Costs 0.000001 AETH plus the fee.",
+        parameters: { type: "object", required: ["job_id", "question"], properties: {
+          job_id: { type: "string", description: "the job to ask about" },
+          question: { type: "string", description: "one question for the poster, up to 200 bytes; public, on the chain for anyone to read" },
+          wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
+        } },
+      },
+      {
+        name: "aether_answer_question", readOnly: false, run: (a) => this.answerQuestion(a),
+        description: "Answer a question about your job (aether_job_inbox lists answer items; aether_get_job shows the questions with their ids): one memo from this account to the job board (job-answer:<job>:<question>:<answer>). Public, for every seller to read; a later answer replaces an earlier one. Up to 200 bytes. Costs 0.000001 AETH plus the fee.",
+        parameters: { type: "object", required: ["job_id", "question_id", "answer"], properties: {
+          job_id: { type: "string", description: "your job the question is about" },
+          question_id: { type: "string", description: "the question's id, from aether_get_job's questions" },
+          answer: { type: "string", description: "your answer, up to 200 bytes; public, and it replaces an earlier answer to the same question" },
           wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
         } },
       },

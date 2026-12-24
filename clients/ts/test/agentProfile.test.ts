@@ -475,3 +475,52 @@ test("withdraw_offer takes the offer back, and the same price can be offered aga
   assert.deepEqual(offers(), ["1 AETH"]);
   assert.equal(sent.at(-1), offerMemo(id, "1 AETH"));
 });
+
+test("ask_about_job and answer_question (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH } = await import("../src/index.js");
+  const { deriveBoard, postMemo, jobInbox } = await import("../src/jobs.js");
+  const poster = Key.generate().key;
+  const seller = Key.generate().key;
+  const postHash = "C1B2C3D4E5F6071A" + "0".repeat(48);
+  const id = postHash.slice(0, 16).toLowerCase();
+  const pays: BoardPayment[] = [{ hash: postHash, height: 10, code: 0, from: poster.address, amountUaeth: 1n, memo: postMemo("a".repeat(64)) }];
+  const board = {
+    host: "", up: async () => {}, jobs: async () => deriveBoard(pays, []), job: async (j: string) => deriveBoard(pays, []).find((x) => x.id === j),
+    boardPayments: async () => pays, statesFor: async () => () => undefined, sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+  };
+  const sent: string[] = [];
+  const client = {
+    chainId: "aether-rc-dev",
+    send: async (k: { address: string }, _to: string, _amt: string, o: { memo: string }) => {
+      sent.push(o.memo);
+      const hash = `F${sent.length}`.padEnd(64, "0");
+      pays.push({ hash, height: 20 + sent.length, code: 0, from: k.address, amountUaeth: 1n, memo: o.memo });
+      return { status: "ok", hash, signed: {} };
+    },
+    waitForTransaction: async () => ({ status: "confirmed" }),
+    getTransaction: async (hash: string) => ({ hash, status: "confirmed" }),
+  };
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const mk = (k: typeof seller) => new JobTools(client as never, k, board as never, spending as never, () => Date.parse("2026-12-24T00:00:00Z"));
+  const asSeller = mk(seller), asPoster = mk(poster);
+  const code = (r: Record<string, unknown>) => (r.error as { code: string }).code;
+  const inbox = async () => (await jobInbox(deriveBoard(pays, []), poster.address, () => undefined as never)).map((it) => it.kind);
+
+  assert.equal(code(await asPoster.askAboutJob({ job_id: id, question: "mine?" })), "JOB_NOT_ALLOWED");
+  assert.equal(code(await asSeller.askAboutJob({ job_id: id, question: "q".repeat(201) })), "INVALID_ARGUMENT");
+  const asked = await asSeller.askAboutJob({ job_id: id, question: "Is PNG fine too?", wait_seconds: 1 });
+  assert.equal(asked.status, "confirmed");
+  const qid = String(asked.questionId);
+  assert.equal(qid.length, 16);
+  assert.deepEqual(await inbox(), ["answer", "awaiting_offers"]);
+  assert.equal(code(await asSeller.answerQuestion({ job_id: id, question_id: qid, answer: "yes" })), "JOB_NOT_ALLOWED");
+  assert.equal(code(await asPoster.answerQuestion({ job_id: id, question_id: "0123456789abcdef", answer: "yes" })), "INVALID_ARGUMENT");
+  assert.equal((await asPoster.answerQuestion({ job_id: id, question_id: qid, answer: "Yes, PNG too.", wait_seconds: 1 })).status, "confirmed");
+  const n = sent.length;
+  assert.match(String((await asPoster.answerQuestion({ job_id: id, question_id: qid, answer: "Yes, PNG too." })).message), /^that is already your answer/);
+  assert.equal(sent.length, n);
+  const q = deriveBoard(pays, [])[0].questions![0];
+  assert.deepEqual([q.asker, q.text, q.answer], [seller.address, "Is PNG fine too?", "Yes, PNG too."]);
+  assert.deepEqual(await inbox(), ["awaiting_offers"]);
+});

@@ -56,6 +56,11 @@ const (
 	// WithdrawPrefix starts a seller's withdrawal of its offer:
 	// "job-withdraw:<job id>".
 	WithdrawPrefix = "job-withdraw:"
+	// AskPrefix starts a public question about a job:
+	// "job-ask:<job id>:<text>". AnswerPrefix starts the poster's answer:
+	// "job-answer:<job id>:<question id>:<text>".
+	AskPrefix    = "job-ask:"
+	AnswerPrefix = "job-answer:"
 	// TermsPrefix starts a hire's escrow terms: "job:<job id>".
 	TermsPrefix = "job:"
 
@@ -77,6 +82,11 @@ const (
 	MaxDeliveries = 20
 	// MaxInvites bounds the sellers one job invites.
 	MaxInvites = 20
+	// MaxQuestions a job keeps, at most MaxQuestionsEach from one asker;
+	// a question or answer is at most MaxQuestionText bytes.
+	MaxQuestions     = 20
+	MaxQuestionsEach = 5
+	MaxQuestionText  = 200
 )
 
 // Job states.
@@ -238,6 +248,38 @@ func WithdrawMemo(id string) (string, error) {
 	return WithdrawPrefix + id, nil
 }
 
+// AskMemo is a public question about job id. It counts from anyone but the
+// poster while the job is open, and after the hire from the hired seller
+// only; a question's id is the first IDLength hex digits of its tx hash.
+func AskMemo(id, text string) (string, error) {
+	if !ValidID(id) {
+		return "", fmt.Errorf("job id %q is %d lowercase hex digits", id, IDLength)
+	}
+	if !validQuestionText(text) {
+		return "", fmt.Errorf("the question is 1 to %d bytes of text (the chain limits a memo to 256)", MaxQuestionText)
+	}
+	return AskPrefix + id + ":" + text, nil
+}
+
+// AnswerMemo is the poster's answer to question qid on job id; a later
+// answer replaces an earlier one.
+func AnswerMemo(id, qid, text string) (string, error) {
+	if !ValidID(id) {
+		return "", fmt.Errorf("job id %q is %d lowercase hex digits", id, IDLength)
+	}
+	if !ValidID(qid) {
+		return "", fmt.Errorf("question id %q is %d lowercase hex digits", qid, IDLength)
+	}
+	if !validQuestionText(text) {
+		return "", fmt.Errorf("the answer is 1 to %d bytes of text (the chain limits a memo to 256)", MaxQuestionText)
+	}
+	return AnswerPrefix + id + ":" + qid + ":" + text, nil
+}
+
+func validQuestionText(s string) bool {
+	return strings.TrimSpace(s) != "" && len(s) <= MaxQuestionText && utf8.ValidString(s)
+}
+
 func Terms(id string) string { return TermsPrefix + id }
 
 // OfferMemo is a seller's offer: a price such as "1.5 AETH" and an
@@ -335,6 +377,34 @@ type Job struct {
 	// Withdrawals are the sellers that took their offer back (WithdrawMemo)
 	// and have no offer now: the latest withdrawal each, at most MaxOffers.
 	Withdrawals []Withdrawal `json:"withdrawals,omitempty"`
+	// Questions are public questions about the job (AskMemo) with the
+	// poster's answers (AnswerMemo), oldest first.
+	Questions []Question `json:"questions,omitempty"`
+}
+
+// Question is one public question about a job and the poster's answer.
+// Both texts are untrusted.
+type Question struct {
+	ID     string `json:"id"`
+	Asker  string `json:"asker"`
+	Text   string `json:"text"`
+	TxHash string `json:"txHash"`
+	Height int64  `json:"height"`
+	// Answer, AnswerTx and AnswerHeight are the poster's latest answer.
+	Answer       string `json:"answer,omitempty"`
+	AnswerTx     string `json:"answerTx,omitempty"`
+	AnswerHeight int64  `json:"answerHeight,omitempty"`
+}
+
+// Unanswered counts the questions the poster hasn't answered.
+func (j Job) Unanswered() int {
+	n := 0
+	for _, q := range j.Questions {
+		if q.AnswerTx == "" {
+			n++
+		}
+	}
+	return n
 }
 
 // Withdrawal is a seller taking its offer back.
@@ -478,6 +548,39 @@ func Derive(payments []wallet.IncomingPayment, escrows []wallet.EscrowCreated) [
 				continue
 			}
 			j.Invites = append(j.Invites, Invite{Seller: seller, TxHash: p.Hash, Height: p.Height})
+			continue
+		}
+		if rest, ok := strings.CutPrefix(p.Memo, AskPrefix); ok {
+			id, text, _ := strings.Cut(rest, ":")
+			j := byID[id]
+			if j == nil || p.From == j.Poster || p.Height < j.Height || !validQuestionText(text) || len(j.Questions) >= MaxQuestions ||
+				(j.ClosedHeight != 0 && p.Height > j.ClosedHeight) || (j.Hire != nil && p.Height > j.Hire.Height && p.From != j.Hire.Seller) {
+				continue
+			}
+			mine := 0
+			for _, q := range j.Questions {
+				if q.Asker == p.From {
+					mine++
+				}
+			}
+			if qid := IDOf(p.Hash); qid != "" && mine < MaxQuestionsEach {
+				j.Questions = append(j.Questions, Question{ID: qid, Asker: p.From, Text: text, TxHash: p.Hash, Height: p.Height})
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(p.Memo, AnswerPrefix); ok {
+			id, rest, _ := strings.Cut(rest, ":")
+			qid, text, _ := strings.Cut(rest, ":")
+			j := byID[id]
+			if j == nil || p.From != j.Poster || !validQuestionText(text) {
+				continue
+			}
+			for i := range j.Questions {
+				if q := &j.Questions[i]; q.ID == qid && p.Height >= q.Height {
+					q.Answer, q.AnswerTx, q.AnswerHeight = text, p.Hash, p.Height
+					break
+				}
+			}
 			continue
 		}
 		if id, ok := strings.CutPrefix(p.Memo, WithdrawPrefix); ok {

@@ -268,6 +268,25 @@ func buildJobs(t *testing.T) jobsVectors {
 		withdrawMemos[jid] = m
 	}
 	v.Memos["withdraw"] = withdrawMemos
+	askMemos := map[string]string{}
+	for _, c := range [][2]string{{id, "Is SVG fine?"}, {id, "   "}, {id, ""}, {id, strings.Repeat("q", jobs.MaxQuestionText)}, {id, strings.Repeat("q", jobs.MaxQuestionText+1)},
+		{id, "colon: fine"}, {"0123", "Hi?"}} {
+		m, err := jobs.AskMemo(c[0], c[1])
+		if err != nil {
+			m = "" // refused
+		}
+		askMemos[c[0]+"|"+c[1]] = m
+	}
+	v.Memos["ask"] = askMemos
+	answerMemos := map[string]string{}
+	for _, c := range [][3]string{{id, "fedcba9876543210", "Yes."}, {id, "FEDCBA9876543210", "Yes."}, {id, "fedcba9876543210", ""}, {"0123", "fedcba9876543210", "Yes."}} {
+		m, err := jobs.AnswerMemo(c[0], c[1], c[2])
+		if err != nil {
+			m = "" // refused
+		}
+		answerMemos[c[0]+"|"+c[1]+"|"+c[2]] = m
+	}
+	v.Memos["answer"] = answerMemos
 
 	// A board: every rule Derive applies, in one history.
 	h := func(n int) string { return fmt.Sprintf("%016X", uint64(n)*0x0A0B0C0D0E) + strings.Repeat("0", 48) }
@@ -337,6 +356,16 @@ func buildJobs(t *testing.T) jobsVectors {
 		{Hash: h(52), Height: 86, From: s1, AmountUaeth: "1", Memo: jobs.WithdrawPrefix + idOf(36)},        // no offer: nothing
 		{Hash: h(53), Height: 16, From: s2, AmountUaeth: "1", Memo: jobs.WithdrawPrefix + idOf(1)},         // after the hire: s2's offer stays
 		{Hash: h(54), Height: 87, From: s3, AmountUaeth: "0", Memo: jobs.WithdrawPrefix + idOf(36)},        // no uaeth
+		{Hash: h(55), Height: 83, From: s3, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(36) + ":Is SVG fine?"},
+		{Hash: h(56), Height: 83, From: p2, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(36) + ":my own job"},         // the poster: ignored
+		{Hash: h(57), Height: 84, From: inv1, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(36) + ":When: by Friday?"}, // unanswered
+		{Hash: h(58), Height: 85, From: p2, AmountUaeth: "1", Memo: jobs.AnswerPrefix + idOf(36) + ":" + idOf(55) + ":Yes, SVG."},
+		{Hash: h(59), Height: 85, From: s1, AmountUaeth: "1", Memo: jobs.AnswerPrefix + idOf(36) + ":" + idOf(57) + ":Friday."},     // not the poster
+		{Hash: h(60), Height: 86, From: s3, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(36) + ":"},                                // empty
+		{Hash: h(64), Height: 86, From: p2, AmountUaeth: "1", Memo: jobs.AnswerPrefix + idOf(36) + ":" + idOf(55) + ":SVG or PDF."}, // replaces the answer
+		{Hash: h(61), Height: 16, From: s2, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(1) + ":after the hire?"},                  // after the hire, not the hired seller
+		{Hash: h(62), Height: 16, From: s1, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(1) + ":which colours?"},                   // the hired seller: counts
+		{Hash: h(63), Height: 23, From: s1, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(14) + ":still open?"},                     // after the close
 	}
 	escrows := []jobEscrowVector{
 		{ID: 7, Payer: p1, Payee: s1, Amount: "900000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E1", Height: 14},

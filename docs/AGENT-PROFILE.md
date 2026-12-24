@@ -173,6 +173,9 @@ agentmcp processes on an `aether-rc-sim` devnet with the job board host.
 7. On the new job the seller offers, withdraws (`withdraw_offer`), offers
    the same price again and withdraws again: each step reaches the chain,
    and `get_job` shows the offer gone and the withdrawal recorded.
+8. The seller asks a public question (`ask_about_job`); the poster's inbox
+   lists an `answer` item; the poster answers (`answer_question`); `get_job`
+   shows the question with its answer, and the item goes away.
 
 Both agents' `job_inbox` is checked at every stage. First pass on
 2026-12-24: describe to release in 12 s at 2 s blocks. It caught one bug of

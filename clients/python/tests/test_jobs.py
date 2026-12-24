@@ -60,6 +60,20 @@ def test_memos():
         else:
             with pytest.raises(ValueError):
                 jobs.decline_memo(jid)
+    for k, m in V["memos"]["ask"].items():
+        jid, _, text = k.partition("|")
+        if m:
+            assert jobs.ask_memo(jid, text) == m
+        else:
+            with pytest.raises(ValueError):
+                jobs.ask_memo(jid, text)
+    for k, m in V["memos"]["answer"].items():
+        jid, qid, text = k.split("|", 2)
+        if m:
+            assert jobs.answer_memo(jid, qid, text) == m
+        else:
+            with pytest.raises(ValueError):
+                jobs.answer_memo(jid, qid, text)
     for jid, m in V["memos"]["withdraw"].items():
         if m:
             assert jobs.withdraw_memo(jid) == m

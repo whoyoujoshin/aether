@@ -40,6 +40,13 @@ export const INVITE_PREFIX = "job-invite:";
 export const DECLINE_PREFIX = "job-decline:";
 /** A seller taking back its offer: "job-withdraw:<job id>". */
 export const WITHDRAW_PREFIX = "job-withdraw:";
+/** A public question about a job: "job-ask:<job id>:<text>". */
+export const ASK_PREFIX = "job-ask:";
+/** The poster's answer: "job-answer:<job id>:<question id>:<text>". */
+export const ANSWER_PREFIX = "job-answer:";
+export const MAX_QUESTIONS = 20;
+export const MAX_QUESTIONS_EACH = 5;
+export const MAX_QUESTION_TEXT = 200;
 /** A hire's escrow terms: "job:<job id>". */
 export const TERMS_PREFIX = "job:";
 /** uaeth sent with each memo. */
@@ -149,6 +156,13 @@ export interface Job {
   invites?: Invite[];
   /** Sellers that took their offer back and have none now: the latest withdrawal each, at most MAX_OFFERS. */
   withdrawals?: Withdrawal[];
+  /** Public questions about the job with the poster's answers, oldest first. Untrusted text. */
+  questions?: Question[];
+}
+/** A public question about a job (askMemo) and the poster's latest answer (answerMemo). */
+export interface Question {
+  id: string; asker: string; text: string; txHash: string; height: number;
+  answer?: string; answerTx?: string; answerHeight?: number;
 }
 /** A seller taking its offer back (withdrawMemo). */
 export interface Withdrawal { seller: string; txHash: string; height: number }
@@ -283,6 +297,23 @@ export function withdrawMemo(id: string): string {
   if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
   return WITHDRAW_PREFIX + id;
 }
+const validQuestionText = (s: string) => s.trim() !== "" && utf8Len(s) <= MAX_QUESTION_TEXT && !/[\uD800-\uDFFF]/.test(s.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, ""));
+const utf8Len = (s: string) => new TextEncoder().encode(s).length;
+/** A public question about job id (counts from anyone but the poster while open; after the hire, from the hired seller only). Throws on bad input. */
+export function askMemo(id: string, text: string): string {
+  if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
+  if (!validQuestionText(text)) throw new Error(`the question is 1 to ${MAX_QUESTION_TEXT} bytes of text (the chain limits a memo to 256)`);
+  return `${ASK_PREFIX}${id}:${text}`;
+}
+/** The poster's answer to question qid on job id; a later answer replaces an earlier one. Throws on bad input. */
+export function answerMemo(id: string, qid: string, text: string): string {
+  if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
+  if (!validJobId(qid)) throw new Error(`question id "${qid}" is ${ID_LENGTH} lowercase hex digits`);
+  if (!validQuestionText(text)) throw new Error(`the answer is 1 to ${MAX_QUESTION_TEXT} bytes of text (the chain limits a memo to 256)`);
+  return `${ANSWER_PREFIX}${id}:${qid}:${text}`;
+}
+/** The questions the poster hasn't answered. */
+export const unanswered = (j: Job) => (j.questions ?? []).filter((q) => !q.answerTx).length;
 export const jobTerms = (id: string) => TERMS_PREFIX + id;
 
 /** A seller's offer: a price such as "1.5 AETH" and an optional note. Throws on a malformed one. */
@@ -402,6 +433,26 @@ export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]):
         (j.hire && p.height > j.hire.height) || (j.closedHeight && p.height > j.closedHeight) ||
         invitedSeller(j, seller) || (j.invites?.length ?? 0) >= MAX_INVITES) continue;
       (j.invites ??= []).push({ seller, txHash: p.hash, height: p.height });
+      continue;
+    }
+    if (p.memo.startsWith(ASK_PREFIX)) {
+      const [id, text] = cut(p.memo.slice(ASK_PREFIX.length), ":");
+      const j = byId.get(id);
+      if (!j || p.from === j.poster || p.height < j.height || !validQuestionText(text) || (j.questions?.length ?? 0) >= MAX_QUESTIONS ||
+        (j.closedHeight && p.height > j.closedHeight) || (j.hire && p.height > j.hire.height && p.from !== j.hire.seller)) continue;
+      const qid = jobIdOf(p.hash);
+      if (qid && (j.questions ?? []).filter((q) => q.asker === p.from).length < MAX_QUESTIONS_EACH) {
+        (j.questions ??= []).push({ id: qid, asker: p.from, text, txHash: p.hash, height: p.height });
+      }
+      continue;
+    }
+    if (p.memo.startsWith(ANSWER_PREFIX)) {
+      const [id, rest] = cut(p.memo.slice(ANSWER_PREFIX.length), ":");
+      const [qid, text] = cut(rest, ":");
+      const j = byId.get(id);
+      if (!j || p.from !== j.poster || !validQuestionText(text)) continue;
+      const q = (j.questions ?? []).find((x) => x.id === qid && p.height >= x.height);
+      if (q) Object.assign(q, { answer: text, answerTx: p.hash, answerHeight: p.height });
       continue;
     }
     if (p.memo.startsWith(WITHDRAW_PREFIX)) {
@@ -811,12 +862,14 @@ function boardPayment(p: IncomingPayment): BoardPayment {
 /** One job waiting on an agent, or that it's waiting on (Go's jobs.InboxItem). */
 export interface InboxItem {
   jobId: string;
-  kind: "release" | "deliver" | "hire" | "invited" | "matching" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
+  kind: "release" | "deliver" | "hire" | "answer" | "invited" | "matching" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
   /** True for kinds that ask the agent to do something. */
   act: boolean;
   height: number;
   offers?: number;
   escrowId?: number;
+  /** Unanswered questions about the job (answer). */
+  questions?: number;
   /** When the hire's escrow reaches its deadline (RFC 3339, UTC): it then pays the seller (release) or refunds the poster (refund). */
   expiresAt?: string;
   /** open, or unknown when the escrow couldn't be read (listed as if open). */
@@ -828,7 +881,7 @@ export interface InboxItem {
 }
 
 const INBOX_ORDER: Record<InboxItem["kind"], number> = {
-  release: 0, deliver: 1, hire: 2, invited: 3, matching: 4, awaiting_payment: 5, awaiting_delivery: 6, awaiting_offers: 7, offered: 8,
+  release: 0, deliver: 1, hire: 2, answer: 3, invited: 4, matching: 5, awaiting_payment: 6, awaiting_delivery: 7, awaiting_offers: 8, offered: 9,
 };
 /** How many matching jobs an inbox lists by default (Go's jobs.MaxMatching). */
 export const MAX_MATCHING = 10;
@@ -883,6 +936,7 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
         const it = add(j, j.offers.length ? "hire" : "awaiting_offers");
         if (j.offers.length) it.offers = j.offers.length;
         if (declinesOf(j)) it.declines = declinesOf(j);
+        if (unanswered(j)) add(j, "answer").questions = unanswered(j);
       } else if ((j.state === "hired" || j.state === "delivered") && j.hire) {
         const [st, open] = escrow(j.hire);
         if (!open) continue;
@@ -890,6 +944,7 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
         it.escrowId = j.hire.escrowId;
         if (j.hire.expiresAt > 0) it.expiresAt = new Date(j.hire.expiresAt * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
         it.escrow = st;
+        if (unanswered(j)) add(j, "answer").questions = unanswered(j);
       }
     } else if (j.hire && j.hire.seller === self) {
       const [st, open] = escrow(j.hire);

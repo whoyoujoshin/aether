@@ -571,6 +571,17 @@ class AetherToolkit:
                 "address": {"type": "string", "description": "another account's inbox to read (aether1...); empty for this toolkit's own"},
                 "no_matches": {"type": "boolean", "description": "leave out open jobs matching the account's published skills"}}},
                 True, j.job_inbox),
+            ToolSpec("aether_ask_about_job", j.ask_about_job.__doc__, {"type": "object", "required": ["job_id", "question"], "properties": {
+                "job_id": {"type": "string", "description": "the job to ask about"},
+                "question": {"type": "string", "description": "one question for the poster, up to 200 bytes; public, on the chain for anyone to read"},
+                "wait_seconds": wait}},
+                False, j.ask_about_job),
+            ToolSpec("aether_answer_question", j.answer_question.__doc__, {"type": "object", "required": ["job_id", "question_id", "answer"], "properties": {
+                "job_id": {"type": "string", "description": "your job the question is about"},
+                "question_id": {"type": "string", "description": "the question's id, from aether_get_job's questions"},
+                "answer": {"type": "string", "description": "your answer, up to 200 bytes; public, and it replaces an earlier answer to the same question"},
+                "wait_seconds": wait}},
+                False, j.answer_question),
             ToolSpec("aether_withdraw_offer", j.withdraw_offer.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "the open job you offered on"}, "wait_seconds": wait}},
                 False, j.withdraw_offer),

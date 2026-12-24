@@ -471,6 +471,24 @@ func main() {
 	must("seller withdraws again", seller.act(ctx, "withdraw_offer", map[string]any{"jobId": newID, "waitSeconds": 60}, nil))
 	v = view("get_job after the second withdrawal")
 	check("withdrawn again", len(v.Offers) == 0 && len(v.Withdrawals) == 1, v)
-	log.Printf("PASS: described, found, matched, invited, offered, hired, delivered, released (job %s); invited and declined (job %s); open for 1h, reposted (job %s → %s); offered, withdrew, offered and withdrew again",
+
+	// 9. The seller asks a public question; the poster's inbox lists it to
+	// answer; the answer shows under it in get_job and the item goes away.
+	var asked struct {
+		QuestionID string `json:"questionId"`
+	}
+	must("seller asks about the reposted job", seller.act(ctx, "ask_about_job", map[string]any{"jobId": newID, "question": "Markdown or plain text?", "waitSeconds": 60}, &asked))
+	inboxes(ctx, "inboxes: the question waits on the poster", seller, poster, []string{"invited"}, []string{"answer", "awaiting_offers", "awaiting_offers"})
+	must("poster answers", poster.act(ctx, "answer_question", map[string]any{"jobId": newID, "questionId": asked.QuestionID, "answer": "Markdown, please.", "waitSeconds": 60}, nil))
+	var qa struct {
+		Questions []struct {
+			ID, Asker, Text, Answer string
+		} `json:"questions"`
+	}
+	must("get_job after the answer", seller.call(ctx, "get_job", map[string]any{"jobId": newID}, &qa))
+	check("the question and its answer are on the job", len(qa.Questions) == 1 && qa.Questions[0].ID == asked.QuestionID &&
+		qa.Questions[0].Asker == seller.addr && qa.Questions[0].Text == "Markdown or plain text?" && qa.Questions[0].Answer == "Markdown, please.", qa)
+	inboxes(ctx, "inboxes: answered, the item is gone", seller, poster, []string{"invited"}, []string{"awaiting_offers", "awaiting_offers"})
+	log.Printf("PASS: described, found, matched, invited, offered, hired, delivered, released (job %s); invited and declined (job %s); open for 1h, reposted (job %s → %s); offered, withdrew, offered and withdrew again; asked and answered",
 		posted.JobID, haiku.JobID, short.JobID, newID)
 }

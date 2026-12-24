@@ -756,3 +756,79 @@ func TestJobs_WithdrawOffer(t *testing.T) {
 	require.WithinDuration(t, time.Now().Add(48*time.Hour), due, 5*time.Minute)
 	require.Contains(t, inbox.Items[0].Next, "escrow deadline "+inbox.Items[0].ExpiresAt)
 }
+
+func TestJobs_AskAndAnswer(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	s1 := as(t, dir, "s1")
+	as(t, dir, "s2")
+	as(t, dir, "buyer")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", Budget: "1 AETH", Tags: []string{"design"}, IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, _, err = toolAskAboutJob(ctx, nil, askAboutJobInput{JobID: posted.JobID, Question: "mine?", WaitSeconds: 1})
+	requireCode(t, err, codeJobNotAllowed) // the poster
+
+	as(t, dir, "s1")
+	_, _, err = toolAskAboutJob(ctx, nil, askAboutJobInput{JobID: posted.JobID, Question: strings.Repeat("q", 201)})
+	requireCode(t, err, codeInvalidArgument)
+	_, asked, err := toolAskAboutJob(ctx, nil, askAboutJobInput{JobID: posted.JobID, Question: "Is PNG fine too?", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, asked.Status)
+	require.Len(t, asked.QuestionID, jobs.IDLength)
+
+	as(t, dir, "buyer")
+	_, inbox, err := toolJobInbox(ctx, nil, jobInboxInput{NoMatches: true})
+	require.NoError(t, err)
+	var kinds []string
+	for _, it := range inbox.Items {
+		kinds = append(kinds, it.Kind)
+	}
+	require.Equal(t, []string{jobs.InboxAnswer, jobs.InboxAwaitingOffers}, kinds)
+	require.Equal(t, 1, inbox.Items[0].Questions)
+	require.True(t, inbox.Items[0].Act)
+	require.Contains(t, inbox.Items[0].Next, "answer_question")
+
+	as(t, dir, "s2")
+	_, _, err = toolAnswerQuestion(ctx, nil, answerQuestionInput{JobID: posted.JobID, QuestionID: asked.QuestionID, Answer: "yes", WaitSeconds: 1})
+	requireCode(t, err, codeJobNotAllowed) // not the poster
+	as(t, dir, "buyer")
+	_, _, err = toolAnswerQuestion(ctx, nil, answerQuestionInput{JobID: posted.JobID, QuestionID: "0123456789abcdef", Answer: "yes", WaitSeconds: 1})
+	requireCode(t, err, codeInvalidArgument)
+	_, ans, err := toolAnswerQuestion(ctx, nil, answerQuestionInput{JobID: posted.JobID, QuestionID: asked.QuestionID, Answer: "Yes, PNG too.", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, ans.Status)
+	_, same, err := toolAnswerQuestion(ctx, nil, answerQuestionInput{JobID: posted.JobID, QuestionID: asked.QuestionID, Answer: "Yes, PNG too.", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Contains(t, same.Message, "already your answer")
+
+	_, j, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Len(t, j.Questions, 1)
+	require.Equal(t, s1, j.Questions[0].Asker)
+	require.Equal(t, "Is PNG fine too?", j.Questions[0].Text)
+	require.Equal(t, "Yes, PNG too.", j.Questions[0].Answer)
+	_, inbox, err = toolJobInbox(ctx, nil, jobInboxInput{NoMatches: true})
+	require.NoError(t, err)
+	require.Len(t, inbox.Items, 1, "answered: the answer item is gone")
+
+	// After the hire only the hired seller may ask.
+	as(t, dir, "s1")
+	_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.5 AETH"})
+	require.NoError(t, err)
+	as(t, dir, "buyer")
+	_, _, err = toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: s1, ExpiresIn: "48h", IdempotencyKey: "h", WaitSeconds: 1})
+	require.NoError(t, err)
+	as(t, dir, "s2")
+	_, _, err = toolAskAboutJob(ctx, nil, askAboutJobInput{JobID: posted.JobID, Question: "still open?", WaitSeconds: 1})
+	requireCode(t, err, codeJobNotOpen)
+	as(t, dir, "s1")
+	_, again, err := toolAskAboutJob(ctx, nil, askAboutJobInput{JobID: posted.JobID, Question: "Which shade of blue?", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, again.Status)
+}
