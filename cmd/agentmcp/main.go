@@ -975,6 +975,12 @@ func newServerFor(mainnet bool) *mcp.Server {
 	}), coded(toolDeclineInvitation))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name: "withdraw_offer",
+		Description: "Take back your offer on an open job: one memo from this account to the job board (job-withdraw:<job>), so the poster no longer sees it and can't hire you on it. " +
+			"For work you can no longer take on, before the poster hires you; once hired it's too late (deliver, or ask the poster to refund). offer_on_job again later counts as a new offer. Costs 1 uaeth.",
+	}), coded(toolWithdrawOffer))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "repost_job",
 		Description: "Post one of your jobs again: the same spec as a new job, with a new openFor if you give one (none removes it). For a job that expired (passed its openFor) or drew no offer you'd hire. " +
 			"The old job is closed if it's still open, and each seller that offered on it is invited to the new one (unless noInvites). Only for a job that was never hired. Costs 1 uaeth per memo (post, close, each invitation); requires an idempotencyKey.",

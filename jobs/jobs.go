@@ -30,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -52,6 +53,9 @@ const (
 	// DeclinePrefix starts an invited seller's no to an invitation:
 	// "job-decline:<job id>".
 	DeclinePrefix = "job-decline:"
+	// WithdrawPrefix starts a seller's withdrawal of its offer:
+	// "job-withdraw:<job id>".
+	WithdrawPrefix = "job-withdraw:"
 	// TermsPrefix starts a hire's escrow terms: "job:<job id>".
 	TermsPrefix = "job:"
 
@@ -224,6 +228,16 @@ func DeclineMemo(id string) (string, error) {
 	return DeclinePrefix + id, nil
 }
 
+// WithdrawMemo takes back the sender's offer on job id. It counts only
+// from a seller with an offer, while the job is open; a later offer counts
+// again.
+func WithdrawMemo(id string) (string, error) {
+	if !ValidID(id) {
+		return "", fmt.Errorf("job id %q is %d lowercase hex digits", id, IDLength)
+	}
+	return WithdrawPrefix + id, nil
+}
+
 func Terms(id string) string { return TermsPrefix + id }
 
 // OfferMemo is a seller's offer: a price such as "1.5 AETH" and an
@@ -318,6 +332,26 @@ type Job struct {
 	// Invites are the sellers the poster asked to offer, while the job
 	// was open (at most MaxInvites, first invitation each).
 	Invites []Invite `json:"invites,omitempty"`
+	// Withdrawals are the sellers that took their offer back (WithdrawMemo)
+	// and have no offer now: the latest withdrawal each, at most MaxOffers.
+	Withdrawals []Withdrawal `json:"withdrawals,omitempty"`
+}
+
+// Withdrawal is a seller taking its offer back.
+type Withdrawal struct {
+	Seller string `json:"seller"`
+	TxHash string `json:"txHash"`
+	Height int64  `json:"height"`
+}
+
+// WithdrawalOf is seller's latest withdrawal, if it has no offer now.
+func (j Job) WithdrawalOf(seller string) *Withdrawal {
+	for i := range j.Withdrawals {
+		if j.Withdrawals[i].Seller == seller {
+			return &j.Withdrawals[i]
+		}
+	}
+	return nil
 }
 
 // DeclinedBy reports whether seller declined the poster's invitation.
@@ -427,6 +461,7 @@ func Derive(payments []wallet.IncomingPayment, escrows []wallet.EscrowCreated) [
 				continue
 			}
 			o := Offer{Seller: p.From, Price: price, Note: note, TxHash: p.Hash, Height: p.Height}
+			j.Withdrawals = slices.DeleteFunc(j.Withdrawals, func(w Withdrawal) bool { return w.Seller == p.From })
 			if prev := j.OfferOf(p.From); prev != nil {
 				*prev = o // a seller's latest offer replaces its earlier one
 			} else if len(j.Offers) < MaxOffers {
@@ -443,6 +478,22 @@ func Derive(payments []wallet.IncomingPayment, escrows []wallet.EscrowCreated) [
 				continue
 			}
 			j.Invites = append(j.Invites, Invite{Seller: seller, TxHash: p.Hash, Height: p.Height})
+			continue
+		}
+		if id, ok := strings.CutPrefix(p.Memo, WithdrawPrefix); ok {
+			j := byID[id]
+			if j == nil || (j.Hire != nil && p.Height > j.Hire.Height) || (j.ClosedHeight != 0 && p.Height > j.ClosedHeight) {
+				continue
+			}
+			for i, o := range j.Offers {
+				if o.Seller == p.From {
+					j.Offers = append(j.Offers[:i:i], j.Offers[i+1:]...)
+					if len(j.Withdrawals) < MaxOffers {
+						j.Withdrawals = append(j.Withdrawals, Withdrawal{Seller: p.From, TxHash: p.Hash, Height: p.Height})
+					}
+					break
+				}
+			}
 			continue
 		}
 		if id, ok := strings.CutPrefix(p.Memo, DeclinePrefix); ok {

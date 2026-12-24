@@ -259,6 +259,15 @@ func buildJobs(t *testing.T) jobsVectors {
 		declineMemos[jid] = m
 	}
 	v.Memos["decline"] = declineMemos
+	withdrawMemos := map[string]string{}
+	for _, jid := range []string{id, "0123456789ABCDEF", "0123"} {
+		m, err := jobs.WithdrawMemo(jid)
+		if err != nil {
+			m = "" // refused
+		}
+		withdrawMemos[jid] = m
+	}
+	v.Memos["withdraw"] = withdrawMemos
 
 	// A board: every rule Derive applies, in one history.
 	h := func(n int) string { return fmt.Sprintf("%016X", uint64(n)*0x0A0B0C0D0E) + strings.Repeat("0", 48) }
@@ -321,6 +330,13 @@ func buildJobs(t *testing.T) jobsVectors {
 		{Hash: h(45), Height: 39, From: s1, AmountUaeth: "1", Memo: jobs.DeclinePrefix + idOf(19)},   // not invited
 		{Hash: h(46), Height: 83, From: inv2, AmountUaeth: "1", Memo: jobs.DeclinePrefix + idOf(36)}, // not invited to job H
 		{Hash: h(47), Height: 84, From: inv1, AmountUaeth: "1", Memo: jobs.DeclinePrefix + idOf(36)}, // inv1 declines after offering: counts
+		{Hash: h(48), Height: 83, From: s2, AmountUaeth: "1", Memo: "job-offer:" + idOf(36) + ":2.5 AETH"},
+		{Hash: h(49), Height: 85, From: s2, AmountUaeth: "1", Memo: jobs.WithdrawPrefix + idOf(36)},        // s2 withdraws: its offer is gone
+		{Hash: h(50), Height: 85, From: s3, AmountUaeth: "1", Memo: jobs.WithdrawPrefix + idOf(36)},        // s3 withdraws...
+		{Hash: h(51), Height: 86, From: s3, AmountUaeth: "1", Memo: "job-offer:" + idOf(36) + ":3.5 AETH"}, // ...and offers again: counts
+		{Hash: h(52), Height: 86, From: s1, AmountUaeth: "1", Memo: jobs.WithdrawPrefix + idOf(36)},        // no offer: nothing
+		{Hash: h(53), Height: 16, From: s2, AmountUaeth: "1", Memo: jobs.WithdrawPrefix + idOf(1)},         // after the hire: s2's offer stays
+		{Hash: h(54), Height: 87, From: s3, AmountUaeth: "0", Memo: jobs.WithdrawPrefix + idOf(36)},        // no uaeth
 	}
 	escrows := []jobEscrowVector{
 		{ID: 7, Payer: p1, Payee: s1, Amount: "900000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E1", Height: 14},

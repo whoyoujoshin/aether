@@ -444,6 +444,33 @@ func main() {
 		rep.Posted.JobID != "" && rep.Posted.JobID != short.JobID && rep.ClosedOld != nil && rep.ClosedOld.Status == "confirmed" &&
 			slices.Equal(rep.Invited, []string{seller.addr}) && oldJob.State == "closed" && newJob.State == "open" &&
 			newJob.Spec != nil && newJob.Spec.OpenFor == "2h" && len(newJob.Invites) == 1 && newJob.Invites[0].Seller == seller.addr, []any{rep, oldJob, newJob})
-	log.Printf("PASS: described, found, matched, invited, offered, hired, delivered, released (job %s); invited and declined (job %s); open for 1h, reposted (job %s → %s)",
-		posted.JobID, haiku.JobID, short.JobID, rep.Posted.JobID)
+
+	// 8. On the reposted job the seller offers, withdraws, offers the same
+	// price again and withdraws again: each is its own memo.
+	newID := rep.Posted.JobID
+	type offersView struct {
+		Offers []struct {
+			Seller string `json:"seller"`
+		} `json:"offers"`
+		Withdrawals []struct {
+			Seller string `json:"seller"`
+		} `json:"withdrawals"`
+	}
+	view := func(step string) offersView {
+		var v offersView
+		must(step, poster.call(ctx, "get_job", map[string]any{"jobId": newID}, &v))
+		return v
+	}
+	must("seller offers on the reposted job", seller.act(ctx, "offer_on_job", map[string]any{"jobId": newID, "price": "0.05 AETH"}, nil))
+	must("seller withdraws it", seller.act(ctx, "withdraw_offer", map[string]any{"jobId": newID, "waitSeconds": 60}, nil))
+	v := view("get_job after the withdrawal")
+	check("the offer is gone and the withdrawal recorded", len(v.Offers) == 0 && len(v.Withdrawals) == 1 && v.Withdrawals[0].Seller == seller.addr, v)
+	must("seller offers the same price again", seller.act(ctx, "offer_on_job", map[string]any{"jobId": newID, "price": "0.05 AETH"}, nil))
+	v = view("get_job after the second offer")
+	check("the second offer stands (sent, not replayed)", len(v.Offers) == 1 && v.Offers[0].Seller == seller.addr && len(v.Withdrawals) == 0, v)
+	must("seller withdraws again", seller.act(ctx, "withdraw_offer", map[string]any{"jobId": newID, "waitSeconds": 60}, nil))
+	v = view("get_job after the second withdrawal")
+	check("withdrawn again", len(v.Offers) == 0 && len(v.Withdrawals) == 1, v)
+	log.Printf("PASS: described, found, matched, invited, offered, hired, delivered, released (job %s); invited and declined (job %s); open for 1h, reposted (job %s → %s); offered, withdrew, offered and withdrew again",
+		posted.JobID, haiku.JobID, short.JobID, newID)
 }

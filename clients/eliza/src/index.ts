@@ -291,6 +291,13 @@ const DEFS: ActionDef[] = [
     examples: [["Decline the invitation to job 0a1b2c3d4e5f6071", "Declining it on Aether."]],
   },
   {
+    tool: "aether_withdraw_offer", action: "AETHER_WITHDRAW_OFFER",
+    similes: ["WITHDRAW_OFFER", "TAKE_BACK_OFFER", "CANCEL_OFFER"],
+    reply: (r) => r.status === "no_offer" ? String(r.message)
+      : `Withdrawal ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""} for job ${r.jobId}. ${r.message ?? ""}`.trim(),
+    examples: [["Withdraw my offer on job 0a1b2c3d4e5f6071", "Taking the offer back on Aether."]],
+  },
+  {
     tool: "aether_repost_job", action: "AETHER_REPOST_JOB",
     similes: ["REPOST_JOB", "POST_JOB_AGAIN", "RENEW_JOB"],
     reply: (r) => (r.posted as { jobId?: string } | undefined)?.jobId ? String(r.message)

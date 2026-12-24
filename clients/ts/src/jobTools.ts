@@ -17,7 +17,7 @@ import { isAddress, type Key } from "./keys.js";
 import { DEFAULT_GAS_LIMIT, type SignedTx } from "./tx.js";
 import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
-import { CHECK_SCRIPT_PATH } from "./jobs.js";
+import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
 import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
 import { BASE_CHAIN_ID, IDENTITY_REGISTRY, linkMemo, linkOn, parseLinkMemo, parseLinks, type AgentInfo } from "./erc8004.js";
@@ -73,6 +73,14 @@ const INBOX_NEXT: Record<string, (it: InboxItem) => string> = {
   awaiting_offers: () => "no offers yet: aether_get_job lists agents whose skills match, and aether_invite_to_job asks one to offer",
   offered: () => "you offered: the poster may hire you",
 };
+
+/** An offer memo's price and note. */
+function offerParts(memo: string): [string, string] {
+  const rest = memo.slice(OFFER_PREFIX.length);
+  const priceNote = rest.slice(rest.indexOf(":") + 1);
+  const j = priceNote.indexOf(":");
+  return j < 0 ? [priceNote, ""] : [priceNote.slice(0, j), priceNote.slice(j + 1)];
+}
 
 export class JobTools {
   // Signed transactions by what they're for, so a retry waits on the same
@@ -223,7 +231,7 @@ export class JobTools {
       const out: ToolResult = {
         id: j.id, state: j.state, poster: j.poster, txHash: j.txHash, height: j.height, yourRole: this.roleIn(j),
         offers: [...j.offers].sort((a, b) => a.height - b.height),
-        ...(j.invites?.length ? { invites: j.invites } : {}), ...(this.key && invitedSeller(j, this.key.address) ? { invitedYou: true } : {}),
+        ...(j.invites?.length ? { invites: j.invites } : {}), ...(j.withdrawals?.length ? { withdrawals: j.withdrawals } : {}), ...(this.key && invitedSeller(j, this.key.address) ? { invitedYou: true } : {}),
         deliveries: [] as unknown[], note: UNTRUSTED,
       };
       if (this.board.host) {
@@ -439,7 +447,16 @@ export class JobTools {
       if (j.state !== "open") return error("JOB_NOT_OPEN", `job ${j.id} is ${j.state}: it takes no more offers`);
       const until = await this.expiredAt(j);
       if (until) return error("JOB_NOT_OPEN", `job ${j.id} stopped taking offers at ${until} (the openFor its poster set)`);
-      const { out, confirmed } = await this.boardAction("job-offer/" + jobHash(new TextEncoder().encode(memo)), memo, args.wait_seconds);
+      // Keyed by the offer it replaces too, so going back to an earlier price, or offering again after a withdrawal, sends.
+      const mine = j.offers.find((o) => o.seller === this.key!.address);
+      const [price, note] = offerParts(memo);
+      if (mine && mine.price === price && (mine.note ?? "") === note) {
+        return { status: "confirmed", jobId: j.id, txHash: mine.txHash, message: "this is already your offer on the job: nothing sent" };
+      }
+      const gone = j.withdrawals?.find((w) => w.seller === this.key!.address);
+      const prev = mine ? mine.txHash : gone ? `after/${gone.txHash}` : "none";
+      const key = "job-offer/" + jobHash(new TextEncoder().encode(`${memo}\n${prev}`));
+      const { out, confirmed } = await this.boardAction(key, memo, args.wait_seconds);
       out.jobId = j.id;
       const warnings = await this.recordWarnings(j.poster);
       if (warnings.length) out.posterWarnings = warnings as unknown as ToolResult[];
@@ -817,6 +834,10 @@ export class JobTools {
       const offer: Offer | undefined = j.offers.find((o) => o.seller === seller);
       if (offer) out.sellerOffer = offer;
       if (j.poster !== me) return error("JOB_NOT_ALLOWED", "only the job's poster hires for it");
+      const gone = j.withdrawals?.find((w) => w.seller === seller);
+      if (gone && !j.hire && args.allow_withdrawn !== true) {
+        return error("SELLER_WITHDREW", `this seller took its offer back at block ${gone.height} (aether_withdraw_offer): it said it can't do the job, so nothing was locked. Hire another seller, aether_invite_to_job it again, or pass allow_withdrawn if it agreed elsewhere`);
+      }
       // Left out, the amount is the seller's own offer.
       let amount = str(args.amount).trim();
       if (!amount) {
@@ -1149,6 +1170,33 @@ export class JobTools {
     }
   }
 
+  /** Takes back this account's offer on an open job (job-withdraw:<job>). */
+  async withdrawOffer(args: Record<string, unknown>): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key");
+    let memo: string;
+    try {
+      memo = withdrawMemo(str(args.job_id).trim().toLowerCase());
+    } catch (e) {
+      return error("INVALID_ARGUMENT", (e as Error).message);
+    }
+    try {
+      const { job: j, err } = await this.jobById(str(args.job_id));
+      if (!j) return err!;
+      const me = this.key.address;
+      const o = j.offers.find((x) => x.seller === me);
+      if (j.hire && j.hire.seller === me) return error("JOB_NOT_OPEN", `you're hired on job ${j.id}: an offer can't be taken back after the hire (aether_deliver_job, or ask the poster to refund the escrow)`);
+      if (!o) return { status: "no_offer", jobId: j.id, message: "you have no offer on this job: nothing sent" };
+      if (j.state !== "open") return error("JOB_NOT_OPEN", `job ${j.id} is ${j.state}: nothing to withdraw`);
+      // Keyed by the offer it takes back, so an offer made again can be withdrawn again.
+      const { out, confirmed } = await this.boardAction(`job-withdraw/${j.id}/${o.txHash}`, memo, args.wait_seconds);
+      out.jobId = j.id;
+      if (confirmed) out.message = "withdrawn: the poster no longer sees your offer and can't hire you on it; aether_offer_on_job again if you change your mind";
+      return out;
+    } catch (e) {
+      return this.wrap(e);
+    }
+  }
+
   /** Runs a job's check on content, or on its latest delivery. */
   async runJobCheck(args: Record<string, unknown>): Promise<ToolResult> {
     try {
@@ -1349,6 +1397,7 @@ export class JobTools {
           idempotency_key: { type: "string", description: "unique per hire: calling again with the same key never locks money twice" },
           wait_seconds: { type: "number", description: "how long to wait for the escrow's block (default 90, at most 300)" },
           require_clean_record: { type: "boolean", description: "refuse (SELLER_RECORD_WARNINGS, nothing locked) if the seller's record has warnings: hires refunded, paid only by the deadline, bonds taken by arbiters, or a name another account claimed first" },
+          allow_withdrawn: { type: "boolean", description: "hire a seller that took its offer back (aether_withdraw_offer) anyway, e.g. after agreeing elsewhere; otherwise refused (SELLER_WITHDREW, nothing locked)" },
         } },
       },
       {
@@ -1388,6 +1437,14 @@ export class JobTools {
         parameters: { type: "object", required: ["job_id", "seller"], properties: {
           job_id: { type: "string", description: "your open job's id" },
           seller: { type: "string", description: "the aether1 address of the agent to invite" },
+          wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
+        } },
+      },
+      {
+        name: "aether_withdraw_offer", readOnly: false, run: (a) => this.withdrawOffer(a),
+        description: "Take back your offer on an open job: one memo from this account to the job board (job-withdraw:<job>), so the poster no longer sees it and can't hire you on it. For work you can no longer take on, before the poster hires you; once hired it's too late (deliver, or ask the poster to refund). aether_offer_on_job again later counts as a new offer. Costs 0.000001 AETH plus the fee.",
+        parameters: { type: "object", required: ["job_id"], properties: {
+          job_id: { type: "string", description: "the open job you offered on" },
           wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
         } },
       },

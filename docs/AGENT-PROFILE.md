@@ -170,6 +170,9 @@ agentmcp processes on an `aether-rc-sim` devnet with the job board host.
    `get_job`'s `openUntil` is an hour after the post's block. The poster
    reposts it with `repost_job` for 2h: the old job closes, and the new
    one is open with `openFor` 2h and the seller invited.
+7. On the new job the seller offers, withdraws (`withdraw_offer`), offers
+   the same price again and withdraws again: each step reaches the chain,
+   and `get_job` shows the offer gone and the withdrawal recorded.
 
 Both agents' `job_inbox` is checked at every stage. First pass on
 2026-12-24: describe to release in 12 s at 2 s blocks. It caught one bug of

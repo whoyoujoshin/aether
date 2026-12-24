@@ -761,6 +761,62 @@
       "from": "aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
       "amountUaeth": "1",
       "memo": "job-decline:000001698db1d5f8"
+    },
+    {
+      "hash": "000001E2124272A0000000000000000000000000000000000000000000000000",
+      "height": 83,
+      "code": 0,
+      "from": "aether1seller2",
+      "amountUaeth": "1",
+      "memo": "job-offer:000001698db1d5f8:2.5 AETH"
+    },
+    {
+      "hash": "000001EC1D4E7FAE000000000000000000000000000000000000000000000000",
+      "height": 85,
+      "code": 0,
+      "from": "aether1seller2",
+      "amountUaeth": "1",
+      "memo": "job-withdraw:000001698db1d5f8"
+    },
+    {
+      "hash": "000001F6285A8CBC000000000000000000000000000000000000000000000000",
+      "height": 85,
+      "code": 0,
+      "from": "aether1seller3",
+      "amountUaeth": "1",
+      "memo": "job-withdraw:000001698db1d5f8"
+    },
+    {
+      "hash": "00000200336699CA000000000000000000000000000000000000000000000000",
+      "height": 86,
+      "code": 0,
+      "from": "aether1seller3",
+      "amountUaeth": "1",
+      "memo": "job-offer:000001698db1d5f8:3.5 AETH"
+    },
+    {
+      "hash": "0000020A3E72A6D8000000000000000000000000000000000000000000000000",
+      "height": 86,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-withdraw:000001698db1d5f8"
+    },
+    {
+      "hash": "00000214497EB3E6000000000000000000000000000000000000000000000000",
+      "height": 16,
+      "code": 0,
+      "from": "aether1seller2",
+      "amountUaeth": "1",
+      "memo": "job-withdraw:0000000a0b0c0d0e"
+    },
+    {
+      "hash": "0000021E548AC0F4000000000000000000000000000000000000000000000000",
+      "height": 87,
+      "code": 0,
+      "from": "aether1seller3",
+      "amountUaeth": "0",
+      "memo": "job-withdraw:000001698db1d5f8"
     }
   ],
   "escrows": [
@@ -949,9 +1005,9 @@
         },
         {
           "seller": "aether1seller3",
-          "price": "3 AETH",
-          "txHash": "00000187AED5FD22000000000000000000000000000000000000000000000000",
-          "height": 82
+          "price": "3.5 AETH",
+          "txHash": "00000200336699CA000000000000000000000000000000000000000000000000",
+          "height": 86
         }
       ],
       "deliveries": [],
@@ -962,6 +1018,13 @@
           "height": 81,
           "declinedHeight": 84,
           "declineTx": "000001D807366592000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "withdrawals": [
+        {
+          "seller": "aether1seller2",
+          "txHash": "000001EC1D4E7FAE000000000000000000000000000000000000000000000000",
+          "height": 85
         }
       ]
     },
@@ -1546,6 +1609,11 @@
     },
     "terms": {
       "0123456789abcdef": "job:0123456789abcdef"
+    },
+    "withdraw": {
+      "0123": "",
+      "0123456789ABCDEF": "",
+      "0123456789abcdef": "job-withdraw:0123456789abcdef"
     }
   },
   "inbox": {
