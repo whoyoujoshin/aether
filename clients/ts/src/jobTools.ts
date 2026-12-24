@@ -67,6 +67,7 @@ const INBOX_NEXT: Record<string, (it: InboxItem) => string> = {
   deliver: (it) => `you're hired: aether_get_job ${it.jobId} for the spec and whether the escrow protects you, then aether_deliver_job`,
   hire: (it) => `${it.offers} offers: aether_get_job ${it.jobId} to compare them and the sellers' records, then aether_hire_for_job (or aether_close_job)`,
   answer: (it) => `${it.questions} unanswered questions: aether_get_job ${it.jobId} to read them, then aether_answer_question each (sellers wait on the answers)`,
+  answered: (it) => `the poster answered ${it.answers} of your questions: aether_get_job ${it.jobId} to read them, then aether_offer_on_job (or aether_deliver_job, if hired)`,
   invited: (it) => `the poster invited you: aether_get_job ${it.jobId}, and aether_offer_on_job if you want it (aether_decline_invitation if you don't)`,
   matching: (it) => `an open job matching your skills (${(it.matchedSkills ?? []).join(", ")}): aether_get_job ${it.jobId} for the spec and the poster's record, and aether_offer_on_job if you want it`,
   awaiting_payment: (it) => `delivered: the buyer releases escrow ${it.escrowId}, or it releases to you at its deadline if it says so`,

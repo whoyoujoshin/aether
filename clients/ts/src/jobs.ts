@@ -862,7 +862,7 @@ function boardPayment(p: IncomingPayment): BoardPayment {
 /** One job waiting on an agent, or that it's waiting on (Go's jobs.InboxItem). */
 export interface InboxItem {
   jobId: string;
-  kind: "release" | "deliver" | "hire" | "answer" | "invited" | "matching" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
+  kind: "release" | "deliver" | "hire" | "answer" | "answered" | "invited" | "matching" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
   /** True for kinds that ask the agent to do something. */
   act: boolean;
   height: number;
@@ -870,6 +870,9 @@ export interface InboxItem {
   escrowId?: number;
   /** Unanswered questions about the job (answer). */
   questions?: number;
+  /** The agent's answered questions, and the newest answer's tx hash (answered). */
+  answers?: number;
+  answerTx?: string;
   /** When the hire's escrow reaches its deadline (RFC 3339, UTC): it then pays the seller (release) or refunds the poster (refund). */
   expiresAt?: string;
   /** open, or unknown when the escrow couldn't be read (listed as if open). */
@@ -881,7 +884,7 @@ export interface InboxItem {
 }
 
 const INBOX_ORDER: Record<InboxItem["kind"], number> = {
-  release: 0, deliver: 1, hire: 2, answer: 3, invited: 4, matching: 5, awaiting_payment: 6, awaiting_delivery: 7, awaiting_offers: 8, offered: 9,
+  release: 0, deliver: 1, hire: 2, answer: 3, answered: 4, invited: 5, matching: 6, awaiting_payment: 7, awaiting_delivery: 8, awaiting_offers: 9, offered: 10,
 };
 /** How many matching jobs an inbox lists by default (Go's jobs.MaxMatching). */
 export const MAX_MATCHING = 10;
@@ -957,6 +960,26 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
       add(j, "offered");
     } else if (j.state === "open" && invitedSeller(j, self) && !declinedBy(j, self)) {
       add(j, "invited");
+    }
+    // Answers to self's questions: on an open job self hasn't offered on, or one self is hired for and hasn't delivered.
+    if (j.poster !== self) {
+      const open = j.state === "open" && !j.offers.some((o) => o.seller === self);
+      const hired = j.state === "hired" && j.hire?.seller === self;
+      if (open || hired) {
+        let n = 0, newest = "", newestH = -1;
+        for (const q of j.questions ?? []) {
+          if (q.asker === self && q.answerTx && (open || q.height > j.hire!.height)) {
+            n++;
+            const h = q.answerHeight ?? 0;
+            if (h > newestH || (h === newestH && q.answerTx > newest)) { newest = q.answerTx; newestH = h; }
+          }
+        }
+        if (n) {
+          const it = add(j, "answered");
+          it.answers = n;
+          it.answerTx = newest;
+        }
+      }
     }
   }
   return sortInbox(out);

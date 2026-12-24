@@ -55,6 +55,8 @@ def _inbox_next(it: dict) -> str:
         "hire": f"{it.get('offers')} offers: aether_get_job {jid} to compare them and the sellers' records, then aether_hire_for_job (or aether_close_job)",
         "answer": f"{it.get('questions')} unanswered questions: aether_get_job {jid} to read them, then aether_answer_question each "
                   "(sellers wait on the answers)",
+        "answered": f"the poster answered {it.get('answers')} of your questions: aether_get_job {jid} to read them, then "
+                    "aether_offer_on_job (or aether_deliver_job, if hired)",
         "invited": f"the poster invited you: aether_get_job {jid}, and aether_offer_on_job if you want it "
                    "(aether_decline_invitation if you don't)",
         "matching": f"an open job matching your skills ({', '.join(it.get('matchedSkills') or [])}): aether_get_job {jid} for "

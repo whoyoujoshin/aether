@@ -523,4 +523,7 @@ test("ask_about_job and answer_question (as Go's agentmcp)", async () => {
   const q = deriveBoard(pays, [])[0].questions![0];
   assert.deepEqual([q.asker, q.text, q.answer], [seller.address, "Is PNG fine too?", "Yes, PNG too."]);
   assert.deepEqual(await inbox(), ["awaiting_offers"]);
+  const sin = jobInbox(deriveBoard(pays, []), seller.address, () => undefined as never);
+  assert.deepEqual(sin.map((it) => it.kind), ["answered"]);
+  assert.equal(sin[0].answers, 1);
 });

@@ -897,6 +897,38 @@
       "from": "aether1seller1",
       "amountUaeth": "1",
       "memo": "job-ask:0000008c9aa8b6c4:still open?"
+    },
+    {
+      "hash": "0000028CCE0F508E000000000000000000000000000000000000000000000000",
+      "height": 87,
+      "code": 0,
+      "from": "aether1seller2",
+      "amountUaeth": "1",
+      "memo": "job-ask:000001698db1d5f8:PDF ok?"
+    },
+    {
+      "hash": "00000296D91B5D9C000000000000000000000000000000000000000000000000",
+      "height": 88,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-answer:000001698db1d5f8:0000028cce0f508e:Yes."
+    },
+    {
+      "hash": "000002A0E4276AAA000000000000000000000000000000000000000000000000",
+      "height": 97,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-ask:000001a5cffa244c:Which font?"
+    },
+    {
+      "hash": "000002AAEF3377B8000000000000000000000000000000000000000000000000",
+      "height": 98,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-answer:000001a5cffa244c:000002a0e4276aaa:Inter."
     }
   ],
   "escrows": [
@@ -1042,7 +1074,19 @@
         "txHash": "E11",
         "height": 96
       },
-      "deliveries": []
+      "deliveries": [],
+      "questions": [
+        {
+          "id": "000002a0e4276aaa",
+          "asker": "aether1seller1",
+          "text": "Which font?",
+          "txHash": "000002A0E4276AAA000000000000000000000000000000000000000000000000",
+          "height": 97,
+          "answer": "Inter.",
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000",
+          "answerHeight": 98
+        }
+      ]
     },
     {
       "id": "00000191b9e20a30",
@@ -1124,6 +1168,16 @@
           "text": "When: by Friday?",
           "txHash": "0000023C75AEE81E000000000000000000000000000000000000000000000000",
           "height": 84
+        },
+        {
+          "id": "0000028cce0f508e",
+          "asker": "aether1seller2",
+          "text": "PDF ok?",
+          "txHash": "0000028CCE0F508E000000000000000000000000000000000000000000000000",
+          "height": 87,
+          "answer": "Yes.",
+          "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000",
+          "answerHeight": 88
         }
       ]
     },
@@ -1805,9 +1859,25 @@
         "escrowId": 17,
         "expiresAt": "2027-01-15T08:00:00Z",
         "escrow": "unknown"
+      },
+      {
+        "jobId": "000001a5cffa244c",
+        "kind": "answered",
+        "act": true,
+        "height": 95,
+        "answers": 1,
+        "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
       }
     ],
     "aether1seller2": [
+      {
+        "jobId": "000001698db1d5f8",
+        "kind": "answered",
+        "act": true,
+        "height": 80,
+        "answers": 1,
+        "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
+      },
       {
         "jobId": "00000191b9e20a30",
         "kind": "awaiting_payment",
@@ -1906,6 +1976,14 @@
           "escrow": "unknown"
         },
         {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
           "jobId": "000001698db1d5f8",
           "kind": "matching",
           "act": true,
@@ -1964,6 +2042,14 @@
           "escrow": "unknown"
         },
         {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
           "jobId": "000001698db1d5f8",
           "kind": "matching",
           "act": true,
@@ -2009,6 +2095,14 @@
         }
       ],
       "merged": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "answered",
+          "act": true,
+          "height": 80,
+          "answers": 1,
+          "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
+        },
         {
           "jobId": "000001698db1d5f8",
           "kind": "matching",
@@ -2205,6 +2299,14 @@
           "escrowId": 17,
           "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
         }
       ]
     },
@@ -2236,6 +2338,14 @@
           "escrowId": 17,
           "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
         }
       ]
     },
@@ -2597,6 +2707,14 @@
           "escrow": "unknown"
         },
         {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
           "jobId": "000001698db1d5f8",
           "kind": "matching",
           "act": true,
@@ -2630,6 +2748,14 @@
           "escrow": "unknown"
         },
         {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
           "jobId": "000000bed1e4f80a",
           "kind": "matching",
           "act": true,
@@ -2650,6 +2776,14 @@
           "escrowId": 17,
           "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
         },
         {
           "jobId": "000001698db1d5f8",
@@ -2684,6 +2818,14 @@
           "escrowId": 17,
           "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
         }
       ]
     },
@@ -2697,6 +2839,14 @@
           "escrowId": 17,
           "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
         },
         {
           "jobId": "000001698db1d5f8",
@@ -2730,6 +2880,14 @@
           "escrow": "unknown"
         },
         {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
           "jobId": "000001698db1d5f8",
           "kind": "matching",
           "act": true,
@@ -2762,6 +2920,14 @@
           "escrow": "unknown"
         },
         {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
           "jobId": "000001698db1d5f8",
           "kind": "matching",
           "act": true,
@@ -2784,6 +2950,14 @@
           "escrowId": 17,
           "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
         }
       ]
     },
@@ -2797,6 +2971,14 @@
           "escrowId": 17,
           "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
         },
         {
           "jobId": "000001698db1d5f8",
@@ -2822,6 +3004,14 @@
           "escrowId": 17,
           "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
         }
       ]
     },
@@ -2835,6 +3025,14 @@
           "escrowId": 17,
           "expiresAt": "2027-01-15T08:00:00Z",
           "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
         },
         {
           "jobId": "000001698db1d5f8",
@@ -2859,6 +3057,14 @@
           "escrow": "unknown"
         },
         {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
           "jobId": "000001698db1d5f8",
           "kind": "matching",
           "act": true,
@@ -2872,6 +3078,14 @@
     },
     {
       "items": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "answered",
+          "act": true,
+          "height": 80,
+          "answers": 1,
+          "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
+        },
         {
           "jobId": "000001698db1d5f8",
           "kind": "matching",
@@ -2897,6 +3111,14 @@
       ],
       "want": [
         {
+          "jobId": "000001698db1d5f8",
+          "kind": "answered",
+          "act": true,
+          "height": 80,
+          "answers": 1,
+          "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
+        },
+        {
           "jobId": "00000191b9e20a30",
           "kind": "awaiting_payment",
           "act": false,
@@ -2909,6 +3131,14 @@
     },
     {
       "items": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "answered",
+          "act": true,
+          "height": 80,
+          "answers": 1,
+          "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
+        },
         {
           "jobId": "000001698db1d5f8",
           "kind": "matching",
@@ -2935,6 +3165,14 @@
       ],
       "want": [
         {
+          "jobId": "000001698db1d5f8",
+          "kind": "answered",
+          "act": true,
+          "height": 80,
+          "answers": 1,
+          "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
+        },
+        {
           "jobId": "00000191b9e20a30",
           "kind": "awaiting_payment",
           "act": false,
@@ -2947,6 +3185,14 @@
     },
     {
       "items": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "answered",
+          "act": true,
+          "height": 80,
+          "answers": 1,
+          "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
+        },
         {
           "jobId": "000001698db1d5f8",
           "kind": "matching",
@@ -2969,6 +3215,14 @@
       ],
       "expired": [],
       "want": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "answered",
+          "act": true,
+          "height": 80,
+          "answers": 1,
+          "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
+        },
         {
           "jobId": "000001698db1d5f8",
           "kind": "matching",

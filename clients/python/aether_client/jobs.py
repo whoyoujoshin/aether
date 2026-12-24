@@ -881,8 +881,8 @@ class JobBoard:
         return lambda h: got.get(h["escrowId"])
 
 
-_INBOX_ORDER = {"release": 0, "deliver": 1, "hire": 2, "answer": 3, "invited": 4, "matching": 5, "awaiting_payment": 6,
-                "awaiting_delivery": 7, "awaiting_offers": 8, "offered": 9}
+_INBOX_ORDER = {"release": 0, "deliver": 1, "hire": 2, "answer": 3, "answered": 4, "invited": 5, "matching": 6,
+                "awaiting_payment": 7, "awaiting_delivery": 8, "awaiting_offers": 9, "offered": 10}
 
 MAX_MATCHING = 10  # how many matching jobs an inbox lists by default (Go's jobs.MaxMatching)
 
@@ -972,6 +972,21 @@ def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
             add(j, "offered")
         elif j["state"] == "open" and invited_seller(j, self_addr) and not declined_by(j, self_addr):
             add(j, "invited")
+        # Answers to self's questions: on an open job self hasn't offered on, or one self is hired for and hasn't
+        # delivered.
+        if j["poster"] != self_addr:
+            is_open = j["state"] == "open" and not any(o["seller"] == self_addr for o in j["offers"])
+            hired = j["state"] == "hired" and j.get("hire", {}).get("seller") == self_addr
+            if is_open or hired:
+                n, newest, newest_h = 0, "", -1
+                for q in j.get("questions", []):
+                    if q["asker"] == self_addr and q.get("answerTx") and (is_open or q["height"] > j["hire"]["height"]):
+                        n += 1
+                        h = q.get("answerHeight", 0)
+                        if h > newest_h or (h == newest_h and q["answerTx"] > newest):
+                            newest, newest_h = q["answerTx"], h
+                if n:
+                    add(j, "answered").update(answers=n, answerTx=newest)
     return sort_inbox(out)
 
 

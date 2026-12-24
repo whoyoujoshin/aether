@@ -1314,6 +1314,8 @@ func inboxNext(it jobs.InboxItem) string {
 		return fmt.Sprintf("%d offers: get_job %s to compare them and the sellers' records, then hire_for_job (or close_job)", it.Offers, it.JobID)
 	case jobs.InboxAnswer:
 		return fmt.Sprintf("%d unanswered questions: get_job %s to read them, then answer_question each (sellers wait on the answers)", it.Questions, it.JobID)
+	case jobs.InboxAnswered:
+		return fmt.Sprintf("the poster answered %d of your questions: get_job %s to read them, then offer_on_job (or deliver_job, if hired)", it.Answers, it.JobID)
 	case jobs.InboxInvited:
 		return fmt.Sprintf("the poster invited you: get_job %s, and offer_on_job if you want it (decline_invitation if you don't)", it.JobID)
 	case jobs.InboxMatching:
@@ -1420,6 +1422,9 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 	}
 	for _, it := range items {
 		d := jobInboxItemDTO{InboxItem: it, Key: it.JobID + ":" + it.Kind, Next: inboxNext(it)}
+		if it.AnswerTx != "" {
+			d.Key += ":" + jobs.IDOf(it.AnswerTx) // a later answer is a new item for wait_for_inbox
+		}
 		if it.ExpiresAt != "" {
 			d.Next += " (escrow deadline " + it.ExpiresAt + ")"
 		}

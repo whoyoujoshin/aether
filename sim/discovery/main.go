@@ -488,7 +488,7 @@ func main() {
 	must("get_job after the answer", seller.call(ctx, "get_job", map[string]any{"jobId": newID}, &qa))
 	check("the question and its answer are on the job", len(qa.Questions) == 1 && qa.Questions[0].ID == asked.QuestionID &&
 		qa.Questions[0].Asker == seller.addr && qa.Questions[0].Text == "Markdown or plain text?" && qa.Questions[0].Answer == "Markdown, please.", qa)
-	inboxes(ctx, "inboxes: answered, the item is gone", seller, poster, []string{"invited"}, []string{"awaiting_offers", "awaiting_offers"})
+	inboxes(ctx, "inboxes: answered, the poster's item gone and the asker's answered", seller, poster, []string{"answered", "invited"}, []string{"awaiting_offers", "awaiting_offers"})
 	log.Printf("PASS: described, found, matched, invited, offered, hired, delivered, released (job %s); invited and declined (job %s); open for 1h, reposted (job %s → %s); offered, withdrew, offered and withdrew again; asked and answered",
 		posted.JobID, haiku.JobID, short.JobID, newID)
 }

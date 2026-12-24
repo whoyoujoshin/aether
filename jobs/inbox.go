@@ -6,13 +6,14 @@ import (
 )
 
 // Inbox kinds: what's waiting on an agent across the board. The first
-// six ask it to act (matching too, from Matching); the last four only say
+// seven ask it to act (matching too, from Matching); the last four only say
 // what it's waiting for.
 const (
 	InboxRelease          = "release"           // poster: a delivery is in and the escrow is open
 	InboxDeliver          = "deliver"           // hired seller: nothing delivered yet, escrow open
 	InboxHire             = "hire"              // poster: an open job has offers
 	InboxAnswer           = "answer"            // poster: questions about its job it hasn't answered
+	InboxAnswered         = "answered"          // the poster answered your question; you haven't offered (or, hired, delivered) yet
 	InboxInvited          = "invited"           // the poster invited you and you haven't offered
 	InboxMatching         = "matching"          // an open job whose title or tags match your published skills (Matching)
 	InboxAwaitingPayment  = "awaiting_payment"  // hired seller: delivered, escrow still open
@@ -21,8 +22,8 @@ const (
 	InboxOffered          = "offered"           // you offered on an open job; the poster hasn't hired
 )
 
-var inboxOrder = map[string]int{InboxRelease: 0, InboxDeliver: 1, InboxHire: 2, InboxAnswer: 3, InboxInvited: 4, InboxMatching: 5,
-	InboxAwaitingPayment: 6, InboxAwaitingDelivery: 7, InboxAwaitingOffers: 8, InboxOffered: 9}
+var inboxOrder = map[string]int{InboxRelease: 0, InboxDeliver: 1, InboxHire: 2, InboxAnswer: 3, InboxAnswered: 4, InboxInvited: 5, InboxMatching: 6,
+	InboxAwaitingPayment: 7, InboxAwaitingDelivery: 8, InboxAwaitingOffers: 9, InboxOffered: 10}
 
 // MaxMatching is how many matching jobs an inbox lists by default.
 const MaxMatching = 10
@@ -40,8 +41,12 @@ type InboxItem struct {
 	// awaiting_offers): time to invite someone else.
 	Declines int `json:"declines,omitempty"`
 	// Questions counts the job's unanswered questions (answer).
-	Questions int    `json:"questions,omitempty"`
-	EscrowID  uint64 `json:"escrowId,omitempty"`
+	Questions int `json:"questions,omitempty"`
+	// Answers counts the agent's answered questions, and AnswerTx is the
+	// newest answer's tx hash (answered): a later answer changes it.
+	Answers  int    `json:"answers,omitempty"`
+	AnswerTx string `json:"answerTx,omitempty"`
+	EscrowID uint64 `json:"escrowId,omitempty"`
 	// ExpiresAt is when the hire's escrow reaches its deadline (RFC 3339,
 	// UTC): it then pays the seller (onExpiry release) or refunds the
 	// poster (refund). Set with EscrowID.
@@ -115,7 +120,7 @@ func SortInbox(items []InboxItem) {
 }
 
 // Inbox lists what's waiting on self across board: the jobs where it has
-// something to do first (release, deliver, hire, answer, invited), then the ones
+// something to do first (release, deliver, hire, answer, answered, invited), then the ones
 // waiting on someone else, newest post first within a kind. Settled
 // escrows, closed jobs and jobs self has nothing to do with are left out.
 // state is asked only about hires self is a party to.
@@ -178,6 +183,28 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 			add(j, InboxOffered)
 		case j.State == StateOpen && j.InvitedSeller(self) && !j.DeclinedBy(self):
 			add(j, InboxInvited)
+		}
+		// Answers to self's questions: on an open job self hasn't offered
+		// on, or one self is hired for and hasn't delivered (questions asked
+		// after the hire).
+		if j.Poster != self {
+			open := j.State == StateOpen && j.OfferOf(self) == nil
+			hired := j.State == StateHired && j.Hire.Seller == self
+			if open || hired {
+				n, newest, newestH := 0, "", int64(-1)
+				for _, q := range j.Questions {
+					if q.Asker == self && q.AnswerTx != "" && (open || q.Height > j.Hire.Height) {
+						n++
+						if q.AnswerHeight > newestH || (q.AnswerHeight == newestH && q.AnswerTx > newest) {
+							newest, newestH = q.AnswerTx, q.AnswerHeight
+						}
+					}
+				}
+				if n > 0 {
+					it := add(j, InboxAnswered)
+					it.Answers, it.AnswerTx = n, newest
+				}
+			}
 		}
 	}
 	SortInbox(out)
