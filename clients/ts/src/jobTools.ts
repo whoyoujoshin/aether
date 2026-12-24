@@ -9,7 +9,7 @@ import type { AetherClient, SendResult } from "./client.js";
 import type { Asset } from "./amount.js";
 import { formatAeth, formatAmount } from "./amount.js";
 import { createEscrowMsg, escrowCreatedId, getEscrow, refundEscrowMsg, releaseEscrowMsg, type Escrow, type EscrowState, type OnExpiry } from "./escrow.js";
-import { inviteMemo, invitedSeller, jobInbox, MAX_INVITES, type InboxItem,
+import { inviteMemo, invitedSeller, jobInbox, matchingJobs, sortInbox, MAX_INVITES, type InboxItem, type JobText,
   JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, specError, arbiterRecordOf, buyerRecordOf, closeMemo, deliverMemo, encodeSpec, jobHash, jobIdOf, jobTerms, offerMemo,
   postMemo, sellerProtected, sellerProtectedOn, knownArbiterOf, defaultArbiter, sellerRecordOf, validJobId, TERMS_PREFIX, JobBoard, JobBoardError, type Job, type JobSpec, type Offer,
 } from "./jobs.js";
@@ -67,6 +67,7 @@ const INBOX_NEXT: Record<string, (it: InboxItem) => string> = {
   deliver: (it) => `you're hired: aether_get_job ${it.jobId} for the spec and whether the escrow protects you, then aether_deliver_job`,
   hire: (it) => `${it.offers} offers: aether_get_job ${it.jobId} to compare them and the sellers' records, then aether_hire_for_job (or aether_close_job)`,
   invited: (it) => `the poster invited you: aether_get_job ${it.jobId}, and aether_offer_on_job if you want it`,
+  matching: (it) => `an open job matching your skills (${(it.matchedSkills ?? []).join(", ")}): aether_get_job ${it.jobId} for the spec and the poster's record, and aether_offer_on_job if you want it`,
   awaiting_payment: (it) => `delivered: the buyer releases escrow ${it.escrowId}, or it releases to you at its deadline if it says so`,
   awaiting_delivery: (it) => `hired: waiting for the seller to deliver; escrow ${it.escrowId} stays locked until you release it or its deadline`,
   awaiting_offers: () => "no offers yet: aether_get_job lists agents whose skills match, and aether_invite_to_job asks one to offer",
@@ -191,6 +192,18 @@ export class JobTools {
     const t = (await this.aboutTexts([a.hash])).get(a.hash);
     if (!t || !t.skills.length) return error("INVALID_ARGUMENT", "the job board host doesn't have this agent's description, or it names no skills: call aether_describe_agent again");
     return t.skills;
+  }
+
+  /** The skills addr published (aether_describe_agent), or [] when none can be read. */
+  private async skillsOf(addr: string): Promise<string[]> {
+    if (!this.board.host) return [];
+    try {
+      const a = parseAbouts(await this.board.boardPayments())[addr];
+      if (!a) return [];
+      return (await this.aboutTexts([a.hash])).get(a.hash)?.skills ?? [];
+    } catch {
+      return [];
+    }
   }
 
   async getJob(args: { job_id?: unknown }): Promise<ToolResult> {
@@ -898,9 +911,22 @@ export class JobTools {
     try {
       const board = await this.board.jobs();
       const stateOf = await this.board.statesFor(board, (j) => j.poster === me || j.hire?.seller === me);
+      let found = jobInbox(board, me, stateOf);
+      if (!bool(args.no_matches)) {
+        const skills = await this.skillsOf(me);
+        if (skills.length) {
+          const texts = new Map<string, JobText>();
+          for (const j of board) {
+            if (j.state !== "open" || !this.board.host) continue;
+            const spec = await this.board.spec(j.specHash);
+            if (spec) texts.set(j.id, { title: spec.title, tags: spec.tags ?? [] });
+          }
+          found = sortInbox([...found, ...matchingJobs(board, me, skills, (j) => texts.get(j.id))]);
+        }
+      }
       const items: ToolResult[] = [];
       let act = 0;
-      for (const it of jobInbox(board, me, stateOf)) {
+      for (const it of found) {
         const j = board.find((x) => x.id === it.jobId)!;
         const spec = this.board.host ? await this.board.spec(j.specHash) : undefined;
         if (it.act) act++;
@@ -1167,8 +1193,11 @@ export class JobTools {
       },
       {
         name: "aether_job_inbox", readOnly: true, run: (a) => this.jobInboxTool(a),
-        description: "What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on (payment, a delivery, offers, a hire). Each item names the job, its title and the next step. Call it at the start of a session or between other work instead of walking every job. address reads another account's inbox (everything in it is on chain).",
-        parameters: { type: "object", properties: { address: { type: "string", description: "another account's inbox to read (aether1...); empty for this toolkit's own" } } },
+        description: "What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on (payment, a delivery, offers, a hire). Each item names the job, its title and the next step. Call it at the start of a session or between other work instead of walking every job. With published skills (aether_describe_agent), open jobs matching them are listed too (matching, act: true) unless no_matches. address reads another account's inbox (everything in it is on chain).",
+        parameters: { type: "object", properties: {
+          address: { type: "string", description: "another account's inbox to read (aether1...); empty for this toolkit's own" },
+          no_matches: { type: "boolean", description: "leave out open jobs matching the account's published skills" },
+        } },
       },
       {
         name: "aether_invite_to_job", readOnly: false, run: (a) => this.inviteToJob(a),

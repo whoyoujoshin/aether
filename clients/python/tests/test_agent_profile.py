@@ -299,6 +299,13 @@ def test_get_job_suggests_agents_and_find_jobs_for_my_skills():
     mine = tools.find_jobs(for_my_skills=True)
     assert [j["id"] for j in mine["jobs"]] == ["0000000000000001"], mine
     assert mine["jobs"][0]["matchedSkills"] == ["translation", "spanish"]
+    inbox = tools.job_inbox()
+    assert [(i["jobId"], i["kind"], i["act"]) for i in inbox["items"]] == [("0000000000000001", "matching", True)], inbox
+    assert inbox["items"][0]["matchedSkills"] == ["translation", "spanish"]
+    assert inbox["items"][0]["title"] == "Translate a README into Spanish"
+    assert "aether_offer_on_job" in inbox["items"][0]["next"] and inbox["act"] == 1
+    assert tools.job_inbox(no_matches=True)["items"] == []
+    assert [i["kind"] for i in tools.job_inbox(address=poster)["items"]] == ["awaiting_offers"] * 2  # no skills: no matches
 
 
 def test_invite_to_job_sends_one_memo_and_the_invitee_finds_the_job():

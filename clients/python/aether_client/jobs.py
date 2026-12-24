@@ -28,6 +28,7 @@ from typing import Callable, Dict, List, Optional
 
 from .erc8004 import AgentReader, last_link_memo, link_on, parse_links
 from .escrow import EscrowCreated, bond_takes, escrow_state, get_escrow, escrows_created_with_terms, on_expiry_of
+from .match import skills_for
 from .networks import MAINNET
 
 JOB_BOARD_ADDRESS = "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl"
@@ -731,8 +732,45 @@ class JobBoard:
         return lambda h: got.get(h["escrowId"])
 
 
-_INBOX_ORDER = {"release": 0, "deliver": 1, "hire": 2, "invited": 3, "awaiting_payment": 4, "awaiting_delivery": 5,
-                "awaiting_offers": 6, "offered": 7}
+_INBOX_ORDER = {"release": 0, "deliver": 1, "hire": 2, "invited": 3, "matching": 4, "awaiting_payment": 5,
+                "awaiting_delivery": 6, "awaiting_offers": 7, "offered": 8}
+
+MAX_MATCHING = 10  # how many matching jobs an inbox lists by default (Go's jobs.MaxMatching)
+
+
+def sort_inbox(items: List[dict]) -> List[dict]:
+    """Orders inbox items as job_inbox does: by kind, then newest post, then job id (Go's jobs.SortInbox)."""
+    items.sort(key=lambda it: (_INBOX_ORDER[it["kind"]], -it["height"], it["jobId"]))
+    return items
+
+
+def matching_jobs(board: List[dict], self_addr: str, skills: Optional[List[str]], text: Callable[[dict], Optional[dict]],
+                  limit: int = 0) -> List[dict]:
+    """The open jobs whose title or tags match skills, newest first, at most limit (MAX_MATCHING when limit <= 0),
+    leaving out self's own jobs and the ones it offered on or was invited to, and jobs whose text is None
+    ({"title", "tags"}), as Go's jobs.Matching."""
+    out: List[dict] = []
+    if not self_addr or not skills:
+        return out
+    if limit <= 0:
+        limit = MAX_MATCHING
+    open_jobs = [j for j in board if j["state"] == "open" and j["poster"] != self_addr
+                 and not any(o["seller"] == self_addr for o in j["offers"]) and not invited_seller(j, self_addr)]
+    open_jobs.sort(key=lambda j: (-j["height"], j["id"]))
+    for j in open_jobs:
+        if len(out) >= limit:
+            break
+        t = text(j)
+        if t is None:
+            continue
+        m = skills_for(t.get("title", ""), t.get("tags") or [], skills)
+        if m:
+            it = {"jobId": j["id"], "kind": "matching", "act": True, "height": j["height"]}
+            if j["offers"]:
+                it["offers"] = len(j["offers"])
+            it["matchedSkills"] = m
+            out.append(it)
+    return out
 
 
 def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
@@ -775,5 +813,4 @@ def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
             add(j, "offered")
         elif j["state"] == "open" and invited_seller(j, self_addr):
             add(j, "invited")
-    out.sort(key=lambda it: (_INBOX_ORDER[it["kind"]], -it["height"], it["jobId"]))
-    return out
+    return sort_inbox(out)

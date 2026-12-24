@@ -366,9 +366,10 @@ func TestInviteToJob(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		f.fakeChain.mu.Lock()
 		one := sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1))
+		f.fakeChain.height += 2
 		f.fakeChain.payments = append(f.fakeChain.payments,
-			wallet.IncomingPayment{Hash: postHash, Height: 10_000, From: other, Memo: jobs.PostMemo(strings.Repeat("c", 64)), Amount: one},
-			wallet.IncomingPayment{Hash: "INV2", Height: 10_001, From: other, Memo: jobs.InvitePrefix + "abcdef0123456789:" + seller, Amount: one})
+			wallet.IncomingPayment{Hash: postHash, Height: f.fakeChain.height - 1, From: other, Memo: jobs.PostMemo(strings.Repeat("c", 64)), Amount: one},
+			wallet.IncomingPayment{Hash: "INV2", Height: f.fakeChain.height, From: other, Memo: jobs.InvitePrefix + "abcdef0123456789:" + seller, Amount: one})
 		f.fakeChain.mu.Unlock()
 		blocks.signal()
 	}()
@@ -378,6 +379,45 @@ func TestInviteToJob(t *testing.T) {
 	require.Equal(t, "ready", w.Status)
 	require.Equal(t, []string{"abcdef0123456789:" + jobs.InboxInvited}, w.Ready)
 	require.Less(t, time.Since(start), 5*time.Second, "woken by the block, not the timeout")
+
+	// Matching: once the seller publishes skills, a new open job whose
+	// title matches them is in its inbox (act: true) and wakes the wait,
+	// unless noMatches. The job it was invited to stays "invited".
+	_, _, err = toolDescribeAgent(ctx, nil, describeAgentInput{Summary: "Edits READMEs", Skills: []string{"README", "rust"}, WaitSeconds: 1})
+	require.NoError(t, err)
+	as(t, dir, "poster")
+	_, second, err := toolPostJob(ctx, nil, postJobInput{Title: "Proofread a README", Description: "d", IdempotencyKey: "j2", WaitSeconds: 1})
+	require.NoError(t, err)
+	as(t, dir, "seller")
+	_, mi, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	var match *jobInboxItemDTO
+	for i, it := range mi.Items {
+		if it.Kind == jobs.InboxMatching {
+			require.Nil(t, match, "one matching job")
+			match = &mi.Items[i]
+		}
+		require.False(t, it.Kind == jobs.InboxMatching && it.JobID == posted.JobID, "the invited job isn't listed as matching")
+	}
+	require.NotNil(t, match)
+	require.Equal(t, second.JobID, match.JobID)
+	require.Equal(t, []string{"readme"}, match.MatchedSkills)
+	require.Equal(t, "Proofread a README", match.Title)
+	require.True(t, match.Act)
+	require.Contains(t, match.Next, "offer_on_job")
+	_, plain, err := toolJobInbox(ctx, nil, jobInboxInput{NoMatches: true})
+	require.NoError(t, err)
+	require.Equal(t, mi.Act-1, plain.Act)
+	_, pubm, err := toolJobInboxPublic(ctx, nil, publicAddressInput{Address: seller})
+	require.NoError(t, err)
+	require.Equal(t, mi.Act, pubm.Act, "the hosted inbox lists matches too")
+	seen := []string{key, "abcdef0123456789:" + jobs.InboxInvited}
+	_, w, err = toolWaitForInbox(ctx, nil, waitForInboxInput{TimeoutSeconds: 5, Ignore: seen})
+	require.NoError(t, err)
+	require.Equal(t, []string{second.JobID + ":" + jobs.InboxMatching}, w.Ready)
+	_, w, err = toolWaitForInbox(ctx, nil, waitForInboxInput{TimeoutSeconds: 1, Ignore: seen, NoMatches: true})
+	require.NoError(t, err)
+	require.Equal(t, "timeout", w.Status)
 
 	as(t, dir, "third")
 	_, none, err := toolFindJobs(ctx, nil, findJobsInput{Invited: true})

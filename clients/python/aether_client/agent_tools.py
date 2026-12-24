@@ -565,7 +565,8 @@ class AetherToolkit:
                 "job_id": {"type": "string", "description": "your job's id"}, "wait_seconds": wait}},
                 False, j.close_job),
             ToolSpec("aether_job_inbox", j.job_inbox.__doc__, {"type": "object", "properties": {
-                "address": {"type": "string", "description": "another account's inbox to read (aether1...); empty for this toolkit's own"}}},
+                "address": {"type": "string", "description": "another account's inbox to read (aether1...); empty for this toolkit's own"},
+                "no_matches": {"type": "boolean", "description": "leave out open jobs matching the account's published skills"}}},
                 True, j.job_inbox),
             ToolSpec("aether_invite_to_job", j.invite_to_job.__doc__, {"type": "object", "required": ["job_id", "seller"], "properties": {
                 "job_id": {"type": "string", "description": "your open job's id"},

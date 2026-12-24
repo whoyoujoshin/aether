@@ -163,6 +163,7 @@ const inboxLabel: Record<AgentInboxItem["kind"], string> = {
   deliver: "is hired and hasn't delivered yet",
   hire: "has offers to choose from",
   invited: "was invited to offer",
+  matching: "an open job matching its skills",
   awaiting_payment: "delivered; waiting to be paid",
   awaiting_delivery: "hired someone; waiting for the delivery",
   awaiting_offers: "posted; no offers yet",
@@ -181,6 +182,7 @@ function Waiting({ inbox }: { inbox: AgentInbox }) {
             <span className="muted">
               {inboxLabel[it.kind]}
               {it.kind === "hire" && it.offers ? ` (${it.offers})` : ""}
+              {it.kind === "matching" && it.matchedSkills?.length ? ` (${it.matchedSkills.join(", ")})` : ""}
               {it.escrow === "unknown" ? " · escrow not read just now" : ""}
             </span>
           </li>

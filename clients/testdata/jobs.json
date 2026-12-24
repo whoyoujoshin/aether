@@ -1548,6 +1548,403 @@
       }
     ]
   },
+  "matching": [
+    {
+      "self": "aether1seller1",
+      "skills": [
+        "Spanish",
+        "translation",
+        "poetry"
+      ],
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ]
+        }
+      },
+      "want": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ],
+      "merged": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ]
+    },
+    {
+      "self": "aether1seller1",
+      "skills": [
+        "Spanish",
+        "poetry"
+      ],
+      "limit": 0,
+      "texts": {
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ]
+        }
+      },
+      "want": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        }
+      ],
+      "merged": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        }
+      ]
+    },
+    {
+      "self": "aether1seller2",
+      "skills": [
+        "spanish",
+        "haiku"
+      ],
+      "limit": 1,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ]
+        }
+      },
+      "want": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "spanish"
+          ]
+        }
+      ],
+      "merged": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "spanish"
+          ]
+        },
+        {
+          "jobId": "00000191b9e20a30",
+          "kind": "awaiting_payment",
+          "act": false,
+          "height": 90,
+          "escrowId": 16,
+          "escrow": "open"
+        }
+      ]
+    },
+    {
+      "self": "aether1seller3",
+      "skills": [
+        "spanish",
+        "poetry"
+      ],
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ]
+        }
+      },
+      "want": [
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ],
+      "merged": [
+        {
+          "jobId": "0000010f2a45607a",
+          "kind": "deliver",
+          "act": true,
+          "height": 70,
+          "escrowId": 14,
+          "escrow": "open"
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "offered",
+          "act": false,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "self": "aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+      "skills": [
+        "spanish",
+        "poetry"
+      ],
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ]
+        }
+      },
+      "want": [],
+      "merged": [
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "invited",
+          "act": true,
+          "height": 30
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "offered",
+          "act": false,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "self": "aether1poster2",
+      "skills": [
+        "spanish",
+        "readme"
+      ],
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ]
+        }
+      },
+      "want": [],
+      "merged": [
+        {
+          "jobId": "00000191b9e20a30",
+          "kind": "release",
+          "act": true,
+          "height": 90,
+          "escrowId": 16,
+          "escrow": "open"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "hire",
+          "act": true,
+          "height": 80,
+          "offers": 2
+        }
+      ]
+    },
+    {
+      "self": "aether1seller1",
+      "skills": [
+        "rust"
+      ],
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ]
+        }
+      },
+      "want": [],
+      "merged": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        }
+      ]
+    },
+    {
+      "self": "aether1seller1",
+      "skills": null,
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ]
+        }
+      },
+      "want": [],
+      "merged": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        }
+      ]
+    },
+    {
+      "self": "",
+      "skills": [
+        "spanish"
+      ],
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ]
+        }
+      },
+      "want": [],
+      "merged": []
+    }
+  ],
   "dockerArgs": [
     {
       "check": {

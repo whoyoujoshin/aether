@@ -202,6 +202,16 @@ test("matching: aether_get_job suggests agents for an open job, and for_my_skill
   const listed = mine.jobs as unknown as { id: string; matchedSkills: string[] }[];
   assert.deepEqual(listed.map((j) => j.id), ["0000000000000001"]);
   assert.deepEqual(listed[0].matchedSkills, ["translation", "spanish"]);
+  const inbox = await tools.jobInboxTool();
+  const items = inbox.items as unknown as { jobId: string; kind: string; act: boolean; matchedSkills: string[]; title: string; next: string }[];
+  assert.deepEqual(items.map((i) => [i.jobId, i.kind, i.act]), [["0000000000000001", "matching", true]]);
+  assert.deepEqual(items[0].matchedSkills, ["translation", "spanish"]);
+  assert.equal(items[0].title, "Translate a README into Spanish");
+  assert.match(items[0].next, /aether_offer_on_job/);
+  assert.equal(inbox.act, 1);
+  assert.deepEqual((await tools.jobInboxTool({ no_matches: true })).items, []);
+  const theirs = (await tools.jobInboxTool({ address: poster })).items as unknown as { kind: string }[];
+  assert.deepEqual(theirs.map((i) => i.kind), ["awaiting_offers", "awaiting_offers"], "the poster published no skills: no matches");
 });
 
 test("matching: a word of many dots splits in linear time", async () => {

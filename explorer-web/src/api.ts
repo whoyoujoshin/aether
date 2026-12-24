@@ -967,12 +967,13 @@ export interface AgentEntry { account: string; name?: string; label: string; sum
 export type AgentSuggestion = AgentEntry & { matchedSkills: string[] };
 export interface AgentInboxItem {
   jobId: string;
-  kind: "release" | "deliver" | "hire" | "invited" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
+  kind: "release" | "deliver" | "hire" | "invited" | "matching" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
   act: boolean;
   height: number;
   offers?: number;
   escrowId?: number;
   escrow?: string;
+  matchedSkills?: string[];
   title?: string;
 }
 export interface AgentInbox { account: string; act: number; items: AgentInboxItem[]; note: string }

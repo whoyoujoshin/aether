@@ -103,7 +103,20 @@ type jobsVectors struct {
 	EscrowMsgs  []jobMsgVector                 `json:"escrowMsgs"`
 	Memos       map[string]map[string]string   `json:"memos"` // kind -> args -> memo
 	Inbox       map[string][]jobs.InboxItem    `json:"inbox"` // address -> jobs.Inbox over board and states
+	Matching    []jobMatchingVector            `json:"matching"`
 	DockerArgs  []jobDockerArgsVector          `json:"dockerArgs"`
+}
+
+// jobMatchingVector is jobs.Matching over the board for self's skills, with
+// the jobs' texts (a job missing from texts can't be read), and merged:
+// jobs.Inbox and the matches, ordered by jobs.SortInbox.
+type jobMatchingVector struct {
+	Self   string                  `json:"self"`
+	Skills []string                `json:"skills"`
+	Limit  int                     `json:"limit"`
+	Texts  map[string]jobs.JobText `json:"texts"`
+	Want   []jobs.InboxItem        `json:"want"`
+	Merged []jobs.InboxItem        `json:"merged"`
 }
 
 // jobProtectedOnVector is one hire's SellerProtectedOn on a chain.
@@ -318,6 +331,34 @@ func buildJobs(t *testing.T) jobsVectors {
 	v.Inbox = map[string][]jobs.InboxItem{}
 	for _, a := range []string{p1, p2, s1, s2, s3, arb, inv1, inv2, ""} {
 		v.Inbox[a] = jobs.Inbox(v.Board, a, state)
+	}
+	var open80, open30 string
+	for _, j := range v.Board {
+		switch {
+		case j.State == jobs.StateOpen && j.Height == 80:
+			open80 = j.ID
+		case j.State == jobs.StateOpen && j.Height == 30:
+			open30 = j.ID
+		}
+	}
+	both := map[string]jobs.JobText{open80: {Title: "Translate a README into Spanish", Tags: []string{"docs"}}, open30: {Title: "Write a haiku", Tags: []string{"Poetry"}}}
+	only80 := map[string]jobs.JobText{open80: both[open80]}
+	for _, c := range []jobMatchingVector{
+		{Self: s1, Skills: []string{"Spanish", "translation", "poetry"}, Texts: both},
+		{Self: s1, Skills: []string{"Spanish", "poetry"}, Texts: only80}, // job 30's text can't be read
+		{Self: s2, Skills: []string{"spanish", "haiku"}, Limit: 1, Texts: both},
+		{Self: s3, Skills: []string{"spanish", "poetry"}, Texts: both},   // offered on job 80
+		{Self: inv1, Skills: []string{"spanish", "poetry"}, Texts: both}, // invited to both
+		{Self: p2, Skills: []string{"spanish", "readme"}, Texts: both},   // its own job
+		{Self: s1, Skills: []string{"rust"}, Texts: both},
+		{Self: s1, Skills: nil, Texts: both},
+		{Self: "", Skills: []string{"spanish"}, Texts: both},
+	} {
+		text := func(j jobs.Job) (jobs.JobText, bool) { t, ok := c.Texts[j.ID]; return t, ok }
+		c.Want = jobs.Matching(v.Board, c.Self, c.Skills, text, c.Limit)
+		c.Merged = append(jobs.Inbox(v.Board, c.Self, state), c.Want...)
+		jobs.SortInbox(c.Merged)
+		v.Matching = append(v.Matching, c)
 	}
 	v.Protected = map[string]map[string]bool{}
 	for _, j := range v.Board {

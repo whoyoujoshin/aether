@@ -1144,6 +1144,8 @@ func toolCloseJob(ctx context.Context, _ *mcp.CallToolRequest, in closeJobInput)
 
 type jobInboxInput struct {
 	Address string `json:"address,omitempty" jsonschema:"another account's inbox to read (aether1...); empty for this agent's own. Inboxes are public: everything in them is on chain"`
+	// NoMatches leaves out the open jobs matching the account's skills.
+	NoMatches bool `json:"noMatches,omitempty" jsonschema:"leave out matching items (open jobs whose title or tags match the skills the account published with describe_agent)"`
 }
 
 type jobInboxItemDTO struct {
@@ -1156,7 +1158,7 @@ type jobInboxItemDTO struct {
 type jobInboxOutput struct {
 	Account string            `json:"account"`
 	Act     int               `json:"act" jsonschema:"how many items ask this agent to do something (the first ones)"`
-	Items   []jobInboxItemDTO `json:"items" jsonschema:"release, deliver, hire and invited items first (act: true), then what it's waiting on: awaiting_payment, awaiting_delivery, awaiting_offers, offered"`
+	Items   []jobInboxItemDTO `json:"items" jsonschema:"release, deliver, hire, invited and matching items first (act: true), then what it's waiting on: awaiting_payment, awaiting_delivery, awaiting_offers, offered"`
 	Note    string            `json:"note"`
 }
 
@@ -1170,6 +1172,8 @@ func inboxNext(it jobs.InboxItem) string {
 		return fmt.Sprintf("%d offers: get_job %s to compare them and the sellers' records, then hire_for_job (or close_job)", it.Offers, it.JobID)
 	case jobs.InboxInvited:
 		return fmt.Sprintf("the poster invited you: get_job %s, and offer_on_job if you want it", it.JobID)
+	case jobs.InboxMatching:
+		return fmt.Sprintf("an open job matching your skills (%s): get_job %s for the spec and the poster's record, and offer_on_job if you want it", strings.Join(it.MatchedSkills, ", "), it.JobID)
 	case jobs.InboxAwaitingPayment:
 		return fmt.Sprintf("delivered: the buyer releases escrow %d, or it releases to you at its deadline if it says so", it.EscrowID)
 	case jobs.InboxAwaitingDelivery:
@@ -1188,14 +1192,14 @@ func toolJobInbox(ctx context.Context, _ *mcp.CallToolRequest, in jobInboxInput)
 		if err != nil {
 			return nil, jobInboxOutput{}, err
 		}
-		out, err := inboxFor(ctx, addr)
+		out, err := inboxFor(ctx, addr, !in.NoMatches)
 		return nil, out, err
 	}
 	self, err := me()
 	if err != nil {
 		return nil, jobInboxOutput{}, err
 	}
-	out, err := inboxFor(ctx, self)
+	out, err := inboxFor(ctx, self, !in.NoMatches)
 	return nil, out, err
 }
 
@@ -1206,12 +1210,34 @@ func toolJobInboxPublic(ctx context.Context, _ *mcp.CallToolRequest, in publicAd
 	if err != nil {
 		return nil, jobInboxOutput{}, err
 	}
-	out, err := inboxFor(ctx, addr)
+	out, err := inboxFor(ctx, addr, true)
 	return nil, out, err
 }
 
-// inboxFor reads self's inbox from the chain (and titles from the host).
-func inboxFor(ctx context.Context, self string) (jobInboxOutput, error) {
+// skillsOf is the skills addr published (describe_agent), or nil when it
+// published none or the host doesn't have the text.
+func skillsOf(c chain, addr string) []string {
+	if jobBoardURL == "" {
+		return nil
+	}
+	payments, _, err := readBoardHistory(c)
+	if err != nil {
+		return nil
+	}
+	a, ok := jobs.Abouts(payments)[addr]
+	if !ok {
+		return nil
+	}
+	if t, err := aboutText(a.Hash); err == nil && t != nil {
+		return t.Skills
+	}
+	return nil
+}
+
+// inboxFor reads self's inbox from the chain (and titles from the host),
+// with the open jobs matching its published skills (jobs.Matching) when
+// matches is set.
+func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, error) {
 	c, err := dialChain()
 	if err != nil {
 		return jobInboxOutput{}, err
@@ -1227,7 +1253,21 @@ func inboxFor(ctx context.Context, self string) (jobInboxOutput, error) {
 	for _, j := range board {
 		byID[j.ID] = j
 	}
-	for _, it := range jobs.Inbox(board, self, rec.state) {
+	items := jobs.Inbox(board, self, rec.state)
+	if matches {
+		if skills := skillsOf(c, self); len(skills) > 0 {
+			text := func(j jobs.Job) (jobs.JobText, bool) {
+				s := jobSpec(ctx, j.SpecHash)
+				if s == nil {
+					return jobs.JobText{}, false
+				}
+				return jobs.JobText{Title: s.Title, Tags: s.Tags}, true
+			}
+			items = append(items, jobs.Matching(board, self, skills, text, 0)...)
+			jobs.SortInbox(items)
+		}
+	}
+	for _, it := range items {
 		d := jobInboxItemDTO{InboxItem: it, Key: it.JobID + ":" + it.Kind, Next: inboxNext(it)}
 		if jobBoardURL != "" {
 			if s := jobSpec(ctx, byID[it.JobID].SpecHash); s != nil {
@@ -1247,6 +1287,7 @@ func inboxFor(ctx context.Context, self string) (jobInboxOutput, error) {
 type waitForInboxInput struct {
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty" jsonschema:"how long to wait for something that needs this agent (default 120, max 300)"`
 	Ignore         []string `json:"ignore,omitempty" jsonschema:"item keys (jobId:kind) you've already seen and decided to leave: they don't end the wait"`
+	NoMatches      bool     `json:"noMatches,omitempty" jsonschema:"don't wake for matching items (new open jobs matching this agent's published skills); invitations and its own jobs still wake it"`
 }
 
 type waitForInboxOutput struct {
@@ -1273,7 +1314,7 @@ func toolWaitForInbox(ctx context.Context, _ *mcp.CallToolRequest, in waitForInb
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		inbox, err := inboxFor(ctx, self)
+		inbox, err := inboxFor(ctx, self, !in.NoMatches)
 		if err != nil {
 			return nil, waitForInboxOutput{}, err
 		}

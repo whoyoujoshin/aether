@@ -25,6 +25,7 @@ import type { AetherClient, IncomingPayment } from "./client.js";
 import { bondTakes, escrowsCreatedWithTerms, escrowState, getEscrow, onExpiryOf, type EscrowCreated, type EscrowState } from "./escrow.js";
 import { MAINNET } from "./networks.js";
 import { trimEnd } from "./util.js";
+import { skillsFor } from "./match.js";
 
 /** The board's address: derived from a name, so no key for it exists. */
 export const JOB_BOARD_ADDRESS = "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl";
@@ -712,7 +713,7 @@ function boardPayment(p: IncomingPayment): BoardPayment {
 /** One job waiting on an agent, or that it's waiting on (Go's jobs.InboxItem). */
 export interface InboxItem {
   jobId: string;
-  kind: "release" | "deliver" | "hire" | "invited" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
+  kind: "release" | "deliver" | "hire" | "invited" | "matching" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
   /** True for kinds that ask the agent to do something. */
   act: boolean;
   height: number;
@@ -720,11 +721,45 @@ export interface InboxItem {
   escrowId?: number;
   /** open, or unknown when the escrow couldn't be read (listed as if open). */
   escrow?: string;
+  /** The agent's skills the job matches (matching). */
+  matchedSkills?: string[];
 }
 
 const INBOX_ORDER: Record<InboxItem["kind"], number> = {
-  release: 0, deliver: 1, hire: 2, invited: 3, awaiting_payment: 4, awaiting_delivery: 5, awaiting_offers: 6, offered: 7,
+  release: 0, deliver: 1, hire: 2, invited: 3, matching: 4, awaiting_payment: 5, awaiting_delivery: 6, awaiting_offers: 7, offered: 8,
 };
+/** How many matching jobs an inbox lists by default (Go's jobs.MaxMatching). */
+export const MAX_MATCHING = 10;
+/** What matching reads from a job's spec. */
+export interface JobText { title: string; tags?: string[] }
+
+/** Orders inbox items as jobInbox does: by kind, then newest post, then job id (Go's jobs.SortInbox). */
+export function sortInbox(items: InboxItem[]): InboxItem[] {
+  return items.sort((a, b) => INBOX_ORDER[a.kind] - INBOX_ORDER[b.kind] || b.height - a.height || (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
+}
+
+/**
+ * The open jobs whose title or tags match skills, newest first, at most limit
+ * (MAX_MATCHING when limit <= 0), leaving out self's own jobs and the ones it
+ * offered on or was invited to, and jobs whose text is undefined, as Go's
+ * jobs.Matching.
+ */
+export function matchingJobs(board: Job[], self: string, skills: string[] | null | undefined, text: (j: Job) => JobText | undefined, limit = 0): InboxItem[] {
+  const out: InboxItem[] = [];
+  if (!self || !skills || skills.length === 0) return out;
+  if (limit <= 0) limit = MAX_MATCHING;
+  const open = board
+    .filter((j) => j.state === "open" && j.poster !== self && !j.offers.some((o) => o.seller === self) && !invitedSeller(j, self))
+    .sort((a, b) => b.height - a.height || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const j of open) {
+    if (out.length >= limit) break;
+    const t = text(j);
+    if (!t) continue;
+    const m = skillsFor(t.title, t.tags ?? [], skills);
+    if (m.length) out.push({ jobId: j.id, kind: "matching", act: true, height: j.height, ...(j.offers.length ? { offers: j.offers.length } : {}), matchedSkills: m });
+  }
+  return out;
+}
 
 /** What's waiting on self across the board, as Go's jobs.Inbox: things to do first, then what it's waiting on. */
 export function jobInbox(board: Job[], self: string, state: EscrowStateOf): InboxItem[] {
@@ -764,5 +799,5 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
       add(j, "invited");
     }
   }
-  return out.sort((a, b) => INBOX_ORDER[a.kind] - INBOX_ORDER[b.kind] || b.height - a.height || (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
+  return sortInbox(out);
 }
