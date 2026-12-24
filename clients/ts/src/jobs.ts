@@ -33,6 +33,8 @@ export const POST_PREFIX = "job-post:";
 export const OFFER_PREFIX = "job-offer:";
 export const DELIVER_PREFIX = "job-deliver:";
 export const CLOSE_PREFIX = "job-close:";
+/** A poster's invitation to a seller to offer: "job-invite:<job id>:<seller address>". */
+export const INVITE_PREFIX = "job-invite:";
 /** A hire's escrow terms: "job:<job id>". */
 export const TERMS_PREFIX = "job:";
 /** uaeth sent with each memo. */
@@ -47,6 +49,8 @@ export const MAX_TAGS = 8;
 export const MAX_NOTE = 120; // bytes
 export const MAX_OFFERS = 50;
 export const MAX_DELIVERIES = 20;
+/** The most sellers one job invites. */
+export const MAX_INVITES = 20;
 /** How many of an account's most recent hires a record reads. */
 export const RECORD_WINDOW = 50;
 
@@ -116,6 +120,8 @@ export interface Hire {
   height: number;
 }
 export interface Delivery { hash: string; txHash: string; height: number }
+/** A poster asking a seller to offer on its job: only an ask. */
+export interface Invite { seller: string; txHash: string; height: number }
 export interface Job {
   id: string;
   poster: string;
@@ -128,7 +134,12 @@ export interface Job {
   offers: Offer[];
   hire?: Hire;
   deliveries: Delivery[];
+  /** Sellers the poster invited to offer, while the job was open (first invitation each). */
+  invites?: Invite[];
 }
+
+/** Whether the job's poster invited seller. */
+export const invitedSeller = (j: Job, seller: string) => !!j.invites?.some((i) => i.seller === seller);
 
 const utf8 = new TextEncoder();
 const byteLength = (s: string) => utf8.encode(s).length;
@@ -232,6 +243,13 @@ export const jobIdOf = (txHash: string): string => (txHash.length < ID_LENGTH ? 
 export const postMemo = (specHash: string) => POST_PREFIX + specHash;
 export const deliverMemo = (id: string, workHash: string) => `${DELIVER_PREFIX}${id}:${workHash}`;
 export const closeMemo = (id: string) => CLOSE_PREFIX + id;
+const INVITEE_RE = /^aether1[02-9ac-hj-np-z]{38,100}$/;
+/** A poster's invitation to seller (a lowercase aether1 address) to offer on job id. */
+export function inviteMemo(id: string, seller: string): string {
+  if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
+  if (!INVITEE_RE.test(seller)) throw new Error(`seller "${seller}" is a lowercase aether1 address`);
+  return `${INVITE_PREFIX}${id}:${seller}`;
+}
 export const jobTerms = (id: string) => TERMS_PREFIX + id;
 
 /** A seller's offer: a price such as "1.5 AETH" and an optional note. Throws on a malformed one. */
@@ -338,6 +356,15 @@ export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]):
       const prev = j.offers.findIndex((x) => x.seller === p.from);
       if (prev >= 0) j.offers[prev] = o; // a seller's latest offer replaces its earlier one
       else if (j.offers.length < MAX_OFFERS) j.offers.push(o);
+      continue;
+    }
+    if (p.memo.startsWith(INVITE_PREFIX)) {
+      const [id, seller] = cut(p.memo.slice(INVITE_PREFIX.length), ":");
+      const j = byId.get(id);
+      if (!j || p.from !== j.poster || seller === j.poster || !INVITEE_RE.test(seller) || p.height < j.height ||
+        (j.hire && p.height > j.hire.height) || (j.closedHeight && p.height > j.closedHeight) ||
+        invitedSeller(j, seller) || (j.invites?.length ?? 0) >= MAX_INVITES) continue;
+      (j.invites ??= []).push({ seller, txHash: p.hash, height: p.height });
       continue;
     }
     if (p.memo.startsWith(DELIVER_PREFIX)) {

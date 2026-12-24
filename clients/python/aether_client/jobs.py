@@ -36,6 +36,8 @@ POST_PREFIX = "job-post:"
 OFFER_PREFIX = "job-offer:"
 DELIVER_PREFIX = "job-deliver:"
 CLOSE_PREFIX = "job-close:"
+# A poster's invitation to a seller to offer: "job-invite:<job id>:<seller address>".
+INVITE_PREFIX = "job-invite:"
 TERMS_PREFIX = "job:"  # a hire's escrow terms: "job:<job id>"
 ACTION_AMOUNT = 1  # uaeth sent with each memo
 ID_LENGTH = 16
@@ -48,6 +50,8 @@ MAX_TAGS = 8
 MAX_NOTE = 120  # bytes
 MAX_OFFERS = 50
 MAX_DELIVERIES = 20
+MAX_INVITES = 20  # the most sellers one job invites
+_INVITEE_RE = re.compile(r"^aether1[02-9ac-hj-np-z]{38,100}\Z")
 RECORD_WINDOW = 50  # how many of an account's most recent hires a record reads
 
 # A job's check (docs/VERIFIED-WORK.md): a program, fixed at posting, that decides whether a delivery is right.
@@ -231,6 +235,20 @@ def deliver_memo(job_id: str, work_hash: str) -> str:
     return f"{DELIVER_PREFIX}{job_id}:{work_hash}"
 
 
+def invite_memo(job_id: str, seller: str) -> str:
+    """A poster's invitation to seller (a lowercase aether1 address) to offer on job job_id."""
+    if not valid_job_id(job_id):
+        raise ValueError(f"job id {job_id!r} is {ID_LENGTH} lowercase hex digits")
+    if not _INVITEE_RE.match(seller):
+        raise ValueError(f"seller {seller!r} is a lowercase aether1 address")
+    return f"{INVITE_PREFIX}{job_id}:{seller}"
+
+
+def invited_seller(job: dict, seller: str) -> bool:
+    """Whether the job's poster invited seller."""
+    return any(i["seller"] == seller for i in job.get("invites", []))
+
+
 def close_memo(job_id: str) -> str:
     return CLOSE_PREFIX + job_id
 
@@ -360,6 +378,16 @@ def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dic
                 j["offers"][prev] = o  # a seller's latest offer replaces its earlier one
             elif len(j["offers"]) < MAX_OFFERS:
                 j["offers"].append(o)
+            continue
+        if memo.startswith(INVITE_PREFIX):
+            jid, _, seller = memo[len(INVITE_PREFIX):].partition(":")
+            j = by_id.get(jid)
+            if (j is None or p["from"] != j["poster"] or seller == j["poster"] or not _INVITEE_RE.match(seller)
+                    or p["height"] < j["height"] or ("hire" in j and p["height"] > j["hire"]["height"])
+                    or (j.get("closedHeight") and p["height"] > j["closedHeight"])
+                    or invited_seller(j, seller) or len(j.get("invites", [])) >= MAX_INVITES):
+                continue
+            j.setdefault("invites", []).append({"seller": seller, "txHash": p["hash"], "height": p["height"]})
             continue
         if memo.startswith(DELIVER_PREFIX):
             jid, _, h = memo[len(DELIVER_PREFIX):].partition(":")

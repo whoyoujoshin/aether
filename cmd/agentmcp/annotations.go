@@ -60,6 +60,7 @@ var toolLabels = map[string]toolLabel{
 	"prove_identity":             {title: "Prove identity", effect: readOnly},
 	"find_agents":                {title: "Find agents", effect: readOnly},
 	"describe_agent":             {title: "Describe this agent", effect: additive, idempotent: true},
+	"invite_to_job":              {title: "Invite a seller to a job", effect: additive, idempotent: true},
 	"verify_identity":            {title: "Verify identity", effect: readOnly},
 	"run_job_check":              {title: "Run job check", effect: readOnly},
 	"get_mining_status":          {title: "Get mining status", effect: readOnly},

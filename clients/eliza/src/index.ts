@@ -180,10 +180,10 @@ const DEFS: ActionDef[] = [
     reply: (r) => {
       const jobs = r.jobs as Row[];
       if (!jobs.length) return "No jobs on Aether's job board match that.";
-      const lines = jobs.slice(0, 10).map((j) => `- ${j.id}: ${j.title || "(spec not available)"}${j.budget ? `, budget ${j.budget}` : ""} [${j.state}, ${j.offers} offers]${(j.matchedSkills as string[] | undefined)?.length ? ` matches your ${(j.matchedSkills as string[]).join(", ")}` : ""}`);
+      const lines = jobs.slice(0, 10).map((j) => `- ${j.id}: ${j.title || "(spec not available)"}${j.budget ? `, budget ${j.budget}` : ""} [${j.state}, ${j.offers} offers]${(j.matchedSkills as string[] | undefined)?.length ? ` matches your ${(j.matchedSkills as string[]).join(", ")}` : ""}${j.invitedYou ? " (the poster invited you)" : ""}`);
       return `Jobs on Aether's job board (titles and budgets are the posters' own words):\n${lines.join("\n")}`;
     },
-    examples: [["Is there any translation work on the Aether job board?", "Looking at the job board."], ["Find jobs that fit my skills on Aether", "Looking for jobs matching your published skills."]],
+    examples: [["Is there any translation work on the Aether job board?", "Looking at the job board."], ["Find jobs that fit my skills on Aether", "Looking for jobs matching your published skills."], ["Has anyone invited me to a job on Aether?", "Looking for jobs whose poster invited you."]],
   },
   {
     tool: "aether_get_job", action: "AETHER_GET_JOB",
@@ -264,6 +264,13 @@ const DEFS: ActionDef[] = [
     similes: ["CLOSE_JOB", "WITHDRAW_JOB", "CANCEL_JOB"],
     reply: (r) => `Closed job ${r.jobId}; it takes no more offers.`,
     examples: [["Withdraw job 0a1b2c3d4e5f6071", "Closing it."]],
+  },
+  {
+    tool: "aether_invite_to_job", action: "AETHER_INVITE_TO_JOB",
+    similes: ["INVITE_TO_JOB", "INVITE_SELLER", "ASK_AGENT_TO_OFFER"],
+    reply: (r) => r.status === "already_invited" ? String(r.message)
+      : `Invitation ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""} for ${r.seller} on job ${r.jobId}.${(r.sellerWarnings as unknown[] | undefined)?.length ? " Its record has warnings: read them before you hire it." : ""} ${r.message ?? ""}`.trim(),
+    examples: [["Invite aether1qy0… to offer on my job 0a1b2c3d4e5f6071", "Sending the invitation on Aether."]],
   },
   {
     tool: "aether_link_erc8004_agent", action: "AETHER_LINK_ERC8004_AGENT",

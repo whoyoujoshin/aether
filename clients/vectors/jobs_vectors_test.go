@@ -190,6 +190,18 @@ func buildJobs(t *testing.T) jobsVectors {
 		"close":   {id: jobs.CloseMemo(id)},
 		"terms":   {id: jobs.Terms(id)},
 	}
+	invitee := "aether1" + strings.Repeat("q", 58)
+	inviteMemos := map[string]string{}
+	for _, seller := range []string{invitee, "aether1" + strings.Repeat("b", 58), strings.ToUpper(invitee), "cosmos1" + strings.Repeat("q", 58), "aether1short"} {
+		for _, jid := range []string{id, "0123456789ABCDEF"} {
+			m, err := jobs.InviteMemo(jid, seller)
+			if err != nil {
+				m = "" // refused
+			}
+			inviteMemos[jid+"|"+seller] = m
+		}
+	}
+	v.Memos["invite"] = inviteMemos
 
 	// A board: every rule Derive applies, in one history.
 	h := func(n int) string { return fmt.Sprintf("%016X", uint64(n)*0x0A0B0C0D0E) + strings.Repeat("0", 48) }
@@ -198,6 +210,7 @@ func buildJobs(t *testing.T) jobsVectors {
 	const (
 		p1, p2, s1, s2, s3, arb = "aether1poster1", "aether1poster2", "aether1seller1", "aether1seller2", "aether1seller3", "aether1arbiter"
 	)
+	inv1, inv2 := "aether1"+strings.Repeat("v", 58), "aether1"+strings.Repeat("w", 58)
 	type pay = jobPaymentVector
 	pays := []pay{
 		{Hash: h(1), Height: 10, From: p1, AmountUaeth: "1", Memo: jobs.PostMemo(hash('a'))}, // job A
@@ -218,12 +231,20 @@ func buildJobs(t *testing.T) jobsVectors {
 		{Hash: h(15), Height: 21, From: s1, AmountUaeth: "1", Memo: jobs.CloseMemo(idOf(14))}, // not the poster
 		{Hash: h(16), Height: 21, From: s2, AmountUaeth: "1", Memo: "job-offer:" + idOf(14) + ":3 USDC"},
 		{Hash: h(17), Height: 22, From: p2, AmountUaeth: "1", Memo: jobs.CloseMemo(idOf(14))},
-		{Hash: h(18), Height: 23, From: s1, AmountUaeth: "1", Memo: "job-offer:" + idOf(14) + ":1 AETH"}, // after the close
+		{Hash: h(18), Height: 23, From: s1, AmountUaeth: "1", Memo: "job-offer:" + idOf(14) + ":1 AETH"},       // after the close
+		{Hash: h(28), Height: 23, From: p2, AmountUaeth: "1", Memo: jobs.InvitePrefix + idOf(14) + ":" + inv1}, // invite after the close
 
 		{Hash: h(19), Height: 30, From: p1, AmountUaeth: "1", Memo: jobs.PostMemo(hash('e'))}, // job C: open
 		{Hash: h(20), Height: 30, From: p1, AmountUaeth: "1", Memo: "job-post:NOTAHASH"},
 		{Hash: h(21), Height: 31, Code: 11, From: p1, AmountUaeth: "1", Memo: jobs.PostMemo(hash('f'))},
-		{Hash: h(19), Height: 32, From: p2, AmountUaeth: "1", Memo: jobs.PostMemo(hash('f'))}, // same id again
+		{Hash: h(19), Height: 32, From: p2, AmountUaeth: "1", Memo: jobs.PostMemo(hash('f'))},                                   // same id again
+		{Hash: h(29), Height: 33, From: p1, AmountUaeth: "1", Memo: jobs.InvitePrefix + idOf(19) + ":" + inv1},                  // invited
+		{Hash: h(30), Height: 34, From: p1, AmountUaeth: "1", Memo: jobs.InvitePrefix + idOf(19) + ":" + inv1},                  // again: the first stands
+		{Hash: h(31), Height: 34, From: s1, AmountUaeth: "1", Memo: jobs.InvitePrefix + idOf(19) + ":" + inv2},                  // not the poster
+		{Hash: h(32), Height: 35, From: p1, AmountUaeth: "1", Memo: jobs.InvitePrefix + idOf(19) + ":" + s1},                    // not a full address
+		{Hash: h(33), Height: 35, From: p1, AmountUaeth: "0", Memo: jobs.InvitePrefix + idOf(19) + ":" + inv2},                  // no uaeth
+		{Hash: h(34), Height: 36, From: p1, AmountUaeth: "1", Memo: jobs.InvitePrefix + idOf(19) + ":" + inv2},                  // invited
+		{Hash: h(35), Height: 37, From: p1, AmountUaeth: "1", Memo: jobs.InvitePrefix + idOf(19) + ":" + strings.ToUpper(inv2)}, // upper case
 
 		{Hash: h(22), Height: 40, From: p1, AmountUaeth: "1", Memo: jobs.PostMemo(hash('1'))}, // job D: arbiter, refund
 		{Hash: h(23), Height: 42, From: s2, AmountUaeth: "1", Memo: jobs.DeliverMemo(idOf(22), hash('2'))},

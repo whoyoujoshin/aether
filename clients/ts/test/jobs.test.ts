@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import {
+import { inviteMemo,
   JOB_BOARD_ADDRESS, encodeSpec, specError, offerMemo, postMemo, deliverMemo, closeMemo, jobTerms, deriveBoard, sellerRecordOf, buyerRecordOf,
   arbiterRecordOf, sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type Hire, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
   type EscrowState, type JobSpec, type OnExpiry, type JobCheck,
@@ -38,6 +38,11 @@ test("jobs: memos", () => {
   }
   for (const [id, m] of Object.entries(v.memos.close as Record<string, string>)) assert.equal(closeMemo(id), m);
   for (const [id, m] of Object.entries(v.memos.terms as Record<string, string>)) assert.equal(jobTerms(id), m);
+  for (const [k, m] of Object.entries(v.memos.invite as Record<string, string>)) {
+    const [id, seller] = k.split("|");
+    if (m) assert.equal(inviteMemo(id, seller), m);
+    else assert.throws(() => inviteMemo(id, seller), k);
+  }
 });
 
 const payments: BoardPayment[] = (v.payments as Record<string, string | number>[]).map((p) => ({

@@ -271,3 +271,54 @@ func TestJobsMatchSkills(t *testing.T) {
 	require.Equal(t, posted.JobID, mine.Jobs[0].ID)
 	require.Equal(t, []string{"translation", "spanish"}, mine.Jobs[0].MatchedSkills)
 }
+
+// A poster invites a seller; the seller sees the job, and only the poster
+// of an open job can invite.
+func TestInviteToJob(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	seller := as(t, dir, "seller")
+	poster := as(t, dir, "poster")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "Translate a README", Description: "d", IdempotencyKey: "j1", WaitSeconds: 1})
+	require.NoError(t, err)
+
+	_, _, err = toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: "cosmos1abc"})
+	requireCode(t, err, codeInvalidArgument)
+	_, _, err = toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: poster})
+	requireCode(t, err, codeJobNotAllowed)
+	_, out, err := toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: seller, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, out.Status, out.Message)
+	_, again, err := toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: seller})
+	require.NoError(t, err)
+	require.Equal(t, "already_invited", again.Status)
+
+	_, job, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Len(t, job.Invites, 1)
+	require.Equal(t, seller, job.Invites[0].Seller)
+	require.False(t, job.InvitedYou, "the poster isn't the invitee")
+
+	as(t, dir, "seller")
+	_, _, err = toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: seller})
+	requireCode(t, err, codeJobNotAllowed) // not the poster
+	_, list, err := toolFindJobs(ctx, nil, findJobsInput{Invited: true})
+	require.NoError(t, err)
+	require.Len(t, list.Jobs, 1)
+	require.True(t, list.Jobs[0].InvitedYou)
+	_, mine, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.True(t, mine.InvitedYou)
+
+	as(t, dir, "third")
+	_, none, err := toolFindJobs(ctx, nil, findJobsInput{Invited: true})
+	require.NoError(t, err)
+	require.Empty(t, none.Jobs)
+}

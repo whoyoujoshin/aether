@@ -472,6 +472,14 @@
       "memo": "job-offer:0000008c9aa8b6c4:1 AETH"
     },
     {
+      "hash": "0000011935516D88000000000000000000000000000000000000000000000000",
+      "height": 23,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-invite:0000008c9aa8b6c4:aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+    },
+    {
       "hash": "000000BED1E4F80A000000000000000000000000000000000000000000000000",
       "height": 30,
       "code": 0,
@@ -502,6 +510,62 @@
       "from": "aether1poster2",
       "amountUaeth": "1",
       "memo": "job-post:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "hash": "00000123405D7A96000000000000000000000000000000000000000000000000",
+      "height": 33,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-invite:000000bed1e4f80a:aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+    },
+    {
+      "hash": "0000012D4B6987A4000000000000000000000000000000000000000000000000",
+      "height": 34,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-invite:000000bed1e4f80a:aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+    },
+    {
+      "hash": "00000137567594B2000000000000000000000000000000000000000000000000",
+      "height": 34,
+      "code": 0,
+      "from": "aether1seller1",
+      "amountUaeth": "1",
+      "memo": "job-invite:000000bed1e4f80a:aether1wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+    },
+    {
+      "hash": "000001416181A1C0000000000000000000000000000000000000000000000000",
+      "height": 35,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-invite:000000bed1e4f80a:aether1seller1"
+    },
+    {
+      "hash": "0000014B6C8DAECE000000000000000000000000000000000000000000000000",
+      "height": 35,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "0",
+      "memo": "job-invite:000000bed1e4f80a:aether1wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+    },
+    {
+      "hash": "000001557799BBDC000000000000000000000000000000000000000000000000",
+      "height": 36,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-invite:000000bed1e4f80a:aether1wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+    },
+    {
+      "hash": "0000015F82A5C8EA000000000000000000000000000000000000000000000000",
+      "height": 37,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-invite:000000bed1e4f80a:AETHER1WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
     },
     {
       "hash": "000000DCF3091F34000000000000000000000000000000000000000000000000",
@@ -754,7 +818,19 @@
       "height": 30,
       "state": "open",
       "offers": [],
-      "deliveries": []
+      "deliveries": [],
+      "invites": [
+        {
+          "seller": "aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+          "txHash": "00000123405D7A96000000000000000000000000000000000000000000000000",
+          "height": 33
+        },
+        {
+          "seller": "aether1wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+          "txHash": "000001557799BBDC000000000000000000000000000000000000000000000000",
+          "height": 36
+        }
+      ]
     },
     {
       "id": "0000008c9aa8b6c4",
@@ -1183,6 +1259,18 @@
     },
     "deliver": {
       "0123456789abcdef|abababababababababababababababababababababababababababababababab": "job-deliver:0123456789abcdef:abababababababababababababababababababababababababababababababab"
+    },
+    "invite": {
+      "0123456789ABCDEF|AETHER1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ": "",
+      "0123456789ABCDEF|aether1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "",
+      "0123456789ABCDEF|aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": "",
+      "0123456789ABCDEF|aether1short": "",
+      "0123456789ABCDEF|cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": "",
+      "0123456789abcdef|AETHER1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ": "",
+      "0123456789abcdef|aether1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "",
+      "0123456789abcdef|aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": "job-invite:0123456789abcdef:aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "0123456789abcdef|aether1short": "",
+      "0123456789abcdef|cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": ""
     },
     "post": {
       "abababababababababababababababababababababababababababababababab": "job-post:abababababababababababababababababababababababababababababababab"
