@@ -79,6 +79,7 @@ class JobTools:
         self._sent: Dict[str, dict] = {}  # key -> {hash, signed, what}
         self._busy: set = set()
         self._about_cache: Dict[str, dict] = {}  # about texts by hash: a hash's text never changes
+        self._sleep: Callable[[float], None] = time.sleep  # how wait_for_inbox pauses; tests replace it
 
     def _run_check(self, check: dict, content: bytes):
         if self._check_runner is None:
@@ -849,6 +850,34 @@ class JobTools:
         except Exception:  # noqa: BLE001
             return []
 
+    def wait_for_inbox(self, timeout_seconds: int = 0, ignore=None, no_matches: bool = False) -> dict:
+        """Wait until something on Aether's job board needs this agent, instead of polling aether_job_inbox: returns as
+        soon as an item with act: true is in its inbox (a delivery to release, a hire to deliver, offers to choose from,
+        questions to answer, an answer, an invitation, a new open job matching its published skills), with status
+        ready and the keys that ended the wait, or status timeout after timeout_seconds (default 120, at most 300; call
+        again to keep waiting). Pass the keys you've already seen and decided to leave in ignore."""
+        if not self.key:
+            return _error("READ_ONLY", "this toolkit has no key: aether_job_inbox reads another account's inbox")
+        try:
+            secs = float(timeout_seconds or 0)
+        except (TypeError, ValueError):
+            secs = 0
+        secs = min(secs, 300) if secs > 0 else 120
+        keys = ignore if isinstance(ignore, (list, tuple)) else str(ignore or "").split(",")
+        skip = {str(k).strip() for k in keys if str(k).strip()}
+        deadline = self._clock() + secs
+        while True:
+            inbox = self._job_inbox("", no_matches, 0)
+            if "error" in inbox:
+                return inbox
+            ready = [it["key"] for it in inbox["items"] if it["act"] and it["key"] not in skip]
+            if ready:
+                return {**inbox, "status": "ready", "ready": ready}
+            left = deadline - self._clock()
+            if left <= 0:
+                return {**inbox, "status": "timeout"}
+            self._sleep(min(6.0, left))
+
     def job_inbox(self, address: str = "", no_matches: bool = False) -> dict:
         """What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires
         to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on
@@ -856,13 +885,16 @@ class JobTools:
         start of a session or between other work instead of walking every job. With published skills
         (aether_describe_agent), open jobs matching them are listed too (matching, act: true) unless no_matches. address
         reads another account's inbox (everything in it is on chain)."""
+        return self._job_inbox(address, no_matches, None)
+
+    def _job_inbox(self, address: str, no_matches: bool, max_age: Optional[float]) -> dict:
         me = str(address or "").strip() or (self.key.address if self.key else "")
         if not me:
             return _error("INVALID_ARGUMENT", "address is required: this toolkit has no key of its own")
         if not is_address(me):
             return _error("INVALID_ADDRESS", f"not an Aether address: {me}")
         try:
-            board = self.board.jobs()
+            board = self.board.jobs() if max_age is None else self.board.jobs(max_age)
             state_of = self.board.states_for(board, lambda j: j["poster"] == me or j.get("hire", {}).get("seller") == me)
             by_id = {j["id"]: j for j in board}
             found = job_inbox(board, me, state_of)
@@ -890,6 +922,9 @@ class JobTools:
                 if spec and spec.get("title"):
                     d["title"] = spec["title"]
                 d["next"] = _inbox_next(it) + (f" (escrow deadline {it['expiresAt']})" if it.get("expiresAt") else "")
+                # The key names the item for aether_wait_for_inbox's ignore; an answered item's ends with the newest
+                # answer, so a later one is new (as agentmcp).
+                d["key"] = f"{it['jobId']}:{it['kind']}" + (f":{job_id_of(it['answerTx'])}" if it.get("answerTx") else "")
                 act += 1 if it["act"] else 0
                 items.append(d)
             out = {"account": me, "act": act, "items": items, "note": _UNTRUSTED}

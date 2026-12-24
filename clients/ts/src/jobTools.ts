@@ -1006,12 +1006,15 @@ export class JobTools {
   }
 
   /** What's waiting on this agent across the job board, as agentmcp's job_inbox. */
-  async jobInboxTool(args: Record<string, unknown> = {}): Promise<ToolResult> {
+  /** How waitForInbox pauses between reads; tests replace it. */
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async jobInboxTool(args: Record<string, unknown> = {}, maxAgeMs?: number): Promise<ToolResult> {
     const me = str(args.address).trim() || this.key?.address || "";
     if (!me) return error("INVALID_ARGUMENT", "address is required: this toolkit has no key of its own");
     if (!isAddress(me)) return error("INVALID_ADDRESS", `not an Aether address: ${me}`);
     try {
-      const board = await this.board.jobs();
+      const board = await this.board.jobs(maxAgeMs);
       const stateOf = await this.board.statesFor(board, (j) => j.poster === me || j.hire?.seller === me);
       let found = jobInbox(board, me, stateOf);
       // Open jobs past their spec's openFor take no offers: no matches, invitations or "awaiting offers" for them.
@@ -1043,11 +1046,34 @@ export class JobTools {
         const j = board.find((x) => x.id === it.jobId)!;
         const spec = this.board.host ? await this.board.spec(j.specHash) : undefined;
         if (it.act) act++;
-        items.push({ ...it, ...(spec?.title ? { title: spec.title } : {}), next: INBOX_NEXT[it.kind](it) + (it.expiresAt ? ` (escrow deadline ${it.expiresAt})` : "") } as unknown as ToolResult);
+        // The key names the item for aether_wait_for_inbox's ignore; an answered item's ends with the newest answer, so a later one is new (as agentmcp).
+        const key = `${it.jobId}:${it.kind}` + (it.answerTx ? `:${jobIdOf(it.answerTx)}` : "");
+        items.push({ ...it, key, ...(spec?.title ? { title: spec.title } : {}), next: INBOX_NEXT[it.kind](it) + (it.expiresAt ? ` (escrow deadline ${it.expiresAt})` : "") } as unknown as ToolResult);
       }
       return { account: me, act, items: items as unknown as ToolResult[], ...(feed ? { jobFeedUrl: feed } : {}), note: UNTRUSTED };
     } catch (e) {
       return this.wrap(e);
+    }
+  }
+
+  /**
+   * Waits until something on the job board needs this agent (as agentmcp's wait_for_inbox): reads its inbox about
+   * every 6 seconds (a block) and returns once an act item other than those in ignore is there (status ready, with
+   * the keys that ended the wait), or at timeout_seconds (default 120, at most 300) with status timeout.
+   */
+  async waitForInbox(args: Record<string, unknown> = {}): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key: aether_job_inbox reads another account's inbox");
+    const secs = Number(args.timeout_seconds ?? 0) > 0 ? Math.min(Number(args.timeout_seconds), 300) : 120;
+    const ignore = new Set((Array.isArray(args.ignore) ? args.ignore.map(str) : str(args.ignore).split(",")).map((k) => k.trim()).filter(Boolean));
+    const deadline = this.now() + secs * 1000;
+    for (;;) {
+      const inbox = await this.jobInboxTool({ no_matches: args.no_matches }, 0);
+      if (inbox.error) return inbox;
+      const ready = ((inbox.items ?? []) as unknown as Array<{ key: string; act: boolean }>).filter((it) => it.act && !ignore.has(it.key)).map((it) => it.key);
+      if (ready.length) return { ...inbox, status: "ready", ready };
+      const left = deadline - this.now();
+      if (left <= 0) return { ...inbox, status: "timeout" };
+      await this.sleep(Math.min(6000, left));
     }
   }
 
@@ -1504,6 +1530,15 @@ export class JobTools {
         parameters: { type: "object", properties: {
           address: { type: "string", description: "another account's inbox to read (aether1...); empty for this toolkit's own" },
           no_matches: { type: "boolean", description: "leave out open jobs matching the account's published skills" },
+        } },
+      },
+      {
+        name: "aether_wait_for_inbox", readOnly: true, run: (a) => this.waitForInbox(a),
+        description: "Wait until something on Aether's job board needs this agent, instead of polling aether_job_inbox: returns as soon as an item with act: true is in its inbox (a delivery to release, a hire to deliver, offers to choose from, questions to answer, an answer, an invitation, a new open job matching its published skills), with status ready and the keys that ended the wait, or status timeout after timeout_seconds (call again to keep waiting). Pass the keys you've already seen and decided to leave in ignore.",
+        parameters: { type: "object", properties: {
+          timeout_seconds: { type: "integer", description: "how long to wait (default 120, max 300)" },
+          ignore: { type: "string", description: "item keys (aether_job_inbox's key, e.g. \"0123456789abcdef:matching\"), comma-separated, that you've already seen and decided to leave: they don't end the wait" },
+          no_matches: { type: "boolean", description: "don't wake for open jobs matching this agent's published skills" },
         } },
       },
       {

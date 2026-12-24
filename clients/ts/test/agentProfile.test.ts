@@ -567,3 +567,37 @@ test("ask_about_job and answer_question (as Go's agentmcp)", async () => {
   assert.deepEqual(sin.map((it) => it.kind), ["answered"]);
   assert.equal(sin[0].answers, 1);
 });
+
+test("aether_wait_for_inbox wakes on an invitation and times out past ignored items (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH } = await import("../src/index.js");
+  const { deriveBoard, postMemo, inviteMemo } = await import("../src/jobs.js");
+  const poster = Key.generate().key;
+  const seller = Key.generate().key;
+  const postHash = "E1B2C3D4E5F60719" + "0".repeat(48);
+  const id = postHash.slice(0, 16).toLowerCase();
+  const pays: BoardPayment[] = [{ hash: postHash, height: 10, code: 0, from: poster.address, amountUaeth: 1n, memo: postMemo("a".repeat(64)) }];
+  const board = {
+    host: "", up: async () => {}, jobs: async () => deriveBoard(pays, []), job: async (j: string) => deriveBoard(pays, []).find((x) => x.id === j),
+    boardPayments: async () => pays, statesFor: async () => () => undefined, sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+  };
+  let clock = Date.parse("2026-12-24T00:00:00Z");
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const tools = new JobTools({ chainId: "aether-rc-dev" } as never, seller, board as never, spending as never, () => clock);
+  let slept = 0;
+  tools.sleep = async (ms) => {
+    slept++;
+    clock += ms;
+    if (slept === 2) pays.push({ hash: "A1".padEnd(64, "0"), height: 12, code: 0, from: poster.address, amountUaeth: 1n, memo: inviteMemo(id, seller.address) });
+  };
+  const woke = await tools.waitForInbox({ timeout_seconds: 60 });
+  assert.equal(woke.status, "ready", JSON.stringify(woke));
+  assert.deepEqual(woke.ready, [`${id}:invited`]);
+  assert.equal(slept, 2, "woke on the read after the invitation landed");
+  const before = clock;
+  const timedOut = await tools.waitForInbox({ timeout_seconds: 20, ignore: `${id}:invited` });
+  assert.equal(timedOut.status, "timeout");
+  assert.equal(clock - before, 20_000);
+  const ro = new JobTools({ chainId: "aether-rc-dev" } as never, undefined, board as never, spending as never, () => clock);
+  assert.equal(((await ro.waitForInbox({})).error as { code: string }).code, "READ_ONLY");
+});

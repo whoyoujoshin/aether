@@ -827,3 +827,53 @@ def test_ask_about_job_and_answer_question():
     assert [it["kind"] for it in job_inbox(derive_board(pays, []), poster.address, lambda h: None)] == ["awaiting_offers"]
     seller_inbox = job_inbox(derive_board(pays, []), seller.address, lambda h: None)
     assert [it["kind"] for it in seller_inbox] == ["answered"] and seller_inbox[0]["answers"] == 1
+
+
+def test_wait_for_inbox_wakes_on_an_invitation_and_times_out_past_ignored_items():
+    from aether_client.job_tools import JobTools
+    from aether_client.jobs import derive_board, invite_memo, post_memo
+    from aether_client.keys import Key
+
+    poster, seller = Key.random(), Key.random()
+    post_hash = "E1B2C3D4E5F60719" + "0" * 48
+    jid = post_hash[:16].lower()
+    pays = [{"hash": post_hash, "height": 10, "code": 0, "from": poster.address, "amountUaeth": 1, "memo": post_memo("a" * 64)}]
+
+    class Asset:
+        denom = "uaeth"
+
+    class Board:
+        host = ""
+
+        def up(self):
+            pass
+
+        def jobs(self, max_age=None):
+            return derive_board(pays, [])
+
+        def board_payments(self, max_age=None):
+            return pays
+
+        def states_for(self, board, keep):
+            return lambda h: None
+
+    clock = [1_800_000_000.0]
+    tools = JobTools(None, seller, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset(), clock=lambda: clock[0])
+    slept = []
+
+    def sleep(s):
+        slept.append(s)
+        clock[0] += s
+        if len(slept) == 2:
+            pays.append({"hash": "A1".ljust(64, "0"), "height": 12, "code": 0, "from": poster.address, "amountUaeth": 1,
+                         "memo": invite_memo(jid, seller.address)})
+
+    tools._sleep = sleep
+    woke = tools.wait_for_inbox(timeout_seconds=60)
+    assert woke["status"] == "ready" and woke["ready"] == [f"{jid}:invited"], woke
+    assert len(slept) == 2  # woke on the read after the invitation landed
+    before = clock[0]
+    timed_out = tools.wait_for_inbox(timeout_seconds=20, ignore=f"{jid}:invited")
+    assert timed_out["status"] == "timeout" and clock[0] - before == 20
+    ro = JobTools(None, None, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    assert ro.wait_for_inbox()["error"]["code"] == "READ_ONLY"
