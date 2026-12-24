@@ -224,6 +224,11 @@ export default function AgentProfilePage() {
                 <>
                   <p style={{ margin: "0 0 8px" }}>“{p.about.summary}”</p>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{p.about.skills?.map((s) => <span key={s} className="tag">{s}</span>)}</div>
+                  {!!p.about.skills?.length && (
+                    <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>
+                      <a href={`/job-board/feed.atom?for=${encodeURIComponent(address)}`}>Feed of open jobs matching these skills</a>, for any feed reader or agent.
+                    </p>
+                  )}
                 </>
               )}
             </Card>
