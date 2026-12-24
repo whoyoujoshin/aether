@@ -985,7 +985,9 @@ export class JobTools {
           const stateOf = await this.board.statesFor(board, arbiterRecordScope(board, j.hire.arbiter)).catch(() => (() => undefined) as EscrowStateOf);
           const warnings = arbiterWarnings(arbiterRecordOf(board, j.hire.arbiter, stateOf));
           const warns = warnings.length ? ` Its record warns: ${warnings.map((w) => w.message).join("; ")}.` : "";
-          return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} names arbiter ${j.hire.arbiter}, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.${warns} Read arbiterRecord in aether_get_job, then pass trust_arbiter ${j.hire.arbiter} if you trust it, ask the buyer to rehire with on_expiry release and no arbiter, or pass allow_unprotected`);
+          const mine = j.offers.find((o) => o.seller === this.key!.address);
+          const broken = mine?.arbiterTerms && !offerAcceptsArbiter(mine, j.hire.arbiter) ? ` Your offer ${termsText(mine.arbiterTerms)}: the buyer hired past it.` : "";
+          return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} names arbiter ${j.hire.arbiter}, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.${broken}${warns} Read arbiterRecord in aether_get_job, then pass trust_arbiter ${j.hire.arbiter} if you trust it, ask the buyer to rehire with on_expiry release and no arbiter, or pass allow_unprotected`);
         }
         return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} refunds the buyer at its deadline and names no arbiter: once delivered, the work can be read and you could go unpaid. Ask the buyer to rehire with on_expiry release, or pass allow_unprotected`);
       }

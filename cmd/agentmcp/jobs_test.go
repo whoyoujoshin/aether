@@ -484,6 +484,37 @@ func TestJobs_OfferAcceptsNoArbiter(t *testing.T) {
 	require.Equal(t, statusConfirmed, hired.Escrow.Status)
 }
 
+// A buyer can hire past a seller's terms (allowRefusedArbiter); the
+// seller's deliver_job then refuses, saying so.
+func TestJobs_HirePastTheOffersTerms(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	seller := as(t, dir, "seller")
+	arbiter := as(t, dir, "buyers-friend")
+	as(t, dir, "buyer")
+
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+	as(t, dir, "seller")
+	_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.1 AETH", AcceptArbiter: "none"})
+	require.NoError(t, err)
+	as(t, dir, "buyer")
+	_, hired, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: seller, ExpiresIn: "24h", Arbiter: arbiter,
+		AllowRefusedArbiter: true, IdempotencyKey: "h", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, hired.Escrow.Status)
+	as(t, dir, "seller")
+	_, _, err = toolDeliverJob(ctx, nil, deliverJobInput{JobID: posted.JobID, Content: "<svg/>", WaitSeconds: 1})
+	requireCode(t, err, codeJobUnprotected)
+	require.Contains(t, err.Error(), "Your offer accepts only a hire naming no arbiter: the buyer hired past it.")
+}
+
 // On a network with its own arbiter, a hire names it unless the buyer
 // asks otherwise, and the seller's tools trust it without trustArbiter;
 // "none" names no arbiter.

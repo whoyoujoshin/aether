@@ -679,4 +679,13 @@ test("an offer names the arbiter it accepts, and aether_hire_for_job won't name 
   const refused = await asPoster.hireForJob({ job_id: id, seller: seller.address, expires_in: "48h", idempotency_key: "h", arbiter: other });
   assert.equal((refused.error as { code: string }).code, "SELLER_REFUSES_ARBITER", JSON.stringify(refused));
   assert.match((refused.error as { message: string }).message, /nothing was locked/);
+  // Hired past the terms, the seller's delivery is refused, naming them.
+  const job = deriveBoard(pays, [])[0];
+  const pastTerms = { ...job, state: "hired", hire: { escrowId: 9, seller: seller.address, amount: "0.5 AETH", onExpiry: "release", arbiter: other, height: 30, txHash: "H" } };
+  const hiredBoard = { ...board, job: async () => pastTerms, jobs: async () => [pastTerms], statesFor: async () => () => ({ status: "open" }), escrowState: async () => ({ status: "open" }) };
+  const hiredClient = { ...client, getEscrow: async () => ({ id: 9, status: "open" }) };
+  const asSeller = new JobTools(hiredClient as never, seller, hiredBoard as never, spending as never);
+  const delivered = await asSeller.deliverJob({ job_id: id, content: "x" });
+  assert.equal((delivered.error as { code: string }).code, "JOB_SELLER_UNPROTECTED", JSON.stringify(delivered));
+  assert.match((delivered.error as { message: string }).message, /Your offer accepts arbiter .* or none: the buyer hired past it\./);
 });

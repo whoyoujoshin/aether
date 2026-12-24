@@ -1005,3 +1005,26 @@ def test_offer_names_the_arbiter_it_accepts_and_hire_wont_name_another():
     refused = as_poster.hire_for_job(jid, seller.address, "48h", "h", arbiter=other)
     assert refused["error"]["code"] == "SELLER_REFUSES_ARBITER", refused
     assert "nothing was locked" in refused["error"]["message"]
+
+    # Hired past the terms, the seller's delivery is refused, naming them.
+    past = dict(derive_board(pays, [])[0], state="hired",
+                hire={"escrowId": 9, "seller": seller.address, "amount": "0.5 AETH", "onExpiry": "release", "arbiter": other,
+                      "height": 30, "txHash": "H"})
+
+    class HiredBoard(Board):
+        def jobs(self, max_age=None):
+            return [past]
+
+        def job(self, want):
+            return past
+
+        def escrow_state(self, escrow_id):
+            return {"status": "open"}
+
+        def states_for(self, board, keep):
+            return lambda h: {"status": "open"}
+
+    as_seller = JobTools(Client(), seller, HiredBoard(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    delivered = as_seller.deliver_job(jid, "x")
+    assert delivered["error"]["code"] == "JOB_SELLER_UNPROTECTED", delivered
+    assert ": the buyer hired past it." in delivered["error"]["message"] and "Your offer accepts arbiter" in delivered["error"]["message"]

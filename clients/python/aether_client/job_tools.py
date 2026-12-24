@@ -794,7 +794,8 @@ class JobTools:
                 if hire.get("arbiter"):
                     return _error("JOB_SELLER_UNPROTECTED", (
                         f"escrow {hire['escrowId']} names arbiter {hire['arbiter']}, who can refund the buyer at any time; "
-                        f"the buyer chose it, so it could be the buyer's own account.{self._arbiter_warning_text(hire['arbiter'])} "
+                        f"the buyer chose it, so it could be the buyer's own account.{_offer_terms_broken(j, self.key.address)}"
+                        f"{self._arbiter_warning_text(hire['arbiter'])} "
                         "Read arbiterRecord in aether_get_job, "
                         f"then pass trust_arbiter {hire['arbiter']} if you trust it, ask the buyer to rehire with on_expiry "
                         "release and no arbiter, or pass allow_unprotected"))
@@ -1781,6 +1782,15 @@ class JobTools:
 def _terms_text(terms: str) -> str:
     """What an offer's arbiter terms accept (as Go's agentmcp)."""
     return "accepts only a hire naming no arbiter" if terms == "none" else f"accepts arbiter {terms} or none"
+
+
+def _offer_terms_broken(j: dict, seller: str) -> str:
+    """For deliver_job's refusal: the hire names an arbiter seller's own offer didn't accept."""
+    o = next((x for x in j["offers"] if x["seller"] == seller), None)
+    terms = (o or {}).get("arbiterTerms", "")
+    if not terms or offer_accepts_arbiter(o, j["hire"]["arbiter"]):
+        return ""
+    return f" Your offer {_terms_text(terms)}: the buyer hired past it."
 
 
 def _offer_trust(j: dict, seller: str) -> str:

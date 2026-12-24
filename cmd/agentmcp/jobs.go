@@ -1137,6 +1137,16 @@ func termsText(terms string) string {
 	return "accepts arbiter " + terms + " or none"
 }
 
+// offerTermsBroken says, for deliver_job's refusal, when the hire names an
+// arbiter seller's own offer on the job didn't accept.
+func offerTermsBroken(j *jobs.Job, seller string) string {
+	o := j.OfferOf(seller)
+	if o == nil || o.ArbiterTerms == "" || o.AcceptsArbiter(j.Hire.Arbiter) {
+		return ""
+	}
+	return " Your offer " + termsText(o.ArbiterTerms) + ": the buyer hired past it."
+}
+
 // offerTrust is the hire's arbiter when seller's own offer on the job
 // named it in its arbiter terms: the seller said it trusts that arbiter.
 func offerTrust(j *jobs.Job, seller string) string {
@@ -1235,7 +1245,7 @@ func mayDeliver(ctx context.Context, c chain, in deliverJobInput, self string) (
 	}
 	if !j.Hire.SellerProtectedOn(chainID, trust) && !in.AllowUnprotected {
 		if j.Hire.Arbiter != "" {
-			return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d names arbiter %s, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.%s Pass trustArbiter %s if you trust it, ask the buyer to rehire with onExpiry release and no arbiter, or pass allowUnprotected", j.Hire.EscrowID, j.Hire.Arbiter, arbiterWarningText(c, j.Hire.Arbiter), j.Hire.Arbiter))
+			return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d names arbiter %s, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.%s%s Pass trustArbiter %s if you trust it, ask the buyer to rehire with onExpiry release and no arbiter, or pass allowUnprotected", j.Hire.EscrowID, j.Hire.Arbiter, offerTermsBroken(j, self), arbiterWarningText(c, j.Hire.Arbiter), j.Hire.Arbiter))
 		}
 		return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d refunds the buyer at its deadline and names no arbiter: once delivered, the work can be read and you could go unpaid. Ask the buyer to rehire with onExpiry release, or pass allowUnprotected", j.Hire.EscrowID))
 	}
