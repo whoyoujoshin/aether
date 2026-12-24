@@ -2377,6 +2377,16 @@ a.btn-red, a.btn-outline {
   align-items: center;
   height: 40px;
 }
+.merged-pool-mb {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+}
+.merged-pool-mb img {
+  display: block;
+  height: 36px;
+  width: auto;
+}
 
 /* --- Mine --- */
 .mine-body {

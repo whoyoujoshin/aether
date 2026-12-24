@@ -3,6 +3,8 @@ import { useNetwork } from "../network";
 export const POOL_URL = "https://pool.aethchain.org";
 export const POOL_GUIDE =
   "https://github.com/whoyoujoshin/aether/blob/main/docs/MERGED-MINING.md";
+/** MiningBoard's listing for this pool. The badge is a tracker link, not an endorsement. */
+export const MININGBOARD_POOL_URL = "https://miningboard.com/pools/pool.aethchain.org";
 
 /** Mainnet ASIC miners join merged mining at the public pool. */
 export function MergedMiningCard() {
@@ -48,6 +50,20 @@ export function MergedMiningCard() {
         </a>
         <a className="btn-outline" href={POOL_GUIDE} target="_blank" rel="noopener noreferrer">
           Join guide
+        </a>
+        <a
+          className="merged-pool-mb"
+          href={MININGBOARD_POOL_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Tracked on MiningBoard"
+        >
+          <img
+            src="/miningboard-badge-dark.svg"
+            alt="Tracked on MiningBoard"
+            width={149}
+            height={44}
+          />
         </a>
       </div>
     </div>
