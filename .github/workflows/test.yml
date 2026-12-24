@@ -45,6 +45,14 @@ jobs:
           test -z "$(gofmt -l .)"
           go vet ./...
           go test ./... -count=1 -timeout 10m
+      - name: Test the isolated job-check runner
+        env:
+          GOTOOLCHAIN: go1.26.10
+        run: |
+          test -z "$(gofmt -l jobcheck cmd/jobcheckd)"
+          go vet ./jobcheck/ ./cmd/jobcheckd/
+          go test ./jobcheck/ ./cmd/jobcheckd/ -count=1 -timeout 10m
+          bash scripts/jobcheck/refuse-shared-host_test.sh
       - name: Test the GPU kernel against Go's scrypt (pocl, an OpenCL driver for CPUs)
         env:
           GOTOOLCHAIN: go1.26.10
