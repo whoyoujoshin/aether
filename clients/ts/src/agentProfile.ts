@@ -68,13 +68,12 @@ export function parseNames(payments: BoardPayment[]): Record<string, AgentName> 
   }
   const claimants = new Map<string, number>();
   for (const n of latest.values()) claimants.set(n.name.toLowerCase(), (claimants.get(n.name.toLowerCase()) ?? 0) + 1);
-  const out: Record<string, AgentName> = {};
-  for (const [acct, n] of latest) {
+  // Object.fromEntries defines own properties, so no key (not even "__proto__") reaches Object.prototype.
+  return Object.fromEntries([...latest].map(([acct, n]) => {
     const key = n.name.toLowerCase();
     const f = firsts.get(key)!;
-    out[acct] = { ...n, claimants: claimants.get(key)!, ...(f.account !== acct ? { firstClaimedBy: f.account, firstClaimedAt: f.height } : {}) };
-  }
-  return out;
+    return [acct, { ...n, claimants: claimants.get(key)!, ...(f.account !== acct ? { firstClaimedBy: f.account, firstClaimedAt: f.height } : {}) }];
+  }));
 }
 
 /** The accounts whose current name is name (without case), earliest claim first. */
@@ -89,17 +88,17 @@ const BOARD_PREFIXES = [POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX,
 
 /** When each account first acted on the board. */
 export function presences(payments: BoardPayment[]): Record<string, Presence> {
-  const out: Record<string, Presence> = {};
+  const out = new Map<string, Presence>();
   for (const p of payments) {
     if (!counts(p) || !BOARD_PREFIXES.some((x) => p.memo.startsWith(x))) continue;
-    const pr = out[p.from];
-    if (!pr) out[p.from] = { firstHeight: p.height, firstTx: p.hash, memos: 1 };
+    const pr = out.get(p.from);
+    if (!pr) out.set(p.from, { firstHeight: p.height, firstTx: p.hash, memos: 1 });
     else {
       if (p.height < pr.firstHeight) Object.assign(pr, { firstHeight: p.height, firstTx: p.hash });
       pr.memos++;
     }
   }
-  return out;
+  return Object.fromEntries(out);
 }
 
 export interface ProfileService { name: string; url: string; price: string; payments: number; payers: number }

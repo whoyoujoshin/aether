@@ -58,3 +58,14 @@ test("agent profile: a hire shows the seller's warnings, and require_clean_recor
   assert.equal(sent, 1);
   assert.deepEqual((hired.sellerWarnings as unknown as { key: string }[]).map((f) => f.key), ["refunded"]);
 });
+
+test("agent profile: an account string never reaches Object.prototype", async () => {
+  const { presences, parseNames } = await import("../src/index.js");
+  const pay = { from: "__proto__", amountUaeth: 1n, memo: "agent:v1:Ada", hash: "H", height: 1, code: 0 };
+  const pr = presences([pay as never]);
+  const names = parseNames([pay as never]);
+  assert.equal(({} as Record<string, unknown>).firstHeight, undefined);
+  assert.equal(({} as Record<string, unknown>).name, undefined);
+  assert.equal(Object.getOwnPropertyNames(pr).length, 1);
+  assert.equal(Object.getOwnPropertyNames(names).length, 1);
+});

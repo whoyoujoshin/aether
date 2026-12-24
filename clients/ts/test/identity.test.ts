@@ -32,7 +32,7 @@ test("identity: verification agrees with Go case by case", async () => {
       async () => (c.storedKey ? hex(c.storedKey) : undefined));
     assert.equal(r.valid, c.valid, c.name);
     assert.equal(r.problems?.length ?? 0, c.problems, `${c.name}: ${r.problems}`);
-    if (c.contains) assert.match(r.problems!.join(" | "), new RegExp(c.contains.replace(/[.]/g, "\\.")), c.name);
+    if (c.contains) assert.ok(r.problems!.join(" | ").includes(c.contains), c.name);
   }
 });
 
