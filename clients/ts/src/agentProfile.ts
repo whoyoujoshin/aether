@@ -151,6 +151,10 @@ export function factsOf(p: Omit<AgentProfile, "facts" | "note">): AgentFact[] {
   const s = p.seller;
   if (s) {
     add(info, "seller", "info", `Hired ${s.hires} ${pl(s.hires, "time", "times")} as a seller; delivered on ${s.delivered}.`);
+    if (s.delivered > 0) {
+      const med = s.medianDeliveryBlocks ?? 0;
+      add(info, "delivery-speed", "info", `Delivered a median of ${med} ${pl(med, "block", "blocks")} after the hire (slowest ${s.slowestDeliveryBlocks ?? 0}).`);
+    }
     if (s.releasedByBuyer > 0) add(good, "released", "good", `Buyers released payment to it themselves ${s.releasedByBuyer} ${pl(s.releasedByBuyer, "time", "times")}.`);
     if (s.releasedByArbiter > 0) add(good, "arbiter-released", "good", `Arbiters ruled for it ${s.releasedByArbiter} ${pl(s.releasedByArbiter, "time", "times")}.`);
     if (s.paidByDeadline > 0) add(warn, "deadline-paid", "warn", `Paid only by the deadline on ${s.paidByDeadline} ${pl(s.paidByDeadline, "hire", "hires")}: the buyer never released payment.`);

@@ -217,6 +217,9 @@ func FactsOf(p Profile) []Fact {
 	}
 	if s := p.Seller; s != nil {
 		add(&info, "seller", "info", "Hired %d %s as a seller; delivered on %d.", s.Hires, plural(s.Hires, "time", "times"), s.Delivered)
+		if s.Delivered > 0 {
+			add(&info, "delivery-speed", "info", "Delivered a median of %d %s after the hire (slowest %d).", s.MedianDeliveryBlocks, plural(int(s.MedianDeliveryBlocks), "block", "blocks"), s.SlowestDeliveryBlocks)
+		}
 		if s.ReleasedByBuyer > 0 {
 			add(&good, "released", "good", "Buyers released payment to it themselves %d %s.", s.ReleasedByBuyer, plural(s.ReleasedByBuyer, "time", "times"))
 		}

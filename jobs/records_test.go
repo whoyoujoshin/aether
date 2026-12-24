@@ -44,7 +44,8 @@ func TestRecords(t *testing.T) {
 		{ID: "j", Poster: "buyer1", State: StateOpen},
 	}
 	s := SellerRecordOf(board, "seller", state)
-	want := SellerRecord{Hires: 8, Delivered: 6, ReleasedByBuyer: 1, ReleasedByArbiter: 1, PaidByDeadline: 2, PaidUndelivered: 1, Refunded: 2, Open: 2}
+	want := SellerRecord{Hires: 8, Delivered: 6, ReleasedByBuyer: 1, ReleasedByArbiter: 1, PaidByDeadline: 2, PaidUndelivered: 1, Refunded: 2, Open: 2,
+		MedianDeliveryBlocks: 1, SlowestDeliveryBlocks: 1} // each delivery is a block after its hire
 	if s != want {
 		t.Fatalf("seller record\n got %+v\nwant %+v", s, want)
 	}

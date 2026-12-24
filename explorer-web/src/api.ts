@@ -796,6 +796,9 @@ export interface SellerRecord {
   paidUndelivered: number;
   refunded: number;
   open: number;
+  /** Median blocks from a hire to the first delivery (absent when 0). */
+  medianDeliveryBlocks?: number;
+  slowestDeliveryBlocks?: number;
 }
 
 /** A poster's newest hires: whether it pays sellers who deliver. */
@@ -950,7 +953,7 @@ export interface AgentProfile {
   name?: AgentName;
   about?: { hash: string; txHash: string; height: number; summary?: string; skills?: string[]; missing?: boolean }; // the account's own: untrusted
   onRecordSince?: { firstHeight: number; firstTx: string; memos: number };
-  seller?: { hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number };
+  seller?: { hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number; medianDeliveryBlocks?: number; slowestDeliveryBlocks?: number };
   buyer?: { posted: number; hires: number; released: number; leftToDeadline: number; refundedByDeadline: number; arbitrated: number; open: number };
   arbiter?: { named: number; posters: number; topPosterHires: number; sellers: number; sellersPaid: number; ownHires: number; ruled: number; releasedToSeller: number; refundedToBuyer: number; open: number };
   bonds?: { bonded: string; lockedThrough: number };

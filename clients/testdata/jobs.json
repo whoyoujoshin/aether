@@ -1084,7 +1084,9 @@
       "paidByDeadline": 1,
       "paidUndelivered": 0,
       "refunded": 0,
-      "open": 1
+      "open": 1,
+      "medianDeliveryBlocks": 1,
+      "slowestDeliveryBlocks": 2
     },
     "aether1seller2": {
       "hires": 2,
@@ -1094,7 +1096,9 @@
       "paidByDeadline": 0,
       "paidUndelivered": 0,
       "refunded": 1,
-      "open": 1
+      "open": 1,
+      "medianDeliveryBlocks": 1,
+      "slowestDeliveryBlocks": 1
     },
     "aether1seller3": {
       "hires": 2,

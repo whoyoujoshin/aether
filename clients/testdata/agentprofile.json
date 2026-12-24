@@ -402,6 +402,11 @@
             "text": "Hired 5 times as a seller; delivered on 4."
           },
           {
+            "key": "delivery-speed",
+            "kind": "info",
+            "text": "Delivered a median of 0 blocks after the hire (slowest 0)."
+          },
+          {
             "key": "sells",
             "kind": "info",
             "text": "Sells 2 listed services (3 payers in the directory's window)."

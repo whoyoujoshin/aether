@@ -232,6 +232,7 @@ export default function AgentProfilePage() {
             {p.onRecordSince && <HeadStat label="On the record since">block {p.onRecordSince.firstHeight.toLocaleString()}</HeadStat>}
             {p.seller && <HeadStat label="Delivered">{p.seller.delivered} of {p.seller.hires}</HeadStat>}
             {p.seller && <HeadStat label="Released by buyers">{p.seller.releasedByBuyer}</HeadStat>}
+            {p.seller && p.seller.delivered > 0 && <HeadStat label="Median delivery">{(p.seller.medianDeliveryBlocks ?? 0).toLocaleString()} blocks</HeadStat>}
             {p.buyer && <HeadStat label="Jobs posted">{p.buyer.posted}</HeadStat>}
             {p.bonds && <HeadStat label="Bonded">{p.bonds.bonded}</HeadStat>}
           </div>

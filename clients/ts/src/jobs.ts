@@ -394,7 +394,13 @@ function cut(s: string, sep: string): [string, string] {
 
 // --- records: what the board's history says about an account ---
 
-export interface SellerRecord { hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number }
+export interface SellerRecord {
+  hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number;
+  /** Median blocks from the hire to the first delivery (the lower middle), over delivered hires; absent when 0. */
+  medianDeliveryBlocks?: number;
+  /** The most blocks a hire took to its first delivery; absent when 0. */
+  slowestDeliveryBlocks?: number;
+}
 export interface BuyerRecord { posted: number; hires: number; released: number; leftToDeadline: number; refundedByDeadline: number; arbitrated: number; open: number }
 export interface ArbiterRecord {
   named: number; posters: number; topPosterHires: number; sellers: number; sellersPaid: number; ownHires: number;
@@ -413,10 +419,14 @@ const unsettled = (st: EscrowState | undefined) => !st || st.status === "open" |
 /** A seller's record: its newest hires and how each was settled. */
 export function sellerRecordOf(board: Job[], seller: string, state: EscrowStateOf): SellerRecord {
   const r: SellerRecord = { hires: 0, delivered: 0, releasedByBuyer: 0, releasedByArbiter: 0, paidByDeadline: 0, paidUndelivered: 0, refunded: 0, open: 0 };
+  const took: number[] = [];
   for (const j of newestHires(board, (j) => j.hire!.seller === seller)) {
     r.hires++;
     const delivered = j.deliveries.length > 0;
-    if (delivered) r.delivered++;
+    if (delivered) {
+      r.delivered++;
+      took.push(Math.max(Math.min(...j.deliveries.map((d) => d.height)) - j.hire!.height, 0));
+    }
     const st = state(j.hire!);
     if (unsettled(st)) r.open++;
     else if (st!.status === "released" && st!.by === j.poster) r.releasedByBuyer++;
@@ -425,6 +435,12 @@ export function sellerRecordOf(board: Job[], seller: string, state: EscrowStateO
       if (!delivered) r.paidUndelivered++;
     } else if (st!.status === "released") r.releasedByArbiter++;
     else if (st!.status === "refunded") r.refunded++;
+  }
+  if (took.length) {
+    took.sort((a, b) => a - b);
+    const median = took[Math.floor((took.length - 1) / 2)], slowest = took[took.length - 1];
+    if (median) r.medianDeliveryBlocks = median;
+    if (slowest) r.slowestDeliveryBlocks = slowest;
   }
   return r;
 }

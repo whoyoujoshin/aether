@@ -1,6 +1,9 @@
 package jobs
 
-import "sort"
+import (
+	"slices"
+	"sort"
+)
 
 // What the board's history says about an account, as a seller and as a
 // buyer. Everything here is read from the chain: who was hired, what they
@@ -27,6 +30,20 @@ type SellerRecord struct {
 	PaidUndelivered   int `json:"paidUndelivered" jsonschema:"of those paid by the deadline, how many had nothing delivered"`
 	Refunded          int `json:"refunded" jsonschema:"refunded to the buyer, by an arbiter or by the seller declining"`
 	Open              int `json:"open" jsonschema:"not settled yet"`
+	// Blocks from the hire to the seller's first delivery, over the hires
+	// it delivered on (left out when there are none). The median is the
+	// lower middle for an even count.
+	MedianDeliveryBlocks  int64 `json:"medianDeliveryBlocks,omitempty" jsonschema:"median blocks from the hire to the first delivery (about 5 to 6 seconds a block)"`
+	SlowestDeliveryBlocks int64 `json:"slowestDeliveryBlocks,omitempty" jsonschema:"the most blocks it took from a hire to the first delivery"`
+}
+
+// deliveryBlocks is the blocks from j's hire to its first delivery.
+func deliveryBlocks(j Job) int64 {
+	first := j.Deliveries[0].Height
+	for _, d := range j.Deliveries[1:] {
+		first = min(first, d.Height)
+	}
+	return max(first-j.Hire.Height, 0)
 }
 
 // BuyerRecord is an account's hires as a poster, newest RecordWindow:
@@ -121,11 +138,13 @@ type EscrowStateFunc func(h Hire) (EscrowState, error)
 // it sorts by height itself).
 func SellerRecordOf(board []Job, seller string, state EscrowStateFunc) SellerRecord {
 	var r SellerRecord
+	var took []int64
 	for _, j := range newestHires(board, func(j Job) bool { return j.Hire.Seller == seller }) {
 		r.Hires++
 		delivered := len(j.Deliveries) > 0
 		if delivered {
 			r.Delivered++
+			took = append(took, deliveryBlocks(j))
 		}
 		st, err := state(*j.Hire)
 		if err != nil {
@@ -147,6 +166,10 @@ func SellerRecordOf(board []Job, seller string, state EscrowStateFunc) SellerRec
 		case st.Status == EscrowRefunded:
 			r.Refunded++
 		}
+	}
+	if len(took) > 0 {
+		slices.Sort(took)
+		r.MedianDeliveryBlocks, r.SlowestDeliveryBlocks = took[(len(took)-1)/2], took[len(took)-1]
 	}
 	return r
 }

@@ -282,7 +282,7 @@ export default function Jobs() {
           {sellers.length > 0 && (
             <Section title="Sellers" meta="their newest 50 hires">
               {sellers.map(([addr, r]) => (
-                <div key={addr} className="row" style={{ gridTemplateColumns: "minmax(0,1.4fr) repeat(4, 110px)" }}>
+                <div key={addr} className="row" style={{ gridTemplateColumns: "minmax(0,1.4fr) repeat(5, 110px)" }}>
                   <span className="ellipsis">
                     <AddressLink address={addr} />
                     <Link to={`/agent/${addr}`} className="tag" style={{ marginLeft: 6 }} title="its whole record">record</Link>
@@ -298,6 +298,9 @@ export default function Jobs() {
                     {r.paidByDeadline} by deadline
                   </span>
                   <span className="mono muted">{r.refunded} refunded</span>
+                  <span className="mono muted" title={r.delivered ? `blocks from the hire to the first delivery: median ${r.medianDeliveryBlocks ?? 0}, slowest ${r.slowestDeliveryBlocks ?? 0}` : "nothing delivered yet"}>
+                    {r.delivered ? `~${r.medianDeliveryBlocks ?? 0} blocks` : "–"}
+                  </span>
                 </div>
               ))}
             </Section>

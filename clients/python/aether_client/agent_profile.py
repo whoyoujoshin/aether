@@ -135,6 +135,10 @@ def facts_of(p: dict) -> List[dict]:
     s = p.get("seller")
     if s:
         add(info, "seller", "info", f"Hired {s['hires']} {_pl(s['hires'], 'time', 'times')} as a seller; delivered on {s['delivered']}.")
+        if s["delivered"] > 0:
+            med = s.get("medianDeliveryBlocks", 0)
+            add(info, "delivery-speed", "info",
+                f"Delivered a median of {med} {_pl(med, 'block', 'blocks')} after the hire (slowest {s.get('slowestDeliveryBlocks', 0)}).")
         if s["releasedByBuyer"] > 0:
             add(good, "released", "good", f"Buyers released payment to it themselves {s['releasedByBuyer']} {_pl(s['releasedByBuyer'], 'time', 'times')}.")
         if s["releasedByArbiter"] > 0:

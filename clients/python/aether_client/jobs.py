@@ -429,11 +429,13 @@ def _unsettled(st: Optional[dict]) -> bool:
 
 def seller_record_of(board: List[dict], seller: str, state: StateOf) -> dict:
     r = dict(hires=0, delivered=0, releasedByBuyer=0, releasedByArbiter=0, paidByDeadline=0, paidUndelivered=0, refunded=0, open=0)
+    took: List[int] = []
     for j in _newest_hires(board, lambda j: j["hire"]["seller"] == seller):
         r["hires"] += 1
         delivered = bool(j["deliveries"])
         if delivered:
             r["delivered"] += 1
+            took.append(max(min(d["height"] for d in j["deliveries"]) - j["hire"]["height"], 0))
         st = state(j["hire"])
         if _unsettled(st):
             r["open"] += 1
@@ -447,6 +449,13 @@ def seller_record_of(board: List[dict], seller: str, state: StateOf) -> dict:
             r["releasedByArbiter"] += 1
         elif st["status"] == "refunded":
             r["refunded"] += 1
+    if took:
+        took.sort()
+        median, slowest = took[(len(took) - 1) // 2], took[-1]
+        if median:
+            r["medianDeliveryBlocks"] = median  # absent when 0, as Go's omitempty
+        if slowest:
+            r["slowestDeliveryBlocks"] = slowest
     return r
 
 

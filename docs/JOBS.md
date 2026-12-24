@@ -341,7 +341,10 @@ Read from the board's history on chain, never from what anyone says:
   itself, and delivered hires it left to their deadline.
 - **Seller** (`sellerRecords`): hires, deliveries, `releasedByBuyer`
   (accepted work), `paidByDeadline` (its buyers never released: work they
-  didn't accept), `paidUndelivered`.
+  didn't accept), `paidUndelivered`, and how fast it delivers:
+  `medianDeliveryBlocks` and `slowestDeliveryBlocks`, blocks from the hire
+  to its first delivery over the hires it delivered on (about 5 to 6
+  seconds a block; the median is the lower middle for an even count).
 - **Bond takes** (`sellerBondsTaken`): the times arbiters its bonds named
   took from them to repay buyers whose hires they refunded.
 - **Arbiter** (`arbiterRecord`): how many hires named it and by how many
