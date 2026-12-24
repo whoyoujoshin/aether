@@ -601,3 +601,42 @@ test("aether_wait_for_inbox wakes on an invitation and times out past ignored it
   const ro = new JobTools({ chainId: "aether-rc-dev" } as never, undefined, board as never, spending as never, () => clock);
   assert.equal(((await ro.waitForInbox({})).error as { code: string }).code, "READ_ONLY");
 });
+
+test("a hired seller sees its arbiter's warnings on the inbox's deliver item and in deliver's refusal (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH } = await import("../src/index.js");
+  const { deriveBoard, postMemo, deliverMemo, jobTerms } = await import("../src/jobs.js");
+  const buyer = Key.generate().key;
+  const seller = Key.generate().key;
+  const shill = Key.generate().key;
+  const pays: BoardPayment[] = [];
+  const escrows: never[] = [];
+  const ids: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const hash = `${(0xa0 + i).toString(16)}`.padEnd(64, "0").toUpperCase();
+    const id = hash.slice(0, 16).toLowerCase();
+    ids.push(id);
+    pays.push({ hash, height: 10 + i * 10, code: 0, from: buyer.address, amountUaeth: 1n, memo: postMemo("a".repeat(64)) });
+    escrows.push({ id: BigInt(i + 1), payer: buyer.address, payee: seller.address, arbiter: shill.address, amount: "10000uaeth", expiresAt: 1_900_000_000,
+      onExpiry: "ON_EXPIRY_RELEASE", terms: jobTerms(id), txHash: `E${i}`, height: 11 + i * 10 } as never);
+    if (i < 3) pays.push({ hash: `D${i}`.padEnd(64, "0"), height: 12 + i * 10, code: 0, from: seller.address, amountUaeth: 1n, memo: deliverMemo(id, "b".repeat(64)) });
+  }
+  const board = deriveBoard(pays, escrows);
+  const refunded = (h: { escrowId: number }) => (h.escrowId <= 3 ? ({ status: "refunded", by: shill.address } as never) : ({ status: "open" } as never));
+  const fake = {
+    host: "", up: async () => {}, jobs: async () => board, job: async (j: string) => board.find((x) => x.id === j),
+    boardPayments: async () => pays, statesFor: async () => refunded, escrowState: async () => ({ status: "open" }),
+    sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+  };
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const tools = new JobTools({ chainId: "aether-rc-dev" } as never, seller, fake as never, spending as never);
+  const inbox = await tools.jobInboxTool({});
+  const item = (inbox.items as unknown as Array<{ jobId: string; kind: string; next: string; arbiterWarnings?: { code: string }[] }>)
+    .find((x) => x.jobId === ids[3] && x.kind === "deliver");
+  assert.ok(item, JSON.stringify(inbox));
+  assert.deepEqual(item.arbiterWarnings?.map((w) => w.code), ["one_poster", "never_released"]);
+  assert.match(item.next, /arbiterWarnings/);
+  const refused = await tools.deliverJob({ job_id: ids[3], content: "done" });
+  assert.equal((refused.error as { code: string }).code, "JOB_SELLER_UNPROTECTED");
+  assert.match((refused.error as { message: string }).message, /never released one to a seller/);
+});

@@ -877,3 +877,62 @@ def test_wait_for_inbox_wakes_on_an_invitation_and_times_out_past_ignored_items(
     assert timed_out["status"] == "timeout" and clock[0] - before == 20
     ro = JobTools(None, None, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
     assert ro.wait_for_inbox()["error"]["code"] == "READ_ONLY"
+
+
+def test_hired_seller_sees_its_arbiters_warnings():
+    """On the inbox's deliver item and in deliver_job's refusal (as Go's agentmcp)."""
+    from aether_client.escrow import EscrowCreated
+    from aether_client.job_tools import JobTools
+    from aether_client.jobs import deliver_memo, derive_board, job_terms, post_memo
+    from aether_client.keys import Key
+
+    buyer, seller, shill = Key.random(), Key.random(), Key.random()
+    pays, escs, ids = [], [], []
+    for i in range(4):
+        h = f"{0xa0 + i:x}".ljust(64, "0").upper()
+        jid = h[:16].lower()
+        ids.append(jid)
+        pays.append({"hash": h, "height": 10 + i * 10, "code": 0, "from": buyer.address, "amountUaeth": 1, "memo": post_memo("a" * 64)})
+        escs.append(EscrowCreated(i + 1, buyer.address, seller.address, shill.address, "10000uaeth", 1_900_000_000,
+                                  "ON_EXPIRY_RELEASE", job_terms(jid), f"E{i}", 11 + i * 10))
+        if i < 3:
+            pays.append({"hash": f"D{i}".ljust(64, "0"), "height": 12 + i * 10, "code": 0, "from": seller.address,
+                         "amountUaeth": 1, "memo": deliver_memo(jid, "b" * 64)})
+    board = derive_board(pays, escs)
+
+    def state(h):
+        return {"status": "refunded", "by": shill.address} if h["escrowId"] <= 3 else {"status": "open"}
+
+    class Asset:
+        denom = "uaeth"
+
+    class Board:
+        host = ""
+
+        def up(self):
+            pass
+
+        def jobs(self, max_age=None):
+            return board
+
+        def job(self, jid, max_age=None):
+            return next((j for j in board if j["id"] == jid), None)
+
+        def board_payments(self, max_age=None):
+            return pays
+
+        def states_for(self, b, keep):
+            return state
+
+        def escrow_state(self, escrow_id):
+            return {"status": "open"}
+
+    tools = JobTools(None, seller, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    tools._chain_id = lambda: "aether-rc-dev"
+    inbox = tools.job_inbox()
+    item = next(x for x in inbox["items"] if x["jobId"] == ids[3] and x["kind"] == "deliver")
+    assert [w["code"] for w in item["arbiterWarnings"]] == ["one_poster", "never_released"]
+    assert "arbiterWarnings" in item["next"]
+    refused = tools.deliver_job(ids[3], "done")
+    assert refused["error"]["code"] == "JOB_SELLER_UNPROTECTED"
+    assert "never released one to a seller" in refused["error"]["message"]

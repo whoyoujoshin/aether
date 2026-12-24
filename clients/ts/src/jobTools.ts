@@ -17,7 +17,7 @@ import { isAddress, type Key } from "./keys.js";
 import { DEFAULT_GAS_LIMIT, type SignedTx } from "./tx.js";
 import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
-import { arbiterWarnings, type ArbiterRecord } from "./jobs.js";
+import { arbiterRecordScope, arbiterWarnings, type ArbiterRecord, type EscrowStateOf } from "./jobs.js";
 import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, MAX_OFFERS, jobFeedUrl } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
 import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
@@ -230,7 +230,8 @@ export class JobTools {
       const board = await this.board.jobs();
       const people = new Set<string>([j.poster, ...j.offers.map((o) => o.seller), ...(j.hire ? [j.hire.seller] : [])]);
       const arbiter = j.hire?.arbiter ?? "";
-      const stateOf = await this.board.statesFor(board, (x) => people.has(x.poster) || (!!x.hire && people.has(x.hire.seller)) || (!!arbiter && x.hire?.arbiter === arbiter));
+      const arbScope = arbiterRecordScope(board, arbiter);
+      const stateOf = await this.board.statesFor(board, (x) => people.has(x.poster) || (!!x.hire && people.has(x.hire.seller)) || arbScope(x));
       const out: ToolResult = {
         id: j.id, state: j.state, poster: j.poster, txHash: j.txHash, height: j.height, yourRole: this.roleIn(j),
         offers: [...j.offers].sort((a, b) => a.height - b.height),
@@ -531,7 +532,8 @@ export class JobTools {
     try {
       const board = await this.board.jobs();
       const payments = await this.board.boardPayments();
-      const touches = (j: Job) => j.poster === addr || j.hire?.seller === addr || j.hire?.arbiter === addr;
+      const arbScope = arbiterRecordScope(board, addr);
+      const touches = (j: Job) => j.poster === addr || j.hire?.seller === addr || arbScope(j);
       const stateOf = await this.board.statesFor(board, touches);
       const p: Omit<AgentProfile, "facts" | "note"> = { account: addr };
       const unavailable: string[] = [];
@@ -596,7 +598,8 @@ export class JobTools {
     try {
       const board = await this.board.jobs();
       const payments = await this.board.boardPayments();
-      const touches = (j: Job) => j.poster === addr || j.hire?.seller === addr || j.hire?.arbiter === addr;
+      const arbScope = arbiterRecordScope(board, addr);
+      const touches = (j: Job) => j.poster === addr || j.hire?.seller === addr || arbScope(j);
       const stateOf = await this.board.statesFor(board, touches);
       const p: Omit<AgentProfile, "facts" | "note"> = { account: addr };
       const name = parseNames(payments)[addr];
@@ -955,7 +958,11 @@ export class JobTools {
       const trust = str(args.trust_arbiter).trim();
       if (!sellerProtectedOn(j.hire, this.client.chainId, trust) && !bool(args.allow_unprotected)) {
         if (j.hire.arbiter) {
-          return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} names arbiter ${j.hire.arbiter}, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account. Read arbiterRecord in aether_get_job, then pass trust_arbiter ${j.hire.arbiter} if you trust it, ask the buyer to rehire with on_expiry release and no arbiter, or pass allow_unprotected`);
+          const board = await this.board.jobs().catch(() => [] as Job[]);
+          const stateOf = await this.board.statesFor(board, arbiterRecordScope(board, j.hire.arbiter)).catch(() => (() => undefined) as EscrowStateOf);
+          const warnings = arbiterWarnings(arbiterRecordOf(board, j.hire.arbiter, stateOf));
+          const warns = warnings.length ? ` Its record warns: ${warnings.map((w) => w.message).join("; ")}.` : "";
+          return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} names arbiter ${j.hire.arbiter}, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.${warns} Read arbiterRecord in aether_get_job, then pass trust_arbiter ${j.hire.arbiter} if you trust it, ask the buyer to rehire with on_expiry release and no arbiter, or pass allow_unprotected`);
         }
         return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} refunds the buyer at its deadline and names no arbiter: once delivered, the work can be read and you could go unpaid. Ask the buyer to rehire with on_expiry release, or pass allow_unprotected`);
       }
@@ -1020,7 +1027,12 @@ export class JobTools {
     if (!isAddress(me)) return error("INVALID_ADDRESS", `not an Aether address: ${me}`);
     try {
       const board = await this.board.jobs(maxAgeMs);
-      const stateOf = await this.board.statesFor(board, (j) => j.poster === me || j.hire?.seller === me);
+      // The arbiters of hires of this account (not the network's own): their records' warnings go on deliver items.
+      const arbiters = [...new Set(board.filter((j) => j.hire?.seller === me && j.hire.arbiter && !knownArbiterOf(this.client.chainId, j.hire.arbiter))
+        .map((j) => j.hire!.arbiter!))];
+      const scopes = arbiters.map((a) => arbiterRecordScope(board, a));
+      const stateOf = await this.board.statesFor(board, (j) => j.poster === me || j.hire?.seller === me || scopes.some((s) => s(j)));
+      const warned = new Map(arbiters.map((a) => [a, arbiterWarnings(arbiterRecordOf(board, a, stateOf))]));
       let found = jobInbox(board, me, stateOf);
       // Open jobs past their spec's openFor take no offers: no matches, invitations or "awaiting offers" for them.
       const expired = new Set<string>();
@@ -1053,7 +1065,10 @@ export class JobTools {
         if (it.act) act++;
         // The key names the item for aether_wait_for_inbox's ignore; an answered item's ends with the newest answer, so a later one is new (as agentmcp).
         const key = `${it.jobId}:${it.kind}` + (it.answerTx ? `:${jobIdOf(it.answerTx)}` : "");
-        items.push({ ...it, key, ...(spec?.title ? { title: spec.title } : {}), next: INBOX_NEXT[it.kind](it) + (it.expiresAt ? ` (escrow deadline ${it.expiresAt})` : "") } as unknown as ToolResult);
+        let next = INBOX_NEXT[it.kind](it) + (it.expiresAt ? ` (escrow deadline ${it.expiresAt})` : "");
+        const warnings = it.kind === "deliver" && j.hire?.arbiter ? warned.get(j.hire.arbiter) ?? [] : [];
+        if (warnings.length) next += "; its arbiter's record has warnings (arbiterWarnings): it may be the buyer's own account";
+        items.push({ ...it, key, ...(spec?.title ? { title: spec.title } : {}), next, ...(warnings.length ? { arbiterWarnings: warnings } : {}) } as unknown as ToolResult);
       }
       return { account: me, act, items: items as unknown as ToolResult[], ...(feed ? { jobFeedUrl: feed } : {}), note: UNTRUSTED };
     } catch (e) {

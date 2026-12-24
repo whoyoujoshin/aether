@@ -114,6 +114,9 @@ def test_records_and_protection_are_gos():
         assert arbiter_record_of(board, a, state) == want, a
     for a, want in V["arbiterWarnings"].items():
         assert jobs.arbiter_warnings(arbiter_record_of(board, a, state)) == want, a
+    for a, want in V["arbiterRecords"].items():  # from only arbiter_record_scope's states (states_for)
+        ids = {j["hire"]["escrowId"] for j in board if jobs.arbiter_record_scope(board, a)(j)}
+        assert arbiter_record_of(board, a, lambda h, ids=ids: state(h) if h["escrowId"] in ids else None) == want, a
     for c in V["arbiterWarningCases"]:
         assert jobs.arbiter_warnings(c["record"]) == c["warnings"], c["name"]
     for jid, by_trusted in V["sellerProtected"].items():

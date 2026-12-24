@@ -631,6 +631,13 @@ def _paid_elsewhere(board: List[dict], seller: str, arbiter: str, job: str, stat
     return False
 
 
+def arbiter_record_scope(board: List[dict], arbiter: str):
+    """The hires whose escrow states arbiter_record_of reads: those naming arbiter, and the other hires of their
+    sellers (refundedPaidSellers). A reader that fetches states for some hires only (JobBoard.states_for) adds these."""
+    sellers = {j["hire"]["seller"] for j in board if "hire" in j and j["hire"].get("arbiter") == arbiter}
+    return lambda j: bool(arbiter) and "hire" in j and (j["hire"].get("arbiter") == arbiter or j["hire"]["seller"] in sellers)
+
+
 def arbiter_record_of(board: List[dict], arbiter: str, state: StateOf) -> dict:
     r = dict(named=0, posters=0, topPosterHires=0, sellers=0, sellersPaid=0, ownHires=0, ruled=0, releasedToSeller=0,
              refundedToBuyer=0, refundedDelivered=0, refundedPaidSellers=0, refundedUndelivered=0, releasedUndelivered=0,

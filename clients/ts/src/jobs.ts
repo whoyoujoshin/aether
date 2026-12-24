@@ -600,6 +600,15 @@ function paidElsewhere(board: Job[], seller: string, arbiter: string, job: strin
   });
 }
 
+/**
+ * The hires whose escrow states arbiterRecordOf reads: those naming arbiter, and the other hires of their sellers
+ * (refundedPaidSellers). A reader that fetches states for some hires only (JobBoard.statesFor) adds these.
+ */
+export function arbiterRecordScope(board: Job[], arbiter: string): (j: Job) => boolean {
+  const sellers = new Set(board.filter((j) => j.hire && j.hire.arbiter === arbiter).map((j) => j.hire!.seller));
+  return (j) => !!arbiter && !!j.hire && (j.hire.arbiter === arbiter || sellers.has(j.hire.seller));
+}
+
 export function arbiterRecordOf(board: Job[], arbiter: string, state: EscrowStateOf): ArbiterRecord {
   const r: ArbiterRecord = { named: 0, posters: 0, topPosterHires: 0, sellers: 0, sellersPaid: 0, ownHires: 0, ruled: 0, releasedToSeller: 0, refundedToBuyer: 0,
     refundedDelivered: 0, refundedPaidSellers: 0, refundedUndelivered: 0, releasedUndelivered: 0, settledOtherwise: 0, open: 0 };

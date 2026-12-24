@@ -354,6 +354,63 @@ func TestJobs_DeliverRefusesAnArbiterTheSellerDoesntTrust(t *testing.T) {
 	require.Equal(t, statusConfirmed, out.Status)
 }
 
+// A hired seller sees its arbiter's warnings where it acts: the inbox's
+// deliver item and deliver_job's refusal. Here the arbiter refunded three
+// delivered hires and released none (never_released).
+func TestJobs_HiredSellerSeesItsArbitersWarnings(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	seller := as(t, dir, "seller")
+	arbiter := as(t, dir, "shill")
+	as(t, dir, "buyer")
+
+	hire := func(i int) (string, uint64) {
+		as(t, dir, "buyer")
+		_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: fmt.Sprintf("Job %d", i), Description: "Work.", IdempotencyKey: fmt.Sprintf("post-%d", i), WaitSeconds: 1})
+		require.NoError(t, err)
+		_, hired, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: seller, Amount: "0.01 AETH", ExpiresIn: "24h", OnExpiry: "release", Arbiter: arbiter, IdempotencyKey: fmt.Sprintf("hire-%d", i), WaitSeconds: 1})
+		require.NoError(t, err)
+		require.Equal(t, statusConfirmed, hired.Escrow.Status)
+		return posted.JobID, hired.Escrow.EscrowID
+	}
+	for i := range 3 {
+		id, escrowID := hire(i)
+		as(t, dir, "seller")
+		_, out, err := toolDeliverJob(ctx, nil, deliverJobInput{JobID: id, Content: "done", TrustArbiter: arbiter, WaitSeconds: 1})
+		require.NoError(t, err)
+		require.Equal(t, statusConfirmed, out.Status)
+		e.settle(arbiter, escrowID, false, fmt.Sprintf("REFUND%d", i), nil)
+	}
+	last, _ := hire(3)
+
+	as(t, dir, "seller")
+	_, inbox, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	var item *jobInboxItemDTO
+	for i := range inbox.Items {
+		if inbox.Items[i].JobID == last && inbox.Items[i].Kind == jobs.InboxDeliver {
+			item = &inbox.Items[i]
+		}
+	}
+	require.NotNil(t, item, "the hire is in the seller's inbox")
+	var codes []string
+	for _, w := range item.ArbiterWarnings {
+		codes = append(codes, w.Code)
+	}
+	require.Equal(t, []string{jobs.WarnArbiterOnePoster, jobs.WarnArbiterNeverReleased}, codes, "one buyer named it 4 times, and it refunded every delivery")
+	require.Contains(t, item.Next, "arbiterWarnings")
+
+	_, _, err = toolDeliverJob(ctx, nil, deliverJobInput{JobID: last, Content: "done", WaitSeconds: 1})
+	requireCode(t, err, codeJobUnprotected)
+	require.Contains(t, err.Error(), "never released one to a seller")
+}
+
 // On a network with its own arbiter, a hire names it unless the buyer
 // asks otherwise, and the seller's tools trust it without trustArbiter;
 // "none" names no arbiter.

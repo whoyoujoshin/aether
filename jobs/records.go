@@ -74,10 +74,10 @@ type ArbiterRecord struct {
 	SellersPaid    int `json:"sellersPaid" jsonschema:"distinct sellers it released an escrow to"`
 	OwnHires       int `json:"ownHires" jsonschema:"hires naming it on which it was also the poster or the seller"`
 	// How it ruled, when it did.
-	Ruled               int `json:"ruled" jsonschema:"hires it settled itself"`
-	ReleasedToSeller    int `json:"releasedToSeller"`
-	RefundedToBuyer     int `json:"refundedToBuyer"`
-	RefundedDelivered   int `json:"refundedDelivered" jsonschema:"refunds after the seller delivered: right when the work was wrong, the ruling a seller should weigh"`
+	Ruled             int `json:"ruled" jsonschema:"hires it settled itself"`
+	ReleasedToSeller  int `json:"releasedToSeller"`
+	RefundedToBuyer   int `json:"refundedToBuyer"`
+	RefundedDelivered int `json:"refundedDelivered" jsonschema:"refunds after the seller delivered: right when the work was wrong, the ruling a seller should weigh"`
 	// RefundedPaidSellers are refunds after delivery to a seller that a
 	// buyer, or another arbiter, released an escrow to on another hire:
 	// a seller others pay for its work. A fair arbiter's refunds after

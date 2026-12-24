@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { inviteMemo, declineMemo, withdrawMemo, askMemo, answerMemo, jobInbox, matchingJobs, sortInbox, type JobText, type InboxItem,
   JOB_BOARD_ADDRESS, encodeSpec, specError, offerMemo, postMemo, deliverMemo, closeMemo, jobTerms, deriveBoard, sellerRecordOf, buyerRecordOf,
-  arbiterRecordOf, arbiterWarnings, sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type Hire, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
+  arbiterRecordOf, arbiterWarnings, arbiterRecordScope, sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type Hire, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
   type EscrowState, type JobSpec, type OnExpiry, type JobCheck,
 } from "../src/index.js";
 
@@ -84,6 +84,11 @@ test("jobs: records and seller protection are Go's", () => {
   for (const [a, want] of Object.entries(v.buyerRecords)) assert.deepEqual(buyerRecordOf(board, a, state), want, `buyer ${a}`);
   for (const [a, want] of Object.entries(v.arbiterRecords)) assert.deepEqual(arbiterRecordOf(board, a, state), want, `arbiter ${a}`);
   for (const [a, want] of Object.entries(v.arbiterWarnings)) assert.deepEqual(arbiterWarnings(arbiterRecordOf(board, a, state)), want, `arbiter warnings ${a}`);
+  // A reader that fetches only arbiterRecordScope's states gets the same record (statesFor).
+  for (const [a, want] of Object.entries(v.arbiterRecords)) {
+    const ids = new Set(board.filter(arbiterRecordScope(board, a)).map((j) => j.hire!.escrowId));
+    assert.deepEqual(arbiterRecordOf(board, a, (h) => (ids.has(h.escrowId) ? state(h) : undefined)), want, `arbiter ${a} from its scope`);
+  }
   for (const c of v.arbiterWarningCases) assert.deepEqual(arbiterWarnings(c.record), c.warnings, c.name);
   for (const [a, want] of Object.entries(v.inbox)) assert.deepEqual(jobInbox(board, a, state), want, `inbox ${a}`);
   assert.deepEqual(jobInbox(board, "aether1seller1", () => undefined).filter((i) => i.escrowId !== undefined).map((i) => i.escrow), ["unknown", "unknown", "unknown"], "unreadable escrows are listed, its settled hires too");
