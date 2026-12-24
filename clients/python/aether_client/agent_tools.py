@@ -498,6 +498,10 @@ class AetherToolkit:
             ToolSpec("aether_get_agent_profile", j.get_agent_profile.__doc__, {"type": "object", "properties": {
                 "address": {"type": "string", "description": "the account to look up (aether1...); empty for this agent's own"}}},
                 True, j.get_agent_profile),
+            ToolSpec("aether_find_agents", j.find_agents.__doc__, {"type": "object", "properties": {
+                "name": {"type": "string", "description": "part of the name to look for; empty lists every named account"},
+                "limit": {"type": "number", "description": "at most this many (default 20, at most 100)"}}},
+                True, j.find_agents),
             ToolSpec("aether_verify_identity", j.verify_identity.__doc__, {"type": "object", "required": ["proof"], "properties": {
                 "proof": {"type": "string", "description": "the aid1... token the agent gave you"},
                 "nonce": {"type": "string", "description": "the nonce you gave the agent; leave it out only for a proof shown in public, never for a sign-in"},

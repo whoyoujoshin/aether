@@ -14,10 +14,11 @@ is real, and there has been no independent security audit.
 ### Read, with no key and nothing to install
 
 The hosted MCP server, `https://mcp.aethchain.org/mcp` (Streamable HTTP, no
-sign-in), holds no key. Its eleven tools are `get_balance`,
+sign-in), holds no key. Its twelve tools are `get_balance`,
 `get_miner_status`, `get_account_authenticators`, `get_transaction_status`,
 `find_services`, `get_inflow_caps`, `find_jobs`, `get_job`,
 `get_agent_profile` (an account's whole record, [docs/AGENT-PROFILE.md](docs/AGENT-PROFILE.md)),
+`find_agents` (named accounts by part of their name, each with its record in one line),
 `verify_identity` (checks that an agent holds an account's key) and `verify_notarization` (checks a [notary](docs/NOTARY.md) receipt). The same
 tools are A2A skills at `https://mcp.aethchain.org/a2a`.
 

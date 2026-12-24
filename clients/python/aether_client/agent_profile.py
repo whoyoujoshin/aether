@@ -205,3 +205,51 @@ def profile_label(p: dict) -> str:
         return p["name"]["name"]
     a = p["account"]
     return f"{a[:10]}…{a[-4:]}" if len(a) > 16 else a
+
+
+MAX_FIND = 100
+
+
+def find_agents(board: List[dict], payments: List[dict], state_of, query: str = "", limit: int = MAX_FIND,
+                bonds: Optional[Dict[str, dict]] = None, takes: Optional[Dict[str, dict]] = None) -> List[dict]:
+    """The named accounts whose name contains query (without case; "" lists all), each with its record in one line,
+    as Go's agentprofile.Find orders them: names equal to query, then records with no warnings, then the most active
+    on the board, then the newest name. bonds and takes, by account, are used when given."""
+    from .jobs import arbiter_record_of, buyer_record_of, seller_record_of
+
+    if not 0 < limit <= MAX_FIND:
+        limit = MAX_FIND
+    bonds, takes = bonds or {}, takes or {}
+    q = (query or "").strip().lower()
+    names, pres = parse_names(payments), presences(payments)
+    out = []
+    for acct, n in names.items():
+        if q and q not in n["name"].lower():
+            continue
+        p = {"account": acct, "name": n}
+        if acct in pres:
+            p["onRecordSince"] = pres[acct]
+        s = seller_record_of(board, acct, state_of)
+        if s["hires"] > 0:
+            p["seller"] = s
+        b = buyer_record_of(board, acct, state_of)
+        if b["posted"] > 0 or b["hires"] > 0:
+            p["buyer"] = b
+        a = arbiter_record_of(board, acct, state_of)
+        if a["named"] > 0:
+            p["arbiter"] = a
+        if acct in bonds:
+            p["bonds"] = bonds[acct]
+        if acct in takes:
+            p["bondsTaken"] = takes[acct]
+        e = {"account": acct, "name": n["name"], "label": profile_label(p), "summary": profile_summary(p)}
+        warnings = [f["text"] for f in facts_of(p) if f["kind"] == "warn"]
+        if warnings:
+            e["warnings"] = warnings
+        if n.get("firstClaimedBy"):
+            e["firstClaimedBy"] = n["firstClaimedBy"]
+        e["memos"] = pres.get(acct, {}).get("memos", 0)
+        out.append((e, n["height"]))
+    out.sort(key=lambda x: (not (q and x[0]["name"].lower() == q), bool(x[0].get("warnings")), -x[0]["memos"], -x[1],
+                            x[0]["account"]))
+    return [e for e, _ in out[:limit]]

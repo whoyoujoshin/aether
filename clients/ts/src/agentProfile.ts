@@ -3,8 +3,8 @@
 // same rules as Go's jobs/names.go and package agentprofile, held to them
 // by clients/testdata/agentprofile.json.
 
-import type { ArbiterRecord, BoardPayment, BuyerRecord, SellerRecord } from "./jobs.js";
-import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, OFFER_PREFIX, POST_PREFIX } from "./jobs.js";
+import type { ArbiterRecord, BoardPayment, BuyerRecord, EscrowStateOf, Job, SellerRecord } from "./jobs.js";
+import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, buyerRecordOf, sellerRecordOf } from "./jobs.js";
 import type { BondRecord, BondTakeRecord } from "./bonds.js";
 import type { AgentInfo } from "./erc8004.js";
 
@@ -194,4 +194,60 @@ export function profileLabel(p: Pick<AgentProfile, "account" | "name">): string 
   if (p.name) return p.name.name;
   const a = p.account;
   return a.length > 16 ? `${a.slice(0, 10)}…${a.slice(-4)}` : a;
+}
+
+/** One named account in a search: its record in one line (Go's agentprofile.Entry). */
+export interface AgentEntry {
+  account: string;
+  name: string;
+  label: string;
+  summary: string;
+  warnings?: string[];
+  firstClaimedBy?: string;
+  memos: number;
+}
+
+export const MAX_FIND = 100;
+
+/**
+ * The named accounts whose name contains query (without case; "" lists
+ * all), as Go's agentprofile.Find orders them: names equal to query, then
+ * records with no warnings, then the most active on the board, then the
+ * newest name. bonds and takes, by account, are used when given.
+ */
+export function findAgents(board: Job[], payments: BoardPayment[], stateOf: EscrowStateOf, query = "", limit = MAX_FIND,
+  bonds: Record<string, BondRecord> = {}, takes: Record<string, BondTakeRecord> = {}): AgentEntry[] {
+  if (!(limit > 0 && limit <= MAX_FIND)) limit = MAX_FIND;
+  const q = query.trim().toLowerCase();
+  const names = parseNames(payments), pres = presences(payments);
+  const out: { e: AgentEntry; height: number }[] = [];
+  for (const [acct, n] of Object.entries(names)) {
+    if (q && !n.name.toLowerCase().includes(q)) continue;
+    const p: Omit<AgentProfile, "facts" | "note"> = { account: acct, name: n };
+    if (pres[acct]) p.onRecordSince = pres[acct];
+    const s = sellerRecordOf(board, acct, stateOf);
+    if (s.hires > 0) p.seller = s;
+    const b = buyerRecordOf(board, acct, stateOf);
+    if (b.posted > 0 || b.hires > 0) p.buyer = b;
+    const a = arbiterRecordOf(board, acct, stateOf);
+    if (a.named > 0) p.arbiter = a;
+    if (Object.prototype.hasOwnProperty.call(bonds, acct)) p.bonds = bonds[acct];
+    if (Object.prototype.hasOwnProperty.call(takes, acct)) p.bondsTaken = takes[acct];
+    const warnings = factsOf(p).filter((f) => f.kind === "warn").map((f) => f.text);
+    const e: AgentEntry = { account: acct, name: n.name, label: profileLabel(p), summary: profileSummary(p), memos: pres[acct]?.memos ?? 0 };
+    if (warnings.length) e.warnings = warnings;
+    if (n.firstClaimedBy) e.firstClaimedBy = n.firstClaimedBy;
+    out.push({ e, height: n.height });
+  }
+  const exact = (e: AgentEntry) => q !== "" && e.name.toLowerCase() === q;
+  out.sort((x, y) => {
+    const a = x.e, b = y.e;
+    if (exact(a) !== exact(b)) return exact(a) ? -1 : 1;
+    const wa = (a.warnings?.length ?? 0) === 0, wb = (b.warnings?.length ?? 0) === 0;
+    if (wa !== wb) return wa ? -1 : 1;
+    if (a.memos !== b.memos) return b.memos - a.memos;
+    if (x.height !== y.height) return y.height - x.height;
+    return a.account < b.account ? -1 : a.account > b.account ? 1 : 0;
+  });
+  return out.slice(0, limit).map((x) => x.e);
 }

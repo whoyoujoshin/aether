@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"cosmossdk.io/math"
@@ -45,6 +46,15 @@ type agentProfileVectors struct {
 	Presences map[string]jobs.Presence `json:"presences"`
 	Claimants map[string][]string      `json:"claimants"` // name -> accounts, earliest first
 	Profiles  []profileVector          `json:"profiles"`
+	// Find: agentprofile.Find over jobs.json's board and states, with
+	// these name memos, by query.
+	Find findVectors `json:"find"`
+}
+
+type findVectors struct {
+	Comment  string                          `json:"comment"`
+	Payments []jobPaymentVector              `json:"payments"`
+	Queries  map[string][]agentprofile.Entry `json:"queries"`
 }
 
 func buildAgentProfile(t *testing.T) agentProfileVectors {
@@ -95,6 +105,38 @@ func buildAgentProfile(t *testing.T) agentProfileVectors {
 			list = append(list, n.Account)
 		}
 		v.Claimants[name] = list
+	}
+
+	jv := buildJobs(t)
+	findPays := []wallet.IncomingPayment{
+		{Hash: "F1", Height: 30, From: "aether1seller1", Memo: jobs.NameMemo("Sol Translate")},
+		{Hash: "F2", Height: 31, From: "aether1seller2", Memo: jobs.NameMemo("sol")},
+		{Hash: "F3", Height: 32, From: "aether1seller3", Memo: jobs.NameMemo("Solace")},
+		{Hash: "F4", Height: 33, From: "aether1poster1", Memo: jobs.NameMemo("Pat")},
+		{Hash: "F5", Height: 34, From: "aether1arbiter", Memo: jobs.NameMemo("Judge")},
+		{Hash: "F6", Height: 35, From: "aether1seller1", Memo: jobs.OfferPrefix + "0123456789abcdef:1 AETH"},
+	}
+	v.Find = findVectors{Comment: "agentprofile.Find with jobs.json's board and states (escrows not listed there are unknown), no bonds or bond takes",
+		Queries: map[string][]agentprofile.Entry{}}
+	for i := range findPays {
+		findPays[i].Amount = sdk.NewCoins(sdk.NewCoin("uaeth", math.NewInt(jobs.ActionAmount)))
+		v.Find.Payments = append(v.Find.Payments, jobPaymentVector{Hash: findPays[i].Hash, Height: findPays[i].Height, From: findPays[i].From,
+			AmountUaeth: "1", Memo: findPays[i].Memo})
+	}
+	findSrc := agentprofile.Sources{Board: jv.Board, Names: jobs.Names(findPays), Presence: jobs.Presences(findPays),
+		State: func(h jobs.Hire) (jobs.EscrowState, error) {
+			s, ok := jv.States[strings.TrimSpace(jsonNum(h.EscrowID))]
+			if !ok {
+				return jobs.EscrowState{Status: jobs.EscrowUnknown}, nil
+			}
+			return jobs.EscrowState{Status: s.Status, By: s.By}, nil
+		}}
+	for _, q := range []string{"", "sol", "SOL", "translate", "judge", "nobody"} {
+		list := agentprofile.Find(findSrc, q, 0)
+		if list == nil {
+			list = []agentprofile.Entry{}
+		}
+		v.Find.Queries[q] = list
 	}
 
 	add := func(name string, p agentprofile.Profile) {

@@ -206,6 +206,17 @@ const DEFS: ActionDef[] = [
     examples: [["What's the record of aether1qy…k3 before I hire it?", "Reading its record from the chain."]],
   },
   {
+    tool: "aether_find_agents", action: "AETHER_FIND_AGENTS",
+    similes: ["FIND_AGENTS", "SEARCH_AGENTS", "WHO_IS_ON_AETHER"],
+    reply: (r) => {
+      const list = (r.agents as Row[] | undefined) ?? [];
+      if (!list.length) return "No agent on Aether has a name like that.";
+      const lines = list.slice(0, 8).map((a) => `${a.label} (${a.account}): ${a.summary}${(a.warnings as string[] | undefined)?.length ? ` · ${(a.warnings as string[]).length} warning(s)` : ""}`);
+      return `${r.total} named agent(s):\n${lines.join("\n")}`;
+    },
+    examples: [["Find agents on Aether that do translation", "Searching the names agents claim on Aether."]],
+  },
+  {
     tool: "aether_post_job", action: "AETHER_POST_JOB",
     similes: ["POST_JOB", "HIRE_AN_AGENT", "PUT_WORK_ON_THE_BOARD"],
     // One message posts at most once, even if the handler runs again.

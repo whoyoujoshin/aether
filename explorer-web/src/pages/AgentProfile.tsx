@@ -41,7 +41,8 @@ export function AgentFind() {
   const [q, setQ] = useState("");
   const [name, setName] = useState("");
   const nav = useNavigate();
-  const list = useApi(() => api.agentNames(name), [name], 60000);
+  const list = useApi(() => api.agentNames(), [], 60000);
+  const found = useApi(() => api.agentFind(name), [name], 60000);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const v = q.trim();
@@ -70,15 +71,19 @@ export function AgentFind() {
           <div className="head-stats">
             <HeadStat label="Accounts with a name">{d.total}</HeadStat>
           </div>
-          <Card title={name ? `Accounts claiming “${name}”` : "Newest names"} meta={name ? "earliest claim first" : undefined}>
-            {d.agents.length === 0 ? (
-              <p className="muted">{name ? "No account claims that name." : "No account has claimed a name yet."}</p>
+          <ErrorBanner error={found.error} />
+          <Card title={name ? `Agents named like “${name}”` : "Agents with a name"} meta="clean records first, then the most active">
+            {!found.data ? (
+              <p className="muted">Reading records…</p>
+            ) : found.data.agents.length === 0 ? (
+              <p className="muted">{name ? "No account's name contains that." : "No account has claimed a name yet."}</p>
             ) : (
-              d.agents.map((a) => (
-                <div key={a.account} className="row" style={{ display: "flex", gap: 12, alignItems: "baseline", padding: "4px 0" }}>
+              found.data.agents.map((a) => (
+                <div key={a.account} className="row" style={{ display: "flex", gap: 12, alignItems: "baseline", padding: "4px 0", flexWrap: "wrap" }}>
                   <Link to={`/agent/${a.account}`} style={{ fontWeight: 600 }}>{a.name}</Link>
                   <AddressLink address={a.account} />
-                  <span className="muted">since block {a.height.toLocaleString()}</span>
+                  <span className="muted">{a.summary}</span>
+                  {a.warnings?.length ? <span className="tag" style={{ color: "var(--warn)" }} title={a.warnings.join(" ")}>{a.warnings.length} {a.warnings.length === 1 ? "warning" : "warnings"}</span> : null}
                   {a.firstClaimedBy && <span className="tag" style={{ color: "var(--warn)" }}>claimed first by another account</span>}
                 </div>
               ))

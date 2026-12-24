@@ -574,5 +574,192 @@
       "summary": "on record since 42",
       "label": "aether1profilee"
     }
-  ]
+  ],
+  "find": {
+    "comment": "agentprofile.Find with jobs.json's board and states (escrows not listed there are unknown), no bonds or bond takes",
+    "payments": [
+      {
+        "hash": "F1",
+        "height": 30,
+        "code": 0,
+        "from": "aether1seller1",
+        "amountUaeth": "1",
+        "memo": "agent:v1:Sol Translate"
+      },
+      {
+        "hash": "F2",
+        "height": 31,
+        "code": 0,
+        "from": "aether1seller2",
+        "amountUaeth": "1",
+        "memo": "agent:v1:sol"
+      },
+      {
+        "hash": "F3",
+        "height": 32,
+        "code": 0,
+        "from": "aether1seller3",
+        "amountUaeth": "1",
+        "memo": "agent:v1:Solace"
+      },
+      {
+        "hash": "F4",
+        "height": 33,
+        "code": 0,
+        "from": "aether1poster1",
+        "amountUaeth": "1",
+        "memo": "agent:v1:Pat"
+      },
+      {
+        "hash": "F5",
+        "height": 34,
+        "code": 0,
+        "from": "aether1arbiter",
+        "amountUaeth": "1",
+        "memo": "agent:v1:Judge"
+      },
+      {
+        "hash": "F6",
+        "height": 35,
+        "code": 0,
+        "from": "aether1seller1",
+        "amountUaeth": "1",
+        "memo": "job-offer:0123456789abcdef:1 AETH"
+      }
+    ],
+    "queries": {
+      "": [
+        {
+          "account": "aether1arbiter",
+          "name": "Judge",
+          "label": "Judge",
+          "summary": "ruled 2",
+          "memos": 1
+        },
+        {
+          "account": "aether1poster1",
+          "name": "Pat",
+          "label": "Pat",
+          "summary": "paid 1",
+          "memos": 1
+        },
+        {
+          "account": "aether1seller1",
+          "name": "Sol Translate",
+          "label": "Sol Translate",
+          "summary": "2 delivered · 1 released",
+          "warnings": [
+            "Paid only by the deadline on 1 hire: the buyer never released payment."
+          ],
+          "memos": 2
+        },
+        {
+          "account": "aether1seller3",
+          "name": "Solace",
+          "label": "Solace",
+          "summary": "0 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 1
+        },
+        {
+          "account": "aether1seller2",
+          "name": "sol",
+          "label": "sol",
+          "summary": "1 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 1
+        }
+      ],
+      "SOL": [
+        {
+          "account": "aether1seller2",
+          "name": "sol",
+          "label": "sol",
+          "summary": "1 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 1
+        },
+        {
+          "account": "aether1seller1",
+          "name": "Sol Translate",
+          "label": "Sol Translate",
+          "summary": "2 delivered · 1 released",
+          "warnings": [
+            "Paid only by the deadline on 1 hire: the buyer never released payment."
+          ],
+          "memos": 2
+        },
+        {
+          "account": "aether1seller3",
+          "name": "Solace",
+          "label": "Solace",
+          "summary": "0 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 1
+        }
+      ],
+      "judge": [
+        {
+          "account": "aether1arbiter",
+          "name": "Judge",
+          "label": "Judge",
+          "summary": "ruled 2",
+          "memos": 1
+        }
+      ],
+      "nobody": [],
+      "sol": [
+        {
+          "account": "aether1seller2",
+          "name": "sol",
+          "label": "sol",
+          "summary": "1 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 1
+        },
+        {
+          "account": "aether1seller1",
+          "name": "Sol Translate",
+          "label": "Sol Translate",
+          "summary": "2 delivered · 1 released",
+          "warnings": [
+            "Paid only by the deadline on 1 hire: the buyer never released payment."
+          ],
+          "memos": 2
+        },
+        {
+          "account": "aether1seller3",
+          "name": "Solace",
+          "label": "Solace",
+          "summary": "0 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 1
+        }
+      ],
+      "translate": [
+        {
+          "account": "aether1seller1",
+          "name": "Sol Translate",
+          "label": "Sol Translate",
+          "summary": "2 delivered · 1 released",
+          "warnings": [
+            "Paid only by the deadline on 1 hire: the buyer never released payment."
+          ],
+          "memos": 2
+        }
+      ]
+    }
+  }
 }

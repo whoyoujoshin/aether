@@ -69,3 +69,16 @@ test("agent profile: an account string never reaches Object.prototype", async ()
   assert.equal(Object.getOwnPropertyNames(pr).length, 1);
   assert.equal(Object.getOwnPropertyNames(names).length, 1);
 });
+
+test("agent profile: finding agents by name is Go's, query by query", async () => {
+  const { findAgents } = await import("../src/index.js");
+  const jv = JSON.parse(readFileSync(new URL("../../../testdata/jobs.json", import.meta.url), "utf8"));
+  const states = jv.states as Record<string, { status: string; by?: string }>;
+  const stateOf = (h: { escrowId: number }) => (states[String(h.escrowId)] ?? { status: "unknown" }) as never;
+  const board = (jv.board as Record<string, unknown>[]).map((j) => ({ offers: [], deliveries: [], ...j })) as never;
+  const pays: BoardPayment[] = v.find.payments.map((p: Record<string, unknown>) => ({ code: 0, ...p, amountUaeth: BigInt(p.amountUaeth as string) }));
+  for (const [q, want] of Object.entries(v.find.queries)) {
+    assert.deepEqual(JSON.parse(JSON.stringify(findAgents(board, pays, stateOf, q))), want, `query "${q}"`);
+  }
+  assert.equal(findAgents(board, pays, stateOf, "", 2).length, 2);
+});

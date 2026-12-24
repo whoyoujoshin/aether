@@ -90,3 +90,17 @@ def test_hire_shows_seller_warnings_and_require_clean_record_locks_nothing():
     hired = tools.hire_for_job(**args)
     assert len(sent) == 1
     assert [f["key"] for f in hired["sellerWarnings"]] == ["refunded"]
+
+
+def test_finding_agents_by_name_is_gos_query_by_query():
+    from aether_client.agent_profile import find_agents
+
+    jv = json.loads((pathlib.Path(__file__).parent.parent.parent / "testdata" / "jobs.json").read_text())
+    board = [{"offers": [], "deliveries": [], **j} for j in jv["board"]]
+
+    def state(h):
+        return jv["states"].get(str(h["escrowId"]), {"status": "unknown"})
+
+    for q, want in V["find"]["queries"].items():
+        assert find_agents(board, V["find"]["payments"], state, q) == want, q
+    assert len(find_agents(board, V["find"]["payments"], state, "", 2)) == 2

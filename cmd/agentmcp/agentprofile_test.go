@@ -140,3 +140,37 @@ func TestProveAndVerifyIdentity(t *testing.T) {
 	require.False(t, bad.Valid)
 	require.Empty(t, bad.Summary, "no record is shown for a proof that fails")
 }
+
+// find_agents lists named accounts by part of their name.
+func TestFindAgents(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	ctx := context.Background()
+	dir := t.TempDir()
+	ada := as(t, dir, "ada")
+	_, _, err := toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "Ada Translate", WaitSeconds: 1})
+	require.NoError(t, err)
+	as(t, dir, "bob")
+	_, _, err = toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "Bob", WaitSeconds: 1})
+	require.NoError(t, err)
+
+	_, out, err := toolFindAgents(ctx, nil, findAgentsInput{Name: "translate"})
+	require.NoError(t, err)
+	require.Equal(t, 1, out.Total)
+	require.Equal(t, ada, out.Agents[0].Account)
+	require.Equal(t, "Ada Translate", out.Agents[0].Label)
+
+	_, all, err := toolFindAgents(ctx, nil, findAgentsInput{Limit: 1})
+	require.NoError(t, err)
+	require.Equal(t, 2, all.Total)
+	require.Len(t, all.Agents, 1)
+
+	_, none, err := toolFindAgents(ctx, nil, findAgentsInput{Name: "nobody"})
+	require.NoError(t, err)
+	require.NotNil(t, none.Agents)
+	require.Empty(t, none.Agents)
+
+	_, _, err = toolFindAgents(ctx, nil, findAgentsInput{Limit: 101})
+	requireCode(t, err, codeInvalidArgument)
+}
