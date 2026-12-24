@@ -21,6 +21,7 @@
 #   FIRSTAGENT=resume scripts/agentsim/devnet.sh     # the same, stopped after the purchase, then --resume
 #   JOBCLIENTS=yes scripts/agentsim/devnet.sh        # a TypeScript poster and a Python seller through one job
 #   JOBCLIENTS=yes CHECKED=yes scripts/agentsim/devnet.sh  # the same job with a check, run in docker
+#   DISCOVERY=yes scripts/agentsim/devnet.sh         # sim/discovery: describe, find, match, invite, hire, deliver
 #
 # For speed: difficulty 20,000 and 20-block epochs (2 s blocks). Uses ports
 # 26656-26658, 9090, 1317, 18080 (opener), 18404 (job board), 18500 and
@@ -43,7 +44,7 @@ cd "$REPO"
 for c in aetherd rcgenesis powminer faucet agentmcp agentservices paywall jobboard; do
   go build -o $S/bin/$c ./cmd/$c || { echo "FAIL build $c"; exit 1; }
 done
-(cd sim && go build -o $S/bin/agentsim ./agentsim && go build -o $S/bin/firstagent ./firstagent) || { echo "FAIL build sim"; exit 1; }
+(cd sim && go build -o $S/bin/agentsim ./agentsim && go build -o $S/bin/firstagent ./firstagent && go build -o $S/bin/discovery ./discovery) || { echo "FAIL build sim"; exit 1; }
 B=$S/bin/aetherd; CID=aether-rc-sim; PRICE=0.0001uaeth
 H=$S/a/.aether; KR="--keyring-backend test"
 HOME=$S/a $B init founder --chain-id $CID --home $H >/dev/null 2>&1
@@ -122,6 +123,27 @@ if [ "${FIRSTAGENT:-}" = yes ] || [ "${FIRSTAGENT:-}" = resume ]; then
   echo "== opener left $(bal $OPENER), payee holds $(bal $PAYEE)"
   pkill -f "$S/bin/"
   exit 0
+fi
+if [ "${DISCOVERY:-}" = yes ]; then
+  echo "== agent discovery: a seller describes itself, a poster finds, matches and invites it, then one hire"
+  mkdir -p $S/discovery
+  $S/bin/discovery --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \
+    --job-board http://127.0.0.1:18404/jobs --work $S/discovery > $S/discovery.log 2>&1 &
+  DPID=$!
+  for who in seller poster; do
+    for i in $(seq 1 60); do [ -s $S/discovery/$who.addr ] && break; sleep 1; done
+    to=$(cat $S/discovery/$who.addr)
+    for try in 1 2 3; do  # send hides a refused broadcast: retry until the balance shows
+      send "$to" 1200000uaeth  # the founder has ~3 AETH left after the opener and the payee
+      [ "$(bal $to)" -ge 1200000 ] && break
+    done
+    echo "   $who $to holds $(bal $to) uaeth"
+  done
+  wait $DPID; RC=$?
+  cat $S/discovery.log
+  pkill -f "$S/bin/"
+  [ $RC = 0 ] && { echo "== PASS"; exit 0; }
+  echo "== FAIL (agent logs in $S/discovery)"; exit 1
 fi
 if [ "${JOBCLIENTS:-}" = yes ]; then
   echo "== the clients' job tools: a TypeScript poster, a Python seller"
