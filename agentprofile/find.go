@@ -49,27 +49,12 @@ func Find(s Sources, query string, limit int) []Entry {
 	claimed := map[string]int64{} // the newest name or about memo
 	var out []Entry
 	for acct := range accounts {
-		p := Build(acct, s)
-		e := Entry{Account: acct, Label: p.Label(), Summary: p.Summary()}
-		if p.Name != nil {
-			e.Name, e.FirstClaimedBy = p.Name.Name, p.Name.FirstClaimedBy
-			claimed[acct] = p.Name.Height
-		}
-		if p.About != nil {
-			e.About, e.Skills = p.About.Summary, p.About.Skills
-			claimed[acct] = max(claimed[acct], p.About.Height)
-		}
+		e, h := preview(acct, s)
 		if q != "" && !strings.Contains(strings.ToLower(e.Name), q) && !strings.Contains(strings.ToLower(e.About), q) && !hasSkill(e.Skills, q, false) {
 			continue
 		}
-		if pr, ok := s.Presence[acct]; ok {
-			e.Memos = pr.Memos
-		}
-		for _, f := range p.Facts {
-			if f.Kind == "warn" {
-				e.Warnings = append(e.Warnings, f.Text)
-			}
-		}
+		complete(&e, s)
+		claimed[acct] = h
 		out = append(out, e)
 	}
 	exact := func(e Entry) bool { return q != "" && strings.ToLower(e.Name) == q }
@@ -82,16 +67,103 @@ func Find(s Sources, query string, limit int) []Entry {
 		if skill(a) != skill(b) {
 			return skill(a)
 		}
-		if (len(a.Warnings) == 0) != (len(b.Warnings) == 0) {
-			return len(a.Warnings) == 0
+		return better(a, b, claimed)
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// preview is an account's entry from its name and about text alone, and
+// the height of its newest name or about memo.
+func preview(acct string, s Sources) (Entry, int64) {
+	e := Entry{Account: acct}
+	var h int64
+	if n, ok := s.Names[acct]; ok {
+		e.Name, e.FirstClaimedBy, h = n.Name, n.FirstClaimedBy, n.Height
+	}
+	if a, ok := s.Abouts[acct]; ok {
+		h = max(h, a.Height)
+		if s.AboutText != nil {
+			if t, err := s.AboutText(a.Hash); err == nil && t != nil {
+				e.About, e.Skills = t.Summary, t.Skills
+			}
 		}
-		if a.Memos != b.Memos {
-			return a.Memos > b.Memos
+	}
+	return e, h
+}
+
+// complete adds the record: label, summary, warnings and board activity.
+func complete(e *Entry, s Sources) {
+	p := Build(e.Account, s)
+	e.Label, e.Summary = p.Label(), p.Summary()
+	if pr, ok := s.Presence[e.Account]; ok {
+		e.Memos = pr.Memos
+	}
+	for _, f := range p.Facts {
+		if f.Kind == "warn" {
+			e.Warnings = append(e.Warnings, f.Text)
 		}
-		if ha, hb := claimed[a.Account], claimed[b.Account]; ha != hb {
-			return ha > hb
+	}
+}
+
+// better orders entries past their query: no warnings first, then the
+// most active on the board, then the newest claim, then by account.
+func better(a, b Entry, claimed map[string]int64) bool {
+	if (len(a.Warnings) == 0) != (len(b.Warnings) == 0) {
+		return len(a.Warnings) == 0
+	}
+	if a.Memos != b.Memos {
+		return a.Memos > b.Memos
+	}
+	if ha, hb := claimed[a.Account], claimed[b.Account]; ha != hb {
+		return ha > hb
+	}
+	return a.Account < b.Account
+}
+
+// Suggestion is an agent whose skills match a job.
+type Suggestion struct {
+	Entry
+	// MatchedSkills are its skills that match the job's title or tags
+	// (jobs.SkillsFor).
+	MatchedSkills []string `json:"matchedSkills"`
+}
+
+// MaxSuggest is the most suggestions Suggest returns.
+const MaxSuggest = 20
+
+// Suggest lists the agents whose about text has skills matching a job
+// with this title and these tags (jobs.SkillsFor), leaving out exclude
+// (the poster): the most matched skills first, then as Find orders the
+// rest. Like a name, a skill is the account's own claim; the entry's
+// record shows what it did.
+func Suggest(s Sources, title string, tags []string, exclude string, limit int) []Suggestion {
+	if limit <= 0 || limit > MaxSuggest {
+		limit = MaxSuggest
+	}
+	claimed := map[string]int64{}
+	var out []Suggestion
+	for acct := range s.Abouts {
+		if acct == exclude {
+			continue
 		}
-		return a.Account < b.Account
+		e, h := preview(acct, s)
+		m := jobs.SkillsFor(title, tags, e.Skills)
+		if len(m) == 0 {
+			continue
+		}
+		complete(&e, s)
+		claimed[acct] = h
+		out = append(out, Suggestion{Entry: e, MatchedSkills: m})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if len(a.MatchedSkills) != len(b.MatchedSkills) {
+			return len(a.MatchedSkills) > len(b.MatchedSkills)
+		}
+		return better(a.Entry, b.Entry, claimed)
 	})
 	if len(out) > limit {
 		out = out[:limit]

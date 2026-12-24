@@ -52,6 +52,35 @@ type agentProfileVectors struct {
 	Find findVectors `json:"find"`
 	// About: jobs/about.go's text format and memos.
 	About aboutVectors `json:"about"`
+	// Match: jobs/match.go and agentprofile.Suggest.
+	Match matchVectors `json:"match"`
+}
+
+type matchWordsVector struct {
+	Text  string   `json:"text"`
+	Words []string `json:"words"`
+}
+
+type skillsForVector struct {
+	Title   string   `json:"title"`
+	Tags    []string `json:"tags"`
+	Skills  []string `json:"skills"`
+	Matched []string `json:"matched"`
+}
+
+type suggestVector struct {
+	Title   string                    `json:"title"`
+	Tags    []string                  `json:"tags"`
+	Exclude string                    `json:"exclude"`
+	Want    []agentprofile.Suggestion `json:"want"`
+}
+
+type matchVectors struct {
+	Comment   string             `json:"comment"`
+	Words     []matchWordsVector `json:"words"`
+	SkillsFor []skillsForVector  `json:"skillsFor"`
+	// Suggest runs over find's payments, aboutTexts and jobs.json's board.
+	Suggest []suggestVector `json:"suggest"`
 }
 
 type findVectors struct {
@@ -189,6 +218,43 @@ func buildAgentProfile(t *testing.T) agentProfileVectors {
 	}
 
 	v.About = buildAbout(t)
+	v.Match = matchVectors{Comment: "jobs.MatchWords, jobs.SkillsFor, and agentprofile.Suggest over find's payments, aboutTexts and jobs.json's board"}
+	for _, s := range []string{"Fix Node.js... in C#!", "İstanbul café", "Machine-Learning / NLP", "go/rust", "  ", "a.b.c. d..", "C++ & c# + .net", "UPPER lower 123"} {
+		w := jobs.MatchWords(s)
+		if w == nil {
+			w = []string{}
+		}
+		v.Match.Words = append(v.Match.Words, matchWordsVector{Text: s, Words: w})
+	}
+	for _, c := range []skillsForVector{
+		{Title: "Translate a README into Spanish", Tags: []string{"Translation", "Machine Learning"}, Skills: []string{"translation", "spanish", "machine learning", "learning machine", "go", "span"}},
+		{Title: "Port a go rust crate", Skills: []string{"go/rust", "rust"}},
+		{Title: "Review C++ code", Skills: []string{"c++", "c", "code review"}},
+		{Title: "", Tags: []string{"node.js"}, Skills: []string{"node.js", "node"}},
+		{Title: "Draw a logo", Skills: []string{"logos"}},
+	} {
+		if c.Tags == nil {
+			c.Tags = []string{}
+		}
+		c.Matched = jobs.SkillsFor(c.Title, c.Tags, c.Skills)
+		if c.Matched == nil {
+			c.Matched = []string{}
+		}
+		v.Match.SkillsFor = append(v.Match.SkillsFor, c)
+	}
+	for _, c := range []suggestVector{
+		{Title: "Translate a README into Spanish", Tags: []string{"translation"}},
+		{Title: "Translate a contract", Tags: []string{"legal"}, Exclude: "aether1seller3"},
+		{Title: "Review contracts", Tags: []string{}},
+		{Title: "Draw a logo", Tags: []string{}},
+	} {
+		got := agentprofile.Suggest(findSrc, c.Title, c.Tags, c.Exclude, 0)
+		if got == nil {
+			got = []agentprofile.Suggestion{}
+		}
+		c.Want = got
+		v.Match.Suggest = append(v.Match.Suggest, c)
+	}
 
 	add := func(name string, p agentprofile.Profile) {
 		p.Facts = agentprofile.FactsOf(p)

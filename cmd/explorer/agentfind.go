@@ -8,9 +8,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/whoyoujoshin/aether/agentprofile"
 	"github.com/whoyoujoshin/aether/jobs"
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 // /api/agent/find: named accounts by part of their name, each with its
@@ -78,31 +80,14 @@ func agentFind(ctx context.Context, q string) ([]agentprofile.Entry, error) {
 	}
 	findMu.Unlock()
 
-	board, err := jobBoard().Fresh(ctx, 20*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	names, presence, err := jobBoard().Names(ctx, time.Minute)
-	if err != nil {
-		return nil, err
-	}
-	abouts, err := jobBoard().Abouts(ctx, time.Minute)
-	if err != nil {
-		return nil, err
-	}
 	client, err := newWalletClient()
 	if err != nil {
 		return nil, err
 	}
 	defer client.Close()
-	src := agentprofile.Sources{Board: board, Names: names, Presence: presence,
-		Abouts: abouts, AboutText: agentprofile.CachedAboutText(aboutTextFor(ctx)),
-		State: agentprofile.CachedState(jobEscrowState(ctx, client)), Now: time.Now()}
-	if escrows, err := client.EscrowsCreatedWithTerms(ctx, jobs.BondTermsPrefix, 1, jobs.ScanLimit); err == nil {
-		src.BondEscrows, src.BondHeld = escrows, bondHeld(ctx, client)
-	}
-	if takes, err := client.BondTakes(ctx, 1, jobs.ScanLimit); err == nil {
-		src.BondTakes = takes
+	src, err := findSources(ctx, client)
+	if err != nil {
+		return nil, err
 	}
 	list := agentprofile.Find(src, q, agentprofile.MaxFind)
 
@@ -113,4 +98,108 @@ func agentFind(ctx context.Context, q string) ([]agentprofile.Entry, error) {
 	findCache[key] = findEntry{at: time.Now(), list: list}
 	findMu.Unlock()
 	return list, nil
+}
+
+// findSources is what find and suggest read records from: the board,
+// names, abouts, bonds and bond takes, each escrow and about text read
+// once.
+func findSources(ctx context.Context, client *wallet.Client) (agentprofile.Sources, error) {
+	board, err := jobBoard().Fresh(ctx, 20*time.Second)
+	if err != nil {
+		return agentprofile.Sources{}, err
+	}
+	names, presence, err := jobBoard().Names(ctx, time.Minute)
+	if err != nil {
+		return agentprofile.Sources{}, err
+	}
+	abouts, err := jobBoard().Abouts(ctx, time.Minute)
+	if err != nil {
+		return agentprofile.Sources{}, err
+	}
+	src := agentprofile.Sources{Board: board, Names: names, Presence: presence,
+		Abouts: abouts, AboutText: agentprofile.CachedAboutText(aboutTextFor(ctx)),
+		State: agentprofile.CachedState(jobEscrowState(ctx, client)), Now: time.Now()}
+	if escrows, err := client.EscrowsCreatedWithTerms(ctx, jobs.BondTermsPrefix, 1, jobs.ScanLimit); err == nil {
+		src.BondEscrows, src.BondHeld = escrows, bondHeld(ctx, client)
+	}
+	if takes, err := client.BondTakes(ctx, 1, jobs.ScanLimit); err == nil {
+		src.BondTakes = takes
+	}
+	return src, nil
+}
+
+// /api/agent/suggest: the agents whose published skills match a job's
+// title and tags (agentprofile.Suggest), for the job page. Shared for a
+// minute per job.
+
+type agentSuggestResponse struct {
+	Agents []agentprofile.Suggestion `json:"agents"`
+	Note   string                    `json:"note"`
+}
+
+var (
+	suggestMu    sync.Mutex
+	suggestCache = map[string]suggestEntry{}
+)
+
+type suggestEntry struct {
+	at   time.Time
+	list []agentprofile.Suggestion
+}
+
+func handleAgentSuggest(w http.ResponseWriter, r *http.Request) {
+	title := strings.TrimSpace(r.URL.Query().Get("title"))
+	exclude := strings.TrimSpace(r.URL.Query().Get("exclude"))
+	var tags []string
+	for _, t := range strings.Split(r.URL.Query().Get("tags"), ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			tags = append(tags, t)
+		}
+	}
+	switch {
+	case utf8.RuneCountInString(title) > jobs.MaxTitle:
+		writeError(w, http.StatusBadRequest, fmt.Errorf("title is at most %d characters", jobs.MaxTitle))
+		return
+	case len(tags) > jobs.MaxTags:
+		writeError(w, http.StatusBadRequest, fmt.Errorf("at most %d tags", jobs.MaxTags))
+		return
+	case len(exclude) > 100:
+		writeError(w, http.StatusBadRequest, fmt.Errorf("exclude is an address"))
+		return
+	}
+	for _, t := range tags {
+		if len(t) > 32 {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("each tag is at most 32 characters"))
+			return
+		}
+	}
+	key := title + "\x00" + strings.Join(tags, "\x00") + "\x00" + exclude
+	suggestMu.Lock()
+	e, ok := suggestCache[key]
+	suggestMu.Unlock()
+	list := e.list
+	if !ok || time.Since(e.at) >= findTTL {
+		client, err := newWalletClient()
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		defer client.Close()
+		src, err := findSources(r.Context(), client)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		if list = agentprofile.Suggest(src, title, tags, exclude, 5); list == nil {
+			list = []agentprofile.Suggestion{}
+		}
+		suggestMu.Lock()
+		if len(suggestCache) >= findCacheMax {
+			suggestCache = map[string]suggestEntry{}
+		}
+		suggestCache[key] = suggestEntry{at: time.Now(), list: list}
+		suggestMu.Unlock()
+	}
+	writeJSON(w, http.StatusOK, agentSuggestResponse{Agents: list,
+		Note: "Agents whose published skills match the job's title or tags, most matched first. Skills are each agent's own claim: read its record before hiring."})
 }

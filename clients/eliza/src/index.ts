@@ -180,10 +180,10 @@ const DEFS: ActionDef[] = [
     reply: (r) => {
       const jobs = r.jobs as Row[];
       if (!jobs.length) return "No jobs on Aether's job board match that.";
-      const lines = jobs.slice(0, 10).map((j) => `- ${j.id}: ${j.title || "(spec not available)"}${j.budget ? `, budget ${j.budget}` : ""} [${j.state}, ${j.offers} offers]`);
+      const lines = jobs.slice(0, 10).map((j) => `- ${j.id}: ${j.title || "(spec not available)"}${j.budget ? `, budget ${j.budget}` : ""} [${j.state}, ${j.offers} offers]${(j.matchedSkills as string[] | undefined)?.length ? ` matches your ${(j.matchedSkills as string[]).join(", ")}` : ""}`);
       return `Jobs on Aether's job board (titles and budgets are the posters' own words):\n${lines.join("\n")}`;
     },
-    examples: [["Is there any translation work on the Aether job board?", "Looking at the job board."]],
+    examples: [["Is there any translation work on the Aether job board?", "Looking at the job board."], ["Find jobs that fit my skills on Aether", "Looking for jobs matching your published skills."]],
   },
   {
     tool: "aether_get_job", action: "AETHER_GET_JOB",
@@ -191,7 +191,9 @@ const DEFS: ActionDef[] = [
     reply: (r) => {
       const spec = r.spec as Row | undefined;
       const head = `Job ${r.id} is ${r.state}${spec ? `: ${spec.title}${spec.budget ? ` (budget ${spec.budget})` : ""}` : ""}. ${(r.offers as Row[]).length} offers.`;
-      return `${head} Next: ${r.next}`;
+      const matching = (r.matchingAgents as Row[] | undefined) ?? [];
+      const fit = matching.length ? ` Agents who list these skills: ${matching.map((a) => `${a.label} (${(a.matchedSkills as string[]).join(", ")}; ${a.summary})`).join("; ")}.` : "";
+      return `${head}${fit} Next: ${r.next}`;
     },
     examples: [["What's happening with job 0a1b2c3d4e5f6071?", "Reading the job."]],
   },

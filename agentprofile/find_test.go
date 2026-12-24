@@ -102,3 +102,33 @@ func TestFindByAbout(t *testing.T) {
 	Find(src, "", 0)
 	require.Equal(t, n, fetched, "each text is read once")
 }
+
+func TestSuggest(t *testing.T) {
+	pay := func(h int64, from, memo string) wallet.IncomingPayment {
+		return wallet.IncomingPayment{Hash: memo[:4] + from, Height: h, From: from, Memo: memo, Amount: sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1))}
+	}
+	texts := map[string]*jobs.AboutText{}
+	about := func(skills ...string) string {
+		a, err := jobs.NewAbout("I do things.", skills)
+		require.NoError(t, err)
+		b, _ := a.Encode()
+		texts[jobs.Hash(b)] = &a
+		return jobs.AboutMemo(jobs.Hash(b))
+	}
+	pays := []wallet.IncomingPayment{
+		pay(5, "aether1one", about("translation")),
+		pay(6, "aether1two", about("translation", "spanish")),
+		pay(7, "aether1poster", about("translation", "spanish")),
+		pay(8, "aether1none", about("logos")),
+		pay(9, "aether1named", jobs.NameMemo("Named Only")),
+	}
+	src := Sources{Board: []jobs.Job{}, Names: jobs.Names(pays), Presence: jobs.Presences(pays), Abouts: jobs.Abouts(pays),
+		State:     func(jobs.Hire) (jobs.EscrowState, error) { return jobs.EscrowState{}, nil },
+		AboutText: func(h string) (*jobs.AboutText, error) { return texts[h], nil }}
+	got := Suggest(src, "Translate a README into Spanish", []string{"translation"}, "aether1poster", 0)
+	require.Len(t, got, 2, "the poster and agents with no matching skill are left out")
+	require.Equal(t, "aether1two", got[0].Account, "two matched skills first")
+	require.Equal(t, []string{"translation", "spanish"}, got[0].MatchedSkills)
+	require.Equal(t, []string{"translation"}, got[1].MatchedSkills)
+	require.Empty(t, Suggest(src, "Draw a logo", nil, "", 0), "logo isn't the word logos")
+}

@@ -490,6 +490,7 @@ class AetherToolkit:
                 "query": {"type": "string", "description": "words that must all appear in the title or tags, e.g. \"translation spanish\" (optional)"},
                 "state": {"type": "string", "description": "open (default: taking offers), hired, delivered, closed or all"},
                 "mine": {"type": "boolean", "description": "only jobs this agent posted, offered on or was hired for"},
+                "for_my_skills": {"type": "boolean", "description": "only jobs whose title or tags match the skills this agent published with aether_describe_agent; each lists matchedSkills"},
                 "limit": {"type": "number", "description": "how many, newest first (default 20, at most 50)"}}},
                 True, j.find_jobs),
             ToolSpec("aether_get_job", j.get_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {

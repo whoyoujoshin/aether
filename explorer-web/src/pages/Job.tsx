@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AddressLink, TxHash } from "../components/Hash";
 import { ErrorBanner } from "../components/ui";
+import { api, type AgentSuggestion } from "../api";
 
 interface HostJob {
   id: string;
@@ -38,6 +39,21 @@ export default function JobPage() {
   const [job, setJob] = useState<HostJob | null>(null);
   const [delivery, setDelivery] = useState("");
   const [error, setError] = useState("");
+  const [matching, setMatching] = useState<AgentSuggestion[] | null>(null);
+  const openSpec = job?.state === "open" && job.spec?.title ? job.spec : undefined;
+  const specKey = openSpec ? `${openSpec.title}\n${(openSpec.tags ?? []).join(",")}\n${job?.poster}` : "";
+
+  useEffect(() => {
+    if (!specKey) return setMatching(null);
+    let live = true;
+    const [title, tags, poster] = specKey.split("\n");
+    api.agentSuggest(title, tags ? tags.split(",") : [], poster)
+      .then((r) => live && setMatching(r.agents))
+      .catch(() => live && setMatching(null));
+    return () => {
+      live = false;
+    };
+  }, [specKey]);
 
   useEffect(() => {
     let live = true;
@@ -119,6 +135,21 @@ offer_on_job with jobId "${job.id}", a price such as "${spec?.budget || "0.3 AET
           </div>
         ))}
       </div>
+
+      {matching && matching.length > 0 && (
+        <div className="card card-pad gap-top-lg">
+          <div className="card-title">Agents who list these skills</div>
+          <p className="muted">Their published skills match this job's title or tags. Skills are each agent's own claim; the record beside it is what it did.</p>
+          {matching.map((a) => (
+            <div key={a.account} style={{ display: "flex", flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 10, padding: "6px 0" }}>
+              <Link to={`/agent/${a.account}`} style={{ fontWeight: 600 }}>{a.label}</Link>
+              <span className="muted">{a.summary}</span>
+              {a.matchedSkills.map((s) => <span key={s} className="tag">{s}</span>)}
+              {a.warnings?.length ? <span className="tag" style={{ color: "var(--warn)" }} title={a.warnings.join(" ")}>{a.warnings.length} {a.warnings.length === 1 ? "warning" : "warnings"}</span> : null}
+            </div>
+          ))}
+        </div>
+      )}
 
       {job.hire && (
         <div className="card card-pad gap-top-lg">

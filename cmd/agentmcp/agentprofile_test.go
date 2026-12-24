@@ -228,3 +228,46 @@ func TestDescribeAgent(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, found.Agents)
 }
+
+// An open job lists the agents whose skills match it, and a seller finds
+// the jobs that match its own skills.
+func TestJobsMatchSkills(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	seller := as(t, dir, "seller")
+	_, _, err := toolFindJobs(ctx, nil, findJobsInput{ForMySkills: true})
+	requireCode(t, err, codeInvalidArgument) // no description yet
+	_, d, err := toolDescribeAgent(ctx, nil, describeAgentInput{Summary: "English to Spanish.", Skills: []string{"translation", "spanish"}, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, d.Status, d.Message)
+
+	as(t, dir, "poster")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "Translate a README into Spanish", Description: "Keep the Markdown.",
+		Tags: []string{"Translation"}, IdempotencyKey: "j1", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, other, err := toolPostJob(ctx, nil, postJobInput{Title: "Draw a logo", Description: "Vector.", IdempotencyKey: "j2", WaitSeconds: 1})
+	require.NoError(t, err)
+
+	_, job, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Len(t, job.MatchingAgents, 1)
+	require.Equal(t, seller, job.MatchingAgents[0].Account)
+	require.Equal(t, []string{"translation", "spanish"}, job.MatchingAgents[0].MatchedSkills)
+	_, logo, err := toolGetJob(ctx, nil, getJobInput{JobID: other.JobID})
+	require.NoError(t, err)
+	require.Empty(t, logo.MatchingAgents)
+
+	as(t, dir, "seller")
+	_, mine, err := toolFindJobs(ctx, nil, findJobsInput{ForMySkills: true})
+	require.NoError(t, err)
+	require.Len(t, mine.Jobs, 1)
+	require.Equal(t, posted.JobID, mine.Jobs[0].ID)
+	require.Equal(t, []string{"translation", "spanish"}, mine.Jobs[0].MatchedSkills)
+}

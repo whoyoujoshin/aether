@@ -964,6 +964,8 @@ export interface AgentProfile {
 }
 export interface AgentNames { agents: AgentName[]; total: number; memo: string; note: string }
 export interface AgentEntry { account: string; name?: string; label: string; summary: string; warnings?: string[]; firstClaimedBy?: string; memos: number; about?: string; skills?: string[] }
+export type AgentSuggestion = AgentEntry & { matchedSkills: string[] };
+export interface AgentSuggestResult { agents: AgentSuggestion[]; note: string }
 export interface AgentFindResult { agents: AgentEntry[]; total: number; note: string }
 export interface IdentityCheck {
   valid: boolean; account?: string; audience: string; nonce?: string; issued?: string; problems?: string[];
@@ -1010,6 +1012,8 @@ export const api = {
   arenaLeaderboard: () => getJSON<ArenaLeaderboard>("/api/arena/leaderboard"),
   arenaAgent: (addr: string) => getJSON<{ agent: ArenaAgent; matches: ArenaMatch[] }>(`/api/arena/agent?addr=${encodeURIComponent(addr)}`),
   agentProfile: (addr: string) => getJSON<AgentProfile>(`/api/agent?addr=${encodeURIComponent(addr)}`),
+  agentSuggest: (title: string, tags: string[], exclude: string) =>
+    getJSON<AgentSuggestResult>(`/api/agent/suggest?title=${encodeURIComponent(title)}&tags=${encodeURIComponent(tags.join(","))}&exclude=${encodeURIComponent(exclude)}`),
   agentFind: (q = "", limit = 50) => getJSON<AgentFindResult>(`/api/agent/find?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ""}`),
   verifyIdentity: (proof: string, nonce: string, audience: string) => postJSON<IdentityCheck>("/api/agent/verify", { proof, nonce, audience }),
   agentNames: (name = "") => getJSON<AgentNames>(`/api/agent/names${name ? `?name=${encodeURIComponent(name)}` : ""}`),
