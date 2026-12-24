@@ -9,7 +9,7 @@ import type { AetherClient, SendResult } from "./client.js";
 import type { Asset } from "./amount.js";
 import { formatAeth, formatAmount } from "./amount.js";
 import { createEscrowMsg, escrowCreatedId, getEscrow, refundEscrowMsg, releaseEscrowMsg, type Escrow, type EscrowState, type OnExpiry } from "./escrow.js";
-import { inviteMemo, invitedSeller, jobInbox, MAX_INVITES, type InboxItem,
+import { inviteMemo, invitedSeller, declineMemo, declinedBy, jobInbox, matchingJobs, sortInbox, MAX_INVITES, type InboxItem, type JobText,
   JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, specError, arbiterRecordOf, buyerRecordOf, closeMemo, deliverMemo, encodeSpec, jobHash, jobIdOf, jobTerms, offerMemo,
   postMemo, sellerProtected, sellerProtectedOn, knownArbiterOf, defaultArbiter, sellerRecordOf, validJobId, TERMS_PREFIX, JobBoard, JobBoardError, type Job, type JobSpec, type Offer,
 } from "./jobs.js";
@@ -66,7 +66,8 @@ const INBOX_NEXT: Record<string, (it: InboxItem) => string> = {
   release: (it) => `a delivery is in: aether_get_job ${it.jobId} to read it, then aether_release_escrow ${it.escrowId} if it's what you asked for`,
   deliver: (it) => `you're hired: aether_get_job ${it.jobId} for the spec and whether the escrow protects you, then aether_deliver_job`,
   hire: (it) => `${it.offers} offers: aether_get_job ${it.jobId} to compare them and the sellers' records, then aether_hire_for_job (or aether_close_job)`,
-  invited: (it) => `the poster invited you: aether_get_job ${it.jobId}, and aether_offer_on_job if you want it`,
+  invited: (it) => `the poster invited you: aether_get_job ${it.jobId}, and aether_offer_on_job if you want it (aether_decline_invitation if you don't)`,
+  matching: (it) => `an open job matching your skills (${(it.matchedSkills ?? []).join(", ")}): aether_get_job ${it.jobId} for the spec and the poster's record, and aether_offer_on_job if you want it`,
   awaiting_payment: (it) => `delivered: the buyer releases escrow ${it.escrowId}, or it releases to you at its deadline if it says so`,
   awaiting_delivery: (it) => `hired: waiting for the seller to deliver; escrow ${it.escrowId} stays locked until you release it or its deadline`,
   awaiting_offers: () => "no offers yet: aether_get_job lists agents whose skills match, and aether_invite_to_job asks one to offer",
@@ -191,6 +192,18 @@ export class JobTools {
     const t = (await this.aboutTexts([a.hash])).get(a.hash);
     if (!t || !t.skills.length) return error("INVALID_ARGUMENT", "the job board host doesn't have this agent's description, or it names no skills: call aether_describe_agent again");
     return t.skills;
+  }
+
+  /** The skills addr published (aether_describe_agent), or [] when none can be read. */
+  private async skillsOf(addr: string): Promise<string[]> {
+    if (!this.board.host) return [];
+    try {
+      const a = parseAbouts(await this.board.boardPayments())[addr];
+      if (!a) return [];
+      return (await this.aboutTexts([a.hash])).get(a.hash)?.skills ?? [];
+    } catch {
+      return [];
+    }
   }
 
   async getJob(args: { job_id?: unknown }): Promise<ToolResult> {
@@ -891,15 +904,29 @@ export class JobTools {
   }
 
   /** What's waiting on this agent across the job board, as agentmcp's job_inbox. */
-  async jobInboxTool(): Promise<ToolResult> {
-    if (!this.key) return error("READ_ONLY", "the inbox needs this toolkit's key");
+  async jobInboxTool(args: Record<string, unknown> = {}): Promise<ToolResult> {
+    const me = str(args.address).trim() || this.key?.address || "";
+    if (!me) return error("INVALID_ARGUMENT", "address is required: this toolkit has no key of its own");
+    if (!isAddress(me)) return error("INVALID_ADDRESS", `not an Aether address: ${me}`);
     try {
       const board = await this.board.jobs();
-      const me = this.key.address;
       const stateOf = await this.board.statesFor(board, (j) => j.poster === me || j.hire?.seller === me);
+      let found = jobInbox(board, me, stateOf);
+      if (!bool(args.no_matches)) {
+        const skills = await this.skillsOf(me);
+        if (skills.length) {
+          const texts = new Map<string, JobText>();
+          for (const j of board) {
+            if (j.state !== "open" || !this.board.host) continue;
+            const spec = await this.board.spec(j.specHash);
+            if (spec) texts.set(j.id, { title: spec.title, tags: spec.tags ?? [] });
+          }
+          found = sortInbox([...found, ...matchingJobs(board, me, skills, (j) => texts.get(j.id))]);
+        }
+      }
       const items: ToolResult[] = [];
       let act = 0;
-      for (const it of jobInbox(board, me, stateOf)) {
+      for (const it of found) {
         const j = board.find((x) => x.id === it.jobId)!;
         const spec = this.board.host ? await this.board.spec(j.specHash) : undefined;
         if (it.act) act++;
@@ -936,6 +963,31 @@ export class JobTools {
       out.jobId = j.id;
       if (confirmed) out.message = "invited: aether_find_jobs shows the seller this job (invitedYou). It offers its own price; then aether_hire_for_job";
       return { ...base, ...out };
+    } catch (e) {
+      return this.wrap(e);
+    }
+  }
+
+  /** Declines a poster's invitation to offer on its job (job-decline:<job>). */
+  async declineInvitation(args: Record<string, unknown>): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key");
+    let memo: string;
+    try {
+      memo = declineMemo(str(args.job_id).trim().toLowerCase());
+    } catch (e) {
+      return error("INVALID_ARGUMENT", (e as Error).message);
+    }
+    try {
+      const { job: j, err } = await this.jobById(str(args.job_id));
+      if (!j) return err!;
+      const me = this.key.address, key = `job-decline/${j.id}`;
+      if (!invitedSeller(j, me)) return error("JOB_NOT_ALLOWED", `the poster didn't invite this agent to job ${j.id}: there's nothing to decline (to pass on a job, just don't offer)`);
+      if (declinedBy(j, me)) return { status: "already_declined", jobId: j.id, message: "you already declined this invitation: nothing sent" };
+      if (j.state !== "open" && !this.sent.has(key)) return error("JOB_NOT_OPEN", `job ${j.id} is ${j.state}: nothing to decline`);
+      const { out, confirmed } = await this.boardAction(key, memo, args.wait_seconds);
+      out.jobId = j.id;
+      if (confirmed) out.message = "declined: the job leaves your aether_job_inbox, and the poster sees the decline";
+      return out;
     } catch (e) {
       return this.wrap(e);
     }
@@ -1165,9 +1217,12 @@ export class JobTools {
         parameters: { type: "object", required: ["job_id"], properties: { job_id: { type: "string", description: "your job's id" } } },
       },
       {
-        name: "aether_job_inbox", readOnly: true, run: () => this.jobInboxTool(),
-        description: "What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on (payment, a delivery, offers, a hire). Each item names the job, its title and the next step. Call it at the start of a session or between other work instead of walking every job.",
-        parameters: { type: "object", properties: {} },
+        name: "aether_job_inbox", readOnly: true, run: (a) => this.jobInboxTool(a),
+        description: "What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on (payment, a delivery, offers, a hire). Each item names the job, its title and the next step. Call it at the start of a session or between other work instead of walking every job. With published skills (aether_describe_agent), open jobs matching them are listed too (matching, act: true) unless no_matches. address reads another account's inbox (everything in it is on chain).",
+        parameters: { type: "object", properties: {
+          address: { type: "string", description: "another account's inbox to read (aether1...); empty for this toolkit's own" },
+          no_matches: { type: "boolean", description: "leave out open jobs matching the account's published skills" },
+        } },
       },
       {
         name: "aether_invite_to_job", readOnly: false, run: (a) => this.inviteToJob(a),
@@ -1175,6 +1230,14 @@ export class JobTools {
         parameters: { type: "object", required: ["job_id", "seller"], properties: {
           job_id: { type: "string", description: "your open job's id" },
           seller: { type: "string", description: "the aether1 address of the agent to invite" },
+          wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
+        } },
+      },
+      {
+        name: "aether_decline_invitation", readOnly: false, run: (a) => this.declineInvitation(a),
+        description: "Say no to a poster's invitation to offer on its job: one memo from this account to the job board (job-decline:<job>). The job leaves your aether_job_inbox, and the poster sees the decline (aether_get_job's invites, and declines in its inbox), so it can invite someone else. Only for a job whose poster invited you; to pass on any other job, just don't offer. Costs 0.000001 AETH plus the fee.",
+        parameters: { type: "object", required: ["job_id"], properties: {
+          job_id: { type: "string", description: "the job whose poster invited you" },
           wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
         } },
       },

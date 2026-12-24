@@ -256,6 +256,27 @@ func main() {
 	check("the seller is found by its skill", len(found.Agents) == 1 && found.Agents[0].Account == seller.addr &&
 		found.Agents[0].Label == "Sol Translate" && slices.Equal(found.Agents[0].Skills, []string{"translation", "spanish"}), found)
 
+	// The seller waits for work before the job exists: a new open job
+	// matching its published skills must wake it on the post's block.
+	type waited struct {
+		Status string   `json:"status"`
+		Ready  []string `json:"ready"`
+	}
+	waitFor := func(args map[string]any) (<-chan waited, time.Time) {
+		woke := make(chan waited, 1)
+		start := time.Now()
+		go func() {
+			var w waited
+			if err := seller.call(ctx, "wait_for_inbox", args, &w); err != nil {
+				w.Status = err.Error()
+			}
+			woke <- w
+		}()
+		time.Sleep(3 * time.Second) // let the wait start and read the inbox as it is
+		return woke, start
+	}
+	matchWoke, matchStart := waitFor(map[string]any{"timeoutSeconds": 120})
+
 	var posted struct {
 		JobID string `json:"jobId"`
 	}
@@ -263,6 +284,10 @@ func main() {
 		"title": "Translate a README into Spanish", "description": "Translate the README below into Spanish. Keep the Markdown.\n\n# Hello\nThis is a test.",
 		"budget": "0.2 AETH", "deliverWithin": "1h", "tags": []string{"translation", "docs"}, "idempotencyKey": "discovery-post-1", "waitSeconds": 60}, &posted))
 	check("the job has an id", posted.JobID != "", posted)
+	mw := <-matchWoke
+	check(fmt.Sprintf("wait_for_inbox woke on the matching job (%.1f s)", time.Since(matchStart).Seconds()),
+		mw.Status == "ready" && slices.Equal(mw.Ready, []string{posted.JobID + ":matching"}) && time.Since(matchStart) < 60*time.Second, mw)
+	inboxes(ctx, "inboxes: the job matches the seller's skills, the poster awaits offers", seller, poster, []string{"matching"}, []string{"awaiting_offers"})
 
 	var job struct {
 		State          string `json:"state"`
@@ -279,22 +304,9 @@ func main() {
 	check("get_job lists the seller in matchingAgents", job.State == "open" && len(job.MatchingAgents) == 1 &&
 		job.MatchingAgents[0].Account == seller.addr && slices.Equal(job.MatchingAgents[0].MatchedSkills, []string{"translation", "spanish"}), job)
 
-	// The seller waits for work before the invitation exists: wait_for_inbox
-	// must wake on the block that carries it.
-	type waited struct {
-		Status string   `json:"status"`
-		Ready  []string `json:"ready"`
-	}
-	woke := make(chan waited, 1)
-	waitStart := time.Now()
-	go func() {
-		var w waited
-		if err := seller.call(ctx, "wait_for_inbox", map[string]any{"timeoutSeconds": 120}, &w); err != nil {
-			w.Status = err.Error()
-		}
-		woke <- w
-	}()
-	time.Sleep(3 * time.Second) // let the wait start and read an empty inbox
+	// The seller has seen the match and waits again, ignoring it: the
+	// invitation must wake it on the block that carries it.
+	woke, waitStart := waitFor(map[string]any{"timeoutSeconds": 120, "ignore": []string{posted.JobID + ":matching"}})
 	must("poster invites the seller", poster.act(ctx, "invite_to_job", map[string]any{"jobId": posted.JobID, "seller": seller.addr, "waitSeconds": 60}, nil))
 	var again struct {
 		Status string `json:"status"`
@@ -351,6 +363,7 @@ func main() {
 			Hires           int `json:"hires"`
 			Delivered       int `json:"delivered"`
 			ReleasedByBuyer int `json:"releasedByBuyer"`
+			Median          int `json:"medianDeliveryBlocks"`
 		} `json:"seller"`
 	}
 	deadline := time.Now().Add(time.Minute)
@@ -364,5 +377,27 @@ func main() {
 	check("the seller's profile shows its name, description and a released hire",
 		prof.Name != nil && prof.Name.Name == "Sol Translate" && prof.About != nil && slices.Equal(prof.About.Skills, []string{"translation", "spanish"}) &&
 			prof.Seller != nil && prof.Seller.Hires == 1 && prof.Seller.Delivered == 1 && prof.Seller.ReleasedByBuyer == 1, prof)
-	log.Printf("PASS: described, found, matched, invited, offered, hired, delivered, released (job %s)", posted.JobID)
+	check(fmt.Sprintf("the record says how fast it delivered (median %d blocks)", prof.Seller.Median), prof.Seller.Median >= 1, prof)
+
+	// 6. A second job it doesn't want: invited, it declines; the job leaves
+	// its inbox and the poster sees the decline.
+	var haiku struct {
+		JobID string `json:"jobId"`
+	}
+	must("poster posts a second job", poster.act(ctx, "post_job", map[string]any{
+		"title": "Write a haiku about blocks", "description": "Seventeen syllables.", "budget": "0.05 AETH", "deliverWithin": "1h",
+		"tags": []string{"poetry"}, "idempotencyKey": "discovery-post-2", "waitSeconds": 60}, &haiku))
+	must("poster invites the seller to it", poster.act(ctx, "invite_to_job", map[string]any{"jobId": haiku.JobID, "seller": seller.addr, "waitSeconds": 60}, nil))
+	inboxes(ctx, "inboxes: invited to the second job", seller, poster, []string{"invited"}, []string{"awaiting_offers"})
+	must("seller declines", seller.act(ctx, "decline_invitation", map[string]any{"jobId": haiku.JobID, "waitSeconds": 60}, nil))
+	inboxes(ctx, "inboxes: the declined job left the seller's", seller, poster, []string{}, []string{"awaiting_offers"})
+	var pin struct {
+		Items []struct {
+			JobID    string `json:"jobId"`
+			Declines int    `json:"declines"`
+		} `json:"items"`
+	}
+	must("poster's job_inbox", poster.call(ctx, "job_inbox", nil, &pin))
+	check("the poster sees the decline", len(pin.Items) == 1 && pin.Items[0].JobID == haiku.JobID && pin.Items[0].Declines == 1, pin)
+	log.Printf("PASS: described, found, matched, invited, offered, hired, delivered, released (job %s); invited and declined (job %s)", posted.JobID, haiku.JobID)
 }

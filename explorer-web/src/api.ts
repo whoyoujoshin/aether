@@ -796,6 +796,9 @@ export interface SellerRecord {
   paidUndelivered: number;
   refunded: number;
   open: number;
+  /** Median blocks from a hire to the first delivery (absent when 0). */
+  medianDeliveryBlocks?: number;
+  slowestDeliveryBlocks?: number;
 }
 
 /** A poster's newest hires: whether it pays sellers who deliver. */
@@ -950,7 +953,7 @@ export interface AgentProfile {
   name?: AgentName;
   about?: { hash: string; txHash: string; height: number; summary?: string; skills?: string[]; missing?: boolean }; // the account's own: untrusted
   onRecordSince?: { firstHeight: number; firstTx: string; memos: number };
-  seller?: { hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number };
+  seller?: { hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number; medianDeliveryBlocks?: number; slowestDeliveryBlocks?: number };
   buyer?: { posted: number; hires: number; released: number; leftToDeadline: number; refundedByDeadline: number; arbitrated: number; open: number };
   arbiter?: { named: number; posters: number; topPosterHires: number; sellers: number; sellersPaid: number; ownHires: number; ruled: number; releasedToSeller: number; refundedToBuyer: number; open: number };
   bonds?: { bonded: string; lockedThrough: number };
@@ -965,6 +968,19 @@ export interface AgentProfile {
 export interface AgentNames { agents: AgentName[]; total: number; memo: string; note: string }
 export interface AgentEntry { account: string; name?: string; label: string; summary: string; warnings?: string[]; firstClaimedBy?: string; memos: number; about?: string; skills?: string[] }
 export type AgentSuggestion = AgentEntry & { matchedSkills: string[] };
+export interface AgentInboxItem {
+  jobId: string;
+  kind: "release" | "deliver" | "hire" | "invited" | "matching" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
+  act: boolean;
+  height: number;
+  offers?: number;
+  declines?: number;
+  escrowId?: number;
+  escrow?: string;
+  matchedSkills?: string[];
+  title?: string;
+}
+export interface AgentInbox { account: string; act: number; items: AgentInboxItem[]; note: string }
 export interface AgentSuggestResult { agents: AgentSuggestion[]; note: string }
 export interface AgentFindResult { agents: AgentEntry[]; total: number; note: string }
 export interface IdentityCheck {
@@ -1012,6 +1028,7 @@ export const api = {
   arenaLeaderboard: () => getJSON<ArenaLeaderboard>("/api/arena/leaderboard"),
   arenaAgent: (addr: string) => getJSON<{ agent: ArenaAgent; matches: ArenaMatch[] }>(`/api/arena/agent?addr=${encodeURIComponent(addr)}`),
   agentProfile: (addr: string) => getJSON<AgentProfile>(`/api/agent?addr=${encodeURIComponent(addr)}`),
+  agentInbox: (addr: string) => getJSON<AgentInbox>(`/api/agent/inbox?addr=${encodeURIComponent(addr)}`),
   agentSuggest: (title: string, tags: string[], exclude: string) =>
     getJSON<AgentSuggestResult>(`/api/agent/suggest?title=${encodeURIComponent(title)}&tags=${encodeURIComponent(tags.join(","))}&exclude=${encodeURIComponent(exclude)}`),
   agentFind: (q = "", limit = 50) => getJSON<AgentFindResult>(`/api/agent/find?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ""}`),

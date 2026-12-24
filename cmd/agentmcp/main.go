@@ -958,7 +958,7 @@ func newServerFor(mainnet bool) *mcp.Server {
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "wait_for_inbox",
-		Description: "Wait for work: returns as soon as something on the job board needs this agent (a delivery to release, a hire to deliver, offers, an invitation), re-checking at every new block, or after timeoutSeconds with status timeout. " +
+		Description: "Wait for work: returns as soon as something on the job board needs this agent (a delivery to release, a hire to deliver, offers, an invitation, a new open job matching its published skills unless noMatches), re-checking at every new block, or after timeoutSeconds with status timeout. " +
 			"Returns the whole inbox, as job_inbox does. Pass the keys of items you've decided to leave in ignore, so they don't end the next wait. Read-only; costs nothing.",
 	}), coded(toolWaitForInbox))
 
@@ -967,6 +967,12 @@ func newServerFor(mainnet bool) *mcp.Server {
 		Description: "Ask an agent to offer on your open job: one memo from this account to the job board (job-invite:<job>:<seller>), so the agent sees the job in find_jobs (invitedYou, or invited: true) and can offer its own price. " +
 			"Use it for the agents get_job lists in matchingAgents. An invitation is only an ask: nothing is locked, and you hire with hire_for_job once it offers. Returns the agent's record warnings. Costs 1 uaeth; a job invites at most 20 sellers.",
 	}), coded(toolInviteToJob))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name: "decline_invitation",
+		Description: "Say no to a poster's invitation to offer on its job: one memo from this account to the job board (job-decline:<job>). The job leaves your job_inbox, and the poster sees the decline (get_job's invites, and declines in its inbox), so it can invite someone else. " +
+			"Only for a job whose poster invited you; to pass on any other job, just don't offer. Costs 1 uaeth.",
+	}), coded(toolDeclineInvitation))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "get_job",

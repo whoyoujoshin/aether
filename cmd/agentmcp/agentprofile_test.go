@@ -333,6 +333,21 @@ func TestInviteToJob(t *testing.T) {
 	require.Equal(t, jobs.InboxInvited, sinbox.Items[0].Kind)
 	require.Contains(t, sinbox.Items[0].Next, "offer_on_job")
 
+	// Another account's inbox, by address: the poster's, read by the
+	// seller, and on the keyless server, where the address is required.
+	_, pinbox, err := toolJobInbox(ctx, nil, jobInboxInput{Address: job.Poster})
+	require.NoError(t, err)
+	require.Equal(t, job.Poster, pinbox.Account)
+	require.Equal(t, jobs.InboxAwaitingOffers, pinbox.Items[0].Kind)
+	_, _, err = toolJobInboxPublic(ctx, nil, publicAddressInput{})
+	requireCode(t, err, codeInvalidArgument)
+	_, pub, err := toolJobInboxPublic(ctx, nil, publicAddressInput{Address: seller})
+	require.NoError(t, err)
+	require.Equal(t, jobs.InboxInvited, pub.Items[0].Kind)
+	got, err := a2aSkills["job_inbox"](ctx, []byte(`{"address":"`+seller+`"}`))
+	require.NoError(t, err)
+	require.Equal(t, 1, got.(jobInboxOutput).Act)
+
 	// wait_for_inbox: ready at once; with that item ignored it times out;
 	// and an invitation landing mid-wait ends the wait at the next block.
 	key := posted.JobID + ":" + jobs.InboxInvited
@@ -351,9 +366,10 @@ func TestInviteToJob(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		f.fakeChain.mu.Lock()
 		one := sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1))
+		f.fakeChain.height += 2
 		f.fakeChain.payments = append(f.fakeChain.payments,
-			wallet.IncomingPayment{Hash: postHash, Height: 10_000, From: other, Memo: jobs.PostMemo(strings.Repeat("c", 64)), Amount: one},
-			wallet.IncomingPayment{Hash: "INV2", Height: 10_001, From: other, Memo: jobs.InvitePrefix + "abcdef0123456789:" + seller, Amount: one})
+			wallet.IncomingPayment{Hash: postHash, Height: f.fakeChain.height - 1, From: other, Memo: jobs.PostMemo(strings.Repeat("c", 64)), Amount: one},
+			wallet.IncomingPayment{Hash: "INV2", Height: f.fakeChain.height, From: other, Memo: jobs.InvitePrefix + "abcdef0123456789:" + seller, Amount: one})
 		f.fakeChain.mu.Unlock()
 		blocks.signal()
 	}()
@@ -363,6 +379,74 @@ func TestInviteToJob(t *testing.T) {
 	require.Equal(t, "ready", w.Status)
 	require.Equal(t, []string{"abcdef0123456789:" + jobs.InboxInvited}, w.Ready)
 	require.Less(t, time.Since(start), 5*time.Second, "woken by the block, not the timeout")
+
+	// Matching: once the seller publishes skills, a new open job whose
+	// title matches them is in its inbox (act: true) and wakes the wait,
+	// unless noMatches. The job it was invited to stays "invited".
+	_, _, err = toolDescribeAgent(ctx, nil, describeAgentInput{Summary: "Edits READMEs", Skills: []string{"README", "rust"}, WaitSeconds: 1})
+	require.NoError(t, err)
+	as(t, dir, "poster")
+	_, second, err := toolPostJob(ctx, nil, postJobInput{Title: "Proofread a README", Description: "d", IdempotencyKey: "j2", WaitSeconds: 1})
+	require.NoError(t, err)
+	as(t, dir, "seller")
+	_, mi, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	var match *jobInboxItemDTO
+	for i, it := range mi.Items {
+		if it.Kind == jobs.InboxMatching {
+			require.Nil(t, match, "one matching job")
+			match = &mi.Items[i]
+		}
+		require.False(t, it.Kind == jobs.InboxMatching && it.JobID == posted.JobID, "the invited job isn't listed as matching")
+	}
+	require.NotNil(t, match)
+	require.Equal(t, second.JobID, match.JobID)
+	require.Equal(t, []string{"readme"}, match.MatchedSkills)
+	require.Equal(t, "Proofread a README", match.Title)
+	require.True(t, match.Act)
+	require.Contains(t, match.Next, "offer_on_job")
+	_, plain, err := toolJobInbox(ctx, nil, jobInboxInput{NoMatches: true})
+	require.NoError(t, err)
+	require.Equal(t, mi.Act-1, plain.Act)
+	_, pubm, err := toolJobInboxPublic(ctx, nil, publicAddressInput{Address: seller})
+	require.NoError(t, err)
+	require.Equal(t, mi.Act, pubm.Act, "the hosted inbox lists matches too")
+	seen := []string{key, "abcdef0123456789:" + jobs.InboxInvited}
+	_, w, err = toolWaitForInbox(ctx, nil, waitForInboxInput{TimeoutSeconds: 5, Ignore: seen})
+	require.NoError(t, err)
+	require.Equal(t, []string{second.JobID + ":" + jobs.InboxMatching}, w.Ready)
+	_, w, err = toolWaitForInbox(ctx, nil, waitForInboxInput{TimeoutSeconds: 1, Ignore: seen, NoMatches: true})
+	require.NoError(t, err)
+	require.Equal(t, "timeout", w.Status)
+
+	// Declining: only an invited seller, once; the job leaves its inbox and
+	// the poster sees the decline.
+	_, _, err = toolDeclineInvitation(ctx, nil, declineInvitationInput{JobID: second.JobID})
+	requireCode(t, err, codeJobNotAllowed) // not invited to it
+	_, dec, err := toolDeclineInvitation(ctx, nil, declineInvitationInput{JobID: posted.JobID, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, dec.Status, dec.Message)
+	_, dec, err = toolDeclineInvitation(ctx, nil, declineInvitationInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Equal(t, "already_declined", dec.Status)
+	_, after, err := toolJobInbox(ctx, nil, jobInboxInput{NoMatches: true})
+	require.NoError(t, err)
+	for _, it := range after.Items {
+		require.NotEqual(t, posted.JobID, it.JobID, "the declined job left the inbox")
+	}
+	as(t, dir, "poster")
+	_, pj, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.NotZero(t, pj.Invites[0].DeclinedHeight)
+	_, pin, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	var declines int
+	for _, it := range pin.Items {
+		if it.JobID == posted.JobID {
+			declines = it.Declines
+		}
+	}
+	require.Equal(t, 1, declines)
 
 	as(t, dir, "third")
 	_, none, err := toolFindJobs(ctx, nil, findJobsInput{Invited: true})

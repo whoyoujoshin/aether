@@ -7,14 +7,14 @@ import re
 from typing import Dict, List, Optional
 
 from .about import ABOUT_PREFIX, abouts as parse_abouts
-from .jobs import ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, OFFER_PREFIX, POST_PREFIX
+from .jobs import ACTION_AMOUNT, CLOSE_PREFIX, DECLINE_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, OFFER_PREFIX, POST_PREFIX
 
 NAME_PREFIX = "agent:v1:"  # an account names itself with a memo to the job board: agent:v1:<name>
 NAME_NONE = "none"  # as the name, removes an account's name
 MAX_NAME_LEN = 40
 _LINK_PREFIX = "erc8004:"
 _NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,38}[A-Za-z0-9._-])?")
-_BOARD_PREFIXES = (POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, INVITE_PREFIX, _LINK_PREFIX, NAME_PREFIX, ABOUT_PREFIX)
+_BOARD_PREFIXES = (POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, INVITE_PREFIX, DECLINE_PREFIX, _LINK_PREFIX, NAME_PREFIX, ABOUT_PREFIX)
 
 PROFILE_NOTE = ("Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 "
                 "links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did "
@@ -135,6 +135,10 @@ def facts_of(p: dict) -> List[dict]:
     s = p.get("seller")
     if s:
         add(info, "seller", "info", f"Hired {s['hires']} {_pl(s['hires'], 'time', 'times')} as a seller; delivered on {s['delivered']}.")
+        if s["delivered"] > 0:
+            med = s.get("medianDeliveryBlocks", 0)
+            add(info, "delivery-speed", "info",
+                f"Delivered a median of {med} {_pl(med, 'block', 'blocks')} after the hire (slowest {s.get('slowestDeliveryBlocks', 0)}).")
         if s["releasedByBuyer"] > 0:
             add(good, "released", "good", f"Buyers released payment to it themselves {s['releasedByBuyer']} {_pl(s['releasedByBuyer'], 'time', 'times')}.")
         if s["releasedByArbiter"] > 0:

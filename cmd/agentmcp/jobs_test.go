@@ -211,7 +211,7 @@ func TestJobs_PostOfferHireDeliverRelease(t *testing.T) {
 	require.Equal(t, buyer, job.Escrow.By)
 	// The records: the seller's one hire was released by its buyer, and
 	// the buyer released the one hire it made.
-	require.Equal(t, jobs.SellerRecord{Hires: 1, Delivered: 1, ReleasedByBuyer: 1}, *job.SellerRecords[seller])
+	require.Equal(t, jobs.SellerRecord{Hires: 1, Delivered: 1, ReleasedByBuyer: 1, MedianDeliveryBlocks: 1, SlowestDeliveryBlocks: 1}, *job.SellerRecords[seller])
 	require.Equal(t, jobs.BuyerRecord{Posted: 1, Hires: 1, Released: 1}, *job.PosterRecord)
 
 	_, mine, err := toolFindJobs(ctx, nil, findJobsInput{State: "all", Mine: true})

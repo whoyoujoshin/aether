@@ -3,20 +3,25 @@ package jobs
 import "sort"
 
 // Inbox kinds: what's waiting on an agent across the board. The first
-// five ask it to act; the last three only say what it's waiting for.
+// five ask it to act (matching too, from Matching); the last four only say
+// what it's waiting for.
 const (
 	InboxRelease          = "release"           // poster: a delivery is in and the escrow is open
 	InboxDeliver          = "deliver"           // hired seller: nothing delivered yet, escrow open
 	InboxHire             = "hire"              // poster: an open job has offers
 	InboxInvited          = "invited"           // the poster invited you and you haven't offered
+	InboxMatching         = "matching"          // an open job whose title or tags match your published skills (Matching)
 	InboxAwaitingPayment  = "awaiting_payment"  // hired seller: delivered, escrow still open
 	InboxAwaitingDelivery = "awaiting_delivery" // poster: hired, nothing delivered yet
 	InboxAwaitingOffers   = "awaiting_offers"   // poster: an open job with no offers
 	InboxOffered          = "offered"           // you offered on an open job; the poster hasn't hired
 )
 
-var inboxOrder = map[string]int{InboxRelease: 0, InboxDeliver: 1, InboxHire: 2, InboxInvited: 3,
-	InboxAwaitingPayment: 4, InboxAwaitingDelivery: 5, InboxAwaitingOffers: 6, InboxOffered: 7}
+var inboxOrder = map[string]int{InboxRelease: 0, InboxDeliver: 1, InboxHire: 2, InboxInvited: 3, InboxMatching: 4,
+	InboxAwaitingPayment: 5, InboxAwaitingDelivery: 6, InboxAwaitingOffers: 7, InboxOffered: 8}
+
+// MaxMatching is how many matching jobs an inbox lists by default.
+const MaxMatching = 10
 
 // InboxItem is one job waiting on the agent, or that it's waiting on.
 type InboxItem struct {
@@ -26,12 +31,77 @@ type InboxItem struct {
 	Act    bool  `json:"act"`
 	Height int64 `json:"height" jsonschema:"the job's post"`
 	// Offers counts the job's offers (hire, awaiting_offers).
-	Offers   int    `json:"offers,omitempty"`
+	Offers int `json:"offers,omitempty"`
+	// Declines counts the invited sellers who declined (hire,
+	// awaiting_offers): time to invite someone else.
+	Declines int    `json:"declines,omitempty"`
 	EscrowID uint64 `json:"escrowId,omitempty"`
 	// Escrow is the hire's escrow status as read: open, or unknown when it
 	// couldn't be read or the node didn't know (the item is listed as if
 	// open, as the records count it unsettled).
 	Escrow string `json:"escrow,omitempty"`
+	// MatchedSkills are the agent's skills the job matches (matching).
+	MatchedSkills []string `json:"matchedSkills,omitempty"`
+}
+
+// JobText is what matching reads from a job's spec.
+type JobText struct {
+	Title string   `json:"title"`
+	Tags  []string `json:"tags,omitempty"`
+}
+
+// Matching lists the open jobs whose title or tags match skills (SkillsFor),
+// newest post first, at most limit (MaxMatching when limit <= 0): the work
+// self might offer on. It leaves out self's own jobs and the ones it has
+// offered on or was invited to (Inbox lists those), and jobs whose text
+// can't be read (text's ok false).
+func Matching(board []Job, self string, skills []string, text func(Job) (JobText, bool), limit int) []InboxItem {
+	out := []InboxItem{}
+	if self == "" || len(skills) == 0 {
+		return out
+	}
+	if limit <= 0 {
+		limit = MaxMatching
+	}
+	open := make([]Job, 0, len(board))
+	for _, j := range board {
+		if j.State == StateOpen && j.Poster != self && j.OfferOf(self) == nil && !j.InvitedSeller(self) {
+			open = append(open, j)
+		}
+	}
+	sort.SliceStable(open, func(a, b int) bool {
+		if open[a].Height != open[b].Height {
+			return open[a].Height > open[b].Height
+		}
+		return open[a].ID < open[b].ID
+	})
+	for _, j := range open {
+		if len(out) >= limit {
+			break
+		}
+		t, ok := text(j)
+		if !ok {
+			continue
+		}
+		if m := SkillsFor(t.Title, t.Tags, skills); len(m) > 0 {
+			out = append(out, InboxItem{JobID: j.ID, Kind: InboxMatching, Act: true, Height: j.Height, Offers: len(j.Offers), MatchedSkills: m})
+		}
+	}
+	return out
+}
+
+// SortInbox orders items as Inbox does: by kind (the ones to act on first),
+// then newest post, then job id.
+func SortInbox(items []InboxItem) {
+	sort.SliceStable(items, func(a, b int) bool {
+		if oa, ob := inboxOrder[items[a].Kind], inboxOrder[items[b].Kind]; oa != ob {
+			return oa < ob
+		}
+		if items[a].Height != items[b].Height {
+			return items[a].Height > items[b].Height
+		}
+		return items[a].JobID < items[b].JobID
+	})
 }
 
 // Inbox lists what's waiting on self across board: the jobs where it has
@@ -64,7 +134,7 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 				if len(j.Offers) > 0 {
 					it.Kind, it.Act = InboxHire, true
 				}
-				it.Offers = len(j.Offers)
+				it.Offers, it.Declines = len(j.Offers), j.Declines()
 			case StateHired, StateDelivered:
 				st, open := escrow(j.Hire)
 				if !open {
@@ -90,18 +160,10 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 			it.EscrowID, it.Escrow = j.Hire.EscrowID, st
 		case j.State == StateOpen && j.OfferOf(self) != nil:
 			add(j, InboxOffered)
-		case j.State == StateOpen && j.InvitedSeller(self):
+		case j.State == StateOpen && j.InvitedSeller(self) && !j.DeclinedBy(self):
 			add(j, InboxInvited)
 		}
 	}
-	sort.SliceStable(out, func(a, b int) bool {
-		if oa, ob := inboxOrder[out[a].Kind], inboxOrder[out[b].Kind]; oa != ob {
-			return oa < ob
-		}
-		if out[a].Height != out[b].Height {
-			return out[a].Height > out[b].Height
-		}
-		return out[a].JobID < out[b].JobID
-	})
+	SortInbox(out)
 	return out
 }

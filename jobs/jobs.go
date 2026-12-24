@@ -49,6 +49,9 @@ const (
 	// InvitePrefix starts a poster's invitation to a seller to offer:
 	// "job-invite:<job id>:<seller address>".
 	InvitePrefix = "job-invite:"
+	// DeclinePrefix starts an invited seller's no to an invitation:
+	// "job-decline:<job id>".
+	DeclinePrefix = "job-decline:"
 	// TermsPrefix starts a hire's escrow terms: "job:<job id>".
 	TermsPrefix = "job:"
 
@@ -201,6 +204,17 @@ func InviteMemo(id, seller string) (string, error) {
 	}
 	return InvitePrefix + id + ":" + seller, nil
 }
+
+// DeclineMemo is an invited seller's no to the invitation to offer on job
+// id. It counts only from a seller the poster invited, while the job is
+// open, once.
+func DeclineMemo(id string) (string, error) {
+	if !ValidID(id) {
+		return "", fmt.Errorf("job id %q is %d lowercase hex digits", id, IDLength)
+	}
+	return DeclinePrefix + id, nil
+}
+
 func Terms(id string) string { return TermsPrefix + id }
 
 // OfferMemo is a seller's offer: a price such as "1.5 AETH" and an
@@ -267,6 +281,10 @@ type Invite struct {
 	Seller string `json:"seller"`
 	TxHash string `json:"txHash"`
 	Height int64  `json:"height"`
+	// DeclinedHeight and DeclineTx are set when the seller declined
+	// (DeclineMemo).
+	DeclinedHeight int64  `json:"declinedHeight,omitempty"`
+	DeclineTx      string `json:"declineTx,omitempty"`
 }
 
 type Delivery struct {
@@ -291,6 +309,27 @@ type Job struct {
 	// Invites are the sellers the poster asked to offer, while the job
 	// was open (at most MaxInvites, first invitation each).
 	Invites []Invite `json:"invites,omitempty"`
+}
+
+// DeclinedBy reports whether seller declined the poster's invitation.
+func (j Job) DeclinedBy(seller string) bool {
+	for _, i := range j.Invites {
+		if i.Seller == seller {
+			return i.DeclinedHeight != 0
+		}
+	}
+	return false
+}
+
+// Declines counts the invited sellers who declined.
+func (j Job) Declines() int {
+	n := 0
+	for _, i := range j.Invites {
+		if i.DeclinedHeight != 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // InvitedSeller reports whether the poster invited seller.
@@ -395,6 +434,18 @@ func Derive(payments []wallet.IncomingPayment, escrows []wallet.EscrowCreated) [
 				continue
 			}
 			j.Invites = append(j.Invites, Invite{Seller: seller, TxHash: p.Hash, Height: p.Height})
+			continue
+		}
+		if id, ok := strings.CutPrefix(p.Memo, DeclinePrefix); ok {
+			j := byID[id]
+			if j == nil || (j.Hire != nil && p.Height > j.Hire.Height) || (j.ClosedHeight != 0 && p.Height > j.ClosedHeight) {
+				continue
+			}
+			for i := range j.Invites {
+				if inv := &j.Invites[i]; inv.Seller == p.From && inv.DeclinedHeight == 0 && p.Height >= inv.Height {
+					inv.DeclinedHeight, inv.DeclineTx = p.Height, p.Hash
+				}
+			}
 			continue
 		}
 		if rest, ok := strings.CutPrefix(p.Memo, DeliverPrefix); ok {

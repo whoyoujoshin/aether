@@ -25,6 +25,7 @@ import type { AetherClient, IncomingPayment } from "./client.js";
 import { bondTakes, escrowsCreatedWithTerms, escrowState, getEscrow, onExpiryOf, type EscrowCreated, type EscrowState } from "./escrow.js";
 import { MAINNET } from "./networks.js";
 import { trimEnd } from "./util.js";
+import { skillsFor } from "./match.js";
 
 /** The board's address: derived from a name, so no key for it exists. */
 export const JOB_BOARD_ADDRESS = "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl";
@@ -35,6 +36,8 @@ export const DELIVER_PREFIX = "job-deliver:";
 export const CLOSE_PREFIX = "job-close:";
 /** A poster's invitation to a seller to offer: "job-invite:<job id>:<seller address>". */
 export const INVITE_PREFIX = "job-invite:";
+/** An invited seller's no: "job-decline:<job id>". */
+export const DECLINE_PREFIX = "job-decline:";
 /** A hire's escrow terms: "job:<job id>". */
 export const TERMS_PREFIX = "job:";
 /** uaeth sent with each memo. */
@@ -121,7 +124,11 @@ export interface Hire {
 }
 export interface Delivery { hash: string; txHash: string; height: number }
 /** A poster asking a seller to offer on its job: only an ask. */
-export interface Invite { seller: string; txHash: string; height: number }
+export interface Invite {
+  seller: string; txHash: string; height: number;
+  /** Set when the seller declined (declineMemo). */
+  declinedHeight?: number; declineTx?: string;
+}
 export interface Job {
   id: string;
   poster: string;
@@ -140,6 +147,10 @@ export interface Job {
 
 /** Whether the job's poster invited seller. */
 export const invitedSeller = (j: Job, seller: string) => !!j.invites?.some((i) => i.seller === seller);
+/** Whether seller declined the poster's invitation (Go's Job.DeclinedBy). */
+export const declinedBy = (j: Job, seller: string) => !!j.invites?.find((i) => i.seller === seller)?.declinedHeight;
+/** How many invited sellers declined (Go's Job.Declines). */
+export const declinesOf = (j: Job) => (j.invites ?? []).filter((i) => i.declinedHeight).length;
 
 const utf8 = new TextEncoder();
 const byteLength = (s: string) => utf8.encode(s).length;
@@ -249,6 +260,11 @@ export function inviteMemo(id: string, seller: string): string {
   if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
   if (!INVITEE_RE.test(seller)) throw new Error(`seller "${seller}" is a lowercase aether1 address`);
   return `${INVITE_PREFIX}${id}:${seller}`;
+}
+/** An invited seller's no to job id's invitation. Throws on a malformed id. */
+export function declineMemo(id: string): string {
+  if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
+  return DECLINE_PREFIX + id;
 }
 export const jobTerms = (id: string) => TERMS_PREFIX + id;
 
@@ -367,6 +383,17 @@ export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]):
       (j.invites ??= []).push({ seller, txHash: p.hash, height: p.height });
       continue;
     }
+    if (p.memo.startsWith(DECLINE_PREFIX)) {
+      const j = byId.get(p.memo.slice(DECLINE_PREFIX.length));
+      if (!j || (j.hire && p.height > j.hire.height) || (j.closedHeight && p.height > j.closedHeight)) continue;
+      for (const inv of j.invites ?? []) {
+        if (inv.seller === p.from && !inv.declinedHeight && p.height >= inv.height) {
+          inv.declinedHeight = p.height;
+          inv.declineTx = p.hash;
+        }
+      }
+      continue;
+    }
     if (p.memo.startsWith(DELIVER_PREFIX)) {
       const [id, hash] = cut(p.memo.slice(DELIVER_PREFIX.length), ":");
       const j = byId.get(id);
@@ -393,7 +420,13 @@ function cut(s: string, sep: string): [string, string] {
 
 // --- records: what the board's history says about an account ---
 
-export interface SellerRecord { hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number }
+export interface SellerRecord {
+  hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number;
+  /** Median blocks from the hire to the first delivery (the lower middle), over delivered hires; absent when 0. */
+  medianDeliveryBlocks?: number;
+  /** The most blocks a hire took to its first delivery; absent when 0. */
+  slowestDeliveryBlocks?: number;
+}
 export interface BuyerRecord { posted: number; hires: number; released: number; leftToDeadline: number; refundedByDeadline: number; arbitrated: number; open: number }
 export interface ArbiterRecord {
   named: number; posters: number; topPosterHires: number; sellers: number; sellersPaid: number; ownHires: number;
@@ -412,10 +445,14 @@ const unsettled = (st: EscrowState | undefined) => !st || st.status === "open" |
 /** A seller's record: its newest hires and how each was settled. */
 export function sellerRecordOf(board: Job[], seller: string, state: EscrowStateOf): SellerRecord {
   const r: SellerRecord = { hires: 0, delivered: 0, releasedByBuyer: 0, releasedByArbiter: 0, paidByDeadline: 0, paidUndelivered: 0, refunded: 0, open: 0 };
+  const took: number[] = [];
   for (const j of newestHires(board, (j) => j.hire!.seller === seller)) {
     r.hires++;
     const delivered = j.deliveries.length > 0;
-    if (delivered) r.delivered++;
+    if (delivered) {
+      r.delivered++;
+      took.push(Math.max(Math.min(...j.deliveries.map((d) => d.height)) - j.hire!.height, 0));
+    }
     const st = state(j.hire!);
     if (unsettled(st)) r.open++;
     else if (st!.status === "released" && st!.by === j.poster) r.releasedByBuyer++;
@@ -424,6 +461,12 @@ export function sellerRecordOf(board: Job[], seller: string, state: EscrowStateO
       if (!delivered) r.paidUndelivered++;
     } else if (st!.status === "released") r.releasedByArbiter++;
     else if (st!.status === "refunded") r.refunded++;
+  }
+  if (took.length) {
+    took.sort((a, b) => a - b);
+    const median = took[Math.floor((took.length - 1) / 2)], slowest = took[took.length - 1];
+    if (median) r.medianDeliveryBlocks = median;
+    if (slowest) r.slowestDeliveryBlocks = slowest;
   }
   return r;
 }
@@ -712,7 +755,7 @@ function boardPayment(p: IncomingPayment): BoardPayment {
 /** One job waiting on an agent, or that it's waiting on (Go's jobs.InboxItem). */
 export interface InboxItem {
   jobId: string;
-  kind: "release" | "deliver" | "hire" | "invited" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
+  kind: "release" | "deliver" | "hire" | "invited" | "matching" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
   /** True for kinds that ask the agent to do something. */
   act: boolean;
   height: number;
@@ -720,11 +763,47 @@ export interface InboxItem {
   escrowId?: number;
   /** open, or unknown when the escrow couldn't be read (listed as if open). */
   escrow?: string;
+  /** Invited sellers who declined (hire, awaiting_offers). */
+  declines?: number;
+  /** The agent's skills the job matches (matching). */
+  matchedSkills?: string[];
 }
 
 const INBOX_ORDER: Record<InboxItem["kind"], number> = {
-  release: 0, deliver: 1, hire: 2, invited: 3, awaiting_payment: 4, awaiting_delivery: 5, awaiting_offers: 6, offered: 7,
+  release: 0, deliver: 1, hire: 2, invited: 3, matching: 4, awaiting_payment: 5, awaiting_delivery: 6, awaiting_offers: 7, offered: 8,
 };
+/** How many matching jobs an inbox lists by default (Go's jobs.MaxMatching). */
+export const MAX_MATCHING = 10;
+/** What matching reads from a job's spec. */
+export interface JobText { title: string; tags?: string[] }
+
+/** Orders inbox items as jobInbox does: by kind, then newest post, then job id (Go's jobs.SortInbox). */
+export function sortInbox(items: InboxItem[]): InboxItem[] {
+  return items.sort((a, b) => INBOX_ORDER[a.kind] - INBOX_ORDER[b.kind] || b.height - a.height || (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
+}
+
+/**
+ * The open jobs whose title or tags match skills, newest first, at most limit
+ * (MAX_MATCHING when limit <= 0), leaving out self's own jobs and the ones it
+ * offered on or was invited to, and jobs whose text is undefined, as Go's
+ * jobs.Matching.
+ */
+export function matchingJobs(board: Job[], self: string, skills: string[] | null | undefined, text: (j: Job) => JobText | undefined, limit = 0): InboxItem[] {
+  const out: InboxItem[] = [];
+  if (!self || !skills || skills.length === 0) return out;
+  if (limit <= 0) limit = MAX_MATCHING;
+  const open = board
+    .filter((j) => j.state === "open" && j.poster !== self && !j.offers.some((o) => o.seller === self) && !invitedSeller(j, self))
+    .sort((a, b) => b.height - a.height || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const j of open) {
+    if (out.length >= limit) break;
+    const t = text(j);
+    if (!t) continue;
+    const m = skillsFor(t.title, t.tags ?? [], skills);
+    if (m.length) out.push({ jobId: j.id, kind: "matching", act: true, height: j.height, ...(j.offers.length ? { offers: j.offers.length } : {}), matchedSkills: m });
+  }
+  return out;
+}
 
 /** What's waiting on self across the board, as Go's jobs.Inbox: things to do first, then what it's waiting on. */
 export function jobInbox(board: Job[], self: string, state: EscrowStateOf): InboxItem[] {
@@ -745,6 +824,7 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
       if (j.state === "open") {
         const it = add(j, j.offers.length ? "hire" : "awaiting_offers");
         if (j.offers.length) it.offers = j.offers.length;
+        if (declinesOf(j)) it.declines = declinesOf(j);
       } else if ((j.state === "hired" || j.state === "delivered") && j.hire) {
         const [st, open] = escrow(j.hire);
         if (!open) continue;
@@ -760,9 +840,9 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
       it.escrow = st;
     } else if (j.state === "open" && j.offers.some((o) => o.seller === self)) {
       add(j, "offered");
-    } else if (j.state === "open" && invitedSeller(j, self)) {
+    } else if (j.state === "open" && invitedSeller(j, self) && !declinedBy(j, self)) {
       add(j, "invited");
     }
   }
-  return out.sort((a, b) => INBOX_ORDER[a.kind] - INBOX_ORDER[b.kind] || b.height - a.height || (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
+  return sortInbox(out);
 }

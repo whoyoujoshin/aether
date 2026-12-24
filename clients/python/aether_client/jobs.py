@@ -28,6 +28,7 @@ from typing import Callable, Dict, List, Optional
 
 from .erc8004 import AgentReader, last_link_memo, link_on, parse_links
 from .escrow import EscrowCreated, bond_takes, escrow_state, get_escrow, escrows_created_with_terms, on_expiry_of
+from .match import skills_for
 from .networks import MAINNET
 
 JOB_BOARD_ADDRESS = "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl"
@@ -38,6 +39,7 @@ DELIVER_PREFIX = "job-deliver:"
 CLOSE_PREFIX = "job-close:"
 # A poster's invitation to a seller to offer: "job-invite:<job id>:<seller address>".
 INVITE_PREFIX = "job-invite:"
+DECLINE_PREFIX = "job-decline:"  # an invited seller's no: "job-decline:<job id>"
 TERMS_PREFIX = "job:"  # a hire's escrow terms: "job:<job id>"
 ACTION_AMOUNT = 1  # uaeth sent with each memo
 ID_LENGTH = 16
@@ -244,6 +246,23 @@ def invite_memo(job_id: str, seller: str) -> str:
     return f"{INVITE_PREFIX}{job_id}:{seller}"
 
 
+def decline_memo(job_id: str) -> str:
+    """An invited seller's no to job_id's invitation. Raises on a malformed id."""
+    if not valid_job_id(job_id):
+        raise ValueError(f"job id {job_id!r} is {ID_LENGTH} lowercase hex digits")
+    return DECLINE_PREFIX + job_id
+
+
+def declined_by(job: dict, seller: str) -> bool:
+    """Whether seller declined the poster's invitation (Go's Job.DeclinedBy)."""
+    return any(i["seller"] == seller and bool(i.get("declinedHeight")) for i in job.get("invites", []))
+
+
+def declines_of(job: dict) -> int:
+    """How many invited sellers declined (Go's Job.Declines)."""
+    return sum(1 for i in job.get("invites", []) if i.get("declinedHeight"))
+
+
 def invited_seller(job: dict, seller: str) -> bool:
     """Whether the job's poster invited seller."""
     return any(i["seller"] == seller for i in job.get("invites", []))
@@ -389,6 +408,14 @@ def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dic
                 continue
             j.setdefault("invites", []).append({"seller": seller, "txHash": p["hash"], "height": p["height"]})
             continue
+        if memo.startswith(DECLINE_PREFIX):
+            j = by_id.get(memo[len(DECLINE_PREFIX):])
+            if j is None or ("hire" in j and p["height"] > j["hire"]["height"]) or (j.get("closedHeight") and p["height"] > j["closedHeight"]):
+                continue
+            for inv in j.get("invites", []):
+                if inv["seller"] == p["from"] and not inv.get("declinedHeight") and p["height"] >= inv["height"]:
+                    inv["declinedHeight"], inv["declineTx"] = p["height"], p["hash"]
+            continue
         if memo.startswith(DELIVER_PREFIX):
             jid, _, h = memo[len(DELIVER_PREFIX):].partition(":")
             j = by_id.get(jid)
@@ -428,11 +455,13 @@ def _unsettled(st: Optional[dict]) -> bool:
 
 def seller_record_of(board: List[dict], seller: str, state: StateOf) -> dict:
     r = dict(hires=0, delivered=0, releasedByBuyer=0, releasedByArbiter=0, paidByDeadline=0, paidUndelivered=0, refunded=0, open=0)
+    took: List[int] = []
     for j in _newest_hires(board, lambda j: j["hire"]["seller"] == seller):
         r["hires"] += 1
         delivered = bool(j["deliveries"])
         if delivered:
             r["delivered"] += 1
+            took.append(max(min(d["height"] for d in j["deliveries"]) - j["hire"]["height"], 0))
         st = state(j["hire"])
         if _unsettled(st):
             r["open"] += 1
@@ -446,6 +475,13 @@ def seller_record_of(board: List[dict], seller: str, state: StateOf) -> dict:
             r["releasedByArbiter"] += 1
         elif st["status"] == "refunded":
             r["refunded"] += 1
+    if took:
+        took.sort()
+        median, slowest = took[(len(took) - 1) // 2], took[-1]
+        if median:
+            r["medianDeliveryBlocks"] = median  # absent when 0, as Go's omitempty
+        if slowest:
+            r["slowestDeliveryBlocks"] = slowest
     return r
 
 
@@ -731,8 +767,45 @@ class JobBoard:
         return lambda h: got.get(h["escrowId"])
 
 
-_INBOX_ORDER = {"release": 0, "deliver": 1, "hire": 2, "invited": 3, "awaiting_payment": 4, "awaiting_delivery": 5,
-                "awaiting_offers": 6, "offered": 7}
+_INBOX_ORDER = {"release": 0, "deliver": 1, "hire": 2, "invited": 3, "matching": 4, "awaiting_payment": 5,
+                "awaiting_delivery": 6, "awaiting_offers": 7, "offered": 8}
+
+MAX_MATCHING = 10  # how many matching jobs an inbox lists by default (Go's jobs.MaxMatching)
+
+
+def sort_inbox(items: List[dict]) -> List[dict]:
+    """Orders inbox items as job_inbox does: by kind, then newest post, then job id (Go's jobs.SortInbox)."""
+    items.sort(key=lambda it: (_INBOX_ORDER[it["kind"]], -it["height"], it["jobId"]))
+    return items
+
+
+def matching_jobs(board: List[dict], self_addr: str, skills: Optional[List[str]], text: Callable[[dict], Optional[dict]],
+                  limit: int = 0) -> List[dict]:
+    """The open jobs whose title or tags match skills, newest first, at most limit (MAX_MATCHING when limit <= 0),
+    leaving out self's own jobs and the ones it offered on or was invited to, and jobs whose text is None
+    ({"title", "tags"}), as Go's jobs.Matching."""
+    out: List[dict] = []
+    if not self_addr or not skills:
+        return out
+    if limit <= 0:
+        limit = MAX_MATCHING
+    open_jobs = [j for j in board if j["state"] == "open" and j["poster"] != self_addr
+                 and not any(o["seller"] == self_addr for o in j["offers"]) and not invited_seller(j, self_addr)]
+    open_jobs.sort(key=lambda j: (-j["height"], j["id"]))
+    for j in open_jobs:
+        if len(out) >= limit:
+            break
+        t = text(j)
+        if t is None:
+            continue
+        m = skills_for(t.get("title", ""), t.get("tags") or [], skills)
+        if m:
+            it = {"jobId": j["id"], "kind": "matching", "act": True, "height": j["height"]}
+            if j["offers"]:
+                it["offers"] = len(j["offers"])
+            it["matchedSkills"] = m
+            out.append(it)
+    return out
 
 
 def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
@@ -759,6 +832,8 @@ def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
                 it = add(j, "hire" if j["offers"] else "awaiting_offers")
                 if j["offers"]:
                     it["offers"] = len(j["offers"])
+                if declines_of(j):
+                    it["declines"] = declines_of(j)
             elif j["state"] in ("hired", "delivered") and "hire" in j:
                 st, is_open = escrow(j["hire"])
                 if not is_open:
@@ -773,7 +848,6 @@ def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
             it.update(escrowId=j["hire"]["escrowId"], escrow=st)
         elif j["state"] == "open" and any(o["seller"] == self_addr for o in j["offers"]):
             add(j, "offered")
-        elif j["state"] == "open" and invited_seller(j, self_addr):
+        elif j["state"] == "open" and invited_seller(j, self_addr) and not declined_by(j, self_addr):
             add(j, "invited")
-    out.sort(key=lambda it: (_INBOX_ORDER[it["kind"]], -it["height"], it["jobId"]))
-    return out
+    return sort_inbox(out)

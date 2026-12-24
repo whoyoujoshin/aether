@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { inviteMemo, jobInbox,
+import { inviteMemo, declineMemo, jobInbox, matchingJobs, sortInbox, type JobText, type InboxItem,
   JOB_BOARD_ADDRESS, encodeSpec, specError, offerMemo, postMemo, deliverMemo, closeMemo, jobTerms, deriveBoard, sellerRecordOf, buyerRecordOf,
   arbiterRecordOf, sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type Hire, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
   type EscrowState, type JobSpec, type OnExpiry, type JobCheck,
@@ -43,6 +43,10 @@ test("jobs: memos", () => {
     if (m) assert.equal(inviteMemo(id, seller), m);
     else assert.throws(() => inviteMemo(id, seller), k);
   }
+  for (const [id, m] of Object.entries(v.memos.decline as Record<string, string>)) {
+    if (m) assert.equal(declineMemo(id), m);
+    else assert.throws(() => declineMemo(id), id);
+  }
 });
 
 const payments: BoardPayment[] = (v.payments as Record<string, string | number>[]).map((p) => ({
@@ -67,6 +71,12 @@ test("jobs: records and seller protection are Go's", () => {
   for (const [a, want] of Object.entries(v.arbiterRecords)) assert.deepEqual(arbiterRecordOf(board, a, state), want, `arbiter ${a}`);
   for (const [a, want] of Object.entries(v.inbox)) assert.deepEqual(jobInbox(board, a, state), want, `inbox ${a}`);
   assert.deepEqual(jobInbox(board, "aether1seller1", () => undefined).map((i) => i.escrow), ["unknown", "unknown", "unknown"], "unreadable escrows are listed, its settled hires too");
+  type MatchCase = { self: string; skills: string[] | null; limit: number; texts: Record<string, JobText>; want: InboxItem[]; merged: InboxItem[] };
+  for (const c of v.matching as MatchCase[]) {
+    const got = matchingJobs(board, c.self, c.skills, (j) => c.texts[j.id], c.limit);
+    assert.deepEqual(got, c.want, `matching ${c.self} ${c.skills}`);
+    assert.deepEqual(sortInbox([...jobInbox(board, c.self, state), ...got]), c.merged, `merged ${c.self} ${c.skills}`);
+  }
   for (const [id, byTrusted] of Object.entries(v.sellerProtected as Record<string, Record<string, boolean>>)) {
     const j = board.find((x) => x.id === id)!;
     for (const [trusted, want] of Object.entries(byTrusted)) assert.equal(sellerProtected(j.hire!, trusted), want, `${id} trusting "${trusted}"`);

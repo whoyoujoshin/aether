@@ -4,7 +4,7 @@
 // by clients/testdata/agentprofile.json.
 
 import type { ArbiterRecord, BoardPayment, BuyerRecord, EscrowStateOf, Job, SellerRecord } from "./jobs.js";
-import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, buyerRecordOf, sellerRecordOf } from "./jobs.js";
+import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, DECLINE_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, buyerRecordOf, sellerRecordOf } from "./jobs.js";
 import type { BondRecord, BondTakeRecord } from "./bonds.js";
 import type { AgentInfo } from "./erc8004.js";
 import type { AboutText } from "./about.js";
@@ -87,7 +87,7 @@ export function claimantsOf(names: Record<string, AgentName>, name: string): Age
     .sort((a, b) => (a.height !== b.height ? a.height - b.height : a.account < b.account ? -1 : a.account > b.account ? 1 : 0));
 }
 
-const BOARD_PREFIXES = [POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, INVITE_PREFIX, LINK_PREFIX, NAME_PREFIX, ABOUT_PREFIX];
+const BOARD_PREFIXES = [POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, INVITE_PREFIX, DECLINE_PREFIX, LINK_PREFIX, NAME_PREFIX, ABOUT_PREFIX];
 
 /** When each account first acted on the board. */
 export function presences(payments: BoardPayment[]): Record<string, Presence> {
@@ -151,6 +151,10 @@ export function factsOf(p: Omit<AgentProfile, "facts" | "note">): AgentFact[] {
   const s = p.seller;
   if (s) {
     add(info, "seller", "info", `Hired ${s.hires} ${pl(s.hires, "time", "times")} as a seller; delivered on ${s.delivered}.`);
+    if (s.delivered > 0) {
+      const med = s.medianDeliveryBlocks ?? 0;
+      add(info, "delivery-speed", "info", `Delivered a median of ${med} ${pl(med, "block", "blocks")} after the hire (slowest ${s.slowestDeliveryBlocks ?? 0}).`);
+    }
     if (s.releasedByBuyer > 0) add(good, "released", "good", `Buyers released payment to it themselves ${s.releasedByBuyer} ${pl(s.releasedByBuyer, "time", "times")}.`);
     if (s.releasedByArbiter > 0) add(good, "arbiter-released", "good", `Arbiters ruled for it ${s.releasedByArbiter} ${pl(s.releasedByArbiter, "time", "times")}.`);
     if (s.paidByDeadline > 0) add(warn, "deadline-paid", "warn", `Paid only by the deadline on ${s.paidByDeadline} ${pl(s.paidByDeadline, "hire", "hires")}: the buyer never released payment.`);
