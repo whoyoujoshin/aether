@@ -135,11 +135,12 @@ func TestMixedPriceUsesFacilitatorLimitAndByteBudget(t *testing.T) {
 	resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
-	for i := 0; i < 120; i++ {
-		require.True(t, gw.facLimit.Allow("facilitator", 120))
+	for i := 0; i < facRatePerMin; i++ {
+		require.True(t, gw.facLimit.Allow("facilitator:203.0.113.9", facRatePerMin))
 	}
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/g/mix/", nil)
 	req.Header.Set(paywall.HeaderPaymentSignature, "e30=")
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
 	limited, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	limited.Body.Close()

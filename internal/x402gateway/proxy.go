@@ -13,17 +13,27 @@ import (
 )
 
 const (
-	headerPayer     = "X-Aether-Payer"
-	headerPaymentTx = "X-Aether-Payment-Tx"
-	defaultMaxBody  = 1 << 20
-	defaultTimeout  = 30 * time.Second
-	defaultRate     = 60
-	maxTimeout      = 120 * time.Second
-	maxTimeoutMS    = 120_000
-	maxRateLimit    = 600
-	maxHeldBytes    = 256 << 20
-	callPathMax     = 256
-	callRetention   = 30 * 24 * time.Hour
+	headerPayer          = "X-Aether-Payer"
+	headerPaymentTx      = "X-Aether-Payment-Tx"
+	defaultMaxBody       = 1 << 20
+	defaultTimeout       = 30 * time.Second
+	defaultRate          = 60
+	maxTimeout           = 120 * time.Second
+	maxTimeoutMS         = 120_000
+	maxRateLimit         = 600
+	maxHeldBytes         = 256 << 20
+	callPathMax          = 256
+	callRetention        = 30 * 24 * time.Hour
+	defaultMaxConcurrent = 64
+	maxEndpointsAccount  = 25
+	maxTitleLen          = 80
+	maxDescriptionLen    = 500
+	maxAuthValueLen      = 1024
+	maxUpstreamURLLen    = 2048
+	publicRatePerMin     = 60
+	authRatePerMin       = 10
+	facRatePerMin        = 30
+	healthCacheTTL       = 5 * time.Second
 )
 
 type stripHopHeaders struct{ next http.RoundTripper }
@@ -116,6 +126,10 @@ func limitBody(max int64, next http.Handler) http.Handler {
 		max = defaultMaxBody
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > max {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, max)
 		next.ServeHTTP(w, r)
 	})

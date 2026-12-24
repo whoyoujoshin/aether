@@ -61,7 +61,7 @@ func (s *Server) healthOf(ep Endpoint) string {
 }
 
 func (s *Server) catalog() map[string]any {
-	eps, _ := s.store.ListActive()
+	eps, _ := s.store.ListActivePublic()
 	out := make([]PublicEndpoint, 0, len(eps))
 	for _, ep := range eps {
 		out = append(out, s.publicView(ep))
@@ -72,12 +72,13 @@ func (s *Server) catalog() map[string]any {
 		"services":  out,
 		"openapi":   "/openapi.json",
 		"mcp":       "/mcp/catalog.json",
+		"discovery": "/discovery/resources",
 		"updatedAt": time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func (s *Server) openAPI() map[string]any {
-	eps, _ := s.store.ListActive()
+	eps, _ := s.store.ListActivePublic()
 	paths := map[string]any{}
 	for _, ep := range eps {
 		path := "/g/" + ep.Slug + "/{path}"
@@ -150,7 +151,7 @@ func (s *Server) x402Meta(ep Endpoint) map[string]any {
 }
 
 func (s *Server) mcpCatalog() map[string]any {
-	eps, _ := s.store.ListActive()
+	eps, _ := s.store.ListActivePublic()
 	tools := []map[string]any{}
 	for _, ep := range eps {
 		view := s.publicView(ep)
@@ -172,5 +173,166 @@ func (s *Server) mcpCatalog() map[string]any {
 		"tools":       tools,
 		"openapi":     "/openapi.json",
 		"catalog":     "/api/catalog",
+		"discovery":   "/discovery/resources",
 	}
+}
+
+const (
+	discoveryDefaultLimit = 20
+	discoveryMaxLimit     = 100
+	aetherExactTimeout    = 60
+	evmExactTimeout       = 120
+)
+
+type discoveryAccept struct {
+	Scheme            string         `json:"scheme"`
+	Network           string         `json:"network"`
+	Amount            string         `json:"amount"`
+	Asset             string         `json:"asset"`
+	PayTo             string         `json:"payTo"`
+	MaxTimeoutSeconds int            `json:"maxTimeoutSeconds"`
+	Extra             map[string]any `json:"extra,omitempty"`
+}
+
+type discoveryItem struct {
+	Resource    string            `json:"resource"`
+	Type        string            `json:"type"`
+	X402Version int               `json:"x402Version"`
+	Accepts     []discoveryAccept `json:"accepts"`
+	LastUpdated string            `json:"lastUpdated,omitempty"`
+	Description string            `json:"description,omitempty"`
+	ServiceName string            `json:"serviceName,omitempty"`
+}
+
+type discoveryListResponse struct {
+	X402Version int             `json:"x402Version"`
+	Items       []discoveryItem `json:"items"`
+	Pagination  struct {
+		Limit  int `json:"limit"`
+		Offset int `json:"offset"`
+		Total  int `json:"total"`
+	} `json:"pagination"`
+}
+
+func (s *Server) discoveryItems() []discoveryItem {
+	eps, _ := s.store.ListActivePublic()
+	out := make([]discoveryItem, 0, len(eps))
+	for _, ep := range eps {
+		item, ok := s.endpointDiscovery(ep)
+		if !ok {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func (s *Server) endpointDiscovery(ep Endpoint) (discoveryItem, bool) {
+	view := s.publicView(ep)
+	accepts := s.discoveryAccepts(ep)
+	if len(accepts) == 0 {
+		return discoveryItem{}, false
+	}
+	kind := "http"
+	if ep.Kind == KindMCP {
+		kind = "mcp"
+	}
+	return discoveryItem{
+		Resource:    view.GatewayURL,
+		Type:        kind,
+		X402Version: x402.Version,
+		Accepts:     accepts,
+		LastUpdated: ep.UpdatedAt.UTC().Format(time.RFC3339),
+		Description: ep.Description,
+		ServiceName: ep.Title,
+	}, true
+}
+
+func (s *Server) discoveryAccepts(ep Endpoint) []discoveryAccept {
+	var out []discoveryAccept
+	// EVM offers first, matching the paywall's 402.
+	if ep.PriceUSDC > 0 && ep.PayToBase != "" {
+		net := s.pay.BaseNetwork
+		if net == "" {
+			net = x402.NetworkBase
+		}
+		if req, err := x402.EVMRequirement(net, ep.PayToBase, strconv.FormatInt(ep.PriceUSDC, 10), evmExactTimeout); err == nil {
+			out = append(out, discoveryAccept{
+				Scheme: req.Scheme, Network: req.Network, Amount: req.Amount, Asset: req.Asset,
+				PayTo: req.PayTo, MaxTimeoutSeconds: req.MaxTimeoutSeconds, Extra: req.Extra,
+			})
+		}
+	}
+	if ep.PriceUAETH > 0 && ep.PayToAETH != "" {
+		out = append(out, discoveryAccept{
+			Scheme:            x402.SchemeExact,
+			Network:           x402.Network(s.pay.ChainID),
+			Amount:            strconv.FormatInt(ep.PriceUAETH, 10),
+			Asset:             "uaeth",
+			PayTo:             ep.PayToAETH,
+			MaxTimeoutSeconds: aetherExactTimeout,
+			Extra:             map[string]any{"symbol": "AETH", "decimals": 6},
+		})
+	}
+	return out
+}
+
+func filterDiscovery(items []discoveryItem, typ, payTo, scheme, network, query string) []discoveryItem {
+	out := make([]discoveryItem, 0, len(items))
+	for _, item := range items {
+		if typ != "" && item.Type != typ {
+			continue
+		}
+		if query != "" && !discoveryMatches(item, query) {
+			continue
+		}
+		accepts := item.Accepts
+		if payTo != "" || scheme != "" || network != "" {
+			filtered := make([]discoveryAccept, 0, len(accepts))
+			for _, a := range accepts {
+				if payTo != "" && a.PayTo != payTo && !strings.EqualFold(a.PayTo, payTo) {
+					continue
+				}
+				if scheme != "" && a.Scheme != scheme {
+					continue
+				}
+				if network != "" && a.Network != network {
+					continue
+				}
+				filtered = append(filtered, a)
+			}
+			accepts = filtered
+		}
+		if len(accepts) == 0 {
+			continue
+		}
+		item.Accepts = accepts
+		out = append(out, item)
+	}
+	return out
+}
+
+func discoveryMatches(item discoveryItem, query string) bool {
+	q := strings.ToLower(query)
+	return strings.Contains(strings.ToLower(item.Resource), q) ||
+		strings.Contains(strings.ToLower(item.ServiceName), q) ||
+		strings.Contains(strings.ToLower(item.Description), q)
+}
+
+func paginateDiscovery(items []discoveryItem, limit, offset int) ([]discoveryItem, int, int, int) {
+	if limit <= 0 {
+		limit = discoveryDefaultLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	total := len(items)
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return items[offset:end], limit, offset, total
 }

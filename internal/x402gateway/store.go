@@ -33,6 +33,10 @@ func OpenStore(path string, secret []byte) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
+func (s *Store) Ping() error {
+	return s.db.Ping()
+}
+
 func (s *Store) migrate() error {
 	_, err := s.db.Exec(`
 CREATE TABLE IF NOT EXISTS accounts (
@@ -332,6 +336,16 @@ func (s *Store) ListEndpoints(accountID string) ([]Endpoint, error) {
 }
 
 func (s *Store) ListActive() ([]Endpoint, error) {
+	return s.listActive(true)
+}
+
+// ListActivePublic is the catalog listing: it does not decrypt upstream
+// auth values, so a public catalog request never loads those secrets.
+func (s *Store) ListActivePublic() ([]Endpoint, error) {
+	return s.listActive(false)
+}
+
+func (s *Store) listActive(decryptAuth bool) ([]Endpoint, error) {
 	rows, err := s.db.Query(`SELECT `+endpointCols+` FROM endpoints WHERE status = ? ORDER BY slug`, StatusActive)
 	if err != nil {
 		return nil, err
@@ -339,13 +353,42 @@ func (s *Store) ListActive() ([]Endpoint, error) {
 	defer rows.Close()
 	var out []Endpoint
 	for rows.Next() {
-		ep, err := s.scanEndpoint(rows)
+		var ep Endpoint
+		if decryptAuth {
+			ep, err = s.scanEndpoint(rows)
+		} else {
+			ep, err = scanPublicEndpoint(rows)
+		}
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, ep)
 	}
 	return out, rows.Err()
+}
+
+func scanPublicEndpoint(scanner interface{ Scan(dest ...any) error }) (Endpoint, error) {
+	var ep Endpoint
+	var methods string
+	var authBlob []byte
+	var created, updated int64
+	err := scanner.Scan(&ep.ID, &ep.AccountID, &ep.Slug, &ep.Title, &ep.Description, &ep.Kind, &ep.UpstreamURL, &methods,
+		&ep.PayToAETH, &ep.PayToBase, &ep.PriceUAETH, &ep.PriceUSDC, &ep.AuthHeader, &authBlob, &ep.TimeoutMS, &ep.RateLimit,
+		&ep.Status, &ep.InvoiceKey, &created, &updated)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	_ = json.Unmarshal([]byte(methods), &ep.Methods)
+	ep.AuthSet = ep.AuthHeader != "" && len(authBlob) > 0
+	ep.CreatedAt = time.Unix(created, 0).UTC()
+	ep.UpdatedAt = time.Unix(updated, 0).UTC()
+	return ep, nil
+}
+
+func (s *Store) CountEndpoints(accountID string) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM endpoints WHERE account_id = ?`, accountID).Scan(&n)
+	return n, err
 }
 
 func (s *Store) DeleteEndpoint(id string) error {
