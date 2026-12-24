@@ -138,5 +138,7 @@ directory address `paywall` prints).
   directory shows payments and ratings from the last week of blocks.
 - **Receipts, prepaid balances, pull payments and withdrawals:** flags on
   `paywall`; see the [README](../README.md#paid-apis-x402).
+- **Refunds for a failed paid call:** [REFUNDS.md](REFUNDS.md). Turn on
+  `--receipt-key` so buyers have a signed receipt of the status they got.
 - **Payments wait for their block,** about 6 seconds; a block is final once
   committed (no confirmations to count, no reorgs).
