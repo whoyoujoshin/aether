@@ -291,6 +291,13 @@ const DEFS: ActionDef[] = [
     examples: [["Decline the invitation to job 0a1b2c3d4e5f6071", "Declining it on Aether."]],
   },
   {
+    tool: "aether_repost_job", action: "AETHER_REPOST_JOB",
+    similes: ["REPOST_JOB", "POST_JOB_AGAIN", "RENEW_JOB"],
+    reply: (r) => (r.posted as { jobId?: string } | undefined)?.jobId ? String(r.message)
+      : `Repost ${(r.posted as { status?: string } | undefined)?.status ?? "not sent"}. ${r.message ?? ""}`.trim(),
+    examples: [["Repost my job 0a1b2c3d4e5f6071 for another week", "Posting it again on Aether with a 7d openFor."]],
+  },
+  {
     tool: "aether_link_erc8004_agent", action: "AETHER_LINK_ERC8004_AGENT",
     similes: ["LINK_ERC8004_AGENT", "LINK_MY_AGENT", "CONNECT_ERC8004"],
     reply: (r) => r.status === "already_linked" || r.status === "not_linked" ? String(r.message)

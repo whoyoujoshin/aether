@@ -593,3 +593,75 @@ func TestJobs_OpenForClosesTheJobToOffers(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, job.Expired, "a hired job never expires")
 }
+
+func TestJobs_RepostJob(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL, prevNow := jobBoardURL, nowFunc
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL, nowFunc = prevURL, prevNow })
+	nowFunc = func() time.Time { return fakeBlockTime(0) }
+	ctx := context.Background()
+	dir := t.TempDir()
+	s1 := as(t, dir, "s1")
+	s2 := as(t, dir, "s2")
+	as(t, dir, "buyer")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", Budget: "1 AETH", OpenFor: "1h", Tags: []string{"design"}, IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+	for _, s := range []string{"s1", "s2"} {
+		as(t, dir, s)
+		_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.5 AETH"})
+		require.NoError(t, err)
+	}
+
+	as(t, dir, "s1")
+	_, _, err = toolRepostJob(ctx, nil, repostJobInput{JobID: posted.JobID, IdempotencyKey: "r", WaitSeconds: 1})
+	requireCode(t, err, codeJobNotAllowed)
+
+	as(t, dir, "buyer")
+	_, _, err = toolRepostJob(ctx, nil, repostJobInput{JobID: posted.JobID, OpenFor: "90m", IdempotencyKey: "bad", WaitSeconds: 1})
+	requireCode(t, err, codeInvalidArgument)
+	_, out, err := toolRepostJob(ctx, nil, repostJobInput{JobID: posted.JobID, OpenFor: "3d", IdempotencyKey: "r", WaitSeconds: 1})
+	require.NoError(t, err)
+	newID := out.Posted.JobID
+	require.NotEmpty(t, newID)
+	require.NotEqual(t, posted.JobID, newID)
+	require.NotNil(t, out.ClosedOld)
+	require.Equal(t, statusConfirmed, out.ClosedOld.Status)
+	require.ElementsMatch(t, []string{s1, s2}, out.Invited)
+
+	_, oldJob, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Equal(t, jobs.StateClosed, oldJob.State)
+	_, newJob, err := toolGetJob(ctx, nil, getJobInput{JobID: newID})
+	require.NoError(t, err)
+	require.Equal(t, jobs.StateOpen, newJob.State)
+	require.Equal(t, "3d", newJob.Spec.OpenFor)
+	require.Equal(t, "A logo", newJob.Spec.Title)
+	require.Equal(t, []string{"design"}, newJob.Spec.Tags)
+	require.Len(t, newJob.Invites, 2)
+
+	// The same key replays: no second job, nothing sent again.
+	_, again, err := toolRepostJob(ctx, nil, repostJobInput{JobID: posted.JobID, OpenFor: "3d", IdempotencyKey: "r", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, newID, again.Posted.JobID)
+	_, list, err := toolFindJobs(ctx, nil, findJobsInput{Mine: true, State: "all"})
+	require.NoError(t, err)
+	require.Len(t, list.Jobs, 2)
+
+	// A closed job reposts too, with "none" dropping openFor and no invitations.
+	_, out2, err := toolRepostJob(ctx, nil, repostJobInput{JobID: posted.JobID, OpenFor: "none", NoInvites: true, IdempotencyKey: "r2", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Nil(t, out2.ClosedOld)
+	require.Empty(t, out2.Invited)
+	_, third, err := toolGetJob(ctx, nil, getJobInput{JobID: out2.Posted.JobID})
+	require.NoError(t, err)
+	require.Empty(t, third.Spec.OpenFor)
+
+	// A hired job doesn't repost.
+	_, _, err = toolHireForJob(ctx, nil, hireForJobInput{JobID: newID, Seller: s1, Amount: "0.5 AETH", ExpiresIn: "24h", IdempotencyKey: "h", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, _, err = toolRepostJob(ctx, nil, repostJobInput{JobID: newID, IdempotencyKey: "r3", WaitSeconds: 1})
+	requireCode(t, err, codeJobNotOpen)
+}

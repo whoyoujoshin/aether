@@ -1021,6 +1021,76 @@ export class JobTools {
     }
   }
 
+  /**
+   * Posts one of this agent's jobs again (as agentmcp's repost_job): the same spec as a new job, with open_for
+   * replaced if given ("none" drops it); closes the old job if it's still open, and invites its offerers unless
+   * no_invites. Never for a job that was hired.
+   */
+  async repostJob(args: Record<string, unknown>): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key");
+    const me = this.key.address;
+    const idem = str(args.idempotency_key).trim();
+    if (!idem) return error("INVALID_ARGUMENT", "idempotency_key is required");
+    if (!this.board.host) return error("JOB_BOARD_UNAVAILABLE", "this toolkit has no job board host, so a spec can't be read or stored");
+    try {
+      const { job: old, err } = await this.jobById(str(args.job_id));
+      if (!old) return err!;
+      if (old.poster !== me) return error("JOB_NOT_ALLOWED", "only the job's poster reposts it");
+      if (old.state !== "open" && old.state !== "closed") return error("JOB_NOT_OPEN", `job ${old.id} is ${old.state}: it was hired, so it's settled through its escrow. aether_post_job a new one instead`);
+      const spec = await this.board.spec(old.specHash);
+      if (!spec) return error("JOB_BOARD_UNAVAILABLE", `the job board host doesn't have job ${old.id}'s spec, so there's nothing to repost: aether_post_job it again in full`);
+      const next: JobSpec = { ...spec };
+      const openFor = str(args.open_for).trim();
+      if (openFor.toLowerCase() === "none") delete next.openFor;
+      else if (openFor) next.openFor = openFor;
+      let enc: { bytes: Uint8Array; hash: string };
+      try {
+        enc = encodeSpec(next);
+      } catch (e) {
+        return error("INVALID_ARGUMENT", (e as Error).message);
+      }
+      const postKey = "job-post/repost/" + idem;
+      if (!this.sent.has(postKey)) await this.board.up();
+      const out: ToolResult = { oldJobId: old.id };
+      const posted = await this.boardAction(postKey, postMemo(enc.hash), args.wait_seconds);
+      posted.out.hash = enc.hash;
+      out.posted = posted.out;
+      if (!posted.confirmed) {
+        out.message = "the new post isn't confirmed yet, so the old job was left as it is: call aether_repost_job again with the same idempotency_key";
+        return out;
+      }
+      const newId = jobIdOf(String(posted.out.txHash));
+      posted.out.jobId = newId;
+      posted.out.url = await this.board.storeText(enc.bytes);
+      if (old.state === "open") {
+        const closed = await this.boardAction("job-close/" + old.id, closeMemo(old.id), args.wait_seconds);
+        closed.out.jobId = old.id;
+        out.closedOld = closed.out;
+      }
+      const invited: string[] = [];
+      const notInvited: string[] = [];
+      if (!bool(args.no_invites)) {
+        for (const o of old.offers) {
+          if (invited.length + notInvited.length >= MAX_INVITES || o.seller === me) continue;
+          let memo: string;
+          try {
+            memo = inviteMemo(newId, o.seller);
+          } catch {
+            continue;
+          }
+          const r = await this.boardAction(`job-invite/${newId}/${o.seller}`, memo, args.wait_seconds).catch(() => undefined);
+          (r?.confirmed ? invited : notInvited).push(o.seller);
+        }
+      }
+      if (invited.length) out.invited = invited as unknown as ToolResult[];
+      if (notInvited.length) out.notInvited = notInvited as unknown as ToolResult[];
+      out.message = `reposted job ${old.id} as ${newId}${out.closedOld ? ", closed the old one" : ""}${invited.length ? `, and invited its ${invited.length} offerer(s) to the new one` : ""}. Follow it with aether_get_job or aether_job_inbox`;
+      return out;
+    } catch (e) {
+      return this.wrap(e);
+    }
+  }
+
   /** Asks a seller to offer on this agent's open job (one job-invite memo). */
   async inviteToJob(args: Record<string, unknown>): Promise<ToolResult> {
     if (!this.key) return error("READ_ONLY", "this toolkit has no key");
@@ -1326,6 +1396,17 @@ export class JobTools {
         parameters: { type: "object", required: ["job_id"], properties: {
           job_id: { type: "string", description: "the job whose poster invited you" },
           wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
+        } },
+      },
+      {
+        name: "aether_repost_job", readOnly: false, run: (a) => this.repostJob(a),
+        description: "Post one of your jobs again: the same spec as a new job, with a new open_for if you give one (none removes it). For a job that expired (passed its openFor) or drew no offer you'd hire. The old job is closed if it's still open, and each seller that offered on it is invited to the new one (unless no_invites). Only for a job that was never hired. Costs 0.000001 AETH plus the fee per memo (post, close, each invitation).",
+        parameters: { type: "object", required: ["job_id", "idempotency_key"], properties: {
+          job_id: { type: "string", description: "your job to post again: open (expired or not) or closed, never hired" },
+          open_for: { type: "string", description: "how long the new job takes offers, e.g. \"72h\" or \"14d\" (1h to 90d); left out, the old job's; none for no limit" },
+          no_invites: { type: "boolean", description: "don't invite the old job's offerers to the new one" },
+          idempotency_key: { type: "string", description: "unique per repost: calling again with the same key never posts twice" },
+          wait_seconds: { type: "number", description: "how long to wait for each memo's block (default 90, at most 300)" },
         } },
       },
       {

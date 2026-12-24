@@ -573,6 +573,13 @@ class AetherToolkit:
             ToolSpec("aether_decline_invitation", j.decline_invitation.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "the job whose poster invited you"}, "wait_seconds": wait}},
                 False, j.decline_invitation),
+            ToolSpec("aether_repost_job", j.repost_job.__doc__, {"type": "object", "required": ["job_id", "idempotency_key"], "properties": {
+                "job_id": {"type": "string", "description": "your job to post again: open (expired or not) or closed, never hired"},
+                "idempotency_key": {"type": "string", "description": "unique per repost: calling again with the same key never posts twice"},
+                "open_for": {"type": "string", "description": "how long the new job takes offers, e.g. \"72h\" or \"14d\" (1h to 90d); left out, the old job's; none for no limit"},
+                "no_invites": {"type": "boolean", "description": "don't invite the old job's offerers to the new one"},
+                "wait_seconds": wait}},
+                False, j.repost_job),
             ToolSpec("aether_invite_to_job", j.invite_to_job.__doc__, {"type": "object", "required": ["job_id", "seller"], "properties": {
                 "job_id": {"type": "string", "description": "your open job's id"},
                 "seller": {"type": "string", "description": "the aether1 address of the agent to invite"}, "wait_seconds": wait}},

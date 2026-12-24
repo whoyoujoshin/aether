@@ -1650,3 +1650,139 @@ func configureJobChecks(mode string) error {
 	}
 	return nil
 }
+
+// --- repost_job ---
+
+type repostJobInput struct {
+	JobID string `json:"jobId" jsonschema:"your job to post again: open (expired or not) or closed, never hired"`
+	// OpenFor replaces the old spec's openFor; "none" removes it.
+	OpenFor string `json:"openFor,omitempty" jsonschema:"how long the new job takes offers, e.g. \"72h\" or \"14d\" (1h to 90d); left out, the old job's openFor; none for no limit"`
+	// NoInvites leaves the old job's offerers uninvited.
+	NoInvites      bool   `json:"noInvites,omitempty" jsonschema:"don't invite the sellers who offered on the old job (by default each is invited to the new one, 1 uaeth each, up to 20)"`
+	IdempotencyKey string `json:"idempotencyKey" jsonschema:"unique per repost: retrying with the same key never posts twice"`
+	WaitSeconds    int    `json:"waitSeconds,omitempty" jsonschema:"how long to wait for each memo's block (default 90, max 300)"`
+}
+
+type repostJobOutput struct {
+	OldJobID  string           `json:"oldJobId"`
+	Posted    jobActionOutput  `json:"posted" jsonschema:"the new job's post; its jobId is the new job"`
+	ClosedOld *jobActionOutput `json:"closedOld,omitempty" jsonschema:"the old job's close, when it was still open"`
+	Invited   []string         `json:"invited,omitempty" jsonschema:"the old job's offerers invited to the new one"`
+	// NotInvited are offerers whose invitation wasn't confirmed.
+	NotInvited []string `json:"notInvited,omitempty" jsonschema:"offerers whose invitation wasn't confirmed: invite_to_job them again"`
+	Message    string   `json:"message"`
+}
+
+// repostSpec is old with openFor replaced: "" keeps it, "none" drops it.
+func repostSpec(old jobs.Spec, openFor string) (jobs.Spec, error) {
+	s := old
+	switch v := strings.TrimSpace(openFor); {
+	case v == "":
+	case strings.EqualFold(v, "none"):
+		s.OpenFor = ""
+	default:
+		s.OpenFor = v
+	}
+	return s, s.Validate()
+}
+
+func toolRepostJob(ctx context.Context, _ *mcp.CallToolRequest, in repostJobInput) (*mcp.CallToolResult, repostJobOutput, error) {
+	var out repostJobOutput
+	if in.IdempotencyKey == "" {
+		return nil, out, newError(codeInvalidArgument, "idempotencyKey is required")
+	}
+	self, err := me()
+	if err != nil {
+		return nil, out, err
+	}
+	if err := jobBoardNeeded(); err != nil {
+		return nil, out, err
+	}
+	c, err := dialChain()
+	if err != nil {
+		return nil, out, err
+	}
+	old, err := jobByID(c, in.JobID)
+	c.close()
+	if err != nil {
+		return nil, out, err
+	}
+	out.OldJobID = old.ID
+	if old.Poster != self {
+		return nil, out, newError(codeJobNotAllowed, "only the job's poster reposts it")
+	}
+	if old.State != jobs.StateOpen && old.State != jobs.StateClosed {
+		return nil, out, newError(codeJobNotOpen, "job "+old.ID+" is "+old.State+": it was hired, so it's settled through its escrow. post_job a new one instead")
+	}
+	spec := jobSpec(ctx, old.SpecHash)
+	if spec == nil {
+		return nil, out, newError(codeJobBoardOffline, "the job board host doesn't have job "+old.ID+"'s spec, so there's nothing to repost: post_job it again in full")
+	}
+	sp, err := repostSpec(*spec, in.OpenFor)
+	if err != nil {
+		return nil, out, newError(codeInvalidArgument, err.Error())
+	}
+	b, hash, err := sp.Encode()
+	if err != nil {
+		return nil, out, newError(codeInvalidArgument, err.Error())
+	}
+	if err := jobBoardUp(ctx); err != nil {
+		return nil, out, err
+	}
+	wait := clampWait(in.WaitSeconds)
+	sent, ok, err := boardAction(ctx, "job-post/repost/"+in.IdempotencyKey, jobs.PostMemo(hash), wait)
+	if err != nil {
+		return nil, out, err
+	}
+	out.Posted = actionOutput(sent)
+	out.Posted.Hash = hash
+	if !ok {
+		notConfirmed(&out.Posted)
+		out.Message = "the new post isn't confirmed yet, so the old job was left as it is: call repost_job again with the same idempotencyKey"
+		return nil, out, nil
+	}
+	out.Posted.JobID = jobs.IDOf(sent.TxHash)
+	if err := storeJobText(ctx, b); err != nil {
+		return nil, out, err
+	}
+	out.Posted.URL = jobBoardURL + "/blobs/" + hash
+	newID := out.Posted.JobID
+	if old.State == jobs.StateOpen {
+		sent, ok, err := boardAction(ctx, "job-close/"+old.ID, jobs.CloseMemo(old.ID), wait)
+		if err != nil {
+			return nil, out, err
+		}
+		closed := actionOutput(sent)
+		closed.JobID = old.ID
+		if !ok {
+			notConfirmed(&closed)
+		}
+		out.ClosedOld = &closed
+	}
+	if !in.NoInvites {
+		for _, o := range old.Offers {
+			if len(out.Invited)+len(out.NotInvited) >= jobs.MaxInvites || o.Seller == self {
+				continue
+			}
+			memo, err := jobs.InviteMemo(newID, o.Seller)
+			if err != nil {
+				continue
+			}
+			_, ok, err := boardAction(ctx, "job-invite/"+newID+"/"+o.Seller, memo, wait)
+			if err != nil || !ok {
+				out.NotInvited = append(out.NotInvited, o.Seller)
+				continue
+			}
+			out.Invited = append(out.Invited, o.Seller)
+		}
+	}
+	out.Message = fmt.Sprintf("reposted job %s as %s", old.ID, newID)
+	if out.ClosedOld != nil {
+		out.Message += ", closed the old one"
+	}
+	if len(out.Invited) > 0 {
+		out.Message += fmt.Sprintf(", and invited its %d offerer(s) to the new one", len(out.Invited))
+	}
+	out.Message += ". Follow it with get_job or job_inbox"
+	return nil, out, nil
+}

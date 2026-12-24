@@ -910,6 +910,89 @@ class JobTools:
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 
+    def repost_job(self, job_id: str, idempotency_key: str, open_for: str = "", no_invites: bool = False,
+                   wait_seconds: float = 90) -> dict:
+        """Post one of your jobs again: the same spec as a new job, with a new open_for if you give one (none removes
+        it). For a job that expired (passed its openFor) or drew no offer you'd hire. The old job is closed if it's
+        still open, and each seller that offered on it is invited to the new one (unless no_invites). Only for a job
+        that was never hired. Costs 0.000001 AETH plus the fee per memo (post, close, each invitation)."""
+        if not self.key:
+            return _error("READ_ONLY", "this toolkit has no key")
+        me = self.key.address
+        idem = (idempotency_key or "").strip()
+        if not idem:
+            return _error("INVALID_ARGUMENT", "idempotency_key is required")
+        if not self.board.host:
+            return _error("JOB_BOARD_UNAVAILABLE", "this toolkit has no job board host, so a spec can't be read or stored")
+        try:
+            old, err = self._job(job_id)
+            if err:
+                return err
+            if old["poster"] != me:
+                return _error("JOB_NOT_ALLOWED", "only the job's poster reposts it")
+            if old["state"] not in ("open", "closed"):
+                return _error("JOB_NOT_OPEN", f"job {old['id']} is {old['state']}: it was hired, so it's settled through "
+                                              "its escrow. aether_post_job a new one instead")
+            spec = self.board.spec(old["specHash"])
+            if not spec:
+                return _error("JOB_BOARD_UNAVAILABLE", f"the job board host doesn't have job {old['id']}'s spec, so there's "
+                                                       "nothing to repost: aether_post_job it again in full")
+            spec = dict(spec)
+            v = (open_for or "").strip()
+            if v.lower() == "none":
+                spec.pop("openFor", None)
+            elif v:
+                spec["openFor"] = v
+            try:
+                b, h = encode_spec(spec)
+            except ValueError as e:
+                return _error("INVALID_ARGUMENT", str(e))
+            key = "job-post/repost/" + idem
+            if key not in self._sent:
+                self.board.up()
+            out = {"oldJobId": old["id"]}
+            posted, ok = self._board_action(key, post_memo(h), wait_seconds)
+            posted["hash"] = h
+            out["posted"] = posted
+            if not ok:
+                out["message"] = ("the new post isn't confirmed yet, so the old job was left as it is: call "
+                                  "aether_repost_job again with the same idempotency_key")
+                return out
+            new_id = job_id_of(posted["txHash"])
+            posted["jobId"] = new_id
+            posted["url"] = self.board.store_text(b)
+            if old["state"] == "open":
+                closed, _ = self._board_action("job-close/" + old["id"], close_memo(old["id"]), wait_seconds)
+                closed["jobId"] = old["id"]
+                out["closedOld"] = closed
+            invited, not_invited = [], []
+            if not _bool(no_invites):
+                for o in old["offers"]:
+                    if len(invited) + len(not_invited) >= MAX_INVITES or o["seller"] == me:
+                        continue
+                    try:
+                        memo = invite_memo(new_id, o["seller"])
+                    except ValueError:
+                        continue
+                    try:
+                        _, done = self._board_action(f"job-invite/{new_id}/{o['seller']}", memo, wait_seconds)
+                    except Exception:  # noqa: BLE001 - reported as not invited
+                        done = False
+                    (invited if done else not_invited).append(o["seller"])
+            if invited:
+                out["invited"] = invited
+            if not_invited:
+                out["notInvited"] = not_invited
+            msg = f"reposted job {old['id']} as {new_id}"
+            if "closedOld" in out:
+                msg += ", closed the old one"
+            if invited:
+                msg += f", and invited its {len(invited)} offerer(s) to the new one"
+            out["message"] = msg + ". Follow it with aether_get_job or aether_job_inbox"
+            return out
+        except Exception as e:  # noqa: BLE001 - reported to the model
+            return self._wrap(e)
+
     def decline_invitation(self, job_id: str, wait_seconds: float = 90) -> dict:
         """Say no to a poster's invitation to offer on its job: one memo from this account to the job board
         (job-decline:<job>). The job leaves your aether_job_inbox, and the poster sees the decline (aether_get_job's
