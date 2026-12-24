@@ -41,7 +41,7 @@ MODEL=${MODEL:-claude-opus-5-5}; MODEL_EFFORT=${MODEL_EFFORT:-medium}; MODEL_EVE
 pkill -f "$S/bin/" 2>/dev/null; sleep 1
 rm -rf "${S:?}"; mkdir -p $S/bin
 cd "$REPO"
-for c in aetherd rcgenesis powminer faucet agentmcp agentservices paywall jobboard; do
+for c in aetherd rcgenesis powminer faucet agentmcp agentservices paywall jobboard explorer; do
   go build -o $S/bin/$c ./cmd/$c || { echo "FAIL build $c"; exit 1; }
 done
 (cd sim && go build -o $S/bin/agentsim ./agentsim && go build -o $S/bin/firstagent ./firstagent && go build -o $S/bin/discovery ./discovery) || { echo "FAIL build sim"; exit 1; }
@@ -127,8 +127,11 @@ fi
 if [ "${DISCOVERY:-}" = yes ]; then
   echo "== agent discovery: a seller describes itself, a poster finds, matches and invites it, then one hire"
   mkdir -p $S/discovery
+  # An explorer on the same chain and board, for the job feed's checks.
+  $S/bin/explorer --listen 127.0.0.1 --port 18777 --grpc localhost:9090 --rpc http://localhost:26657 --chain-id $CID \
+    --job-board http://127.0.0.1:18404/jobs > $S/explorer.log 2>&1 &
   $S/bin/discovery --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090 --rpc http://localhost:26657 \
-    --job-board http://127.0.0.1:18404/jobs --work $S/discovery > $S/discovery.log 2>&1 &
+    --job-board http://127.0.0.1:18404/jobs --explorer http://127.0.0.1:18777 --work $S/discovery > $S/discovery.log 2>&1 &
   DPID=$!
   for who in seller poster; do
     for i in $(seq 1 60); do [ -s $S/discovery/$who.addr ] && break; sleep 1; done

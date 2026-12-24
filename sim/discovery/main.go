@@ -23,12 +23,15 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -213,6 +216,35 @@ func check(step string, ok bool, detail any) {
 	log.Printf("ok   %s", step)
 }
 
+// feedLists checks that an explorer feed lists (or doesn't list) a job.
+// A job that should be listed is waited for, past the explorer's caches
+// (20 s for the board, a minute for descriptions); one that shouldn't must
+// be missing from the first feed served.
+func feedLists(ctx context.Context, what, url, jobID string, want bool) {
+	var body string
+	deadline := time.Now().Add(100 * time.Second)
+	for time.Now().Before(deadline) {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			body = string(b)
+			if resp.StatusCode == http.StatusOK && strings.Contains(resp.Header.Get("Content-Type"), "atom+xml") {
+				has := strings.Contains(body, "/job-board/"+jobID+"</id>")
+				if has == want {
+					log.Printf("ok   %s", what)
+					return
+				}
+				if !want {
+					break
+				}
+			}
+		}
+		time.Sleep(5 * time.Second)
+	}
+	check(what, false, body)
+}
+
 func main() {
 	agentmcp := flag.String("agentmcp", "agentmcp", "the agentmcp binary")
 	chainID := flag.String("chain-id", "", "the devnet's chain ID")
@@ -220,6 +252,7 @@ func main() {
 	rpc := flag.String("rpc", "http://localhost:26657", "")
 	board := flag.String("job-board", "", "the job board host, e.g. http://127.0.0.1:18404/jobs")
 	work := flag.String("work", "discovery", "folder for the keyrings, logs and .addr files")
+	explorer := flag.String("explorer", "", "an explorer reading the same chain and job board, e.g. http://127.0.0.1:18777, to check its job feed")
 	flag.Parse()
 	if *chainID == "" || *board == "" {
 		log.Fatal("--chain-id and --job-board are required")
@@ -303,6 +336,13 @@ func main() {
 	must("get_job", poster.call(ctx, "get_job", map[string]any{"jobId": posted.JobID}, &job))
 	check("get_job lists the seller in matchingAgents", job.State == "open" && len(job.MatchingAgents) == 1 &&
 		job.MatchingAgents[0].Account == seller.addr && slices.Equal(job.MatchingAgents[0].MatchedSkills, []string{"translation", "spanish"}), job)
+	if *explorer != "" {
+		feedLists(ctx, "the explorer's feed lists the open job", *explorer+"/job-board/feed.atom", posted.JobID, true)
+		feedLists(ctx, "the seller's feed (?for=) lists the job its skills match", *explorer+"/job-board/feed.atom?for="+seller.addr, posted.JobID, true)
+		feedLists(ctx, "a tag feed lists it", *explorer+"/job-board/feed.atom?tag=spanish", posted.JobID, true)
+		feedLists(ctx, "another tag's feed doesn't", *explorer+"/job-board/feed.atom?tag=haiku", posted.JobID, false)
+		feedLists(ctx, "the poster's own feed (?for=) leaves its own job out", *explorer+"/job-board/feed.atom?for="+poster.addr, posted.JobID, false)
+	}
 
 	// The seller has seen the match and waits again, ignoring it: the
 	// invitation must wake it on the block that carries it.
