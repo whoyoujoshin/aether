@@ -9,7 +9,9 @@ export function matchWords(s: string): string[] {
   const out: string[] = [];
   let w = "";
   const flush = () => {
-    const t = w.replace(/\.+$/, "");
+    let end = w.length;
+    while (end > 0 && w[end - 1] === ".") end--; // a loop, not /\.+$/: that regex backtracks on long runs of dots
+    const t = w.slice(0, end);
     if (t) out.push(t);
     w = "";
   };

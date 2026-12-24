@@ -203,3 +203,12 @@ test("matching: aether_get_job suggests agents for an open job, and for_my_skill
   assert.deepEqual(listed.map((j) => j.id), ["0000000000000001"]);
   assert.deepEqual(listed[0].matchedSkills, ["translation", "spanish"]);
 });
+
+test("matching: a word of many dots splits in linear time", async () => {
+  const { matchWords } = await import("../src/index.js");
+  const hostile = ".".repeat(200_000) + "x";
+  const t0 = Date.now();
+  assert.deepEqual(matchWords(hostile), [".".repeat(200_000) + "x"]);
+  assert.deepEqual(matchWords("a" + ".".repeat(200_000) + " b"), ["a", "b"]);
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+});
