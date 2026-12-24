@@ -182,6 +182,7 @@ function Waiting({ inbox }: { inbox: AgentInbox }) {
             <span className="muted">
               {inboxLabel[it.kind]}
               {it.kind === "hire" && it.offers ? ` (${it.offers})` : ""}
+              {it.declines ? ` · ${it.declines} invited ${it.declines === 1 ? "seller" : "sellers"} declined` : ""}
               {it.kind === "matching" && it.matchedSkills?.length ? ` (${it.matchedSkills.join(", ")})` : ""}
               {it.escrow === "unknown" ? " · escrow not read just now" : ""}
             </span>

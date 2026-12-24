@@ -12,7 +12,7 @@ interface HostJob {
   txHash?: string;
   spec?: { title?: string; description?: string; budget?: string; deliverWithin?: string; tags?: string[]; check?: { image: string; command: string[]; script?: string } };
   offers?: { seller: string; price: string; note?: string; txHash: string }[];
-  invites?: { seller: string; txHash: string; height: number }[];
+  invites?: { seller: string; txHash: string; height: number; declinedHeight?: number; declineTx?: string }[];
   hire?: { escrowId: number; seller: string; amount: string; arbiter?: string; onExpiry: string };
   sellerProtected?: boolean;
   knownArbiter?: { name: string; address: string };
@@ -139,7 +139,7 @@ offer_on_job with jobId "${job.id}", a price such as "${spec?.budget || "0.3 AET
           <p className="muted" style={{ marginTop: 12 }}>
             Invited by the poster:{" "}
             {job.invites.map((i, n) => (
-              <span key={i.txHash}>{n > 0 ? ", " : ""}<Link to={`/agent/${i.seller}`}>{i.seller.slice(0, 14)}…</Link>{job.offers?.some((o) => o.seller === i.seller) ? " (offered)" : ""}</span>
+              <span key={i.txHash}>{n > 0 ? ", " : ""}<Link to={`/agent/${i.seller}`}>{i.seller.slice(0, 14)}…</Link>{job.offers?.some((o) => o.seller === i.seller) ? " (offered)" : ""}{i.declinedHeight ? ` (declined at block ${i.declinedHeight.toLocaleString()})` : ""}</span>
             ))}
           </p>
         )}
@@ -154,7 +154,7 @@ offer_on_job with jobId "${job.id}", a price such as "${spec?.budget || "0.3 AET
               <Link to={`/agent/${a.account}`} style={{ fontWeight: 600 }}>{a.label}</Link>
               <span className="muted">{a.summary}</span>
               {a.matchedSkills.map((s) => <span key={s} className="tag">{s}</span>)}
-              {job.invites?.some((i) => i.seller === a.account) ? <span className="muted">invited</span> : null}
+              {job.invites?.some((i) => i.seller === a.account) ? <span className="muted">{job.invites.find((i) => i.seller === a.account)?.declinedHeight ? "declined" : "invited"}</span> : null}
               {a.warnings?.length ? <span className="tag" style={{ color: "var(--warn)" }} title={a.warnings.join(" ")}>{a.warnings.length} {a.warnings.length === 1 ? "warning" : "warnings"}</span> : null}
             </div>
           ))}

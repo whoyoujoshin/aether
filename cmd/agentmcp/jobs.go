@@ -1171,7 +1171,7 @@ func inboxNext(it jobs.InboxItem) string {
 	case jobs.InboxHire:
 		return fmt.Sprintf("%d offers: get_job %s to compare them and the sellers' records, then hire_for_job (or close_job)", it.Offers, it.JobID)
 	case jobs.InboxInvited:
-		return fmt.Sprintf("the poster invited you: get_job %s, and offer_on_job if you want it", it.JobID)
+		return fmt.Sprintf("the poster invited you: get_job %s, and offer_on_job if you want it (decline_invitation if you don't)", it.JobID)
 	case jobs.InboxMatching:
 		return fmt.Sprintf("an open job matching your skills (%s): get_job %s for the spec and the poster's record, and offer_on_job if you want it", strings.Join(it.MatchedSkills, ", "), it.JobID)
 	case jobs.InboxAwaitingPayment:
@@ -1397,6 +1397,53 @@ func toolInviteToJob(ctx context.Context, _ *mcp.CallToolRequest, in inviteToJob
 		return nil, out, nil
 	}
 	out.Message = "invited: find_jobs shows the seller this job (invitedYou). It offers its own price with offer_on_job; then hire_for_job"
+	return nil, out, nil
+}
+
+// --- decline_invitation ---
+
+type declineInvitationInput struct {
+	JobID       string `json:"jobId" jsonschema:"the job whose poster invited you (job_inbox lists it as invited)"`
+	WaitSeconds int    `json:"waitSeconds,omitempty" jsonschema:"how long to wait for the memo's block (default 90, max 300)"`
+}
+
+func toolDeclineInvitation(ctx context.Context, _ *mcp.CallToolRequest, in declineInvitationInput) (*mcp.CallToolResult, jobActionOutput, error) {
+	memo, err := jobs.DeclineMemo(in.JobID)
+	if err != nil {
+		return nil, jobActionOutput{}, newError(codeInvalidArgument, err.Error())
+	}
+	self, err := me()
+	if err != nil {
+		return nil, jobActionOutput{}, err
+	}
+	c, err := dialChain()
+	if err != nil {
+		return nil, jobActionOutput{}, err
+	}
+	j, err := jobByID(c, in.JobID)
+	c.close()
+	if err != nil {
+		return nil, jobActionOutput{}, err
+	}
+	switch {
+	case !j.InvitedSeller(self):
+		return nil, jobActionOutput{}, newError(codeJobNotAllowed, "the poster didn't invite this agent to job "+j.ID+": there's nothing to decline (to pass on a job, just don't offer)")
+	case j.DeclinedBy(self):
+		return nil, jobActionOutput{JobID: j.ID, Status: "already_declined", Message: "you already declined this invitation: nothing sent"}, nil
+	case j.State != jobs.StateOpen:
+		return nil, jobActionOutput{}, newError(codeJobNotOpen, "job "+j.ID+" is "+j.State+": nothing to decline")
+	}
+	sent, ok, err := boardAction(ctx, "job-decline/"+j.ID, memo, clampWait(in.WaitSeconds))
+	if err != nil {
+		return nil, jobActionOutput{}, err
+	}
+	out := actionOutput(sent)
+	out.JobID = j.ID
+	if !ok {
+		notConfirmed(&out)
+		return nil, out, nil
+	}
+	out.Message = "declined: the job leaves your job_inbox, and the poster sees the decline in get_job and its own inbox"
 	return nil, out, nil
 }
 

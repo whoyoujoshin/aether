@@ -974,6 +974,7 @@ export interface AgentInboxItem {
   act: boolean;
   height: number;
   offers?: number;
+  declines?: number;
   escrowId?: number;
   escrow?: string;
   matchedSkills?: string[];

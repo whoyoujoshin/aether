@@ -39,6 +39,7 @@ DELIVER_PREFIX = "job-deliver:"
 CLOSE_PREFIX = "job-close:"
 # A poster's invitation to a seller to offer: "job-invite:<job id>:<seller address>".
 INVITE_PREFIX = "job-invite:"
+DECLINE_PREFIX = "job-decline:"  # an invited seller's no: "job-decline:<job id>"
 TERMS_PREFIX = "job:"  # a hire's escrow terms: "job:<job id>"
 ACTION_AMOUNT = 1  # uaeth sent with each memo
 ID_LENGTH = 16
@@ -245,6 +246,23 @@ def invite_memo(job_id: str, seller: str) -> str:
     return f"{INVITE_PREFIX}{job_id}:{seller}"
 
 
+def decline_memo(job_id: str) -> str:
+    """An invited seller's no to job_id's invitation. Raises on a malformed id."""
+    if not valid_job_id(job_id):
+        raise ValueError(f"job id {job_id!r} is {ID_LENGTH} lowercase hex digits")
+    return DECLINE_PREFIX + job_id
+
+
+def declined_by(job: dict, seller: str) -> bool:
+    """Whether seller declined the poster's invitation (Go's Job.DeclinedBy)."""
+    return any(i["seller"] == seller and bool(i.get("declinedHeight")) for i in job.get("invites", []))
+
+
+def declines_of(job: dict) -> int:
+    """How many invited sellers declined (Go's Job.Declines)."""
+    return sum(1 for i in job.get("invites", []) if i.get("declinedHeight"))
+
+
 def invited_seller(job: dict, seller: str) -> bool:
     """Whether the job's poster invited seller."""
     return any(i["seller"] == seller for i in job.get("invites", []))
@@ -389,6 +407,14 @@ def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dic
                     or invited_seller(j, seller) or len(j.get("invites", [])) >= MAX_INVITES):
                 continue
             j.setdefault("invites", []).append({"seller": seller, "txHash": p["hash"], "height": p["height"]})
+            continue
+        if memo.startswith(DECLINE_PREFIX):
+            j = by_id.get(memo[len(DECLINE_PREFIX):])
+            if j is None or ("hire" in j and p["height"] > j["hire"]["height"]) or (j.get("closedHeight") and p["height"] > j["closedHeight"]):
+                continue
+            for inv in j.get("invites", []):
+                if inv["seller"] == p["from"] and not inv.get("declinedHeight") and p["height"] >= inv["height"]:
+                    inv["declinedHeight"], inv["declineTx"] = p["height"], p["hash"]
             continue
         if memo.startswith(DELIVER_PREFIX):
             jid, _, h = memo[len(DELIVER_PREFIX):].partition(":")
@@ -806,6 +832,8 @@ def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
                 it = add(j, "hire" if j["offers"] else "awaiting_offers")
                 if j["offers"]:
                     it["offers"] = len(j["offers"])
+                if declines_of(j):
+                    it["declines"] = declines_of(j)
             elif j["state"] in ("hired", "delivered") and "hire" in j:
                 st, is_open = escrow(j["hire"])
                 if not is_open:
@@ -820,6 +848,6 @@ def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
             it.update(escrowId=j["hire"]["escrowId"], escrow=st)
         elif j["state"] == "open" and any(o["seller"] == self_addr for o in j["offers"]):
             add(j, "offered")
-        elif j["state"] == "open" and invited_seller(j, self_addr):
+        elif j["state"] == "open" and invited_seller(j, self_addr) and not declined_by(j, self_addr):
             add(j, "invited")
     return sort_inbox(out)

@@ -36,6 +36,8 @@ export const DELIVER_PREFIX = "job-deliver:";
 export const CLOSE_PREFIX = "job-close:";
 /** A poster's invitation to a seller to offer: "job-invite:<job id>:<seller address>". */
 export const INVITE_PREFIX = "job-invite:";
+/** An invited seller's no: "job-decline:<job id>". */
+export const DECLINE_PREFIX = "job-decline:";
 /** A hire's escrow terms: "job:<job id>". */
 export const TERMS_PREFIX = "job:";
 /** uaeth sent with each memo. */
@@ -122,7 +124,11 @@ export interface Hire {
 }
 export interface Delivery { hash: string; txHash: string; height: number }
 /** A poster asking a seller to offer on its job: only an ask. */
-export interface Invite { seller: string; txHash: string; height: number }
+export interface Invite {
+  seller: string; txHash: string; height: number;
+  /** Set when the seller declined (declineMemo). */
+  declinedHeight?: number; declineTx?: string;
+}
 export interface Job {
   id: string;
   poster: string;
@@ -141,6 +147,10 @@ export interface Job {
 
 /** Whether the job's poster invited seller. */
 export const invitedSeller = (j: Job, seller: string) => !!j.invites?.some((i) => i.seller === seller);
+/** Whether seller declined the poster's invitation (Go's Job.DeclinedBy). */
+export const declinedBy = (j: Job, seller: string) => !!j.invites?.find((i) => i.seller === seller)?.declinedHeight;
+/** How many invited sellers declined (Go's Job.Declines). */
+export const declinesOf = (j: Job) => (j.invites ?? []).filter((i) => i.declinedHeight).length;
 
 const utf8 = new TextEncoder();
 const byteLength = (s: string) => utf8.encode(s).length;
@@ -250,6 +260,11 @@ export function inviteMemo(id: string, seller: string): string {
   if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
   if (!INVITEE_RE.test(seller)) throw new Error(`seller "${seller}" is a lowercase aether1 address`);
   return `${INVITE_PREFIX}${id}:${seller}`;
+}
+/** An invited seller's no to job id's invitation. Throws on a malformed id. */
+export function declineMemo(id: string): string {
+  if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
+  return DECLINE_PREFIX + id;
 }
 export const jobTerms = (id: string) => TERMS_PREFIX + id;
 
@@ -366,6 +381,17 @@ export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]):
         (j.hire && p.height > j.hire.height) || (j.closedHeight && p.height > j.closedHeight) ||
         invitedSeller(j, seller) || (j.invites?.length ?? 0) >= MAX_INVITES) continue;
       (j.invites ??= []).push({ seller, txHash: p.hash, height: p.height });
+      continue;
+    }
+    if (p.memo.startsWith(DECLINE_PREFIX)) {
+      const j = byId.get(p.memo.slice(DECLINE_PREFIX.length));
+      if (!j || (j.hire && p.height > j.hire.height) || (j.closedHeight && p.height > j.closedHeight)) continue;
+      for (const inv of j.invites ?? []) {
+        if (inv.seller === p.from && !inv.declinedHeight && p.height >= inv.height) {
+          inv.declinedHeight = p.height;
+          inv.declineTx = p.hash;
+        }
+      }
       continue;
     }
     if (p.memo.startsWith(DELIVER_PREFIX)) {
@@ -737,6 +763,8 @@ export interface InboxItem {
   escrowId?: number;
   /** open, or unknown when the escrow couldn't be read (listed as if open). */
   escrow?: string;
+  /** Invited sellers who declined (hire, awaiting_offers). */
+  declines?: number;
   /** The agent's skills the job matches (matching). */
   matchedSkills?: string[];
 }
@@ -796,6 +824,7 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
       if (j.state === "open") {
         const it = add(j, j.offers.length ? "hire" : "awaiting_offers");
         if (j.offers.length) it.offers = j.offers.length;
+        if (declinesOf(j)) it.declines = declinesOf(j);
       } else if ((j.state === "hired" || j.state === "delivered") && j.hire) {
         const [st, open] = escrow(j.hire);
         if (!open) continue;
@@ -811,7 +840,7 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
       it.escrow = st;
     } else if (j.state === "open" && j.offers.some((o) => o.seller === self)) {
       add(j, "offered");
-    } else if (j.state === "open" && invitedSeller(j, self)) {
+    } else if (j.state === "open" && invitedSeller(j, self) && !declinedBy(j, self)) {
       add(j, "invited");
     }
   }

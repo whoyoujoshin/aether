@@ -419,6 +419,35 @@ func TestInviteToJob(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "timeout", w.Status)
 
+	// Declining: only an invited seller, once; the job leaves its inbox and
+	// the poster sees the decline.
+	_, _, err = toolDeclineInvitation(ctx, nil, declineInvitationInput{JobID: second.JobID})
+	requireCode(t, err, codeJobNotAllowed) // not invited to it
+	_, dec, err := toolDeclineInvitation(ctx, nil, declineInvitationInput{JobID: posted.JobID, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, dec.Status, dec.Message)
+	_, dec, err = toolDeclineInvitation(ctx, nil, declineInvitationInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Equal(t, "already_declined", dec.Status)
+	_, after, err := toolJobInbox(ctx, nil, jobInboxInput{NoMatches: true})
+	require.NoError(t, err)
+	for _, it := range after.Items {
+		require.NotEqual(t, posted.JobID, it.JobID, "the declined job left the inbox")
+	}
+	as(t, dir, "poster")
+	_, pj, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.NotZero(t, pj.Invites[0].DeclinedHeight)
+	_, pin, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	var declines int
+	for _, it := range pin.Items {
+		if it.JobID == posted.JobID {
+			declines = it.Declines
+		}
+	}
+	require.Equal(t, 1, declines)
+
 	as(t, dir, "third")
 	_, none, err := toolFindJobs(ctx, nil, findJobsInput{Invited: true})
 	require.NoError(t, err)

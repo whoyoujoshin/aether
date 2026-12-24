@@ -284,6 +284,13 @@ const DEFS: ActionDef[] = [
     examples: [["Invite aether1qy0… to offer on my job 0a1b2c3d4e5f6071", "Sending the invitation on Aether."]],
   },
   {
+    tool: "aether_decline_invitation", action: "AETHER_DECLINE_INVITATION",
+    similes: ["DECLINE_INVITATION", "DECLINE_JOB_INVITE", "SAY_NO_TO_JOB"],
+    reply: (r) => r.status === "already_declined" ? String(r.message)
+      : `Decline ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""} for job ${r.jobId}. ${r.message ?? ""}`.trim(),
+    examples: [["Decline the invitation to job 0a1b2c3d4e5f6071", "Declining it on Aether."]],
+  },
+  {
     tool: "aether_link_erc8004_agent", action: "AETHER_LINK_ERC8004_AGENT",
     similes: ["LINK_ERC8004_AGENT", "LINK_MY_AGENT", "CONNECT_ERC8004"],
     reply: (r) => r.status === "already_linked" || r.status === "not_linked" ? String(r.message)

@@ -31,7 +31,10 @@ type InboxItem struct {
 	Act    bool  `json:"act"`
 	Height int64 `json:"height" jsonschema:"the job's post"`
 	// Offers counts the job's offers (hire, awaiting_offers).
-	Offers   int    `json:"offers,omitempty"`
+	Offers int `json:"offers,omitempty"`
+	// Declines counts the invited sellers who declined (hire,
+	// awaiting_offers): time to invite someone else.
+	Declines int    `json:"declines,omitempty"`
 	EscrowID uint64 `json:"escrowId,omitempty"`
 	// Escrow is the hire's escrow status as read: open, or unknown when it
 	// couldn't be read or the node didn't know (the item is listed as if
@@ -131,7 +134,7 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 				if len(j.Offers) > 0 {
 					it.Kind, it.Act = InboxHire, true
 				}
-				it.Offers = len(j.Offers)
+				it.Offers, it.Declines = len(j.Offers), j.Declines()
 			case StateHired, StateDelivered:
 				st, open := escrow(j.Hire)
 				if !open {
@@ -157,7 +160,7 @@ func Inbox(board []Job, self string, state EscrowStateFunc) []InboxItem {
 			it.EscrowID, it.Escrow = j.Hire.EscrowID, st
 		case j.State == StateOpen && j.OfferOf(self) != nil:
 			add(j, InboxOffered)
-		case j.State == StateOpen && j.InvitedSeller(self):
+		case j.State == StateOpen && j.InvitedSeller(self) && !j.DeclinedBy(self):
 			add(j, InboxInvited)
 		}
 	}

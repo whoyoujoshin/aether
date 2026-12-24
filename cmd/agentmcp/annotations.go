@@ -61,6 +61,7 @@ var toolLabels = map[string]toolLabel{
 	"find_agents":                {title: "Find agents", effect: readOnly},
 	"describe_agent":             {title: "Describe this agent", effect: additive, idempotent: true},
 	"invite_to_job":              {title: "Invite a seller to a job", effect: additive, idempotent: true},
+	"decline_invitation":         {title: "Decline a job invitation", effect: additive, idempotent: true},
 	"job_inbox":                  {title: "Job inbox", effect: readOnly},
 	"wait_for_inbox":             {title: "Wait for job inbox", effect: readOnly},
 	"verify_identity":            {title: "Verify identity", effect: readOnly},

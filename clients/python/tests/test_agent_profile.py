@@ -387,4 +387,11 @@ def test_invite_to_job_sends_one_memo_and_the_invitee_finds_the_job():
     other = as_poster.job_inbox(address=seller.address)
     assert other["account"] == seller.address and [i["kind"] for i in other["items"]] == ["invited"]
     assert as_poster.job_inbox(address="cosmos1abc")["error"]["code"] == "INVALID_ADDRESS"
+
+    assert as_poster.decline_invitation(jid)["error"]["code"] == "JOB_NOT_ALLOWED"  # the poster wasn't invited
+    dec = as_seller.decline_invitation(jid, wait_seconds=1)
+    assert dec["status"] == "confirmed", dec
+    assert as_seller.decline_invitation(jid)["status"] == "already_declined"
+    assert as_seller.job_inbox()["items"] == []  # the declined invitation left the seller's inbox
+    assert [(i["kind"], i.get("declines")) for i in as_poster.job_inbox()["items"]] == [("awaiting_offers", 1)]
     assert as_poster.find_jobs(invited=True)["jobs"] == []

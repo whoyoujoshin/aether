@@ -51,7 +51,7 @@ export {
 export type { OnExpiry, CreateEscrowParams, Escrow, EscrowCreated, EscrowOutcome, EscrowState } from "./escrow.js";
 export {
   JOB_BOARD_ADDRESS, POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, TERMS_PREFIX, ID_LENGTH, MAX_SPEC_BYTES, MAX_DELIVERY_BYTES, RECORD_WINDOW,
-  specError, encodeSpec, decodeSpec, goJsonString, jobHash, jobIdOf, postMemo, offerMemo, deliverMemo, closeMemo, inviteMemo, jobInbox, matchingJobs, sortInbox, MAX_MATCHING, invitedSeller, INVITE_PREFIX, MAX_INVITES, jobTerms, validHash, validJobId, validPrice,
+  specError, encodeSpec, decodeSpec, goJsonString, jobHash, jobIdOf, postMemo, offerMemo, deliverMemo, closeMemo, inviteMemo, jobInbox, matchingJobs, sortInbox, MAX_MATCHING, invitedSeller, declinedBy, declinesOf, declineMemo, DECLINE_PREFIX, INVITE_PREFIX, MAX_INVITES, jobTerms, validHash, validJobId, validPrice,
   sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type KnownArbiter, deriveBoard, sellerRecordOf, buyerRecordOf, arbiterRecordOf, JobBoard, JobBoardError,
   checkError, CHECK_DELIVERY_PATH, CHECK_SCRIPT_PATH, MAX_CHECK_SCRIPT, MAX_CHECK_TIMEOUT,
 } from "./jobs.js";

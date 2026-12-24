@@ -216,6 +216,15 @@ func buildJobs(t *testing.T) jobsVectors {
 		}
 	}
 	v.Memos["invite"] = inviteMemos
+	declineMemos := map[string]string{}
+	for _, jid := range []string{id, "0123456789ABCDEF", "0123"} {
+		m, err := jobs.DeclineMemo(jid)
+		if err != nil {
+			m = "" // refused
+		}
+		declineMemos[jid] = m
+	}
+	v.Memos["decline"] = declineMemos
 
 	// A board: every rule Derive applies, in one history.
 	h := func(n int) string { return fmt.Sprintf("%016X", uint64(n)*0x0A0B0C0D0E) + strings.Repeat("0", 48) }
@@ -272,7 +281,12 @@ func buildJobs(t *testing.T) jobsVectors {
 		{Hash: h(39), Height: 82, From: s3, AmountUaeth: "1", Memo: "job-offer:" + idOf(36) + ":3 AETH"},
 		{Hash: h(40), Height: 90, From: p2, AmountUaeth: "1", Memo: jobs.PostMemo(hash('8'))}, // job I: delivered, escrow open
 		{Hash: h(41), Height: 92, From: s2, AmountUaeth: "1", Memo: jobs.DeliverMemo(idOf(40), hash('9'))},
-		{Hash: h(42), Height: 95, From: p1, AmountUaeth: "1", Memo: jobs.PostMemo(hash('0'))}, // job J: hired, escrow state unknown
+		{Hash: h(42), Height: 95, From: p1, AmountUaeth: "1", Memo: jobs.PostMemo(hash('0'))},        // job J: hired, escrow state unknown
+		{Hash: h(43), Height: 38, From: inv2, AmountUaeth: "1", Memo: jobs.DeclinePrefix + idOf(19)}, // inv2 declines job 30
+		{Hash: h(44), Height: 39, From: inv2, AmountUaeth: "1", Memo: jobs.DeclinePrefix + idOf(19)}, // again: the first stands
+		{Hash: h(45), Height: 39, From: s1, AmountUaeth: "1", Memo: jobs.DeclinePrefix + idOf(19)},   // not invited
+		{Hash: h(46), Height: 83, From: inv2, AmountUaeth: "1", Memo: jobs.DeclinePrefix + idOf(36)}, // not invited to job H
+		{Hash: h(47), Height: 84, From: inv1, AmountUaeth: "1", Memo: jobs.DeclinePrefix + idOf(36)}, // inv1 declines after offering: counts
 	}
 	escrows := []jobEscrowVector{
 		{ID: 7, Payer: p1, Payee: s1, Amount: "900000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E1", Height: 14},

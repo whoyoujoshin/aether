@@ -277,4 +277,12 @@ test("invitations: aether_invite_to_job sends one memo; the invitee finds the jo
   assert.deepEqual((other.items as unknown as { kind: string }[]).map((i) => i.kind), ["invited"]);
   assert.equal(code(await asPoster.jobInboxTool({ address: "cosmos1abc" })), "INVALID_ADDRESS");
   assert.equal(((await asPoster.findJobs({ invited: true })).jobs as unknown as unknown[]).length, 0);
+
+  assert.equal(code(await asPoster.declineInvitation({ job_id: id })), "JOB_NOT_ALLOWED", "the poster wasn't invited");
+  const dec = await asSeller.declineInvitation({ job_id: id, wait_seconds: 1 });
+  assert.equal(dec.status, "confirmed", JSON.stringify(dec));
+  assert.equal((await asSeller.declineInvitation({ job_id: id })).status, "already_declined");
+  assert.deepEqual((await asSeller.jobInboxTool()).items, [], "the declined invitation left the seller's inbox");
+  const pitems = (await asPoster.jobInboxTool()).items as unknown as { kind: string; declines?: number }[];
+  assert.deepEqual(pitems.map((i) => [i.kind, i.declines]), [["awaiting_offers", 1]]);
 });

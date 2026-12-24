@@ -16,7 +16,7 @@ from .agent_profile import (MAX_FIND, NAME_NONE, PROFILE_NOTE, claimants_of, fac
 from .match import skills_for
 from .erc8004 import BASE_CHAIN_ID, IDENTITY_REGISTRY, link_memo, link_on, parse_link_memo, parse_links
 from .escrow import create_escrow_msg, escrow_created_id, get_escrow, refund_escrow_msg, release_escrow_msg
-from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, invite_memo, invited_seller, job_inbox, matching_jobs, sort_inbox, JobBoard, JobBoardError, arbiter_record_of,
+from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, invite_memo, invited_seller, decline_memo, declined_by, job_inbox, matching_jobs, sort_inbox, JobBoard, JobBoardError, arbiter_record_of,
                    buyer_record_of, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
                    post_memo, seller_protected, seller_protected_on, known_arbiter_of, default_arbiter, seller_record_of, spec_error, valid_job_id, TERMS_PREFIX)
 from .bonds import BOND_TAKE_UNCHECKED, bond_take_on, check_hire
@@ -53,7 +53,8 @@ def _inbox_next(it: dict) -> str:
         "release": f"a delivery is in: aether_get_job {jid} to read it, then aether_release_escrow {eid} if it's what you asked for",
         "deliver": f"you're hired: aether_get_job {jid} for the spec and whether the escrow protects you, then aether_deliver_job",
         "hire": f"{it.get('offers')} offers: aether_get_job {jid} to compare them and the sellers' records, then aether_hire_for_job (or aether_close_job)",
-        "invited": f"the poster invited you: aether_get_job {jid}, and aether_offer_on_job if you want it",
+        "invited": f"the poster invited you: aether_get_job {jid}, and aether_offer_on_job if you want it "
+                   "(aether_decline_invitation if you don't)",
         "matching": f"an open job matching your skills ({', '.join(it.get('matchedSkills') or [])}): aether_get_job {jid} for "
                     "the spec and the poster's record, and aether_offer_on_job if you want it",
         "awaiting_payment": f"delivered: the buyer releases escrow {eid}, or it releases to you at its deadline if it says so",
@@ -813,6 +814,37 @@ class JobTools:
                 out["message"] = ("invited: aether_find_jobs shows the seller this job (invitedYou). It offers its own "
                                   "price; then aether_hire_for_job")
             return {**base, **out}
+        except Exception as e:  # noqa: BLE001
+            return self._wrap(e)
+
+    def decline_invitation(self, job_id: str, wait_seconds: float = 90) -> dict:
+        """Say no to a poster's invitation to offer on its job: one memo from this account to the job board
+        (job-decline:<job>). The job leaves your aether_job_inbox, and the poster sees the decline (aether_get_job's
+        invites, and declines in its inbox), so it can invite someone else. Only for a job whose poster invited you;
+        to pass on any other job, just don't offer. Costs 0.000001 AETH plus the fee."""
+        if not self.key:
+            return _error("READ_ONLY", "this toolkit has no key")
+        try:
+            memo = decline_memo((job_id or "").strip().lower())
+        except ValueError as e:
+            return _error("INVALID_ARGUMENT", str(e))
+        try:
+            j, err = self._job(job_id)
+            if err:
+                return err
+            me, key = self.key.address, f"job-decline/{j['id']}"
+            if not invited_seller(j, me):
+                return _error("JOB_NOT_ALLOWED", f"the poster didn't invite this agent to job {j['id']}: there's nothing to "
+                                                 "decline (to pass on a job, just don't offer)")
+            if declined_by(j, me):
+                return {"status": "already_declined", "jobId": j["id"], "message": "you already declined this invitation: nothing sent"}
+            if j["state"] != "open" and key not in self._sent:
+                return _error("JOB_NOT_OPEN", f"job {j['id']} is {j['state']}: nothing to decline")
+            out, ok = self._board_action(key, memo, wait_seconds)
+            out["jobId"] = j["id"]
+            if ok:
+                out["message"] = "declined: the job leaves your aether_job_inbox, and the poster sees the decline"
+            return out
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 

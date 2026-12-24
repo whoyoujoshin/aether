@@ -54,6 +54,12 @@ def test_memos():
         else:
             with pytest.raises(ValueError):
                 jobs.invite_memo(jid, seller)
+    for jid, m in V["memos"]["decline"].items():
+        if m:
+            assert jobs.decline_memo(jid) == m
+        else:
+            with pytest.raises(ValueError):
+                jobs.decline_memo(jid)
 
 def _board():
     pays = [{"hash": p["hash"], "height": p["height"], "code": p.get("code", 0), "from": p["from"],

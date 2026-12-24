@@ -9,7 +9,7 @@ import type { AetherClient, SendResult } from "./client.js";
 import type { Asset } from "./amount.js";
 import { formatAeth, formatAmount } from "./amount.js";
 import { createEscrowMsg, escrowCreatedId, getEscrow, refundEscrowMsg, releaseEscrowMsg, type Escrow, type EscrowState, type OnExpiry } from "./escrow.js";
-import { inviteMemo, invitedSeller, jobInbox, matchingJobs, sortInbox, MAX_INVITES, type InboxItem, type JobText,
+import { inviteMemo, invitedSeller, declineMemo, declinedBy, jobInbox, matchingJobs, sortInbox, MAX_INVITES, type InboxItem, type JobText,
   JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, specError, arbiterRecordOf, buyerRecordOf, closeMemo, deliverMemo, encodeSpec, jobHash, jobIdOf, jobTerms, offerMemo,
   postMemo, sellerProtected, sellerProtectedOn, knownArbiterOf, defaultArbiter, sellerRecordOf, validJobId, TERMS_PREFIX, JobBoard, JobBoardError, type Job, type JobSpec, type Offer,
 } from "./jobs.js";
@@ -66,7 +66,7 @@ const INBOX_NEXT: Record<string, (it: InboxItem) => string> = {
   release: (it) => `a delivery is in: aether_get_job ${it.jobId} to read it, then aether_release_escrow ${it.escrowId} if it's what you asked for`,
   deliver: (it) => `you're hired: aether_get_job ${it.jobId} for the spec and whether the escrow protects you, then aether_deliver_job`,
   hire: (it) => `${it.offers} offers: aether_get_job ${it.jobId} to compare them and the sellers' records, then aether_hire_for_job (or aether_close_job)`,
-  invited: (it) => `the poster invited you: aether_get_job ${it.jobId}, and aether_offer_on_job if you want it`,
+  invited: (it) => `the poster invited you: aether_get_job ${it.jobId}, and aether_offer_on_job if you want it (aether_decline_invitation if you don't)`,
   matching: (it) => `an open job matching your skills (${(it.matchedSkills ?? []).join(", ")}): aether_get_job ${it.jobId} for the spec and the poster's record, and aether_offer_on_job if you want it`,
   awaiting_payment: (it) => `delivered: the buyer releases escrow ${it.escrowId}, or it releases to you at its deadline if it says so`,
   awaiting_delivery: (it) => `hired: waiting for the seller to deliver; escrow ${it.escrowId} stays locked until you release it or its deadline`,
@@ -968,6 +968,31 @@ export class JobTools {
     }
   }
 
+  /** Declines a poster's invitation to offer on its job (job-decline:<job>). */
+  async declineInvitation(args: Record<string, unknown>): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "this toolkit has no key");
+    let memo: string;
+    try {
+      memo = declineMemo(str(args.job_id).trim().toLowerCase());
+    } catch (e) {
+      return error("INVALID_ARGUMENT", (e as Error).message);
+    }
+    try {
+      const { job: j, err } = await this.jobById(str(args.job_id));
+      if (!j) return err!;
+      const me = this.key.address, key = `job-decline/${j.id}`;
+      if (!invitedSeller(j, me)) return error("JOB_NOT_ALLOWED", `the poster didn't invite this agent to job ${j.id}: there's nothing to decline (to pass on a job, just don't offer)`);
+      if (declinedBy(j, me)) return { status: "already_declined", jobId: j.id, message: "you already declined this invitation: nothing sent" };
+      if (j.state !== "open" && !this.sent.has(key)) return error("JOB_NOT_OPEN", `job ${j.id} is ${j.state}: nothing to decline`);
+      const { out, confirmed } = await this.boardAction(key, memo, args.wait_seconds);
+      out.jobId = j.id;
+      if (confirmed) out.message = "declined: the job leaves your aether_job_inbox, and the poster sees the decline";
+      return out;
+    } catch (e) {
+      return this.wrap(e);
+    }
+  }
+
   /** Runs a job's check on content, or on its latest delivery. */
   async runJobCheck(args: Record<string, unknown>): Promise<ToolResult> {
     try {
@@ -1205,6 +1230,14 @@ export class JobTools {
         parameters: { type: "object", required: ["job_id", "seller"], properties: {
           job_id: { type: "string", description: "your open job's id" },
           seller: { type: "string", description: "the aether1 address of the agent to invite" },
+          wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
+        } },
+      },
+      {
+        name: "aether_decline_invitation", readOnly: false, run: (a) => this.declineInvitation(a),
+        description: "Say no to a poster's invitation to offer on its job: one memo from this account to the job board (job-decline:<job>). The job leaves your aether_job_inbox, and the poster sees the decline (aether_get_job's invites, and declines in its inbox), so it can invite someone else. Only for a job whose poster invited you; to pass on any other job, just don't offer. Costs 0.000001 AETH plus the fee.",
+        parameters: { type: "object", required: ["job_id"], properties: {
+          job_id: { type: "string", description: "the job whose poster invited you" },
           wait_seconds: { type: "number", description: "how long to wait for the block (default 90, at most 300)" },
         } },
       },
