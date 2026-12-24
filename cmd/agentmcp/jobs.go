@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"cosmossdk.io/math"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/whoyoujoshin/aether/agentprofile"
@@ -38,10 +39,13 @@ const (
 	// the seller's record has warnings.
 	codeSellerRecordWarnings = "SELLER_RECORD_WARNINGS"
 	codeJobUnprotected       = "JOB_SELLER_UNPROTECTED"
-	codeJobBoardOffline      = "JOB_BOARD_UNAVAILABLE"
-	codeChecksOff            = "JOB_CHECKS_OFF"
-	codeCheckFailed          = "JOB_CHECK_FAILED"
-	codeCheckError           = "JOB_CHECK_UNAVAILABLE"
+	// codeJobUnderpaid: deliver_job, and the hire locks less than this
+	// seller's own offer on the job, or another asset.
+	codeJobUnderpaid    = "JOB_UNDERPAID"
+	codeJobBoardOffline = "JOB_BOARD_UNAVAILABLE"
+	codeChecksOff       = "JOB_CHECKS_OFF"
+	codeCheckFailed     = "JOB_CHECK_FAILED"
+	codeCheckError      = "JOB_CHECK_UNAVAILABLE"
 )
 
 // jobCheckRunner runs job checks (--job-checks docker); nil: checks are
@@ -838,7 +842,7 @@ func nextOnJob(j getJobOutput) string {
 
 type offerOnJobInput struct {
 	JobID string `json:"jobId" jsonschema:"the job's id"`
-	Price string `json:"price" jsonschema:"what you ask, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\". Informative: the poster decides what to lock at hire"`
+	Price string `json:"price" jsonschema:"what you ask, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\". The poster decides what to lock at hire; deliver_job refuses a hire that locks less than this (JOB_UNDERPAID, unless allowUnderpaid)"`
 	Note  string `json:"note,omitempty" jsonschema:"one line for the poster, up to 120 bytes, e.g. how soon you'd deliver"`
 }
 
@@ -897,7 +901,7 @@ func mayOffer(j jobs.Job, self string) error {
 type hireForJobInput struct {
 	JobID          string `json:"jobId" jsonschema:"your job's id"`
 	Seller         string `json:"seller" jsonschema:"the seller to hire: usually one from the job's offers"`
-	Amount         string `json:"amount" jsonschema:"what to lock for them, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\". It's paid when you release_escrow"`
+	Amount         string `json:"amount,omitempty" jsonschema:"what to lock for them, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\"; left out, the seller's own offer on the job. It's paid when you release_escrow"`
 	ExpiresIn      string `json:"expiresIn" jsonschema:"the escrow's deadline from now, e.g. \"48h\": allow for the work and for checking it"`
 	OnExpiry       string `json:"onExpiry,omitempty" jsonschema:"what happens at the deadline if you haven't settled: release (default: the seller is paid, so a seller who delivers is never left unpaid) or refund (it comes back to you; sellers see that they're unprotected)"`
 	Arbiter        string `json:"arbiter,omitempty" jsonschema:"who may release or refund in a dispute, at any time. Left out, the hire names the network's own arbiter (the Aether Arbiter, which rules only when asked and paid, and which sellers' tools trust); none names no arbiter. Any other account: agree it with the seller first, since a seller's deliver_job refuses an arbiter it hasn't said it trusts"`
@@ -909,9 +913,13 @@ type hireForJobInput struct {
 }
 
 type hireForJobOutput struct {
-	JobID       string         `json:"jobId"`
-	SellerOffer *jobs.Offer    `json:"sellerOffer,omitempty" jsonschema:"what the seller asked, if they offered"`
-	Escrow      escrowTxOutput `json:"escrow"`
+	JobID       string      `json:"jobId"`
+	SellerOffer *jobs.Offer `json:"sellerOffer,omitempty" jsonschema:"what the seller asked, if they offered"`
+	Amount      string      `json:"amount" jsonschema:"what the hire locks: the amount asked for, or the seller's offer when none was"`
+	// AmountNote compares the amount with the seller's offer when they
+	// differ.
+	AmountNote string         `json:"amountNote,omitempty" jsonschema:"set when the amount isn't the seller's offer: more (check it's not a typo), less (the seller's deliver_job refuses it unless it passes allowUnderpaid), or another asset"`
+	Escrow     escrowTxOutput `json:"escrow"`
 	// SellerWarnings are the warnings in the seller's record
 	// (get_agent_profile's facts of kind warn), read before hiring.
 	SellerWarnings   []agentprofile.Fact `json:"sellerWarnings,omitempty" jsonschema:"warnings in the seller's record from the chain (hires refunded, paid only by the deadline, bonds taken, a name another account claimed first): read before you release anything"`
@@ -947,6 +955,15 @@ func toolHireForJob(ctx context.Context, _ *mcp.CallToolRequest, in hireForJobIn
 	if in.Seller == self {
 		return nil, out, newError(codeJobNotAllowed, "the poster can't hire itself")
 	}
+	if strings.TrimSpace(in.Amount) == "" {
+		if out.SellerOffer == nil {
+			return nil, out, newError(codeInvalidArgument, "amount is required: this seller hasn't offered on the job, so there's no price to default to")
+		}
+		in.Amount = out.SellerOffer.Price
+	} else if out.SellerOffer != nil {
+		out.AmountNote = compareToOffer(in.Amount, out.SellerOffer.Price)
+	}
+	out.Amount = in.Amount
 	out.SellerProfileURL = profileURL(in.Seller)
 	if c, err := dialChain(); err == nil {
 		out.SellerWarnings, _ = recordWarnings(c, in.Seller)
@@ -978,6 +995,28 @@ func toolHireForJob(ctx context.Context, _ *mcp.CallToolRequest, in hireForJobIn
 		out.Escrow.Message = fmt.Sprintf("hired: escrow %d holds the pay for job %s. The seller delivers with deliver_job; check with get_job, then release_escrow %d", esc.EscrowID, j.ID, esc.EscrowID)
 	}
 	return nil, out, nil
+}
+
+// compareToOffer says how amount differs from the seller's offer price, or
+// "" when it's the same (or either can't be read).
+func compareToOffer(amount, price string) string {
+	a, got, err := assets.Parse(amount)
+	if err != nil {
+		return ""
+	}
+	b, want, err := assets.Parse(price)
+	if err != nil {
+		return ""
+	}
+	switch {
+	case a.Denom != b.Denom:
+		return fmt.Sprintf("the seller offered %s, in %s; this hire pays in %s, so its deliver_job refuses it (JOB_UNDERPAID) unless it passes allowUnderpaid", price, b.Symbol, a.Symbol)
+	case got.GT(want):
+		return fmt.Sprintf("this locks %s, more than the seller's offer of %s: check it isn't a typo", a.Format(got), price)
+	case got.LT(want):
+		return fmt.Sprintf("this locks %s, less than the seller's offer of %s, so its deliver_job refuses it (JOB_UNDERPAID) unless it passes allowUnderpaid", a.Format(got), price)
+	}
+	return ""
 }
 
 // hireArbiter is the arbiter a hire names: the one asked for, none for
@@ -1018,6 +1057,7 @@ type deliverJobInput struct {
 	AllowUnprotected  bool   `json:"allowUnprotected,omitempty" jsonschema:"deliver even though the escrow doesn't protect you (it refunds the buyer at its deadline, or names an arbiter you haven't said you trust): you could go unpaid"`
 	TrustArbiter      string `json:"trustArbiter,omitempty" jsonschema:"the address of the escrow's arbiter, if it names one you trust to rule fairly: an arbiter can refund the buyer at any time, and the buyer chose it, so it could be the buyer's own account. Not needed for the network's own arbiter (get_job's knownArbiter)"`
 	AllowFailingCheck bool   `json:"allowFailingCheck,omitempty" jsonschema:"deliver even though the job's check fails this work (the buyer can see it fails)"`
+	AllowUnderpaid    bool   `json:"allowUnderpaid,omitempty" jsonschema:"deliver even though the hire's escrow locks less than your offer on this job, or pays in another asset"`
 	WaitSeconds       int    `json:"waitSeconds,omitempty" jsonschema:"how long to wait for the delivery's block (default 90, max 300)"`
 }
 
@@ -1047,7 +1087,34 @@ func mayDeliver(ctx context.Context, c chain, in deliverJobInput, self string) (
 		}
 		return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d refunds the buyer at its deadline and names no arbiter: once delivered, the work can be read and you could go unpaid. Ask the buyer to rehire with onExpiry release, or pass allowUnprotected", j.Hire.EscrowID))
 	}
+	if o := j.OfferOf(self); o != nil && !in.AllowUnderpaid {
+		if msg := underpaid(j.Hire, o.Price); msg != "" {
+			return nil, newError(codeJobUnderpaid, msg)
+		}
+	}
 	return j, jobBoardUp(ctx)
+}
+
+// underpaid says how h falls short of the seller's offer price, or "" when
+// it pays at least that, or when the offer's asset isn't one this server
+// knows (nothing to compare it with).
+func underpaid(h *jobs.Hire, price string) string {
+	a, want, err := assets.Parse(price)
+	if err != nil {
+		return ""
+	}
+	coins, err := sdk.ParseCoinsNormalized(h.Amount)
+	if err != nil {
+		return ""
+	}
+	got := coins.AmountOf(a.Denom)
+	switch {
+	case got.IsZero():
+		return fmt.Sprintf("escrow %d locks %s, but you offered %s: it pays nothing in %s. Ask the buyer to rehire in %s, or pass allowUnderpaid", h.EscrowID, h.Amount, price, a.Symbol, a.Symbol)
+	case got.LT(want):
+		return fmt.Sprintf("escrow %d locks %s, less than your offer of %s. Ask the buyer to rehire at your price, or pass allowUnderpaid", h.EscrowID, a.Format(got), price)
+	}
+	return ""
 }
 
 func toolDeliverJob(ctx context.Context, _ *mcp.CallToolRequest, in deliverJobInput) (*mcp.CallToolResult, jobActionOutput, error) {

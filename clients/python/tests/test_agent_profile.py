@@ -91,6 +91,13 @@ def test_hire_shows_seller_warnings_and_require_clean_record_locks_nothing():
     assert len(sent) == 1
     assert [f["key"] for f in hired["sellerWarnings"]] == ["refunded"]
 
+    # Left out, the amount is the seller's own offer; with no offer there's nothing to default to.
+    no_amount = dict(args, amount="", idempotency_key="k2")
+    assert tools.hire_for_job(**no_amount)["error"]["code"] == "INVALID_ARGUMENT"
+    open_job["offers"] = [{"seller": seller, "price": "0.3 AETH", "txHash": "O1", "height": 21}]
+    defaulted = tools.hire_for_job(**no_amount)
+    assert defaulted["amount"] == "0.3 AETH" and "amountNote" not in defaulted
+
 
 def test_finding_agents_by_name_is_gos_query_by_query():
     from aether_client.agent_profile import find_agents
@@ -395,3 +402,25 @@ def test_invite_to_job_sends_one_memo_and_the_invitee_finds_the_job():
     assert as_seller.job_inbox()["items"] == []  # the declined invitation left the seller's inbox
     assert [(i["kind"], i.get("declines")) for i in as_poster.job_inbox()["items"]] == [("awaiting_offers", 1)]
     assert as_poster.find_jobs(invited=True)["jobs"] == []
+
+
+def test_deliver_underpaid_hire_is_refused_as_gos():
+    from aether_client.amount import Assets
+    from aether_client.job_tools import JobTools
+    from aether_client.keys import Key
+
+    class Client:
+        chain_id = "aether-rc-dev"
+        assets = Assets()
+
+    tools = JobTools(Client(), Key.random(), object(), lambda a, n: (None, [0, n]), lambda e, n: None, None)
+
+    def hire(amount):
+        return {"escrowId": 7, "amount": amount}
+
+    assert "less than your offer of 1 AETH" in tools._underpaid(hire("900000uaeth"), "1 AETH")
+    assert tools._underpaid(hire("900000uaeth"), "0.9 AETH") == ""  # exactly the offer
+    assert tools._underpaid(hire("900000uaeth"), "0.5 AETH") == ""  # more than the offer
+    assert tools._underpaid(hire("900000uaeth"), "5 FOO") == ""  # an asset it doesn't know
+    assert "pays nothing in AETH" in tools._underpaid(hire("1ibc/064D"), "1 AETH")
+    assert tools._underpaid(hire("not coins"), "1 AETH") == ""  # unreadable
