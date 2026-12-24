@@ -1,0 +1,28 @@
+# HTTPS reverse proxy for a public x402 facilitator (cmd/facilitator).
+# Replace facilitator.example with the hostname you control, then:
+#   sudo cp scripts/facilitator/Caddyfile /etc/caddy/Caddyfile.d/facilitator
+#   sudo systemctl reload caddy
+#
+# The facilitator listens on 127.0.0.1:8403 (see aether-facilitator.service).
+# Caddy obtains a Let's Encrypt certificate for the hostname. /settle waits
+# up to max(--settle-timeout, maxTimeoutSeconds), capped at the scheme's
+# 600s window. The process write deadline is that plus 30s (630s by
+# default), so these proxy timeouts are 660s.
+#
+# Do not publish this under a path on a site whose catch-all serves an
+# HTML app: unmatched paths there answer 200 text/html, which is not a
+# facilitator. Give the facilitator its own hostname.
+#
+# See docs/FACILITATOR.md.
+
+facilitator.example {
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy 127.0.0.1:8403 {
+		transport http {
+			read_timeout 660s
+			write_timeout 660s
+		}
+	}
+}
