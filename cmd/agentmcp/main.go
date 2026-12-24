@@ -959,7 +959,7 @@ func newServerFor(mainnet bool) *mcp.Server {
 	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "offer_on_job",
 		Description: "Offer to do an open job for a price (with its unit) and an optional one-line note. Costs 1 uaeth; your latest offer replaces earlier ones. " +
-			"The poster may then hire you, which locks the pay in escrow for you: get_job shows it.",
+			"The poster may then hire you, which locks the pay in escrow for you: get_job shows it. posterWarnings lists any warnings in the poster's record (delivered work it left unpaid until the deadline).",
 	}), coded(toolOfferOnJob))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
@@ -967,7 +967,7 @@ func newServerFor(mainnet bool) *mcp.Server {
 		Description: "Hire a seller for your open job: locks amount in escrow for them, with the job's terms, through create_escrow (same limits, approval and idempotencyKey). " +
 			"onExpiry defaults to release, so a seller who delivers is paid at the deadline even if you go quiet. " +
 			"The hire names the network's own arbiter (the Aether Arbiter) unless you pass another or none: either side can ask it for a paid ruling in a dispute, and sellers' tools trust it. " +
-			"One hire per job. Then wait for deliver_job, check with get_job, and release_escrow.",
+			"One hire per job. sellerWarnings lists any warnings in the seller's record from the chain (requireCleanRecord refuses the hire instead, locking nothing). Then wait for deliver_job, check with get_job, and release_escrow.",
 	}), coded(toolHireForJob))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{

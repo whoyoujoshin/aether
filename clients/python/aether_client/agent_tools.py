@@ -533,6 +533,7 @@ class AetherToolkit:
                     "idempotency_key": {"type": "string", "description": "unique per hire: calling again with the same key never locks money twice"},
                     "on_expiry": {"type": "string", "description": "release (default) or refund"},
                     "arbiter": {"type": "string", "description": "who may release or refund in a dispute, at any time (optional). Left out: the network's own arbiter, the Aether Arbiter, which rules only when asked and paid; none: no arbiter; any other account: agree it with the seller first"},
+                    "require_clean_record": {"type": "boolean", "description": "refuse (SELLER_RECORD_WARNINGS, nothing locked) if the seller's record has warnings: hires refunded, paid only by the deadline, bonds taken by arbiters, or a name another account claimed first"},
                     "wait_seconds": wait}},
                 False, j.hire_for_job),
             ToolSpec("aether_deliver_job", j.deliver_job.__doc__, {

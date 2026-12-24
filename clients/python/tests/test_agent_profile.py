@@ -33,3 +33,60 @@ def test_facts_summary_and_label_are_gos():
         assert profile_summary(p) == c["summary"], c["name"]
         assert profile_label(p) == c["label"], c["name"]
         assert c["profile"]["note"] == PROFILE_NOTE
+
+
+def test_hire_shows_seller_warnings_and_require_clean_record_locks_nothing():
+    from aether_client.job_tools import JobTools
+    from aether_client.keys import Key
+
+    me, seller = Key.random(), Key.random().address
+    done = {"id": "00000000000000a1", "poster": me.address, "specHash": "", "txHash": "P1", "height": 10, "state": "hired",
+            "offers": [], "deliveries": [], "hire": {"escrowId": 1, "seller": seller, "amount": "1000000uaeth",
+                                                     "onExpiry": "release", "expiresAt": 0, "txHash": "H1", "height": 11}}
+    open_job = {"id": "00000000000000b2", "poster": me.address, "specHash": "", "txHash": "P2", "height": 20,
+                "state": "open", "offers": [], "deliveries": []}
+    sent = []
+
+    class Asset:
+        denom = "uaeth"
+
+    class Assets:
+        def parse(self, s):
+            return Asset(), 100000
+
+    class Res:
+        status, tx_hash, raw_log = "failed", "", "stub"
+
+    class Client:
+        assets = Assets()
+        chain_id = "aether-rc-dev"
+
+        def sign_and_broadcast(self, k, msgs):
+            sent.append(msgs[0])
+            return Res()
+
+    class Board:
+        def jobs(self):
+            return [done, open_job]
+
+        def job(self, jid):
+            return next((j for j in (done, open_job) if j["id"] == jid), None)
+
+        def board_payments(self):
+            return []
+
+        def seller_bonds_taken(self, sellers):
+            return {}
+
+        def states_for(self, board, keep):
+            return lambda h: {"status": "refunded"} if h["escrowId"] == 1 else None
+
+    tools = JobTools(Client(), me, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    args = dict(job_id=open_job["id"], seller=seller, amount="0.1 AETH", expires_in="24h", idempotency_key="k", arbiter="none")
+    refused = tools.hire_for_job(**args, require_clean_record=True)
+    assert refused["error"]["code"] == "SELLER_RECORD_WARNINGS"
+    assert "Refunded to the buyer on 1 hire." in refused["error"]["message"]
+    assert sent == []
+    hired = tools.hire_for_job(**args)
+    assert len(sent) == 1
+    assert [f["key"] for f in hired["sellerWarnings"]] == ["refunded"]

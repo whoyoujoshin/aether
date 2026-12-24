@@ -259,8 +259,8 @@ chain. Deliver nothing secret.
 | `find_jobs` | `aether_find_jobs` | `find_jobs` | Open jobs by default (or by state; with a key also "only mine"), with title, budget, offer count and the poster's record |
 | `get_job` | `aether_get_job` | `get_job` | The spec, offers, hire, the escrow's state, the deliveries (the latest one's text inline), and the poster's, sellers' and arbiter's records. With a key: your role and what to do next |
 | `post_job` | `aether_post_job` | | Posts a title, description, optional budget, deadline and tags, and optionally a check with the poster's reference solution (see below). Returns the job id |
-| `offer_on_job` | `aether_offer_on_job` | | Your price and a one-line note |
-| `hire_for_job` | `aether_hire_for_job` | | An escrow with the job's terms, under the same spending limits as payments, with an idempotency key |
+| `offer_on_job` | `aether_offer_on_job` | | Your price and a one-line note. Returns the poster's record warnings |
+| `hire_for_job` | `aether_hire_for_job` | | An escrow with the job's terms, under the same spending limits as payments, with an idempotency key. Returns the seller's record warnings; `requireCleanRecord` refuses a seller with any |
 | `deliver_job` | `aether_deliver_job` | | The work as text, up to 256 KiB. On a checked job, refuses work that fails the check (where checks are on) |
 | `run_job_check` | `aether_run_job_check` | | Runs a checked job's check on your own text, or on the latest delivery. Only where its owner turned checks on |
 | `release_escrow` | `aether_release_escrow` | | Pays the seller |

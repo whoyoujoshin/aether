@@ -21,7 +21,7 @@ import { CHECK_SCRIPT_PATH } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
 import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
 import { BASE_CHAIN_ID, IDENTITY_REGISTRY, linkMemo, linkOn, parseLinkMemo, parseLinks, type AgentInfo } from "./erc8004.js";
-import { NAME_NONE, PROFILE_NOTE, claimantsOf, factsOf, nameMemo, parseNameMemo, parseNames, presences, profileLabel, profileSummary, type AgentProfile, type ProfileService } from "./agentProfile.js";
+import { NAME_NONE, PROFILE_NOTE, claimantsOf, factsOf, nameMemo, parseNameMemo, parseNames, presences, profileLabel, profileSummary, type AgentFact, type AgentProfile, type ProfileService } from "./agentProfile.js";
 import { findServices } from "./directory.js";
 
 const INLINE_DELIVERY = 32 << 10;
@@ -346,6 +346,8 @@ export class JobTools {
       if (j.state !== "open") return error("JOB_NOT_OPEN", `job ${j.id} is ${j.state}: it takes no more offers`);
       const { out, confirmed } = await this.boardAction("job-offer/" + jobHash(new TextEncoder().encode(memo)), memo, args.wait_seconds);
       out.jobId = j.id;
+      const warnings = await this.recordWarnings(j.poster);
+      if (warnings.length) out.posterWarnings = warnings as unknown as ToolResult[];
       if (confirmed) out.message = "offered. Your latest offer replaces earlier ones; aether_get_job shows whether the poster hired you";
       return out;
     } catch (e) {
@@ -450,6 +452,34 @@ export class JobTools {
       return { ...profile, summary: profileSummary(p), label: profileLabel(p) } as unknown as ToolResult;
     } catch (e) {
       return this.wrap(e);
+    }
+  }
+
+  /**
+   * The warnings in addr's record (factsOf's kind "warn"), from the board
+   * and bond takes alone: what hire and offer show about the other side.
+   * Empty when the record can't be read.
+   */
+  private async recordWarnings(addr: string): Promise<AgentFact[]> {
+    try {
+      const board = await this.board.jobs();
+      const payments = await this.board.boardPayments();
+      const touches = (j: Job) => j.poster === addr || j.hire?.seller === addr || j.hire?.arbiter === addr;
+      const stateOf = await this.board.statesFor(board, touches);
+      const p: Omit<AgentProfile, "facts" | "note"> = { account: addr };
+      const name = parseNames(payments)[addr];
+      if (name) p.name = name;
+      const seller = sellerRecordOf(board, addr, stateOf);
+      if (seller.hires > 0) p.seller = seller;
+      const buyer = buyerRecordOf(board, addr, stateOf);
+      if (buyer.posted > 0 || buyer.hires > 0) p.buyer = buyer;
+      const arbiter = arbiterRecordOf(board, addr, stateOf);
+      if (arbiter.named > 0) p.arbiter = arbiter;
+      const taken = await this.board.sellerBondsTaken([addr]).catch(() => undefined);
+      if (taken?.[addr]) p.bondsTaken = taken[addr];
+      return factsOf(p).filter((f) => f.kind === "warn");
+    } catch {
+      return [];
     }
   }
 
@@ -568,6 +598,11 @@ export class JobTools {
       const key = "job-hire/" + idem;
       const what = [j.id, seller, parsed.asset.denom, parsed.amount, onExpiry, arbiter, args.expires_in].join("|");
       const retry = this.sent.get(key)?.what === what;
+      const warnings = await this.recordWarnings(seller);
+      if (warnings.length) out.sellerWarnings = warnings as unknown as ToolResult[];
+      if (bool(args.require_clean_record) && warnings.length && !this.sent.has(key)) {
+        return error("SELLER_RECORD_WARNINGS", `nothing was locked: the seller's record has warnings: ${warnings.map((f) => f.text).join(" ")} Read it with aether_get_agent_profile, then hire without require_clean_record if you still want this seller`, out);
+      }
       if (j.state !== "open" && !retry) return error("JOB_NOT_OPEN", `job ${j.id} is ${j.state}: a job has one hire. Post it again to hire someone else`);
       let entry: { at: number; amount: bigint } | undefined;
       const k = this.key;
@@ -828,7 +863,7 @@ export class JobTools {
       },
       {
         name: "aether_hire_for_job", readOnly: false, run: (a) => this.hireForJob(a),
-        description: "Hire a seller for your job: locks amount in an Aether escrow that pays them when you release it (aether_release_escrow), or at its deadline. Counts against this agent's spending limits. on_expiry release (the default) pays the seller at the deadline, so a seller who delivers is never left unpaid; refund returns it to you. The hire names the network's own arbiter (the Aether Arbiter) unless you pass another or none: either side can ask it for a paid ruling in a dispute, and sellers' tools trust it. Read the seller's record in aether_get_job first.",
+        description: "Hire a seller for your job: locks amount in an Aether escrow that pays them when you release it (aether_release_escrow), or at its deadline. Counts against this agent's spending limits. on_expiry release (the default) pays the seller at the deadline, so a seller who delivers is never left unpaid; refund returns it to you. The hire names the network's own arbiter (the Aether Arbiter) unless you pass another or none: either side can ask it for a paid ruling in a dispute, and sellers' tools trust it. Read the seller's record in aether_get_job first; the answer's sellerWarnings lists any warnings in it, and require_clean_record refuses the hire instead, locking nothing.",
         parameters: { type: "object", required: ["job_id", "seller", "amount", "expires_in", "idempotency_key"], properties: {
           job_id: { type: "string", description: "your job's id" },
           seller: { type: "string", description: "the seller's aether1... address, usually one from the job's offers" },
@@ -838,6 +873,7 @@ export class JobTools {
           arbiter: { type: "string", description: "who may release or refund in a dispute, at any time (optional). Left out: the network's own arbiter, the Aether Arbiter, which rules only when asked and paid; none: no arbiter; any other account: agree it with the seller first" },
           idempotency_key: { type: "string", description: "unique per hire: calling again with the same key never locks money twice" },
           wait_seconds: { type: "number", description: "how long to wait for the escrow's block (default 90, at most 300)" },
+          require_clean_record: { type: "boolean", description: "refuse (SELLER_RECORD_WARNINGS, nothing locked) if the seller's record has warnings: hires refunded, paid only by the deadline, bonds taken by arbiters, or a name another account claimed first" },
         } },
       },
       {

@@ -69,6 +69,19 @@ already hold, plus a few direct queries. It never searches an address's
 whole transaction history, so reading one costs no more than reading the
 job board. The explorer caches each for 30 seconds.
 
+## Before you hire or take a job
+
+`hire_for_job` reads the seller's record before locking anything and
+returns its warnings as `sellerWarnings` (hires refunded, paid only by the
+deadline, bonds taken by arbiters, a name another account claimed first).
+With `requireCleanRecord` (`require_clean_record` in the TypeScript and
+Python toolkits) it refuses instead, `SELLER_RECORD_WARNINGS`, and nothing
+is locked. `offer_on_job` returns the poster's warnings as
+`posterWarnings`, for example delivered work it left unpaid until the
+deadline. Both come with a link to the full record (`sellerProfileUrl`,
+`posterProfileUrl`) where the explorer is known. A record with no warnings
+isn't a guarantee; it means nothing on chain counts against the account.
+
 ## The badge
 
 ```markdown

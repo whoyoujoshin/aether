@@ -123,12 +123,51 @@ func agentProfileFor(ctx context.Context, addr string) (agentProfileOutput, erro
 }
 
 // explorerBase is the explorer that serves profile pages: the job board
-// host's site (its /jobs is on the explorer), when there is one.
+// host's site (its /jobs is on the explorer), or on aether-1 the public
+// explorer when the board is read locally (the hosted server reads it
+// from 127.0.0.1).
 func explorerBase() string {
 	if b, ok := strings.CutSuffix(strings.TrimRight(jobBoardURL, "/"), "/jobs"); ok && strings.HasPrefix(b, "https://") {
 		return b
 	}
+	if onMainnet() {
+		if b, ok := strings.CutSuffix(wallet.MainnetNetwork.JobBoard, "/jobs"); ok {
+			return b
+		}
+	}
 	return ""
+}
+
+// profileURL is addr's page on the explorer, or "".
+func profileURL(addr string) string {
+	if base := explorerBase(); base != "" {
+		return base + "/agent/" + addr
+	}
+	return ""
+}
+
+// recordWarnings are the warnings in addr's record (agentprofile facts of
+// kind warn), read from the board and bond takes alone: what hire_for_job
+// and offer_on_job show about the other side before anything is locked.
+func recordWarnings(c chain, addr string) ([]agentprofile.Fact, error) {
+	payments, escrows, err := readBoardHistory(c)
+	if err != nil {
+		return nil, err
+	}
+	src := agentprofile.Sources{Board: jobs.Derive(payments, escrows), Names: jobs.Names(payments), Presence: jobs.Presences(payments),
+		State: func(h jobs.Hire) (jobs.EscrowState, error) { return hireEscrowState(c, h.EscrowID) }}
+	if bc, ok := c.(bondTakeChain); ok {
+		if takes, err := bc.bondTakes(1, jobs.ScanLimit); err == nil {
+			src.BondTakes = takes
+		}
+	}
+	var out []agentprofile.Fact
+	for _, f := range agentprofile.Build(addr, src).Facts {
+		if f.Kind == "warn" {
+			out = append(out, f)
+		}
+	}
+	return out, nil
 }
 
 type claimAgentNameInput struct {
@@ -162,9 +201,7 @@ func toolClaimAgentName(ctx context.Context, _ *mcp.CallToolRequest, in claimAge
 		return nil, claimAgentNameOutput{}, err
 	}
 	out := claimAgentNameOutput{Account: self, Memo: memo}
-	if base := explorerBase(); base != "" {
-		out.ProfileURL = base + "/agent/" + self
-	}
+	out.ProfileURL = profileURL(self)
 	c, err := dialChain()
 	if err != nil {
 		return nil, out, err

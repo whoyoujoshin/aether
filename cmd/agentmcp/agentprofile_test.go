@@ -61,3 +61,46 @@ func TestClaimAgentNameAndProfile(t *testing.T) {
 	_, _, err = toolGetAgentProfilePublic(ctx, nil, publicAddressInput{})
 	requireCode(t, err, codeInvalidArgument)
 }
+
+// hire_for_job shows the seller's record warnings, and with
+// requireCleanRecord locks nothing when there are any.
+func TestHireForJob_SellerRecordWarnings(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	seller := as(t, dir, "seller")
+	as(t, dir, "buyer")
+
+	_, first, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", IdempotencyKey: "one", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, clean, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: first.JobID, Seller: seller, Amount: "0.1 AETH", ExpiresIn: "24h", Arbiter: "none",
+		RequireCleanRecord: true, IdempotencyKey: "h1", WaitSeconds: 1})
+	require.NoError(t, err, "a seller with no record has no warnings")
+	require.Empty(t, clean.SellerWarnings)
+
+	// The seller declines: the hire is refunded, and its record says so.
+	as(t, dir, "seller")
+	_, _, err = toolRefundEscrow(ctx, nil, settleEscrowInput{ID: clean.Escrow.EscrowID, WaitSeconds: 1})
+	require.NoError(t, err)
+
+	as(t, dir, "buyer")
+	_, second, err := toolPostJob(ctx, nil, postJobInput{Title: "A banner", Description: "PNG.", IdempotencyKey: "two", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, refused, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: second.JobID, Seller: seller, Amount: "0.1 AETH", ExpiresIn: "24h", Arbiter: "none",
+		RequireCleanRecord: true, IdempotencyKey: "h2", WaitSeconds: 1})
+	ae := requireCode(t, err, codeSellerRecordWarnings)
+	require.Contains(t, ae.Message, "Refunded to the buyer on 1 hire.")
+	require.Zero(t, refused.Escrow.EscrowID, "nothing was locked")
+
+	_, hired, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: second.JobID, Seller: seller, Amount: "0.1 AETH", ExpiresIn: "24h", Arbiter: "none",
+		IdempotencyKey: "h3", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, hired.Escrow.Status)
+	require.Len(t, hired.SellerWarnings, 1)
+	require.Equal(t, "refunded", hired.SellerWarnings[0].Key)
+}

@@ -31,3 +31,30 @@ test("agent profile: facts, summary and label are Go's", () => {
     assert.equal(note, PROFILE_NOTE);
   }
 });
+
+test("agent profile: a hire shows the seller's warnings, and require_clean_record locks nothing", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH } = await import("../src/index.js");
+  const me = Key.generate().key;
+  const seller = Key.generate().key.address;
+  const done = { id: "00000000000000a1", poster: me.address, specHash: "", txHash: "P1", height: 10, state: "hired" as const, offers: [], deliveries: [],
+    hire: { escrowId: 1, seller, amount: "1000000uaeth", onExpiry: "release", expiresAt: 0, txHash: "H1", height: 11 } };
+  const open = { id: "00000000000000b2", poster: me.address, specHash: "", txHash: "P2", height: 20, state: "open" as const, offers: [], deliveries: [] };
+  const board = {
+    jobs: async () => [done, open], job: async (id: string) => [done, open].find((j) => j.id === id),
+    boardPayments: async () => [], sellerBondsTaken: async () => ({}),
+    statesFor: async () => (h: { escrowId: number }) => (h.escrowId === 1 ? ({ status: "refunded" } as never) : undefined),
+  };
+  let sent = 0;
+  const client = { chainId: "aether-rc-dev", assets: { parse: () => ({ asset: AETH, amount: 100000n }) }, signAndBroadcast: async () => { sent++; return { status: "failed", log: "stub" }; } };
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const tools = new JobTools(client as never, me, board as never, spending as never);
+  const args = { job_id: open.id, seller, amount: "0.1 AETH", expires_in: "24h", arbiter: "none", idempotency_key: "k" };
+  const refused = await tools.hireForJob({ ...args, require_clean_record: true });
+  assert.equal((refused.error as { code: string }).code, "SELLER_RECORD_WARNINGS");
+  assert.match((refused.error as { message: string }).message, /Refunded to the buyer on 1 hire\./);
+  assert.equal(sent, 0, "nothing was sent");
+  const hired = await tools.hireForJob(args);
+  assert.equal(sent, 1);
+  assert.deepEqual((hired.sellerWarnings as unknown as { key: string }[]).map((f) => f.key), ["refunded"]);
+});

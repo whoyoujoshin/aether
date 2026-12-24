@@ -400,24 +400,60 @@ class JobTools:
                 return _error("JOB_NOT_OPEN", f"job {j['id']} is {j['state']}: it takes no more offers")
             out, ok = self._board_action("job-offer/" + job_hash(memo.encode()), memo, wait_seconds)
             out["jobId"] = j["id"]
+            warnings = self._record_warnings(j["poster"])
+            if warnings:
+                out["posterWarnings"] = warnings
             if ok:
                 out["message"] = "offered. Your latest offer replaces earlier ones; aether_get_job shows whether the poster hired you"
             return out
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 
+    def _record_warnings(self, addr: str) -> list:
+        """The warnings in addr's record (facts_of's kind "warn"), from the board and bond takes alone: what hire and
+        offer show about the other side. Empty when the record can't be read."""
+        try:
+            board = self.board.jobs()
+            payments = self.board.board_payments()
+            state_of = self.board.states_for(board, lambda j: j["poster"] == addr or (
+                "hire" in j and addr in (j["hire"]["seller"], j["hire"].get("arbiter", ""))))
+            p: dict = {"account": addr}
+            name = parse_names(payments).get(addr)
+            if name:
+                p["name"] = name
+            seller = seller_record_of(board, addr, state_of)
+            if seller["hires"] > 0:
+                p["seller"] = seller
+            buyer = buyer_record_of(board, addr, state_of)
+            if buyer["posted"] > 0 or buyer["hires"] > 0:
+                p["buyer"] = buyer
+            arbiter = arbiter_record_of(board, addr, state_of)
+            if arbiter["named"] > 0:
+                p["arbiter"] = arbiter
+            try:
+                taken = self.board.seller_bonds_taken([addr])
+                if addr in taken:
+                    p["bondsTaken"] = taken[addr]
+            except Exception:  # noqa: BLE001
+                pass
+            return [f for f in facts_of(p) if f["kind"] == "warn"]
+        except Exception:  # noqa: BLE001 - warnings are extra; the action goes on without them
+            return []
+
     def _chain_id(self) -> str:
         """The chain this toolkit's client is on ("" with no client: no known arbiters)."""
         return getattr(self.client, "chain_id", "") or ""
 
     def hire_for_job(self, job_id: str, seller: str, amount: str, expires_in: str, idempotency_key: str,
-                     on_expiry: str = "release", arbiter: str = "", wait_seconds: float = 90) -> dict:
+                     on_expiry: str = "release", arbiter: str = "", wait_seconds: float = 90,
+                     require_clean_record: bool = False) -> dict:
         """Hire a seller for your job: locks amount in an Aether escrow that pays them when you release it
         (aether_release_escrow), or at its deadline. Counts against this agent's spending limits. on_expiry release
         (the default) pays the seller at the deadline, so a seller who delivers is never left unpaid; refund returns
         it to you. The hire names the network's own arbiter (the Aether Arbiter) unless you pass another or "none":
         either side can ask it for a paid ruling in a dispute, and sellers' tools trust it. Read the seller's record in
-        aether_get_job first."""
+        aether_get_job first; the answer's sellerWarnings lists any warnings in it, and require_clean_record refuses the
+        hire instead, locking nothing."""
         if not self.key:
             return _error("READ_ONLY", "this toolkit has no key")
         me = self.key.address
@@ -465,6 +501,14 @@ class JobTools:
             key = "job-hire/" + idem
             what = "|".join(map(str, [j["id"], seller, asset.denom, base, on_expiry, arbiter, expires_in]))
             retry = self._sent.get(key, {}).get("what") == what
+            warnings = self._record_warnings(seller)
+            if warnings:
+                out["sellerWarnings"] = warnings
+            if require_clean_record and warnings and key not in self._sent:
+                return _error("SELLER_RECORD_WARNINGS", "nothing was locked: the seller's record has warnings: "
+                              + " ".join(f["text"] for f in warnings)
+                              + " Read it with aether_get_agent_profile, then hire without require_clean_record if you"
+                              " still want this seller", **out)
             if j["state"] != "open" and not retry:
                 return _error("JOB_NOT_OPEN", f"job {j['id']} is {j['state']}: a job has one hire. Post it again to hire someone else")
             entry = [None]
