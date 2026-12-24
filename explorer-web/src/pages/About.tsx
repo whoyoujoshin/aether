@@ -46,7 +46,7 @@ export default function About() {
           policy, governance, launch, and open problems.
         </p>
         <p className="prose">
-          <Ext href={WHITEPAPER}>Read the white paper (version 2)</Ext>
+          <Ext href={WHITEPAPER}>Read the white paper</Ext>
         </p>
       </div>
 
