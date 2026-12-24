@@ -583,7 +583,7 @@ class JobTools:
 
     def hire_for_job(self, job_id: str, seller: str, expires_in: str, idempotency_key: str, amount: str = "",
                      on_expiry: str = "release", arbiter: str = "", wait_seconds: float = 90,
-                     require_clean_record: bool = False) -> dict:
+                     require_clean_record: bool = False, allow_withdrawn: bool = False) -> dict:
         """Hire a seller for your job: locks amount in an Aether escrow that pays them when you release it
         (aether_release_escrow), or at its deadline. Counts against this agent's spending limits. on_expiry release
         (the default) pays the seller at the deadline, so a seller who delivers is never left unpaid; refund returns
@@ -630,6 +630,11 @@ class JobTools:
                 out["sellerOffer"] = offer
             if j["poster"] != me:
                 return _error("JOB_NOT_ALLOWED", "only the job's poster hires for it")
+            gone = next((w for w in j.get("withdrawals", []) if w["seller"] == seller), None)
+            if gone and "hire" not in j and not allow_withdrawn:
+                return _error("SELLER_WITHDREW", f"this seller took its offer back at block {gone['height']} (aether_withdraw_offer): "
+                                                 "it said it can't do the job, so nothing was locked. Hire another seller, "
+                                                 "aether_invite_to_job it again, or pass allow_withdrawn if it agreed elsewhere")
             asked = (amount or "").strip()
             amount = asked
             if not amount:

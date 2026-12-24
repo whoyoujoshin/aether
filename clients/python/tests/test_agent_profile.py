@@ -666,6 +666,9 @@ def test_withdraw_offer_takes_it_back_and_the_same_price_can_be_offered_again():
     assert len(sent) == 1
     assert tools.withdraw_offer(jid, wait_seconds=1)["status"] == "confirmed"
     assert offers() == [] and derive_board(pays, [])[0]["withdrawals"][0]["seller"] == seller.address
+    as_poster = JobTools(Client(), poster, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    hire = as_poster.hire_for_job(jid, seller.address, "48h", "h", amount="0.5 AETH", arbiter="none")
+    assert hire["error"]["code"] == "SELLER_WITHDREW", hire
     assert tools.withdraw_offer(jid)["status"] == "no_offer"
     assert tools.offer_on_job(jid, "0.5 AETH", wait_seconds=1)["status"] == "confirmed"
     assert len(sent) == 3 and offers() == ["0.5 AETH"]  # sent again, not replayed

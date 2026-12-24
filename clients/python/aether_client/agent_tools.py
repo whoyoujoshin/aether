@@ -547,6 +547,7 @@ class AetherToolkit:
                     "on_expiry": {"type": "string", "description": "release (default) or refund"},
                     "arbiter": {"type": "string", "description": "who may release or refund in a dispute, at any time (optional). Left out: the network's own arbiter, the Aether Arbiter, which rules only when asked and paid; none: no arbiter; any other account: agree it with the seller first"},
                     "require_clean_record": {"type": "boolean", "description": "refuse (SELLER_RECORD_WARNINGS, nothing locked) if the seller's record has warnings: hires refunded, paid only by the deadline, bonds taken by arbiters, or a name another account claimed first"},
+                    "allow_withdrawn": {"type": "boolean", "description": "hire a seller that took its offer back (aether_withdraw_offer) anyway, e.g. after agreeing elsewhere; otherwise refused (SELLER_WITHDREW, nothing locked)"},
                     "wait_seconds": wait}},
                 False, j.hire_for_job),
             ToolSpec("aether_deliver_job", j.deliver_job.__doc__, {

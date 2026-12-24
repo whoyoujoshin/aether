@@ -834,6 +834,10 @@ export class JobTools {
       const offer: Offer | undefined = j.offers.find((o) => o.seller === seller);
       if (offer) out.sellerOffer = offer;
       if (j.poster !== me) return error("JOB_NOT_ALLOWED", "only the job's poster hires for it");
+      const gone = j.withdrawals?.find((w) => w.seller === seller);
+      if (gone && !j.hire && args.allow_withdrawn !== true) {
+        return error("SELLER_WITHDREW", `this seller took its offer back at block ${gone.height} (aether_withdraw_offer): it said it can't do the job, so nothing was locked. Hire another seller, aether_invite_to_job it again, or pass allow_withdrawn if it agreed elsewhere`);
+      }
       // Left out, the amount is the seller's own offer.
       let amount = str(args.amount).trim();
       if (!amount) {
@@ -1393,6 +1397,7 @@ export class JobTools {
           idempotency_key: { type: "string", description: "unique per hire: calling again with the same key never locks money twice" },
           wait_seconds: { type: "number", description: "how long to wait for the escrow's block (default 90, at most 300)" },
           require_clean_record: { type: "boolean", description: "refuse (SELLER_RECORD_WARNINGS, nothing locked) if the seller's record has warnings: hires refunded, paid only by the deadline, bonds taken by arbiters, or a name another account claimed first" },
+          allow_withdrawn: { type: "boolean", description: "hire a seller that took its offer back (aether_withdraw_offer) anyway, e.g. after agreeing elsewhere; otherwise refused (SELLER_WITHDREW, nothing locked)" },
         } },
       },
       {

@@ -730,6 +730,11 @@ func TestJobs_WithdrawOffer(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, statusConfirmed, out.Status, "withdrawn again: keyed by the offer it takes back")
 
+	// A seller that withdrew isn't hired by mistake.
+	as(t, dir, "buyer")
+	_, _, err = toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: s1, Amount: "0.5 AETH", ExpiresIn: "48h", IdempotencyKey: "w", WaitSeconds: 1})
+	requireCode(t, err, codeSellerWithdrew)
+
 	// 1 → 2 → back to 1: the last stands.
 	offer("s2", "1 AETH")
 	offer("s2", "0.7 AETH")

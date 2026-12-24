@@ -460,6 +460,9 @@ test("withdraw_offer takes the offer back, and the same price can be offered aga
   assert.equal((await tools.withdrawOffer({ job_id: id, wait_seconds: 1 })).status, "confirmed");
   assert.deepEqual(offers(), []);
   assert.equal(deriveBoard(pays, [])[0].withdrawals?.[0].seller, seller.address);
+  const asPoster = new JobTools(client as never, poster, board as never, spending as never, () => Date.parse("2026-12-24T00:00:00Z"));
+  const hire = await asPoster.hireForJob({ job_id: id, seller: seller.address, amount: "0.5 AETH", expires_in: "48h", idempotency_key: "h", arbiter: "none" });
+  assert.equal((hire.error as { code: string }).code, "SELLER_WITHDREW", JSON.stringify(hire));
   assert.equal((await tools.withdrawOffer({ job_id: id })).status, "no_offer");
   assert.equal((await tools.offerOnJob({ job_id: id, price: "0.5 AETH", wait_seconds: 1 })).status, "confirmed");
   assert.equal(sent.length, 3, "sent again, not replayed");

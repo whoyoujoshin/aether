@@ -42,6 +42,7 @@ const (
 	// codeJobUnderpaid: deliver_job, and the hire locks less than this
 	// seller's own offer on the job, or another asset.
 	codeJobUnderpaid    = "JOB_UNDERPAID"
+	codeSellerWithdrew  = "SELLER_WITHDREW"
 	codeJobBoardOffline = "JOB_BOARD_UNAVAILABLE"
 	codeChecksOff       = "JOB_CHECKS_OFF"
 	codeCheckFailed     = "JOB_CHECK_FAILED"
@@ -978,6 +979,7 @@ type hireForJobInput struct {
 	// RequireCleanRecord refuses the hire, locking nothing, when the
 	// seller's record has warnings.
 	RequireCleanRecord bool `json:"requireCleanRecord,omitempty" jsonschema:"refuse (SELLER_RECORD_WARNINGS, nothing locked) if the seller's record from the chain has warnings: hires refunded, paid only by the deadline, bonds taken by arbiters, or a name another account claimed first"`
+	AllowWithdrawn     bool `json:"allowWithdrawn,omitempty" jsonschema:"hire a seller that took its offer back (withdraw_offer) anyway, e.g. after agreeing elsewhere that it will do the job; otherwise refused (SELLER_WITHDREW, nothing locked)"`
 }
 
 type hireForJobOutput struct {
@@ -1022,6 +1024,9 @@ func toolHireForJob(ctx context.Context, _ *mcp.CallToolRequest, in hireForJobIn
 	}
 	if in.Seller == self {
 		return nil, out, newError(codeJobNotAllowed, "the poster can't hire itself")
+	}
+	if w := j.WithdrawalOf(in.Seller); w != nil && j.Hire == nil && !in.AllowWithdrawn && !sentUnder(sendKindEscrowCreate, in.IdempotencyKey) {
+		return nil, out, newError(codeSellerWithdrew, fmt.Sprintf("this seller took its offer back at block %d (withdraw_offer): it said it can't do the job, so nothing was locked. Hire another seller, invite_to_job it again, or pass allowWithdrawn if it agreed elsewhere", w.Height))
 	}
 	if strings.TrimSpace(in.Amount) == "" {
 		if out.SellerOffer == nil {
