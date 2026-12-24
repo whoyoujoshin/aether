@@ -280,6 +280,10 @@ func buildAgentProfile(t *testing.T) agentProfileVectors {
 	add("arbiter", agentprofile.Profile{Account: b,
 		Arbiter: &jobs.ArbiterRecord{Named: 4, Posters: 1, TopPosterHires: 4, Ruled: 2, OwnHires: 1},
 		Miner:   &agentprofile.Miner{WorkThisEpoch: 1}})
+	add("arbiter that never releases", agentprofile.Profile{Account: b,
+		Arbiter: &jobs.ArbiterRecord{Named: 6, Posters: 2, TopPosterHires: 3, Ruled: 4, RefundedToBuyer: 4, RefundedDelivered: 4, RefundedPaidSellers: 1}})
+	add("arbiter that refunds sellers others pay", agentprofile.Profile{Account: b,
+		Arbiter: &jobs.ArbiterRecord{Named: 8, Posters: 2, TopPosterHires: 4, Ruled: 8, ReleasedToSeller: 2, RefundedToBuyer: 6, RefundedDelivered: 6, RefundedPaidSellers: 5}})
 	add("paid buyer only", agentprofile.Profile{Account: e, Buyer: &jobs.BuyerRecord{Posted: 1, Hires: 1, Released: 1}})
 	add("on record only", agentprofile.Profile{Account: e, OnRecordSince: &jobs.Presence{FirstHeight: 42, FirstTx: "T", Memos: 1}})
 	return v

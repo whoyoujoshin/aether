@@ -244,11 +244,18 @@ func FactsOf(p Profile) []Fact {
 	}
 	if a := p.Arbiter; a != nil {
 		add(&info, "arbiter", "info", "Named as arbiter on %d %s by %d %s; ruled on %d.", a.Named, plural(a.Named, "hire", "hires"), a.Posters, plural(a.Posters, "poster", "posters"), a.Ruled)
-		if a.Named > 1 && a.TopPosterHires == a.Named {
-			add(&warn, "one-poster-arbiter", "warn", "Every hire naming it as arbiter came from one poster.")
-		}
-		if a.OwnHires > 0 {
-			add(&warn, "own-hires", "warn", "Was named arbiter on %d %s where it was also the buyer or seller.", a.OwnHires, plural(a.OwnHires, "hire", "hires"))
+		// The same warnings get_job gives (jobs.ArbiterWarnings).
+		for _, w := range jobs.ArbiterWarnings(*a) {
+			switch w.Code {
+			case jobs.WarnArbiterOwnHires:
+				add(&warn, "own-hires", "warn", "Was named arbiter on %d %s where it was also the buyer or seller.", a.OwnHires, plural(a.OwnHires, "hire", "hires"))
+			case jobs.WarnArbiterOnePoster:
+				add(&warn, "one-poster-arbiter", "warn", "Every hire naming it as arbiter came from one poster.")
+			case jobs.WarnArbiterNeverReleased:
+				add(&warn, "arbiter-never-released", "warn", "As arbiter, refunded the buyer on %d delivered %s and never released one to a seller.", a.RefundedDelivered, plural(a.RefundedDelivered, "hire", "hires"))
+			case jobs.WarnArbiterRefundsPaidSellers:
+				add(&warn, "arbiter-refunds-paid-sellers", "warn", "As arbiter, %d of its %d refunds after delivery went to sellers that buyers or other arbiters paid on other hires.", a.RefundedPaidSellers, a.RefundedDelivered)
+			}
 		}
 	}
 	if b := p.Bonds; b != nil {
