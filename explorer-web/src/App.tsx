@@ -20,6 +20,7 @@ import ArenaMatch from "./pages/ArenaMatch";
 import ArenaNew from "./pages/ArenaNew";
 import ArenaAgent from "./pages/ArenaAgent";
 import Agents from "./pages/Agents";
+import AgentProfilePage, { AgentFind } from "./pages/AgentProfile";
 import Faucet from "./pages/Faucet";
 import Mine from "./pages/Mine";
 import Quest from "./pages/Quest";
@@ -94,6 +95,8 @@ function Shell() {
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:address" element={<Accounts />} />
         <Route path="/agents" element={<Agents />} />
+        <Route path="/agent" element={<AgentFind />} />
+        <Route path="/agent/:address" element={<AgentProfilePage />} />
         <Route path="/faucet" element={<Faucet />} />
         <Route path="/mine" element={<Mine />} />
         <Route path="/quest" element={<Quest />} />

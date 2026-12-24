@@ -37,7 +37,11 @@ func TestOpenAPI_DescribesEveryRoute(t *testing.T) {
 			op = path.Post
 		}
 		require.NotEmpty(t, op.Summary, rt.path)
-		require.Contains(t, string(op.Responses["200"]), `"properties"`, "%s has no response schema", rt.path)
+		if rt.response == nil {
+			require.Contains(t, string(op.Responses["200"]), `"image/svg+xml"`, "%s serves an image", rt.path)
+		} else {
+			require.Contains(t, string(op.Responses["200"]), `"properties"`, "%s has no response schema", rt.path)
+		}
 		for _, p := range rt.params {
 			found := false
 			for _, q := range op.Parameters {
@@ -70,7 +74,7 @@ func TestOpenAPI_NoRouteRegisteredOutsideTheTable(t *testing.T) {
 
 // Each handler reads exactly the query parameters its route documents.
 func TestOpenAPI_ParametersMatchHandlers(t *testing.T) {
-	files := []string{"main.go", "detail.go", "grants.go", "ibc.go", "aa.go", "miner.go", "services.go", "agents.go", "helix.go", "locations_optin.go", "arena.go", "arena_leaderboard.go"}
+	files := []string{"main.go", "detail.go", "grants.go", "ibc.go", "aa.go", "miner.go", "services.go", "agents.go", "helix.go", "locations_optin.go", "arena.go", "arena_leaderboard.go", "agentprofile.go"}
 	var src strings.Builder
 	for _, f := range files {
 		bz, err := os.ReadFile(f)

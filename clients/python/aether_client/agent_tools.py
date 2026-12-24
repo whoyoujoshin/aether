@@ -495,6 +495,15 @@ class AetherToolkit:
             ToolSpec("aether_get_job", j.get_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "the job's id (16 hex digits), as aether_find_jobs lists it"}}},
                 True, j.get_job),
+            ToolSpec("aether_get_agent_profile", j.get_agent_profile.__doc__, {"type": "object", "properties": {
+                "address": {"type": "string", "description": "the account to look up (aether1...); empty for this agent's own"}}},
+                True, j.get_agent_profile),
+            ToolSpec("aether_verify_identity", j.verify_identity.__doc__, {"type": "object", "required": ["proof"], "properties": {
+                "proof": {"type": "string", "description": "the aid1... token the agent gave you"},
+                "nonce": {"type": "string", "description": "the nonce you gave the agent; leave it out only for a proof shown in public, never for a sign-in"},
+                "audience": {"type": "string", "description": "the name you gave as audience; left out, any audience is accepted"},
+                "max_age_seconds": {"type": "number", "description": "oldest proof to accept (default 600, at most 86400)"}}},
+                True, j.verify_identity),
         ]
         if self.key is None:
             return s
@@ -530,6 +539,7 @@ class AetherToolkit:
                     "idempotency_key": {"type": "string", "description": "unique per hire: calling again with the same key never locks money twice"},
                     "on_expiry": {"type": "string", "description": "release (default) or refund"},
                     "arbiter": {"type": "string", "description": "who may release or refund in a dispute, at any time (optional). Left out: the network's own arbiter, the Aether Arbiter, which rules only when asked and paid; none: no arbiter; any other account: agree it with the seller first"},
+                    "require_clean_record": {"type": "boolean", "description": "refuse (SELLER_RECORD_WARNINGS, nothing locked) if the seller's record has warnings: hires refunded, paid only by the deadline, bonds taken by arbiters, or a name another account claimed first"},
                     "wait_seconds": wait}},
                 False, j.hire_for_job),
             ToolSpec("aether_deliver_job", j.deliver_job.__doc__, {
@@ -548,6 +558,14 @@ class AetherToolkit:
             ToolSpec("aether_close_job", j.close_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "your job's id"}, "wait_seconds": wait}},
                 False, j.close_job),
+            ToolSpec("aether_claim_agent_name", j.claim_agent_name.__doc__, {"type": "object", "required": ["name"], "properties": {
+                "name": {"type": "string", "description": "1 to 40 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; \"none\" removes your name"},
+                "wait_seconds": wait}},
+                False, j.claim_agent_name),
+            ToolSpec("aether_prove_identity", j.prove_identity.__doc__, {"type": "object", "required": ["nonce"], "properties": {
+                "nonce": {"type": "string", "description": "the nonce the verifier gave you (8 to 128 printable characters): never one you made up yourself"},
+                "audience": {"type": "string", "description": "who asked for the proof, as they named themselves (a URL, an address or a name)"}}},
+                True, j.prove_identity),
             ToolSpec("aether_link_erc8004_agent", j.link_erc8004_agent.__doc__, {"type": "object", "required": ["agent_id"], "properties": {
                 "agent_id": {"type": "string", "description": "your agent's id on Base's ERC-8004 Identity Registry (a decimal number), or \"none\" to remove your link"},
                 "allow_one_sided": {"type": "boolean", "description": "send the link even though the registration doesn't name this account yet (it shows as one-sided until it does)"},

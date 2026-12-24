@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/whoyoujoshin/aether/agentprofile"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -39,7 +41,7 @@ func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
 
 func apiMethod(path string) string {
 	switch path {
-	case "/api/verify/ruling", "/api/verify/notary", "/api/arena/compose":
+	case "/api/verify/ruling", "/api/verify/notary", "/api/arena/compose", "/api/agent/verify":
 		return "post"
 	default:
 		return "get"
@@ -124,6 +126,18 @@ func apiRoutes() []apiRoute {
 		{"/api/services", handleServices, "services", "Paid APIs announced on chain",
 			"The on-chain service directory: each service's price, payment schemes and recent payment activity and ratings.",
 			nil, typeOf[servicesResponse]()},
+		{"/api/agent", handleAgentProfile, "agents", "An agent's public record",
+			"One account's record from the chain: the name it claims (agent:v1: memo, its own claim, not unique), when it first acted on the job board, its hires as seller, buyer and arbiter, bonds and bond takes, services it sells, mining, and ERC-8004 links checked on Base, with the record in plain sentences (facts). Built from the job board and the directory, never a whole-history search. Cached for 30 seconds.",
+			[]apiParam{addrParam}, typeOf[agentprofile.Profile]()},
+		{"/api/agent/badge.svg", handleAgentBadge, "agents", "An agent's badge",
+			"A small SVG for a README or an agent registration, linking back to /agent/<address>: the account's name (or short address) and its record in one line.",
+			[]apiParam{addrParam}, nil},
+		{"/api/agent/verify", handleAgentVerify, "agents", "Verify an agent's identity proof",
+			"POST {\"proof\": \"aid1...\", \"nonce\": \"<the nonce you gave>\", \"audience\": \"<optional>\", \"maxAgeSeconds\": 600}. Checks the ML-DSA-44 signature, that the key signs for the account on chain, the audience, the nonce and the age (identity.Verify). A valid proof returns the account's record in one line. Rate-limited per IP.",
+			nil, typeOf[identityVerifyResponse]()},
+		{"/api/agent/names", handleAgentNames, "agents", "Accounts that claim a name",
+			"Find an agent by name: ?name= lists every account claiming it (compared without case), earliest claim first; without it, the newest claims. Names aren't unique.",
+			[]apiParam{{name: "name", description: "a name to look up", example: "Ada"}}, typeOf[namedAgentsResponse]()},
 		{"/api/arena", handleArena, "services", "Arena matches: job-board bounties and settled rulings",
 			"Jobs from the explorer's job board, joined with escrow state. RELEASE and REFUND follow the escrow, not a pending ruling. filter is all, open, delivered, release or refund; q searches; sort=reward orders by amount.",
 			[]apiParam{
@@ -179,9 +193,14 @@ var openAPIDoc = sync.OnceValues(func() ([]byte, error) {
 	schemaOpts := &jsonschema.ForOptions{IgnoreInvalidTypes: true}
 	paths := map[string]any{}
 	for _, rt := range apiRoutes() {
-		schema, err := jsonschema.ForType(rt.response, schemaOpts)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", rt.path, err)
+		// A route with no response type serves an SVG image.
+		content := map[string]any{"image/svg+xml": map[string]any{"schema": map[string]any{"type": "string"}}}
+		if rt.response != nil {
+			schema, err := jsonschema.ForType(rt.response, schemaOpts)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", rt.path, err)
+			}
+			content = map[string]any{"application/json": map[string]any{"schema": schema}}
 		}
 		var params []map[string]any
 		for _, p := range rt.params {
@@ -195,14 +214,14 @@ var openAPIDoc = sync.OnceValues(func() ([]byte, error) {
 			})
 		}
 		op := map[string]any{
-			"operationId": rt.path[len("/api/"):],
+			"operationId": strings.TrimSuffix(rt.path[len("/api/"):], ".svg"),
 			"tags":        []string{rt.tag},
 			"summary":     rt.summary,
 			// No authentication: catalogs (x402scan, AgentCash) read an
 			// empty security list as a free route, not a paid one to probe.
 			"security": []any{},
 			"responses": map[string]any{
-				"200": map[string]any{"description": "OK", "content": map[string]any{"application/json": map[string]any{"schema": schema}}},
+				"200": map[string]any{"description": "OK", "content": content},
 				"400": map[string]any{"$ref": "#/components/responses/Error"},
 				"404": map[string]any{"$ref": "#/components/responses/Error"},
 				"502": map[string]any{"$ref": "#/components/responses/Error"},

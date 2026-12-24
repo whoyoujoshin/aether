@@ -156,7 +156,8 @@ def test_read_only_without_a_key():
     kit = AetherToolkit(FakeClient())
     names = [t.name for t in kit.specs()]
     assert names == ["aether_get_balance", "aether_get_transaction_status", "aether_find_paid_services", "aether_quote_swap",
-                     "aether_get_inflow_caps", "aether_find_jobs", "aether_get_job"]
+                     "aether_get_inflow_caps", "aether_find_jobs", "aether_get_job", "aether_get_agent_profile",
+                     "aether_verify_identity"]
     assert kit.send_payment("aether1x", "1 AETH", "k")["error"]["code"] == "READ_ONLY"
     assert kit.get_balance()["error"]["code"] == "INVALID_ARGUMENT"
 
@@ -169,7 +170,8 @@ def test_specs_and_dispatch(kit):
         "aether_open_account", "aether_start_mining", "aether_stop_mining", "aether_get_mining_status",
         "aether_find_jobs", "aether_get_job", "aether_post_job", "aether_offer_on_job", "aether_hire_for_job",
         "aether_deliver_job", "aether_close_job", "aether_release_escrow", "aether_refund_escrow", "aether_run_job_check",
-        "aether_link_erc8004_agent", "aether_post_bond"}
+        "aether_link_erc8004_agent", "aether_post_bond", "aether_get_agent_profile", "aether_claim_agent_name",
+        "aether_prove_identity", "aether_verify_identity"}
     for t in openai:
         assert t["type"] == "function" and t["function"]["description"] and t["function"]["parameters"]["type"] == "object"
     anthropic = kit.tool_specs("anthropic")

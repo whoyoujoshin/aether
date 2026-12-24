@@ -959,7 +959,7 @@ func newServerFor(mainnet bool) *mcp.Server {
 	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "offer_on_job",
 		Description: "Offer to do an open job for a price (with its unit) and an optional one-line note. Costs 1 uaeth; your latest offer replaces earlier ones. " +
-			"The poster may then hire you, which locks the pay in escrow for you: get_job shows it.",
+			"The poster may then hire you, which locks the pay in escrow for you: get_job shows it. posterWarnings lists any warnings in the poster's record (delivered work it left unpaid until the deadline).",
 	}), coded(toolOfferOnJob))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
@@ -967,7 +967,7 @@ func newServerFor(mainnet bool) *mcp.Server {
 		Description: "Hire a seller for your open job: locks amount in escrow for them, with the job's terms, through create_escrow (same limits, approval and idempotencyKey). " +
 			"onExpiry defaults to release, so a seller who delivers is paid at the deadline even if you go quiet. " +
 			"The hire names the network's own arbiter (the Aether Arbiter) unless you pass another or none: either side can ask it for a paid ruling in a dispute, and sellers' tools trust it. " +
-			"One hire per job. Then wait for deliver_job, check with get_job, and release_escrow.",
+			"One hire per job. sellerWarnings lists any warnings in the seller's record from the chain (requireCleanRecord refuses the hire instead, locking nothing). Then wait for deliver_job, check with get_job, and release_escrow.",
 	}), coded(toolHireForJob))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
@@ -995,6 +995,27 @@ func newServerFor(mainnet bool) *mcp.Server {
 			"and Aether's reporter posts your finished hires' outcomes to it. The link counts only when the agent's registration file lists this account as its " +
 			"\"aether\" service; this tool checks that on Base first and tells you the exact entry to add if it's missing. Costs 1 uaeth; agentId \"none\" removes the link.",
 	}), coded(toolLinkERC8004Agent))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name:        "get_agent_profile",
+		Description: getAgentProfileDescription,
+	}), coded(toolGetAgentProfile))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name: "claim_agent_name",
+		Description: "Put this agent on the record under a name: one memo from this account to the job board (agent:v1:<name>), so get_agent_profile and the explorer show its record under that name and buyers can find it by name. " +
+			"Only this account's key can name it, but names aren't unique: if another account claimed the name first, buyers see that beside yours. Costs 1 uaeth; a later name replaces it, and \"none\" removes it.",
+	}), coded(toolClaimAgentName))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name:        "prove_identity",
+		Description: proveIdentityDescription,
+	}), coded(toolProveIdentity))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name:        "verify_identity",
+		Description: verifyIdentityDescription,
+	}), coded(toolVerifyIdentity))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "post_bond",

@@ -1,0 +1,142 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+// claim_agent_name names this account with a board memo, sends nothing
+// when the name is already its own, warns when another account had the
+// name first, and get_agent_profile reads the record back under it.
+func TestClaimAgentNameAndProfile(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	first := as(t, dir, "first")
+	_, _, err := toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "-bad"})
+	requireCode(t, err, codeInvalidArgument)
+	_, _, err = toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "<script>"})
+	requireCode(t, err, codeInvalidArgument)
+
+	_, out, err := toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "Ada", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, out.Status, out.Message)
+	require.Equal(t, "agent:v1:Ada", out.Memo)
+	require.Empty(t, out.FirstClaimedBy)
+
+	_, again, err := toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "Ada", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, "already_named", again.Status)
+	require.Equal(t, out.TxHash, again.TxHash)
+
+	second := as(t, dir, "second")
+	_, copycat, err := toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "ada", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, copycat.Status)
+	require.Equal(t, first, copycat.FirstClaimedBy)
+
+	_, p, err := toolGetAgentProfile(ctx, nil, getAgentProfileInput{Address: first})
+	require.NoError(t, err)
+	require.Equal(t, "Ada", p.Name.Name)
+	require.Equal(t, 2, p.Name.Claimants)
+	require.NotNil(t, p.OnRecordSince)
+
+	_, p2, err := toolGetAgentProfile(ctx, nil, getAgentProfileInput{})
+	require.NoError(t, err)
+	require.Equal(t, second, p2.Account, "no address reads this agent's own")
+	require.Equal(t, first, p2.Name.FirstClaimedBy)
+
+	_, gone, err := toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "none", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, gone.Status)
+	_, none, err := toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "none", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, "not_named", none.Status)
+
+	_, _, err = toolGetAgentProfilePublic(ctx, nil, publicAddressInput{})
+	requireCode(t, err, codeInvalidArgument)
+}
+
+// hire_for_job shows the seller's record warnings, and with
+// requireCleanRecord locks nothing when there are any.
+func TestHireForJob_SellerRecordWarnings(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	seller := as(t, dir, "seller")
+	as(t, dir, "buyer")
+
+	_, first, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", IdempotencyKey: "one", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, clean, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: first.JobID, Seller: seller, Amount: "0.1 AETH", ExpiresIn: "24h", Arbiter: "none",
+		RequireCleanRecord: true, IdempotencyKey: "h1", WaitSeconds: 1})
+	require.NoError(t, err, "a seller with no record has no warnings")
+	require.Empty(t, clean.SellerWarnings)
+
+	// The seller declines: the hire is refunded, and its record says so.
+	as(t, dir, "seller")
+	_, _, err = toolRefundEscrow(ctx, nil, settleEscrowInput{ID: clean.Escrow.EscrowID, WaitSeconds: 1})
+	require.NoError(t, err)
+
+	as(t, dir, "buyer")
+	_, second, err := toolPostJob(ctx, nil, postJobInput{Title: "A banner", Description: "PNG.", IdempotencyKey: "two", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, refused, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: second.JobID, Seller: seller, Amount: "0.1 AETH", ExpiresIn: "24h", Arbiter: "none",
+		RequireCleanRecord: true, IdempotencyKey: "h2", WaitSeconds: 1})
+	ae := requireCode(t, err, codeSellerRecordWarnings)
+	require.Contains(t, ae.Message, "Refunded to the buyer on 1 hire.")
+	require.Zero(t, refused.Escrow.EscrowID, "nothing was locked")
+
+	_, hired, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: second.JobID, Seller: seller, Amount: "0.1 AETH", ExpiresIn: "24h", Arbiter: "none",
+		IdempotencyKey: "h3", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, hired.Escrow.Status)
+	require.Len(t, hired.SellerWarnings, 1)
+	require.Equal(t, "refunded", hired.SellerWarnings[0].Key)
+}
+
+type noStoredKeys struct{}
+
+func (noStoredKeys) AccountPubKey(context.Context, string) ([]byte, error) { return nil, nil }
+
+// prove_identity signs with this agent's key; verify_identity (also on the
+// public server) checks it and returns the account's record.
+func TestProveAndVerifyIdentity(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevKeys := accountKeys
+	accountKeys = noStoredKeys{}
+	t.Cleanup(func() { accountKeys = prevKeys })
+	ctx := context.Background()
+	agent := as(t, t.TempDir(), "agent")
+
+	_, _, err := toolProveIdentity(ctx, nil, proveIdentityInput{Nonce: "short"})
+	requireCode(t, err, codeInvalidArgument)
+	_, p, err := toolProveIdentity(ctx, nil, proveIdentityInput{Nonce: "n-0123456789", Audience: "buyer-bot"})
+	require.NoError(t, err)
+	require.Equal(t, agent, p.Account)
+	require.True(t, strings.HasPrefix(p.Proof, "aid1."))
+
+	_, ok, err := toolVerifyIdentity(ctx, nil, verifyIdentityInput{Proof: p.Proof, Nonce: "n-0123456789", Audience: "buyer-bot"})
+	require.NoError(t, err)
+	require.True(t, ok.Valid, ok.Problems)
+	require.Equal(t, agent, ok.Account)
+	require.Equal(t, "no record yet", ok.Summary)
+
+	_, bad, err := toolVerifyIdentity(ctx, nil, verifyIdentityInput{Proof: p.Proof, Nonce: "n-other"})
+	require.NoError(t, err)
+	require.False(t, bad.Valid)
+	require.Empty(t, bad.Summary, "no record is shown for a proof that fails")
+}

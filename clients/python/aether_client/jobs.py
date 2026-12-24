@@ -543,6 +543,13 @@ class JobBoard:
         with self._lock:
             return link_on(parse_links(self._payments), account, chain_id), last_link_memo(self._payments, account, chain_id)
 
+    def board_payments(self, max_age: Optional[float] = None) -> List[dict]:
+        """The board's payments (oldest first) as of a read no older than max_age: names and presence
+        (agent_profile.py) come from them."""
+        self.jobs(max_age)
+        with self._lock:
+            return list(self._payments)
+
     def links(self, max_age: Optional[float] = None) -> Dict[str, List[dict]]:
         """Each account's latest ERC-8004 link per chain, from the board's memos (docs/ERC-8004.md)."""
         self.jobs(max_age)

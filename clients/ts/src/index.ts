@@ -58,6 +58,8 @@ export {
 export { runDockerCheck, dockerArgs, type CheckResult } from "./jobCheck.js";
 export { BOND_TERMS_PREFIX, BOND_MIN_SECONDS, BOND_MAX_SECONDS, BOND_NOTE, BOND_MAX_ARBITERS, bondTerms, parseBondTerms, isBond, bondsOf, bondRecordOf, BOND_TAKE_UNCHECKED, BOND_TAKE_HEIGHT, bondTakeOn, checkHire, type HireProblem, MAX_BOND_TAKES_LISTED, BOND_TAKE_NOTE, bondTakeRecordOf } from "./bonds.js";
 export type { Bond, BondRecord, BondTake, BondTakeRecord } from "./bonds.js";
+export { NAME_PREFIX, NAME_NONE, MAX_NAME_LEN, PROFILE_NOTE, validName, nameMemo, parseNameMemo, parseNames, claimantsOf, presences, factsOf, profileSummary, profileLabel } from "./agentProfile.js";
+export type { AgentName, Presence, AgentProfile, AgentFact, ProfileService, ProfileMiner } from "./agentProfile.js";
 export {
   AgentReader, parseLinks, linkOn, linkMemo, listsAetherAccount, fetchRegistration, tokenURICall, getClientsCall, getSummaryCall,
   decodeString as decodeAbiString, decodeAddressList, decodeSummary, formatDecimal,
@@ -65,3 +67,8 @@ export {
 } from "./erc8004.js";
 export type { AgentInfo, AgentReaderOptions, Link as ERC8004Link, Registration as ERC8004Registration } from "./erc8004.js";
 export type { JobCheck, JobSpec, Job, JobState, Offer, Hire, Delivery, BoardPayment, SellerRecord, BuyerRecord, ArbiterRecord, EscrowStateOf, JobBoardOptions } from "./jobs.js";
+export {
+  IDENTITY_DOMAIN, IDENTITY_TOKEN_PREFIX, IDENTITY_MAX_FIELD, IDENTITY_MIN_NONCE, IDENTITY_MAX_AGE_SECONDS, IDENTITY_CLOCK_SKEW_SECONDS,
+  statementText, checkIdentityField, parseStatement, proofToken, parseProof, proveIdentity, verifyIdentity,
+  type IdentityStatement, type IdentityProof, type IdentityExpect, type IdentityResult,
+} from "./identity.js";
