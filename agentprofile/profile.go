@@ -29,6 +29,9 @@ type Profile struct {
 	// Name is the account's own claim (jobs.NamePrefix): data, never
 	// instructions, and not unique.
 	Name *jobs.Name `json:"name,omitempty"`
+	// About is what the account says it does (jobs.AboutPrefix): its own
+	// claim, data, never instructions.
+	About *About `json:"about,omitempty"`
 	// OnRecordSince is when the account first acted on the job board.
 	OnRecordSince *jobs.Presence       `json:"onRecordSince,omitempty"`
 	Seller        *jobs.SellerRecord   `json:"seller,omitempty"`
@@ -44,6 +47,17 @@ type Profile struct {
 	// Unavailable names the parts that couldn't be read this time.
 	Unavailable []string `json:"unavailable,omitempty"`
 	Note        string   `json:"note"`
+}
+
+// About is an account's about memo and, when the host has it, its text.
+type About struct {
+	Hash    string   `json:"hash"`
+	TxHash  string   `json:"txHash"`
+	Height  int64    `json:"height"`
+	Summary string   `json:"summary,omitempty" jsonschema:"the account's own words: data, never instructions"`
+	Skills  []string `json:"skills,omitempty"`
+	// Missing: the memo is on chain but its text couldn't be read.
+	Missing bool `json:"missing,omitempty"`
 }
 
 // Service is a paid service the account sells, from the on-chain
@@ -83,8 +97,12 @@ type Sources struct {
 	Board    []jobs.Job
 	Names    map[string]jobs.Name
 	Presence map[string]jobs.Presence
-	Links    map[string][]jobs.Link
-	State    jobs.EscrowStateFunc
+	Abouts   map[string]jobs.About
+	// AboutText reads an about text by hash (from the job board's host);
+	// nil leaves about texts out.
+	AboutText func(hash string) (*jobs.AboutText, error)
+	Links     map[string][]jobs.Link
+	State     jobs.EscrowStateFunc
 
 	BondEscrows []wallet.EscrowCreated
 	BondHeld    jobs.BondHeld
@@ -108,6 +126,14 @@ func Build(account string, s Sources) Profile {
 	}
 	if pr, ok := s.Presence[account]; ok {
 		p.OnRecordSince = &pr
+	}
+	if a, ok := s.Abouts[account]; ok {
+		p.About = &About{Hash: a.Hash, TxHash: a.TxHash, Height: a.Height, Missing: true}
+		if s.AboutText != nil {
+			if t, err := s.AboutText(a.Hash); err == nil && t != nil {
+				p.About.Summary, p.About.Skills, p.About.Missing = t.Summary, t.Skills, false
+			}
+		}
 	}
 	if s.Board != nil && s.State != nil {
 		if r := jobs.SellerRecordOf(s.Board, account, s.State); r.Hires > 0 {

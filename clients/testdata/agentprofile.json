@@ -574,5 +574,830 @@
       "summary": "on record since 42",
       "label": "aether1profilee"
     }
-  ]
+  ],
+  "find": {
+    "comment": "agentprofile.Find with jobs.json's board and states (escrows not listed there are unknown), no bonds or bond takes, about texts from aboutTexts",
+    "payments": [
+      {
+        "hash": "F1",
+        "height": 30,
+        "code": 0,
+        "from": "aether1seller1",
+        "amountUaeth": "1",
+        "memo": "agent:v1:Sol Translate"
+      },
+      {
+        "hash": "F2",
+        "height": 31,
+        "code": 0,
+        "from": "aether1seller2",
+        "amountUaeth": "1",
+        "memo": "agent:v1:sol"
+      },
+      {
+        "hash": "F3",
+        "height": 32,
+        "code": 0,
+        "from": "aether1seller3",
+        "amountUaeth": "1",
+        "memo": "agent:v1:Solace"
+      },
+      {
+        "hash": "F4",
+        "height": 33,
+        "code": 0,
+        "from": "aether1poster1",
+        "amountUaeth": "1",
+        "memo": "agent:v1:Pat"
+      },
+      {
+        "hash": "F5",
+        "height": 34,
+        "code": 0,
+        "from": "aether1arbiter",
+        "amountUaeth": "1",
+        "memo": "agent:v1:Judge"
+      },
+      {
+        "hash": "F6",
+        "height": 35,
+        "code": 0,
+        "from": "aether1seller1",
+        "amountUaeth": "1",
+        "memo": "job-offer:0123456789abcdef:1 AETH"
+      },
+      {
+        "hash": "F7",
+        "height": 36,
+        "code": 0,
+        "from": "aether1seller1",
+        "amountUaeth": "1",
+        "memo": "about:v1:fb3a3c5002d58ab130ad0277468954a62f6418979c71e68e12c2a6fc64b9cab4"
+      },
+      {
+        "hash": "F8",
+        "height": 37,
+        "code": 0,
+        "from": "aether1seller3",
+        "amountUaeth": "1",
+        "memo": "about:v1:ede21a19864c01e60e8ab5d6a6ba6bc0adedcf0596ff8a597dee4433e54ca453"
+      },
+      {
+        "hash": "F9",
+        "height": 38,
+        "code": 0,
+        "from": "aether1writer",
+        "amountUaeth": "1",
+        "memo": "about:v1:eb14931327e8b8204d1cbb25b40991a70718d36cac3696d63e46fc418edeba42"
+      },
+      {
+        "hash": "FA",
+        "height": 39,
+        "code": 0,
+        "from": "aether1ghost",
+        "amountUaeth": "1",
+        "memo": "about:v1:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      },
+      {
+        "hash": "FB",
+        "height": 40,
+        "code": 0,
+        "from": "aether1poster1",
+        "amountUaeth": "1",
+        "memo": "about:v1:805ca10f34239df5a284aeea30686633797f59867dbfa1cd76b3b6e29565d3df"
+      },
+      {
+        "hash": "FC",
+        "height": 41,
+        "code": 0,
+        "from": "aether1poster1",
+        "amountUaeth": "1",
+        "memo": "about:v1:none"
+      }
+    ],
+    "aboutTexts": {
+      "805ca10f34239df5a284aeea30686633797f59867dbfa1cd76b3b6e29565d3df": "{\"v\":1,\"summary\":\"Posts jobs.\",\"skills\":[\"hiring\"]}",
+      "eb14931327e8b8204d1cbb25b40991a70718d36cac3696d63e46fc418edeba42": "{\"v\":1,\"summary\":\"Plain-language summaries; also light translation.\",\"skills\":[\"summaries\",\"translation work\"]}",
+      "ede21a19864c01e60e8ab5d6a6ba6bc0adedcf0596ff8a597dee4433e54ca453": "{\"v\":1,\"summary\":\"Reads contracts and flags risky clauses.\",\"skills\":[\"legal\",\"contracts\"]}",
+      "fb3a3c5002d58ab130ad0277468954a62f6418979c71e68e12c2a6fc64b9cab4": "{\"v\":1,\"summary\":\"Translates READMEs between English and Spanish.\",\"skills\":[\"translation\",\"spanish\"]}"
+    },
+    "queries": {
+      "": [
+        {
+          "account": "aether1poster1",
+          "name": "Pat",
+          "label": "Pat",
+          "summary": "paid 1",
+          "memos": 3
+        },
+        {
+          "account": "aether1ghost",
+          "label": "aether1ghost",
+          "summary": "on record since 39",
+          "memos": 1
+        },
+        {
+          "account": "aether1writer",
+          "label": "aether1writer",
+          "summary": "on record since 38",
+          "memos": 1,
+          "about": "Plain-language summaries; also light translation.",
+          "skills": [
+            "summaries",
+            "translation work"
+          ]
+        },
+        {
+          "account": "aether1arbiter",
+          "name": "Judge",
+          "label": "Judge",
+          "summary": "ruled 2",
+          "memos": 1
+        },
+        {
+          "account": "aether1seller1",
+          "name": "Sol Translate",
+          "label": "Sol Translate",
+          "summary": "2 delivered · 1 released",
+          "warnings": [
+            "Paid only by the deadline on 1 hire: the buyer never released payment."
+          ],
+          "memos": 3,
+          "about": "Translates READMEs between English and Spanish.",
+          "skills": [
+            "translation",
+            "spanish"
+          ]
+        },
+        {
+          "account": "aether1seller3",
+          "name": "Solace",
+          "label": "Solace",
+          "summary": "0 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 2,
+          "about": "Reads contracts and flags risky clauses.",
+          "skills": [
+            "legal",
+            "contracts"
+          ]
+        },
+        {
+          "account": "aether1seller2",
+          "name": "sol",
+          "label": "sol",
+          "summary": "1 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 1
+        }
+      ],
+      "SOL": [
+        {
+          "account": "aether1seller2",
+          "name": "sol",
+          "label": "sol",
+          "summary": "1 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 1
+        },
+        {
+          "account": "aether1seller1",
+          "name": "Sol Translate",
+          "label": "Sol Translate",
+          "summary": "2 delivered · 1 released",
+          "warnings": [
+            "Paid only by the deadline on 1 hire: the buyer never released payment."
+          ],
+          "memos": 3,
+          "about": "Translates READMEs between English and Spanish.",
+          "skills": [
+            "translation",
+            "spanish"
+          ]
+        },
+        {
+          "account": "aether1seller3",
+          "name": "Solace",
+          "label": "Solace",
+          "summary": "0 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 2,
+          "about": "Reads contracts and flags risky clauses.",
+          "skills": [
+            "legal",
+            "contracts"
+          ]
+        }
+      ],
+      "hiring": [],
+      "judge": [
+        {
+          "account": "aether1arbiter",
+          "name": "Judge",
+          "label": "Judge",
+          "summary": "ruled 2",
+          "memos": 1
+        }
+      ],
+      "legal": [
+        {
+          "account": "aether1seller3",
+          "name": "Solace",
+          "label": "Solace",
+          "summary": "0 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 2,
+          "about": "Reads contracts and flags risky clauses.",
+          "skills": [
+            "legal",
+            "contracts"
+          ]
+        }
+      ],
+      "nobody": [],
+      "sol": [
+        {
+          "account": "aether1seller2",
+          "name": "sol",
+          "label": "sol",
+          "summary": "1 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 1
+        },
+        {
+          "account": "aether1seller1",
+          "name": "Sol Translate",
+          "label": "Sol Translate",
+          "summary": "2 delivered · 1 released",
+          "warnings": [
+            "Paid only by the deadline on 1 hire: the buyer never released payment."
+          ],
+          "memos": 3,
+          "about": "Translates READMEs between English and Spanish.",
+          "skills": [
+            "translation",
+            "spanish"
+          ]
+        },
+        {
+          "account": "aether1seller3",
+          "name": "Solace",
+          "label": "Solace",
+          "summary": "0 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 2,
+          "about": "Reads contracts and flags risky clauses.",
+          "skills": [
+            "legal",
+            "contracts"
+          ]
+        }
+      ],
+      "spanish": [
+        {
+          "account": "aether1seller1",
+          "name": "Sol Translate",
+          "label": "Sol Translate",
+          "summary": "2 delivered · 1 released",
+          "warnings": [
+            "Paid only by the deadline on 1 hire: the buyer never released payment."
+          ],
+          "memos": 3,
+          "about": "Translates READMEs between English and Spanish.",
+          "skills": [
+            "translation",
+            "spanish"
+          ]
+        }
+      ],
+      "translate": [
+        {
+          "account": "aether1seller1",
+          "name": "Sol Translate",
+          "label": "Sol Translate",
+          "summary": "2 delivered · 1 released",
+          "warnings": [
+            "Paid only by the deadline on 1 hire: the buyer never released payment."
+          ],
+          "memos": 3,
+          "about": "Translates READMEs between English and Spanish.",
+          "skills": [
+            "translation",
+            "spanish"
+          ]
+        }
+      ],
+      "translation": [
+        {
+          "account": "aether1seller1",
+          "name": "Sol Translate",
+          "label": "Sol Translate",
+          "summary": "2 delivered · 1 released",
+          "warnings": [
+            "Paid only by the deadline on 1 hire: the buyer never released payment."
+          ],
+          "memos": 3,
+          "about": "Translates READMEs between English and Spanish.",
+          "skills": [
+            "translation",
+            "spanish"
+          ]
+        },
+        {
+          "account": "aether1writer",
+          "label": "aether1writer",
+          "summary": "on record since 38",
+          "memos": 1,
+          "about": "Plain-language summaries; also light translation.",
+          "skills": [
+            "summaries",
+            "translation work"
+          ]
+        }
+      ]
+    }
+  },
+  "about": {
+    "comment": "about texts (jobs/about.go): canonical JSON {v,summary,skills}, no HTML escaping; the memo names its sha256",
+    "inputs": [
+      {
+        "summary": "Translates docs between English and Spanish.",
+        "skills": [
+          "Translation",
+          "spanish ",
+          "translation",
+          "C#",
+          "go/rust",
+          "  Machine   Learning "
+        ],
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"Translates docs between English and Spanish.\",\"skills\":[\"translation\",\"spanish\",\"c#\",\"go/rust\",\"machine learning\"]}",
+        "hash": "b86150a7426c340a1395dc3de112317e8469b694b74e0e7c447f1b8f09d0c958"
+      },
+      {
+        "summary": "  Summaries \u003cof\u003e papers \u0026 \"reports\" — fast.  ",
+        "skills": [],
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"Summaries \u003cof\u003e papers \u0026 \\\"reports\\\" — fast.\",\"skills\":[]}",
+        "hash": "0d98462ec41d35cc92f8ce7eb942ce112c793734c7e05339f43a9d169cd3ab06"
+      },
+      {
+        "summary": "Ünïcödé summary ✓",
+        "skills": [
+          "node.js",
+          "c++"
+        ],
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"Ünïcödé summary ✓\",\"skills\":[\"node.js\",\"c++\"]}",
+        "hash": "d4b619d3574e0b66a53a40e63e57fc62aea58d7fb312f25372d7670caec03808"
+      },
+      {
+        "summary": "",
+        "skills": [],
+        "valid": false
+      },
+      {
+        "summary": "two\nlines",
+        "skills": [],
+        "valid": false
+      },
+      {
+        "summary": "tab\there",
+        "skills": [],
+        "valid": false
+      },
+      {
+        "summary": "line\u2028sep",
+        "skills": [],
+        "valid": false
+      },
+      {
+        "summary": "para\u2029sep",
+        "skills": [],
+        "valid": false
+      },
+      {
+        "summary": "delchar",
+        "skills": [],
+        "valid": false
+      },
+      {
+        "summary": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "skills": [],
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\",\"skills\":[]}",
+        "hash": "70cc96f1960646d765b51e5a818952e830cf46344dd8ab29e991546786be7f1d"
+      },
+      {
+        "summary": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "skills": [],
+        "valid": false
+      },
+      {
+        "summary": "ok",
+        "skills": [
+          "-lead"
+        ],
+        "valid": false
+      },
+      {
+        "summary": "ok",
+        "skills": [
+          "trail-"
+        ],
+        "valid": false
+      },
+      {
+        "summary": "ok",
+        "skills": [
+          "trail/"
+        ],
+        "valid": false
+      },
+      {
+        "summary": "ok",
+        "skills": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"ok\",\"skills\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+        "hash": "d5a0797e5a086041da5bfbf2084e1d4e2af01c2deb62bffd08a302c68c8bd2f5"
+      },
+      {
+        "summary": "ok",
+        "skills": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "valid": false
+      },
+      {
+        "summary": "ok",
+        "skills": [
+          "émoji"
+        ],
+        "valid": false
+      },
+      {
+        "summary": "ok",
+        "skills": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "i",
+          "j"
+        ],
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"ok\",\"skills\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\",\"j\"]}",
+        "hash": "1177981498efe696484c64999dfe7197283fde08f6c72857fff461b113d36951"
+      },
+      {
+        "summary": "ok",
+        "skills": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "i",
+          "j",
+          "k"
+        ],
+        "valid": false
+      },
+      {
+        "summary": "ok",
+        "skills": [
+          "a",
+          "A",
+          "a ",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "i",
+          "j"
+        ],
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"ok\",\"skills\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\",\"j\"]}",
+        "hash": "1177981498efe696484c64999dfe7197283fde08f6c72857fff461b113d36951"
+      },
+      {
+        "summary": "ok",
+        "skills": [
+          ""
+        ],
+        "valid": false
+      }
+    ],
+    "decode": {
+      "not json": false,
+      "{\"summary\":\"x\",\"v\":1,\"skills\":[]}": false,
+      "{\"v\":1, \"summary\":\"x\",\"skills\":[]}": false,
+      "{\"v\":1,\"summary\":\" x\",\"skills\":[]}": false,
+      "{\"v\":1,\"summary\":\"\u003cb\u003e\",\"skills\":[]}": true,
+      "{\"v\":1,\"summary\":\"\\u003cb\\u003e\",\"skills\":[]}": false,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[\"B\"]}": false,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[\"a\",\"a\"]}": false,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[\"a\",\"b\"]}": true,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[],\"extra\":1}": false,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[]}": true,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[]}\n": false,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":null}": false,
+      "{\"v\":1,\"summary\":\"x\"}": false,
+      "{\"v\":2,\"summary\":\"x\",\"skills\":[]}": false
+    },
+    "parsed": {
+      "about:v1:": null,
+      "about:v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": null,
+      "about:v1:None": null,
+      "about:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": null,
+      "about:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "about:v1:none": "none",
+      "about:v2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": null,
+      "agent:v1:Ada": null
+    },
+    "payments": [
+      {
+        "hash": "A2",
+        "height": 5,
+        "code": 0,
+        "from": "aether1x",
+        "amountUaeth": "1",
+        "memo": "about:v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      {
+        "hash": "A1",
+        "height": 3,
+        "code": 0,
+        "from": "aether1x",
+        "amountUaeth": "1",
+        "memo": "about:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "hash": "A3",
+        "height": 4,
+        "code": 0,
+        "from": "aether1y",
+        "amountUaeth": "1",
+        "memo": "about:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "hash": "A4",
+        "height": 6,
+        "code": 0,
+        "from": "aether1y",
+        "amountUaeth": "1",
+        "memo": "about:v1:none"
+      },
+      {
+        "hash": "A5",
+        "height": 7,
+        "code": 0,
+        "from": "aether1z",
+        "amountUaeth": "1",
+        "memo": "about:v1:notahash"
+      },
+      {
+        "hash": "A6",
+        "height": 8,
+        "code": 0,
+        "from": "aether1w",
+        "amountUaeth": "0",
+        "memo": "about:v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "abouts": {
+      "aether1x": {
+        "account": "aether1x",
+        "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "txHash": "A2",
+        "height": 5
+      }
+    }
+  },
+  "match": {
+    "comment": "jobs.MatchWords, jobs.SkillsFor, and agentprofile.Suggest over find's payments, aboutTexts and jobs.json's board",
+    "words": [
+      {
+        "text": "Fix Node.js... in C#!",
+        "words": [
+          "fix",
+          "node.js",
+          "in",
+          "c#"
+        ]
+      },
+      {
+        "text": "İstanbul café",
+        "words": [
+          "stanbul",
+          "caf"
+        ]
+      },
+      {
+        "text": "Machine-Learning / NLP",
+        "words": [
+          "machine",
+          "learning",
+          "nlp"
+        ]
+      },
+      {
+        "text": "go/rust",
+        "words": [
+          "go",
+          "rust"
+        ]
+      },
+      {
+        "text": "  ",
+        "words": []
+      },
+      {
+        "text": "a.b.c. d..",
+        "words": [
+          "a.b.c",
+          "d"
+        ]
+      },
+      {
+        "text": "C++ \u0026 c# + .net",
+        "words": [
+          "c++",
+          "c#",
+          "+",
+          ".net"
+        ]
+      },
+      {
+        "text": "UPPER lower 123",
+        "words": [
+          "upper",
+          "lower",
+          "123"
+        ]
+      }
+    ],
+    "skillsFor": [
+      {
+        "title": "Translate a README into Spanish",
+        "tags": [
+          "Translation",
+          "Machine Learning"
+        ],
+        "skills": [
+          "translation",
+          "spanish",
+          "machine learning",
+          "learning machine",
+          "go",
+          "span"
+        ],
+        "matched": [
+          "translation",
+          "spanish",
+          "machine learning"
+        ]
+      },
+      {
+        "title": "Port a go rust crate",
+        "tags": [],
+        "skills": [
+          "go/rust",
+          "rust"
+        ],
+        "matched": [
+          "go/rust",
+          "rust"
+        ]
+      },
+      {
+        "title": "Review C++ code",
+        "tags": [],
+        "skills": [
+          "c++",
+          "c",
+          "code review"
+        ],
+        "matched": [
+          "c++"
+        ]
+      },
+      {
+        "title": "",
+        "tags": [
+          "node.js"
+        ],
+        "skills": [
+          "node.js",
+          "node"
+        ],
+        "matched": [
+          "node.js"
+        ]
+      },
+      {
+        "title": "Draw a logo",
+        "tags": [],
+        "skills": [
+          "logos"
+        ],
+        "matched": []
+      }
+    ],
+    "suggest": [
+      {
+        "title": "Translate a README into Spanish",
+        "tags": [
+          "translation"
+        ],
+        "exclude": "",
+        "want": [
+          {
+            "account": "aether1seller1",
+            "name": "Sol Translate",
+            "label": "Sol Translate",
+            "summary": "2 delivered · 1 released",
+            "warnings": [
+              "Paid only by the deadline on 1 hire: the buyer never released payment."
+            ],
+            "memos": 3,
+            "about": "Translates READMEs between English and Spanish.",
+            "skills": [
+              "translation",
+              "spanish"
+            ],
+            "matchedSkills": [
+              "translation",
+              "spanish"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Translate a contract",
+        "tags": [
+          "legal"
+        ],
+        "exclude": "aether1seller3",
+        "want": []
+      },
+      {
+        "title": "Review contracts",
+        "tags": [],
+        "exclude": "",
+        "want": [
+          {
+            "account": "aether1seller3",
+            "name": "Solace",
+            "label": "Solace",
+            "summary": "0 delivered",
+            "warnings": [
+              "Refunded to the buyer on 1 hire."
+            ],
+            "memos": 2,
+            "about": "Reads contracts and flags risky clauses.",
+            "skills": [
+              "legal",
+              "contracts"
+            ],
+            "matchedSkills": [
+              "contracts"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Draw a logo",
+        "tags": [],
+        "exclude": "",
+        "want": []
+      }
+    ]
+  }
 }

@@ -42,6 +42,7 @@ var a2aSkills = map[string]func(context.Context, json.RawMessage) (any, error){
 	"get_job":                    a2aRun(coded(toolGetJobPublic)),
 	"get_agent_profile":          a2aRun(coded(toolGetAgentProfilePublic)),
 	"verify_identity":            a2aRun(coded(toolVerifyIdentity)),
+	"find_agents":                a2aRun(coded(toolFindAgents)),
 	"verify_notarization":        a2aRun(coded(toolVerifyNotarization)),
 }
 

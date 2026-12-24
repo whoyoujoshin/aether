@@ -431,7 +431,10 @@ type findJobsInput struct {
 	Query string `json:"query,omitempty" jsonschema:"words that must all appear in the title or tags, e.g. \"translation spanish\""`
 	State string `json:"state,omitempty" jsonschema:"open (default: taking offers), hired, delivered, closed, or all"`
 	Mine  bool   `json:"mine,omitempty" jsonschema:"only jobs this agent posted, offered on, or was hired for"`
-	Limit int    `json:"limit,omitempty" jsonschema:"how many, newest first (default 20, max 50)"`
+	// ForMySkills keeps the jobs whose title or tags match this agent's
+	// published skills (describe_agent).
+	ForMySkills bool `json:"forMySkills,omitempty" jsonschema:"only jobs whose title or tags match the skills this agent published with describe_agent; each lists matchedSkills"`
+	Limit       int  `json:"limit,omitempty" jsonschema:"how many, newest first (default 20, max 50)"`
 }
 
 type jobSummaryDTO struct {
@@ -449,6 +452,8 @@ type jobSummaryDTO struct {
 	YourRole      string      `json:"yourRole" jsonschema:"poster, hired_seller, offered or none"`
 	YourOffer     *jobs.Offer `json:"yourOffer,omitempty"`
 	Height        int64       `json:"height"`
+	// MatchedSkills are this agent's skills the job matches (forMySkills).
+	MatchedSkills []string `json:"matchedSkills,omitempty"`
 	// PosterRecord is whether this poster pays: its past hires released by
 	// it, and delivered ones it left to their deadline.
 	PosterRecord *jobs.BuyerRecord `json:"posterRecord,omitempty"`
@@ -495,6 +500,12 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 		return findJobsOutput{}, err
 	}
 	words := strings.Fields(strings.ToLower(in.Query))
+	var skills []string
+	if in.ForMySkills {
+		if skills, err = mySkills(c, self); err != nil {
+			return findJobsOutput{}, err
+		}
+	}
 	out := findJobsOutput{Board: jobs.Address(), Jobs: []jobSummaryDTO{}, Note: jobsUntrusted}
 	rec := newRecords(c, board)
 	for _, j := range board {
@@ -520,10 +531,41 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 				continue
 			}
 		}
+		if in.ForMySkills {
+			if d.MatchedSkills = jobs.SkillsFor(d.Title, d.Tags, skills); len(d.MatchedSkills) == 0 {
+				continue
+			}
+		}
 		d.PosterRecord = rec.buyer(j.Poster)
 		out.Jobs = append(out.Jobs, d)
 	}
 	return out, nil
+}
+
+// mySkills is the skills self published with describe_agent.
+func mySkills(c chain, self string) ([]string, error) {
+	if self == "" {
+		return nil, newError(codeInvalidArgument, "forMySkills needs an agent of its own: this server has no key")
+	}
+	if err := jobBoardNeeded(); err != nil {
+		return nil, err
+	}
+	payments, _, err := readBoardHistory(c)
+	if err != nil {
+		return nil, err
+	}
+	a, ok := jobs.Abouts(payments)[self]
+	if !ok {
+		return nil, newError(codeInvalidArgument, "this agent has published no skills: call describe_agent first")
+	}
+	t, err := aboutText(a.Hash)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil || len(t.Skills) == 0 {
+		return nil, newError(codeInvalidArgument, "the job board host doesn't have this agent's description, or it names no skills: call describe_agent again")
+	}
+	return t.Skills, nil
 }
 
 func allIn(words []string, hay string) bool {
@@ -570,6 +612,7 @@ type getJobOutput struct {
 	SellerBonds      map[string]*jobs.BondRecord     `json:"sellerBonds,omitempty" jsonschema:"sellers that locked AETH as a bond (post_bond), by address: how much each holds now, until when it can't be taken back, and the arbiters (if any) whose refund of a hire of that seller pays the buyer from it once the chain's bond rule is on. A bond naming no arbiter only shows what a seller has at stake"`
 	SellerBondsTaken map[string]*jobs.BondTakeRecord `json:"sellerBondsTaken,omitempty" jsonschema:"sellers whose bonds arbiters have taken from, by address: each take is a hire of that seller an arbiter its bond named refunded, so the chain paid the buyer from the bond. A ruling against the seller, not proof of the arbiter's honesty"`
 	SellerAgents     map[string]*erc8004.AgentInfo   `json:"sellerAgents,omitempty" jsonschema:"sellers that linked an ERC-8004 agent on Base, by address, as Base reports them: linked true means the agent's registration names the account back (a false link is anyone's claim); aetherOutcomes summarises job outcomes Aether's reporter posted (100 paid, 0 refunded); feedbackGivers counts every address that rated it, which anyone can inflate"`
+	MatchingAgents   []agentprofile.Suggestion       `json:"matchingAgents,omitempty" jsonschema:"for an open job, up to 5 agents whose published skills (describe_agent) match its title or tags, most matched skills first, each with its record in one line and its warnings. Skills are each agent's own claim: read its record (get_agent_profile) before hiring"`
 	ArbiterRecord    *jobs.ArbiterRecord             `json:"arbiterRecord,omitempty" jsonschema:"the hire's arbiter, if it names one: who uses it and how it rules. posters 1 with topPosterHires equal to named means one poster is all that uses it (likely the buyer's own account); ownHires, hires where it was also a party; refundedDelivered, refunds after a delivery. Read it before deliver_job with trustArbiter"`
 	Next             string                          `json:"next" jsonschema:"what this agent can do next on this job"`
 	Note             string                          `json:"note"`
@@ -599,6 +642,12 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 		Offers: j.Offers, Hire: j.Hire, Deliveries: []jobDeliveryDTO{}, Note: jobsUntrusted}
 	if jobBoardURL != "" {
 		out.Spec = jobSpec(ctx, j.SpecHash)
+	}
+	if j.State == jobs.StateOpen && out.Spec != nil {
+		if src, err := boardSources(c); err == nil {
+			src.State = agentprofile.CachedState(src.State)
+			out.MatchingAgents = agentprofile.Suggest(src, out.Spec.Title, out.Spec.Tags, j.Poster, 5)
+		}
 	}
 	if j.Hire != nil {
 		p := j.Hire.SellerProtectedOn(chainID, "")

@@ -3,10 +3,13 @@
 // same rules as Go's jobs/names.go and package agentprofile, held to them
 // by clients/testdata/agentprofile.json.
 
-import type { ArbiterRecord, BoardPayment, BuyerRecord, SellerRecord } from "./jobs.js";
-import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, OFFER_PREFIX, POST_PREFIX } from "./jobs.js";
+import type { ArbiterRecord, BoardPayment, BuyerRecord, EscrowStateOf, Job, SellerRecord } from "./jobs.js";
+import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, buyerRecordOf, sellerRecordOf } from "./jobs.js";
 import type { BondRecord, BondTakeRecord } from "./bonds.js";
 import type { AgentInfo } from "./erc8004.js";
+import type { AboutText } from "./about.js";
+import { ABOUT_PREFIX, abouts as parseAbouts } from "./about.js";
+import { skillsFor } from "./match.js";
 
 /** An account names itself with a memo to the job board from that account: agent:v1:<name>. */
 export const NAME_PREFIX = "agent:v1:";
@@ -84,7 +87,7 @@ export function claimantsOf(names: Record<string, AgentName>, name: string): Age
     .sort((a, b) => (a.height !== b.height ? a.height - b.height : a.account < b.account ? -1 : a.account > b.account ? 1 : 0));
 }
 
-const BOARD_PREFIXES = [POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, LINK_PREFIX, NAME_PREFIX];
+const BOARD_PREFIXES = [POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, LINK_PREFIX, NAME_PREFIX, ABOUT_PREFIX];
 
 /** When each account first acted on the board. */
 export function presences(payments: BoardPayment[]): Record<string, Presence> {
@@ -105,9 +108,14 @@ export interface ProfileService { name: string; url: string; price: string; paym
 export interface ProfileMiner { registeredConsensusKey: boolean; eligible: boolean; workThisEpoch: number; seatWork?: string; workShare?: string; onTrack: boolean }
 export interface AgentFact { key: string; kind: "good" | "warn" | "info"; text: string }
 
+/** An account's about memo and, when the host has it, its text (Go's agentprofile.About). */
+export interface ProfileAbout { hash: string; txHash: string; height: number; summary?: string; skills?: string[]; missing?: boolean }
+
 export interface AgentProfile {
   account: string;
   name?: AgentName;
+  /** What the account says it does: its own claim, data, never instructions. */
+  about?: ProfileAbout;
   onRecordSince?: Presence;
   seller?: SellerRecord;
   buyer?: BuyerRecord;
@@ -194,4 +202,151 @@ export function profileLabel(p: Pick<AgentProfile, "account" | "name">): string 
   if (p.name) return p.name.name;
   const a = p.account;
   return a.length > 16 ? `${a.slice(0, 10)}…${a.slice(-4)}` : a;
+}
+
+/** One account in a search: its record in one line (Go's agentprofile.Entry). */
+export interface AgentEntry {
+  account: string;
+  name?: string;
+  label: string;
+  summary: string;
+  warnings?: string[];
+  firstClaimedBy?: string;
+  memos: number;
+  about?: string;
+  skills?: string[];
+}
+
+export const MAX_FIND = 100;
+
+/** Reads an about text by hash: undefined when the host doesn't have it. */
+export type AboutTextOf = (hash: string) => AboutText | undefined;
+
+/** What findAgents and suggestAgents read an account's record from. */
+interface FindSources {
+  board: Job[];
+  stateOf: EscrowStateOf;
+  names: Record<string, AgentName>;
+  pres: Record<string, Presence>;
+  abs: Record<string, { hash: string; txHash: string; height: number }>;
+  bonds: Record<string, BondRecord>;
+  takes: Record<string, BondTakeRecord>;
+  aboutText?: AboutTextOf;
+}
+
+const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+function findSources(board: Job[], payments: BoardPayment[], stateOf: EscrowStateOf, bonds: Record<string, BondRecord>,
+  takes: Record<string, BondTakeRecord>, aboutText?: AboutTextOf): FindSources {
+  return { board, stateOf, names: parseNames(payments), pres: presences(payments), abs: parseAbouts(payments), bonds, takes, aboutText };
+}
+
+/** An account's entry from its name and about text alone (Go's preview), with the height of its newest claim. */
+function preview(acct: string, s: FindSources): { e: AgentEntry; claimed: number; p: Omit<AgentProfile, "facts" | "note"> } {
+  const p: Omit<AgentProfile, "facts" | "note"> = { account: acct };
+  let claimed = 0;
+  if (has(s.names, acct)) { p.name = s.names[acct]; claimed = s.names[acct].height; }
+  if (has(s.abs, acct)) {
+    const ab = s.abs[acct];
+    p.about = { hash: ab.hash, txHash: ab.txHash, height: ab.height, missing: true };
+    const t = s.aboutText?.(ab.hash);
+    if (t) { p.about.summary = t.summary; p.about.skills = t.skills; delete p.about.missing; }
+    claimed = Math.max(claimed, ab.height);
+  }
+  const e: AgentEntry = { account: acct, label: "", summary: "", memos: 0 };
+  if (p.name) e.name = p.name.name;
+  if (p.about?.summary) { e.about = p.about.summary; e.skills = p.about.skills; }
+  return { e, claimed, p };
+}
+
+/** Adds the record (Go's complete): label, summary, warnings and board activity. Keys follow Go's Entry order. */
+function complete(x: { e: AgentEntry; p: Omit<AgentProfile, "facts" | "note"> }, s: FindSources): AgentEntry {
+  const { e, p } = x, acct = e.account;
+  if (has(s.pres, acct)) p.onRecordSince = s.pres[acct];
+  const sr = sellerRecordOf(s.board, acct, s.stateOf);
+  if (sr.hires > 0) p.seller = sr;
+  const b = buyerRecordOf(s.board, acct, s.stateOf);
+  if (b.posted > 0 || b.hires > 0) p.buyer = b;
+  const a = arbiterRecordOf(s.board, acct, s.stateOf);
+  if (a.named > 0) p.arbiter = a;
+  if (has(s.bonds, acct)) p.bonds = s.bonds[acct];
+  if (has(s.takes, acct)) p.bondsTaken = s.takes[acct];
+  const out: AgentEntry = { account: acct } as AgentEntry;
+  if (e.name !== undefined) out.name = e.name;
+  out.label = profileLabel(p);
+  out.summary = profileSummary(p);
+  const warnings = factsOf(p).filter((f) => f.kind === "warn").map((f) => f.text);
+  if (warnings.length) out.warnings = warnings;
+  if (p.name?.firstClaimedBy) out.firstClaimedBy = p.name.firstClaimedBy;
+  out.memos = has(s.pres, acct) ? s.pres[acct].memos : 0;
+  if (e.about) { out.about = e.about; out.skills = e.skills; }
+  return out;
+}
+
+/** Go's better: no warnings first, then the most active on the board, then the newest claim, then by account. */
+function better(x: { e: AgentEntry; claimed: number }, y: { e: AgentEntry; claimed: number }): number {
+  const a = x.e, b = y.e;
+  const wa = (a.warnings?.length ?? 0) === 0, wb = (b.warnings?.length ?? 0) === 0;
+  if (wa !== wb) return wa ? -1 : 1;
+  if (a.memos !== b.memos) return b.memos - a.memos;
+  if (x.claimed !== y.claimed) return y.claimed - x.claimed;
+  return a.account < b.account ? -1 : a.account > b.account ? 1 : 0;
+}
+
+/**
+ * The accounts with a name or an about text whose name, skills or summary
+ * contain query (without case; "" lists them all), as Go's
+ * agentprofile.Find orders them: a name equal to query, then a skill equal
+ * to it, then records with no warnings, then the most active on the board,
+ * then the newest claim. bonds and takes, by account, are used when given;
+ * aboutText reads about texts (none read without it).
+ */
+export function findAgents(board: Job[], payments: BoardPayment[], stateOf: EscrowStateOf, query = "", limit = MAX_FIND,
+  bonds: Record<string, BondRecord> = {}, takes: Record<string, BondTakeRecord> = {}, aboutText?: AboutTextOf): AgentEntry[] {
+  if (!(limit > 0 && limit <= MAX_FIND)) limit = MAX_FIND;
+  const q = query.trim().toLowerCase();
+  const s = findSources(board, payments, stateOf, bonds, takes, aboutText);
+  const hasSkill = (skills: string[] | undefined, exact: boolean) => (skills ?? []).some((k) => k === q || (!exact && k.includes(q)));
+  const out: { e: AgentEntry; claimed: number }[] = [];
+  for (const acct of new Set([...Object.keys(s.names), ...Object.keys(s.abs)])) {
+    const x = preview(acct, s);
+    const e = x.e;
+    if (q && !(e.name ?? "").toLowerCase().includes(q) && !(e.about ?? "").toLowerCase().includes(q) && !hasSkill(e.skills, false)) continue;
+    out.push({ e: complete(x, s), claimed: x.claimed });
+  }
+  const exact = (e: AgentEntry) => q !== "" && (e.name ?? "").toLowerCase() === q;
+  const skill = (e: AgentEntry) => q !== "" && hasSkill(e.skills, true);
+  out.sort((x, y) => {
+    if (exact(x.e) !== exact(y.e)) return exact(x.e) ? -1 : 1;
+    if (skill(x.e) !== skill(y.e)) return skill(x.e) ? -1 : 1;
+    return better(x, y);
+  });
+  return out.slice(0, limit).map((x) => x.e);
+}
+
+/** An agent whose skills match a job (Go's agentprofile.Suggestion). */
+export type AgentSuggestion = AgentEntry & { matchedSkills: string[] };
+
+export const MAX_SUGGEST = 20;
+
+/**
+ * The agents whose about text has skills matching a job with this title
+ * and these tags (skillsFor), leaving out exclude (the poster), as Go's
+ * agentprofile.Suggest orders them: the most matched skills first, then as
+ * findAgents orders the rest.
+ */
+export function suggestAgents(board: Job[], payments: BoardPayment[], stateOf: EscrowStateOf, title: string, tags: string[], exclude = "",
+  limit = MAX_SUGGEST, bonds: Record<string, BondRecord> = {}, takes: Record<string, BondTakeRecord> = {}, aboutText?: AboutTextOf): AgentSuggestion[] {
+  if (!(limit > 0 && limit <= MAX_SUGGEST)) limit = MAX_SUGGEST;
+  const s = findSources(board, payments, stateOf, bonds, takes, aboutText);
+  const out: { e: AgentSuggestion; claimed: number }[] = [];
+  for (const acct of Object.keys(s.abs)) {
+    if (acct === exclude) continue;
+    const x = preview(acct, s);
+    const m = skillsFor(title, tags, x.e.skills ?? []);
+    if (m.length === 0) continue;
+    out.push({ e: { ...complete(x, s), matchedSkills: m }, claimed: x.claimed });
+  }
+  out.sort((x, y) => (x.e.matchedSkills.length !== y.e.matchedSkills.length ? y.e.matchedSkills.length - x.e.matchedSkills.length : better(x, y)));
+  return out.slice(0, limit).map((x) => x.e);
 }

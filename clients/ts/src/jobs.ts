@@ -134,7 +134,7 @@ const utf8 = new TextEncoder();
 const byteLength = (s: string) => utf8.encode(s).length;
 const runeCount = (s: string) => [...s].length;
 // Go's strings.TrimSpace: unicode.IsSpace at both ends.
-const GO_SPACE = "\\t\\n\\v\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000";
+export const GO_SPACE = "\\t\\n\\v\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000";
 const blank = new RegExp(`^[${GO_SPACE}]*$`, "u");
 export const goTrimSpace = (s: string) => s.replace(new RegExp(`^[${GO_SPACE}]+|[${GO_SPACE}]+$`, "gu"), "");
 

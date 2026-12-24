@@ -216,10 +216,56 @@ func TestMakeRoomFrom(t *testing.T) {
 		{SpecHash: "hired-spec", State: jobs.StateHired, Deliveries: []jobs.Delivery{{Hash: "delivery"}}},
 		{SpecHash: "withdrawn-spec", State: jobs.StateClosed},
 	}
-	first := makeRoomFrom(board)
+	first := makeRoomFrom(board, nil)
 	require.False(t, first("open-spec"))
 	require.False(t, first("hired-spec"))
 	require.False(t, first("delivery"))
 	require.True(t, first("withdrawn-spec"))
 	require.True(t, first("named-by-no-job"))
+}
+
+// An about text is stored once an about memo from the account names it.
+func TestAboutUpload(t *testing.T) {
+	chain := &fakeChain{}
+	srv := newTestServer(t, chain)
+	a, err := jobs.NewAbout("Translates docs between English and Spanish.", []string{"translation"})
+	require.NoError(t, err)
+	b, err := a.Encode()
+	require.NoError(t, err)
+
+	code, body := put(t, srv.URL, b)
+	require.Equal(t, http.StatusConflict, code, body)
+
+	chain.add("AB1", 10, "aether1ada", jobs.AboutMemo(jobs.Hash(b)))
+	code, body = put(t, srv.URL, b)
+	require.Equal(t, http.StatusCreated, code, body)
+	res, err := http.Get(srv.URL + "/jobs/blobs/" + jobs.Hash(b))
+	require.NoError(t, err)
+	got := new(bytes.Buffer)
+	got.ReadFrom(res.Body)
+	res.Body.Close()
+	require.Equal(t, string(b), got.String())
+
+	// A text a memo names but that isn't a canonical about text is refused.
+	bad := []byte(`{"summary":"x","v":1,"skills":[]}`)
+	chain.add("AB2", 11, "aether1bob", jobs.AboutMemo(jobs.Hash(bad)))
+	code, body = put(t, srv.URL, bad)
+	require.Equal(t, http.StatusBadRequest, code, body)
+
+	// Only the account's current about counts: a replaced one isn't stored.
+	old, _ := jobs.NewAbout("Old text.", nil)
+	ob, _ := old.Encode()
+	newer, _ := jobs.NewAbout("New text.", nil)
+	nb, _ := newer.Encode()
+	chain.add("AB3", 12, "aether1cy", jobs.AboutMemo(jobs.Hash(ob)))
+	chain.add("AB4", 13, "aether1cy", jobs.AboutMemo(jobs.Hash(nb)))
+	code, _ = put(t, srv.URL, ob)
+	require.Equal(t, http.StatusConflict, code)
+	code, _ = put(t, srv.URL, nb)
+	require.Equal(t, http.StatusCreated, code)
+
+	// The store keeps current abouts when it makes room.
+	keep := makeRoomFrom(nil, map[string]jobs.About{"aether1ada": {Hash: jobs.Hash(b)}})
+	require.False(t, keep(jobs.Hash(b)))
+	require.True(t, keep(jobs.Hash(ob)))
 }

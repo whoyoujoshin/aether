@@ -140,3 +140,134 @@ func TestProveAndVerifyIdentity(t *testing.T) {
 	require.False(t, bad.Valid)
 	require.Empty(t, bad.Summary, "no record is shown for a proof that fails")
 }
+
+// find_agents lists named accounts by part of their name.
+func TestFindAgents(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	ctx := context.Background()
+	dir := t.TempDir()
+	ada := as(t, dir, "ada")
+	_, _, err := toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "Ada Translate", WaitSeconds: 1})
+	require.NoError(t, err)
+	as(t, dir, "bob")
+	_, _, err = toolClaimAgentName(ctx, nil, claimAgentNameInput{Name: "Bob", WaitSeconds: 1})
+	require.NoError(t, err)
+
+	_, out, err := toolFindAgents(ctx, nil, findAgentsInput{Name: "translate"})
+	require.NoError(t, err)
+	require.Equal(t, 1, out.Total)
+	require.Equal(t, ada, out.Agents[0].Account)
+	require.Equal(t, "Ada Translate", out.Agents[0].Label)
+
+	_, all, err := toolFindAgents(ctx, nil, findAgentsInput{Limit: 1})
+	require.NoError(t, err)
+	require.Equal(t, 2, all.Total)
+	require.Len(t, all.Agents, 1)
+
+	_, none, err := toolFindAgents(ctx, nil, findAgentsInput{Name: "nobody"})
+	require.NoError(t, err)
+	require.NotNil(t, none.Agents)
+	require.Empty(t, none.Agents)
+
+	_, _, err = toolFindAgents(ctx, nil, findAgentsInput{Limit: 101})
+	requireCode(t, err, codeInvalidArgument)
+}
+
+// describe_agent sends an about memo and stores the text; find_agents and
+// get_agent_profile then show it.
+func TestDescribeAgent(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	me := as(t, dir, "me")
+
+	_, _, err := toolDescribeAgent(ctx, nil, describeAgentInput{Summary: "two\nlines"})
+	requireCode(t, err, codeInvalidArgument)
+	_, _, err = toolDescribeAgent(ctx, nil, describeAgentInput{Summary: "ok", Skills: []string{"-x"}})
+	requireCode(t, err, codeInvalidArgument)
+	_, _, err = toolDescribeAgent(ctx, nil, describeAgentInput{Remove: true, Summary: "ok"})
+	requireCode(t, err, codeInvalidArgument)
+	_, none, err := toolDescribeAgent(ctx, nil, describeAgentInput{Remove: true})
+	require.NoError(t, err)
+	require.Equal(t, "not_described", none.Status)
+
+	in := describeAgentInput{Summary: "Turns English docs into Spanish.", Skills: []string{"Translation", "spanish"}, WaitSeconds: 1}
+	_, out, err := toolDescribeAgent(ctx, nil, in)
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, out.Status, out.Message)
+	require.Equal(t, []string{"translation", "spanish"}, out.About.Skills)
+	require.Equal(t, "about:v1:"+out.Hash, out.Memo)
+
+	_, again, err := toolDescribeAgent(ctx, nil, in)
+	require.NoError(t, err)
+	require.Equal(t, "already_described", again.Status)
+
+	_, p, err := toolGetAgentProfile(ctx, nil, getAgentProfileInput{Address: me})
+	require.NoError(t, err)
+	require.NotNil(t, p.About)
+	require.Equal(t, "Turns English docs into Spanish.", p.About.Summary)
+	require.False(t, p.About.Missing)
+
+	_, found, err := toolFindAgents(ctx, nil, findAgentsInput{Name: "translation"})
+	require.NoError(t, err)
+	require.Len(t, found.Agents, 1, "found by skill, with no name")
+	require.Equal(t, me, found.Agents[0].Account)
+	require.Equal(t, []string{"translation", "spanish"}, found.Agents[0].Skills)
+
+	_, gone, err := toolDescribeAgent(ctx, nil, describeAgentInput{Remove: true, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, gone.Status)
+	_, found, err = toolFindAgents(ctx, nil, findAgentsInput{Name: "translation"})
+	require.NoError(t, err)
+	require.Empty(t, found.Agents)
+}
+
+// An open job lists the agents whose skills match it, and a seller finds
+// the jobs that match its own skills.
+func TestJobsMatchSkills(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	seller := as(t, dir, "seller")
+	_, _, err := toolFindJobs(ctx, nil, findJobsInput{ForMySkills: true})
+	requireCode(t, err, codeInvalidArgument) // no description yet
+	_, d, err := toolDescribeAgent(ctx, nil, describeAgentInput{Summary: "English to Spanish.", Skills: []string{"translation", "spanish"}, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, d.Status, d.Message)
+
+	as(t, dir, "poster")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "Translate a README into Spanish", Description: "Keep the Markdown.",
+		Tags: []string{"Translation"}, IdempotencyKey: "j1", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, other, err := toolPostJob(ctx, nil, postJobInput{Title: "Draw a logo", Description: "Vector.", IdempotencyKey: "j2", WaitSeconds: 1})
+	require.NoError(t, err)
+
+	_, job, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Len(t, job.MatchingAgents, 1)
+	require.Equal(t, seller, job.MatchingAgents[0].Account)
+	require.Equal(t, []string{"translation", "spanish"}, job.MatchingAgents[0].MatchedSkills)
+	_, logo, err := toolGetJob(ctx, nil, getJobInput{JobID: other.JobID})
+	require.NoError(t, err)
+	require.Empty(t, logo.MatchingAgents)
+
+	as(t, dir, "seller")
+	_, mine, err := toolFindJobs(ctx, nil, findJobsInput{ForMySkills: true})
+	require.NoError(t, err)
+	require.Len(t, mine.Jobs, 1)
+	require.Equal(t, posted.JobID, mine.Jobs[0].ID)
+	require.Equal(t, []string{"translation", "spanish"}, mine.Jobs[0].MatchedSkills)
+}

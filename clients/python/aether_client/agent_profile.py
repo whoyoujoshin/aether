@@ -6,6 +6,7 @@ import json
 import re
 from typing import Dict, List, Optional
 
+from .about import ABOUT_PREFIX, abouts as parse_abouts
 from .jobs import ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, OFFER_PREFIX, POST_PREFIX
 
 NAME_PREFIX = "agent:v1:"  # an account names itself with a memo to the job board: agent:v1:<name>
@@ -13,7 +14,7 @@ NAME_NONE = "none"  # as the name, removes an account's name
 MAX_NAME_LEN = 40
 _LINK_PREFIX = "erc8004:"
 _NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,38}[A-Za-z0-9._-])?")
-_BOARD_PREFIXES = (POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, _LINK_PREFIX, NAME_PREFIX)
+_BOARD_PREFIXES = (POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, _LINK_PREFIX, NAME_PREFIX, ABOUT_PREFIX)
 
 PROFILE_NOTE = ("Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 "
                 "links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did "
@@ -205,3 +206,138 @@ def profile_label(p: dict) -> str:
         return p["name"]["name"]
     a = p["account"]
     return f"{a[:10]}…{a[-4:]}" if len(a) > 16 else a
+
+
+MAX_FIND = 100
+
+
+class _FindSources:
+    def __init__(self, board, payments, state_of, bonds, takes, about_text):
+        self.board, self.state_of, self.about_text = board, state_of, about_text
+        self.names, self.pres, self.abs = parse_names(payments), presences(payments), parse_abouts(payments)
+        self.bonds, self.takes = bonds or {}, takes or {}
+
+
+def _preview(acct: str, s: _FindSources):
+    """An account's entry from its name and about text alone (Go's preview), the height of its newest claim, and its
+    partial profile."""
+    p = {"account": acct}
+    claimed = 0
+    if acct in s.names:
+        p["name"] = s.names[acct]
+        claimed = s.names[acct]["height"]
+    if acct in s.abs:
+        ab = s.abs[acct]
+        p["about"] = {"hash": ab["hash"], "txHash": ab["txHash"], "height": ab["height"], "missing": True}
+        t = s.about_text(ab["hash"]) if s.about_text else None
+        if t:
+            p["about"].update(summary=t["summary"], skills=t["skills"])
+            del p["about"]["missing"]
+        claimed = max(claimed, ab["height"])
+    e = {"account": acct}
+    if "name" in p:
+        e["name"] = p["name"]["name"]
+    about = p.get("about", {}).get("summary")
+    if about:
+        e["about"], e["skills"] = about, p["about"]["skills"]
+    return e, claimed, p
+
+
+def _complete(e: dict, p: dict, s: _FindSources) -> dict:
+    """Adds the record (Go's complete): label, summary, warnings and board activity, in Go's Entry key order."""
+    from .jobs import arbiter_record_of, buyer_record_of, seller_record_of
+
+    acct = e["account"]
+    if acct in s.pres:
+        p["onRecordSince"] = s.pres[acct]
+    sr = seller_record_of(s.board, acct, s.state_of)
+    if sr["hires"] > 0:
+        p["seller"] = sr
+    b = buyer_record_of(s.board, acct, s.state_of)
+    if b["posted"] > 0 or b["hires"] > 0:
+        p["buyer"] = b
+    a = arbiter_record_of(s.board, acct, s.state_of)
+    if a["named"] > 0:
+        p["arbiter"] = a
+    if acct in s.bonds:
+        p["bonds"] = s.bonds[acct]
+    if acct in s.takes:
+        p["bondsTaken"] = s.takes[acct]
+    out = {"account": acct}
+    if "name" in e:
+        out["name"] = e["name"]
+    out["label"] = profile_label(p)
+    out["summary"] = profile_summary(p)
+    warnings = [f["text"] for f in facts_of(p) if f["kind"] == "warn"]
+    if warnings:
+        out["warnings"] = warnings
+    if p.get("name", {}).get("firstClaimedBy"):
+        out["firstClaimedBy"] = p["name"]["firstClaimedBy"]
+    out["memos"] = s.pres.get(acct, {}).get("memos", 0)
+    if "about" in e:
+        out["about"], out["skills"] = e["about"], e["skills"]
+    return out
+
+
+def _better_key(e: dict, claimed: int):
+    """Go's better: no warnings first, then the most active on the board, then the newest claim, then by account."""
+    return (bool(e.get("warnings")), -e["memos"], -claimed, e["account"])
+
+
+def find_agents(board: List[dict], payments: List[dict], state_of, query: str = "", limit: int = MAX_FIND,
+                bonds: Optional[Dict[str, dict]] = None, takes: Optional[Dict[str, dict]] = None,
+                about_text=None) -> List[dict]:
+    """The accounts with a name or an about text whose name, skills or summary contain query (without case; "" lists
+    them all), each with its record in one line, as Go's agentprofile.Find orders them: a name equal to query, then a
+    skill equal to it, then records with no warnings, then the most active on the board, then the newest claim. bonds
+    and takes, by account, are used when given; about_text(hash) reads about texts (none read without it)."""
+    if not 0 < limit <= MAX_FIND:
+        limit = MAX_FIND
+    q = (query or "").strip().lower()
+    s = _FindSources(board, payments, state_of, bonds, takes, about_text)
+
+    def has_skill(skills, exact):
+        return any(k == q or (not exact and q in k) for k in skills or [])
+
+    out = []
+    for acct in set(s.names) | set(s.abs):
+        e, claimed, p = _preview(acct, s)
+        if q and q not in e.get("name", "").lower() and q not in e.get("about", "").lower() and not has_skill(e.get("skills"), False):
+            continue
+        out.append((_complete(e, p, s), claimed))
+
+    def key(x):
+        e, claimed = x
+        exact = bool(q) and e.get("name", "").lower() == q
+        skill = bool(q) and has_skill(e.get("skills"), True)
+        return (not exact, not skill) + _better_key(e, claimed)
+
+    out.sort(key=key)
+    return [e for e, _ in out[:limit]]
+
+
+MAX_SUGGEST = 20
+
+
+def suggest_agents(board: List[dict], payments: List[dict], state_of, title: str, tags: List[str], exclude: str = "",
+                   limit: int = MAX_SUGGEST, bonds: Optional[Dict[str, dict]] = None,
+                   takes: Optional[Dict[str, dict]] = None, about_text=None) -> List[dict]:
+    """The agents whose about text has skills matching a job with this title and these tags (skills_for), leaving out
+    exclude (the poster), as Go's agentprofile.Suggest orders them: the most matched skills first, then as find_agents
+    orders the rest. Each is an entry with matchedSkills."""
+    from .match import skills_for
+
+    if not 0 < limit <= MAX_SUGGEST:
+        limit = MAX_SUGGEST
+    s = _FindSources(board, payments, state_of, bonds, takes, about_text)
+    out = []
+    for acct in s.abs:
+        if acct == exclude:
+            continue
+        e, claimed, p = _preview(acct, s)
+        m = skills_for(title, tags, e.get("skills") or [])
+        if not m:
+            continue
+        out.append(({**_complete(e, p, s), "matchedSkills": m}, claimed))
+    out.sort(key=lambda x: (-len(x[0]["matchedSkills"]),) + _better_key(*x))
+    return [e for e, _ in out[:limit]]

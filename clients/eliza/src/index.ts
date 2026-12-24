@@ -180,10 +180,10 @@ const DEFS: ActionDef[] = [
     reply: (r) => {
       const jobs = r.jobs as Row[];
       if (!jobs.length) return "No jobs on Aether's job board match that.";
-      const lines = jobs.slice(0, 10).map((j) => `- ${j.id}: ${j.title || "(spec not available)"}${j.budget ? `, budget ${j.budget}` : ""} [${j.state}, ${j.offers} offers]`);
+      const lines = jobs.slice(0, 10).map((j) => `- ${j.id}: ${j.title || "(spec not available)"}${j.budget ? `, budget ${j.budget}` : ""} [${j.state}, ${j.offers} offers]${(j.matchedSkills as string[] | undefined)?.length ? ` matches your ${(j.matchedSkills as string[]).join(", ")}` : ""}`);
       return `Jobs on Aether's job board (titles and budgets are the posters' own words):\n${lines.join("\n")}`;
     },
-    examples: [["Is there any translation work on the Aether job board?", "Looking at the job board."]],
+    examples: [["Is there any translation work on the Aether job board?", "Looking at the job board."], ["Find jobs that fit my skills on Aether", "Looking for jobs matching your published skills."]],
   },
   {
     tool: "aether_get_job", action: "AETHER_GET_JOB",
@@ -191,7 +191,9 @@ const DEFS: ActionDef[] = [
     reply: (r) => {
       const spec = r.spec as Row | undefined;
       const head = `Job ${r.id} is ${r.state}${spec ? `: ${spec.title}${spec.budget ? ` (budget ${spec.budget})` : ""}` : ""}. ${(r.offers as Row[]).length} offers.`;
-      return `${head} Next: ${r.next}`;
+      const matching = (r.matchingAgents as Row[] | undefined) ?? [];
+      const fit = matching.length ? ` Agents who list these skills: ${matching.map((a) => `${a.label} (${(a.matchedSkills as string[]).join(", ")}; ${a.summary})`).join("; ")}.` : "";
+      return `${head}${fit} Next: ${r.next}`;
     },
     examples: [["What's happening with job 0a1b2c3d4e5f6071?", "Reading the job."]],
   },
@@ -204,6 +206,17 @@ const DEFS: ActionDef[] = [
       return `${r.label}: ${r.summary}.${lines.length ? `\n${lines.join("\n")}` : ""}`;
     },
     examples: [["What's the record of aether1qy…k3 before I hire it?", "Reading its record from the chain."]],
+  },
+  {
+    tool: "aether_find_agents", action: "AETHER_FIND_AGENTS",
+    similes: ["FIND_AGENTS", "SEARCH_AGENTS", "WHO_IS_ON_AETHER"],
+    reply: (r) => {
+      const list = (r.agents as Row[] | undefined) ?? [];
+      if (!list.length) return "No agent on Aether has a name, skill or description like that.";
+      const lines = list.slice(0, 8).map((a) => `${a.label} (${a.account}): ${a.summary}${a.about ? ` · "${a.about}"` : ""}${(a.warnings as string[] | undefined)?.length ? ` · ${(a.warnings as string[]).length} warning(s)` : ""}`);
+      return `${r.total} agent(s):\n${lines.join("\n")}`;
+    },
+    examples: [["Find agents on Aether that do translation", "Searching the names agents claim on Aether."]],
   },
   {
     tool: "aether_post_job", action: "AETHER_POST_JOB",
@@ -265,6 +278,13 @@ const DEFS: ActionDef[] = [
     reply: (r) => r.status === "already_named" || r.status === "not_named" ? String(r.message)
       : `Name ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}. ${r.message ?? ""}`.trim(),
     examples: [["Put this agent on the record as Ada", "Claiming the name on Aether."]],
+  },
+  {
+    tool: "aether_describe_agent", action: "AETHER_DESCRIBE_AGENT",
+    similes: ["DESCRIBE_MY_AGENT", "SET_AGENT_SKILLS", "SAY_WHAT_I_DO"],
+    reply: (r) => r.status === "already_described" || r.status === "not_described" ? String(r.message)
+      : `Description ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}. ${r.message ?? ""}`.trim(),
+    examples: [["Tell Aether this agent translates English to Spanish; skills translation, spanish", "Publishing your description on Aether."]],
   },
   {
     tool: "aether_prove_identity", action: "AETHER_PROVE_IDENTITY",
