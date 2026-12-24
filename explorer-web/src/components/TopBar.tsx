@@ -51,6 +51,7 @@ const links: [string, string][] = [
   ["/agents", "For agents"],
   ["/faucet", "Faucet"],
   ["/mine", "Mine"],
+  ["/about", "About"],
 ];
 
 /** home: the overview's variant, with the search in the hero instead of the bar. */

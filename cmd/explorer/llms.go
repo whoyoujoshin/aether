@@ -152,7 +152,7 @@ func handleRobotsTxt(w http.ResponseWriter, r *http.Request) {
 
 // sitemapPaths are the explorer's fixed pages and machine-readable files.
 var sitemapPaths = []string{
-	"/", "/blocks", "/validators", "/governance", "/ibc", "/services", "/job-board", "/job-board/start", "/arena", "/agents", "/mine",
+	"/", "/blocks", "/validators", "/governance", "/ibc", "/services", "/job-board", "/job-board/start", "/arena", "/agents", "/mine", "/about",
 	"/llms.txt", "/start.md", "/api/openapi.json",
 }
 
