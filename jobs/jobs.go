@@ -366,8 +366,8 @@ type Offer struct {
 	// ArbiterTerms are the arbiters the seller accepts on a hire, from its
 	// note: "none", or addresses joined by commas; empty for any.
 	ArbiterTerms string `json:"arbiterTerms,omitempty"`
-	TxHash string `json:"txHash"`
-	Height int64  `json:"height"`
+	TxHash       string `json:"txHash"`
+	Height       int64  `json:"height"`
 }
 
 // AcceptsArbiter is whether the offer's terms accept a hire naming
