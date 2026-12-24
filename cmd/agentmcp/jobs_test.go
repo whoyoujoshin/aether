@@ -807,6 +807,17 @@ func TestJobs_AskAndAnswer(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, same.Message, "already your answer")
 
+	// The asker's inbox says it was answered, keyed by the answer.
+	as(t, dir, "s1")
+	_, sin, err := toolJobInbox(ctx, nil, jobInboxInput{NoMatches: true})
+	require.NoError(t, err)
+	require.Len(t, sin.Items, 1)
+	require.Equal(t, jobs.InboxAnswered, sin.Items[0].Kind)
+	require.Equal(t, 1, sin.Items[0].Answers)
+	require.Equal(t, posted.JobID+":answered:"+jobs.IDOf(ans.TxHash), sin.Items[0].Key)
+	require.Contains(t, sin.Items[0].Next, "offer_on_job")
+	as(t, dir, "buyer")
+
 	_, j, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
 	require.NoError(t, err)
 	require.Len(t, j.Questions, 1)

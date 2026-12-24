@@ -366,6 +366,10 @@ func buildJobs(t *testing.T) jobsVectors {
 		{Hash: h(61), Height: 16, From: s2, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(1) + ":after the hire?"},                  // after the hire, not the hired seller
 		{Hash: h(62), Height: 16, From: s1, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(1) + ":which colours?"},                   // the hired seller: counts
 		{Hash: h(63), Height: 23, From: s1, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(14) + ":still open?"},                     // after the close
+		{Hash: h(65), Height: 87, From: s2, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(36) + ":PDF ok?"},                         // s2 withdrew its offer, then asks
+		{Hash: h(66), Height: 88, From: p2, AmountUaeth: "1", Memo: jobs.AnswerPrefix + idOf(36) + ":" + idOf(65) + ":Yes."},        // s2's inbox: answered
+		{Hash: h(67), Height: 97, From: s1, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(42) + ":Which font?"},                     // the hired seller, after the hire
+		{Hash: h(68), Height: 98, From: p1, AmountUaeth: "1", Memo: jobs.AnswerPrefix + idOf(42) + ":" + idOf(67) + ":Inter."},      // s1's inbox: answered
 	}
 	escrows := []jobEscrowVector{
 		{ID: 7, Payer: p1, Payee: s1, Amount: "900000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E1", Height: 14},

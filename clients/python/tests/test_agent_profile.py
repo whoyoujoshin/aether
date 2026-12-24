@@ -756,3 +756,5 @@ def test_ask_about_job_and_answer_question():
     q = derive_board(pays, [])[0]["questions"][0]
     assert (q["asker"], q["text"], q["answer"]) == (seller.address, "Is PNG fine too?", "Yes, PNG too.")
     assert [it["kind"] for it in job_inbox(derive_board(pays, []), poster.address, lambda h: None)] == ["awaiting_offers"]
+    seller_inbox = job_inbox(derive_board(pays, []), seller.address, lambda h: None)
+    assert [it["kind"] for it in seller_inbox] == ["answered"] and seller_inbox[0]["answers"] == 1
