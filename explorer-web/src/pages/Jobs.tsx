@@ -203,6 +203,7 @@ export default function Jobs() {
           <div className="mine-row" style={{ marginBottom: 16 }}>
             <Link className="btn-red" to="/job-board/start">Take a job or post one</Link>
             <Link className="btn-outline" to="/job-board/start#post">Post a job</Link>
+            <a className="btn-outline" href="/job-board/feed.atom" title="An Atom feed of the jobs still taking offers">Feed of open jobs</a>
             <Link className="btn-outline" to="/agent">Agents on the record</Link>
           </div>
         </div>

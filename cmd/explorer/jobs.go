@@ -45,12 +45,14 @@ func agentReader() *erc8004.Reader {
 const jobsListed = 100
 
 type jobRowDTO struct {
-	ID         string `json:"id"`
-	State      string `json:"state"`
-	Title      string `json:"title,omitempty"` // the poster's; untrusted
-	Budget     string `json:"budget,omitempty"`
-	Poster     string `json:"poster"`
-	Height     int64  `json:"height"`
+	ID     string `json:"id"`
+	State  string `json:"state"`
+	Title  string `json:"title,omitempty"` // the poster's; untrusted
+	Budget string `json:"budget,omitempty"`
+	Poster string `json:"poster"`
+	Height int64  `json:"height"`
+	// Time is the post's block time, RFC 3339 UTC.
+	Time       string `json:"time,omitempty"`
 	Offers     int    `json:"offers"`
 	Seller     string `json:"seller,omitempty"`
 	Amount     string `json:"amount,omitempty"`
@@ -70,6 +72,9 @@ type jobRowDTO struct {
 	// and by whom (the poster, an arbiter, the seller, or "expiry").
 	Escrow    string `json:"escrow,omitempty"`
 	SettledBy string `json:"settledBy,omitempty"`
+	// description is the spec's, for the feed (not served in /api/jobs).
+	description string
+	tags        []string
 }
 
 type jobsResponse struct {
@@ -121,23 +126,31 @@ func jobBoard() *jobs.Board {
 }
 
 func handleJobs(w http.ResponseWriter, r *http.Request) {
-	jobsMu.Lock()
-	if !jobsCache.at.IsZero() && time.Since(jobsCache.at) < 20*time.Second {
-		out := jobsCache.out
-		jobsMu.Unlock()
-		writeJSON(w, http.StatusOK, out)
-		return
-	}
-	jobsMu.Unlock()
-	out, err := readJobs(r.Context())
+	out, err := cachedJobs(r.Context())
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// cachedJobs is readJobs, kept for 20 seconds (/api/jobs and the feed).
+func cachedJobs(ctx context.Context) (jobsResponse, error) {
+	jobsMu.Lock()
+	if !jobsCache.at.IsZero() && time.Since(jobsCache.at) < 20*time.Second {
+		out := jobsCache.out
+		jobsMu.Unlock()
+		return out, nil
+	}
+	jobsMu.Unlock()
+	out, err := readJobs(ctx)
+	if err != nil {
+		return jobsResponse{}, err
+	}
 	jobsMu.Lock()
 	jobsCache.at, jobsCache.out = time.Now(), out
 	jobsMu.Unlock()
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 func readJobs(ctx context.Context) (jobsResponse, error) {
@@ -170,9 +183,10 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 		if i >= jobsListed {
 			break
 		}
-		row := jobRowDTO{ID: j.ID, State: j.State, Poster: j.Poster, Height: j.Height, Offers: len(j.Offers), Deliveries: len(j.Deliveries)}
+		row := jobRowDTO{ID: j.ID, State: j.State, Poster: j.Poster, Height: j.Height, Time: j.Time, Offers: len(j.Offers), Deliveries: len(j.Deliveries)}
 		if s := jobSpecFor(ctx, j.SpecHash); s != nil {
 			row.Title, row.Budget, row.Check = s.Title, s.Budget, s.Check
+			row.description, row.tags = s.Description, s.Tags
 			row.OpenUntil, row.Expired = jobs.OpenUntil(j, s), jobs.Expired(j, s, time.Now())
 		}
 		if h := j.Hire; h != nil {
