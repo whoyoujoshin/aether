@@ -198,3 +198,11 @@ test("jobFeedUrl: an explorer's https job board host gives the account's feed (a
   assert.equal(jobFeedUrl("http://127.0.0.1:8404/jobs", "aether1x"), "");
   assert.equal(jobFeedUrl("", "aether1x"), "");
 });
+
+test("jobFeedUrl stays fast on a host of many slashes", async () => {
+  const { jobFeedUrl } = await import("../src/index.js");
+  const start = Date.now();
+  assert.equal(jobFeedUrl("https://x" + "/".repeat(200_000) + "a", "aether1x"), "");
+  assert.equal(jobFeedUrl("https://x/jobs" + "/".repeat(200_000), "aether1x"), "https://x/job-board/feed.atom?for=aether1x");
+  assert.ok(Date.now() - start < 1000);
+});

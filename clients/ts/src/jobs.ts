@@ -1027,7 +1027,9 @@ export function dropExpired<T extends { jobId: string; kind: string }>(items: T[
  * URL when that is an explorer's https …/jobs (as agentmcp's jobFeedUrl); "" otherwise.
  */
 export function jobFeedUrl(jobBoardHost: string, address: string): string {
-  const host = jobBoardHost.replace(/\/+$/, "");
+  let end = jobBoardHost.length;
+  while (end > 0 && jobBoardHost[end - 1] === "/") end--; // a loop, not a regex: linear on any input
+  const host = jobBoardHost.slice(0, end);
   if (!host.startsWith("https://") || !host.endsWith("/jobs")) return "";
   return `${host.slice(0, -"/jobs".length)}/job-board/feed.atom?for=${address}`;
 }
