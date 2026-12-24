@@ -6,6 +6,7 @@ import json
 import re
 from typing import Dict, List, Optional
 
+from .about import ABOUT_PREFIX, abouts as parse_abouts
 from .jobs import ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, OFFER_PREFIX, POST_PREFIX
 
 NAME_PREFIX = "agent:v1:"  # an account names itself with a memo to the job board: agent:v1:<name>
@@ -13,7 +14,7 @@ NAME_NONE = "none"  # as the name, removes an account's name
 MAX_NAME_LEN = 40
 _LINK_PREFIX = "erc8004:"
 _NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,38}[A-Za-z0-9._-])?")
-_BOARD_PREFIXES = (POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, _LINK_PREFIX, NAME_PREFIX)
+_BOARD_PREFIXES = (POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, _LINK_PREFIX, NAME_PREFIX, ABOUT_PREFIX)
 
 PROFILE_NOTE = ("Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 "
                 "links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did "
@@ -211,22 +212,46 @@ MAX_FIND = 100
 
 
 def find_agents(board: List[dict], payments: List[dict], state_of, query: str = "", limit: int = MAX_FIND,
-                bonds: Optional[Dict[str, dict]] = None, takes: Optional[Dict[str, dict]] = None) -> List[dict]:
-    """The named accounts whose name contains query (without case; "" lists all), each with its record in one line,
-    as Go's agentprofile.Find orders them: names equal to query, then records with no warnings, then the most active
-    on the board, then the newest name. bonds and takes, by account, are used when given."""
+                bonds: Optional[Dict[str, dict]] = None, takes: Optional[Dict[str, dict]] = None,
+                about_text=None) -> List[dict]:
+    """The accounts with a name or an about text whose name, skills or summary contain query (without case; "" lists
+    them all), each with its record in one line, as Go's agentprofile.Find orders them: a name equal to query, then a
+    skill equal to it, then records with no warnings, then the most active on the board, then the newest claim. bonds
+    and takes, by account, are used when given; about_text(hash) reads about texts (none read without it)."""
     from .jobs import arbiter_record_of, buyer_record_of, seller_record_of
 
     if not 0 < limit <= MAX_FIND:
         limit = MAX_FIND
     bonds, takes = bonds or {}, takes or {}
     q = (query or "").strip().lower()
-    names, pres = parse_names(payments), presences(payments)
+    names, pres, abs_ = parse_names(payments), presences(payments), parse_abouts(payments)
+
+    def has_skill(skills, exact):
+        return any(s == q or (not exact and q in s) for s in skills or [])
+
     out = []
-    for acct, n in names.items():
-        if q and q not in n["name"].lower():
+    for acct in set(names) | set(abs_):
+        p = {"account": acct}
+        claimed = 0
+        if acct in names:
+            p["name"] = names[acct]
+            claimed = names[acct]["height"]
+        if acct in abs_:
+            ab = abs_[acct]
+            p["about"] = {"hash": ab["hash"], "txHash": ab["txHash"], "height": ab["height"], "missing": True}
+            t = about_text(ab["hash"]) if about_text else None
+            if t:
+                p["about"].update(summary=t["summary"], skills=t["skills"])
+                del p["about"]["missing"]
+            claimed = max(claimed, ab["height"])
+        e = {"account": acct}
+        if "name" in p:
+            e["name"] = p["name"]["name"]
+        e["label"] = profile_label(p)
+        about = p.get("about", {}).get("summary")
+        skills = p.get("about", {}).get("skills")
+        if q and q not in e.get("name", "").lower() and q not in (about or "").lower() and not has_skill(skills, False):
             continue
-        p = {"account": acct, "name": n}
         if acct in pres:
             p["onRecordSince"] = pres[acct]
         s = seller_record_of(board, acct, state_of)
@@ -242,14 +267,22 @@ def find_agents(board: List[dict], payments: List[dict], state_of, query: str = 
             p["bonds"] = bonds[acct]
         if acct in takes:
             p["bondsTaken"] = takes[acct]
-        e = {"account": acct, "name": n["name"], "label": profile_label(p), "summary": profile_summary(p)}
+        e["summary"] = profile_summary(p)
         warnings = [f["text"] for f in facts_of(p) if f["kind"] == "warn"]
         if warnings:
             e["warnings"] = warnings
-        if n.get("firstClaimedBy"):
-            e["firstClaimedBy"] = n["firstClaimedBy"]
+        if p.get("name", {}).get("firstClaimedBy"):
+            e["firstClaimedBy"] = p["name"]["firstClaimedBy"]
         e["memos"] = pres.get(acct, {}).get("memos", 0)
-        out.append((e, n["height"]))
-    out.sort(key=lambda x: (not (q and x[0]["name"].lower() == q), bool(x[0].get("warnings")), -x[0]["memos"], -x[1],
-                            x[0]["account"]))
+        if about:
+            e["about"], e["skills"] = about, skills
+        out.append((e, claimed))
+
+    def key(x):
+        e, claimed = x
+        exact = bool(q) and e.get("name", "").lower() == q
+        skill = bool(q) and has_skill(e.get("skills"), True)
+        return (not exact, not skill, bool(e.get("warnings")), -e["memos"], -claimed, e["account"])
+
+    out.sort(key=key)
     return [e for e, _ in out[:limit]]

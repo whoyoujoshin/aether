@@ -1,6 +1,8 @@
 package agentprofile
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -46,4 +48,57 @@ func TestFind(t *testing.T) {
 	require.Empty(t, Find(src, "nobody", 0))
 	Find(src, "", 0)
 	require.Equal(t, 1, asked, "each escrow is read once")
+}
+
+func TestFindByAbout(t *testing.T) {
+	pay := func(h int64, from, memo string) wallet.IncomingPayment {
+		return wallet.IncomingPayment{Hash: memo[:4] + from, Height: h, From: from, Memo: memo, Amount: sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1))}
+	}
+	texts := map[string]*jobs.AboutText{}
+	about := func(summary string, skills ...string) string {
+		a, err := jobs.NewAbout(summary, skills)
+		require.NoError(t, err)
+		b, err := a.Encode()
+		require.NoError(t, err)
+		texts[jobs.Hash(b)] = &a
+		return jobs.AboutMemo(jobs.Hash(b))
+	}
+	pays := []wallet.IncomingPayment{
+		pay(5, "aether1ada", jobs.NameMemo("Ada")),
+		pay(6, "aether1ada", about("Turns English docs into Spanish.", "translation", "spanish")),
+		pay(7, "aether1noname", about("I translate legal texts.", "legal")),
+		pay(8, "aether1gone", jobs.AboutMemo(strings.Repeat("c", 64))), // its text isn't on the host
+		pay(9, "aether1tr", jobs.NameMemo("Translation")),
+	}
+	fetched := 0
+	src := Sources{Board: []jobs.Job{}, Names: jobs.Names(pays), Presence: jobs.Presences(pays), Abouts: jobs.Abouts(pays),
+		State: func(jobs.Hire) (jobs.EscrowState, error) { return jobs.EscrowState{}, nil },
+		AboutText: CachedAboutText(func(h string) (*jobs.AboutText, error) {
+			fetched++
+			if t, ok := texts[h]; ok {
+				return t, nil
+			}
+			return nil, errors.New("not stored")
+		})}
+	var accts []string
+	for _, e := range Find(src, "translat", 0) {
+		accts = append(accts, e.Account)
+	}
+	// Matched by name, by skill and by summary; none equals the query exactly.
+	require.ElementsMatch(t, []string{"aether1ada", "aether1noname", "aether1tr"}, accts)
+
+	got := Find(src, "translation", 0)
+	require.Equal(t, "aether1tr", got[0].Account, "a name equal to the query comes first")
+	require.Equal(t, "aether1ada", got[1].Account, "then a skill equal to it")
+	require.Equal(t, []string{"translation", "spanish"}, got[1].Skills)
+	require.Equal(t, "Turns English docs into Spanish.", got[1].About)
+
+	all := Find(src, "", 0)
+	require.Len(t, all, 4, "an about without a name lists too")
+	p := Build("aether1gone", src)
+	require.True(t, p.About.Missing)
+	require.Equal(t, "aether1gone", p.Label(), "no name: the address")
+	n := fetched
+	Find(src, "", 0)
+	require.Equal(t, n, fetched, "each text is read once")
 }

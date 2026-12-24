@@ -86,12 +86,17 @@ func agentFind(ctx context.Context, q string) ([]agentprofile.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	abouts, err := jobBoard().Abouts(ctx, time.Minute)
+	if err != nil {
+		return nil, err
+	}
 	client, err := newWalletClient()
 	if err != nil {
 		return nil, err
 	}
 	defer client.Close()
 	src := agentprofile.Sources{Board: board, Names: names, Presence: presence,
+		Abouts: abouts, AboutText: agentprofile.CachedAboutText(aboutTextFor(ctx)),
 		State: agentprofile.CachedState(jobEscrowState(ctx, client)), Now: time.Now()}
 	if escrows, err := client.EscrowsCreatedWithTerms(ctx, jobs.BondTermsPrefix, 1, jobs.ScanLimit); err == nil {
 		src.BondEscrows, src.BondHeld = escrows, bondHeld(ctx, client)

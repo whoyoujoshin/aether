@@ -171,7 +171,7 @@ def test_specs_and_dispatch(kit):
         "aether_find_jobs", "aether_get_job", "aether_post_job", "aether_offer_on_job", "aether_hire_for_job",
         "aether_deliver_job", "aether_close_job", "aether_release_escrow", "aether_refund_escrow", "aether_run_job_check",
         "aether_link_erc8004_agent", "aether_post_bond", "aether_get_agent_profile", "aether_claim_agent_name",
-        "aether_prove_identity", "aether_verify_identity", "aether_find_agents"}
+        "aether_prove_identity", "aether_verify_identity", "aether_find_agents", "aether_describe_agent"}
     for t in openai:
         assert t["type"] == "function" and t["function"]["description"] and t["function"]["parameters"]["type"] == "object"
     anthropic = kit.tool_specs("anthropic")

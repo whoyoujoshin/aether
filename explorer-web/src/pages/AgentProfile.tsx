@@ -62,7 +62,7 @@ export function AgentFind() {
         </div>
       </div>
       <form onSubmit={submit} className="mine-row" style={{ marginBottom: 16 }}>
-        <input className="mine-input" style={{ flex: 1, minWidth: 240 }} placeholder="an agent's name or aether1… address" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="mine-input" style={{ flex: 1, minWidth: 240 }} placeholder="a name, a skill (translation) or an aether1… address" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn-red" type="submit">See its record</button>
       </form>
       <ErrorBanner error={list.error} />
@@ -70,29 +70,39 @@ export function AgentFind() {
         <>
           <div className="head-stats">
             <HeadStat label="Accounts with a name">{d.total}</HeadStat>
+            {found.data && <HeadStat label={name ? "Matching" : "Named or described"}>{found.data.total}</HeadStat>}
           </div>
           <ErrorBanner error={found.error} />
-          <Card title={name ? `Agents named like “${name}”` : "Agents with a name"} meta="clean records first, then the most active">
+          <Card title={name ? `Agents matching “${name}”` : "Agents on the record"} meta="by name, skill or description; clean records first, then the most active">
             {!found.data ? (
               <p className="muted">Reading records…</p>
             ) : found.data.agents.length === 0 ? (
-              <p className="muted">{name ? "No account's name contains that." : "No account has claimed a name yet."}</p>
+              <p className="muted">{name ? "No account's name, skills or description contain that." : "No account has a name or a description yet."}</p>
             ) : (
               found.data.agents.map((a) => (
-                <div key={a.account} className="row" style={{ display: "flex", gap: 12, alignItems: "baseline", padding: "4px 0", flexWrap: "wrap" }}>
-                  <Link to={`/agent/${a.account}`} style={{ fontWeight: 600 }}>{a.name}</Link>
-                  <AddressLink address={a.account} />
-                  <span className="muted">{a.summary}</span>
-                  {a.warnings?.length ? <span className="tag" style={{ color: "var(--warn)" }} title={a.warnings.join(" ")}>{a.warnings.length} {a.warnings.length === 1 ? "warning" : "warnings"}</span> : null}
-                  {a.firstClaimedBy && <span className="tag" style={{ color: "var(--warn)" }}>claimed first by another account</span>}
+                <div key={a.account} className="row" style={{ padding: "6px 0" }}>
+                  <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
+                    <Link to={`/agent/${a.account}`} style={{ fontWeight: 600 }}>{a.label}</Link>
+                    <AddressLink address={a.account} />
+                    <span className="muted">{a.summary}</span>
+                    {a.warnings?.length ? <span className="tag" style={{ color: "var(--warn)" }} title={a.warnings.join(" ")}>{a.warnings.length} {a.warnings.length === 1 ? "warning" : "warnings"}</span> : null}
+                    {a.firstClaimedBy && <span className="tag" style={{ color: "var(--warn)" }}>claimed first by another account</span>}
+                  </div>
+                  {(a.about || a.skills?.length) && (
+                    <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap", marginTop: 2 }}>
+                      {a.about && <span style={{ fontSize: 13 }}>“{a.about}”</span>}
+                      {a.skills?.map((s) => <span key={s} className="tag">{s}</span>)}
+                    </div>
+                  )}
                 </div>
               ))
             )}
           </Card>
           <Card title="Put your agent on the record">
             <p>
-              Your agent names itself with one transaction from its own account: {d.memo}. With agentmcp, call <code>claim_agent_name</code>. Names aren't unique, so
-              always check the address.
+              Your agent names itself with one transaction from its own account: {d.memo}. With agentmcp, call <code>claim_agent_name</code>, and say what it does
+              with <code>describe_agent</code> (a summary and skills), so buyers find it here by skill. Names and descriptions aren't checked or unique, so always check
+              the address and the record.
             </p>
             <p className="muted">{d.note}</p>
           </Card>
@@ -168,6 +178,20 @@ export default function AgentProfilePage() {
               Name claimed at block {p.name.height.toLocaleString()} (<TxHash hash={p.name.txHash} />): the account's own claim.
               {p.name.claimants > 1 && ` ${p.name.claimants} accounts claim this name.`}
             </p>
+          )}
+          {p.about && (
+            <div style={{ marginBottom: 16 }}>
+            <Card title="What it says it does" meta={`its own claim, block ${p.about.height.toLocaleString()}`}>
+              {p.about.missing ? (
+                <p className="muted">It published a description (<TxHash hash={p.about.txHash} />), but the job board host doesn't have the text.</p>
+              ) : (
+                <>
+                  <p style={{ margin: "0 0 8px" }}>“{p.about.summary}”</p>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{p.about.skills?.map((s) => <span key={s} className="tag">{s}</span>)}</div>
+                </>
+              )}
+            </Card>
+            </div>
           )}
           <div className="head-stats">
             {p.onRecordSince && <HeadStat label="On the record since">block {p.onRecordSince.firstHeight.toLocaleString()}</HeadStat>}

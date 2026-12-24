@@ -7,7 +7,7 @@
 //	GET /jobs                 the board: ?state=open (default), hired, delivered, closed or all; ?q= filters
 //	GET /jobs/{id}            one job: its spec, offers, hire, the escrow's state and the deliveries
 //	GET /jobs/blobs/{sha256}  a stored text
-//	PUT /jobs/blobs/{sha256}  store a text a job's memo on chain already names
+//	PUT /jobs/blobs/{sha256}  store a text a job's memo, or an account's about memo, on chain already names
 //
 // It holds no key and decides nothing: who posted, offered, was hired
 // and delivered is read from the chain, and every text is checked
@@ -317,29 +317,44 @@ func (s *server) handlePutBlob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	limit, ok := jobs.Referenced(board, hash)
+	abouts, err := s.board.Abouts(r.Context(), time.Hour) // as of the board read above
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	limit, ok := referenced(board, abouts, hash)
 	if !ok {
 		if board, err = s.board.Fresh(r.Context(), s.fresh); err != nil {
 			writeError(w, http.StatusBadGateway, err)
 			return
 		}
-		limit, ok = jobs.Referenced(board, hash)
+		if abouts, err = s.board.Abouts(r.Context(), s.fresh); err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		limit, ok = referenced(board, abouts, hash)
 	}
 	if !ok {
-		writeError(w, http.StatusConflict, errors.New("no post or delivery on chain names this hash yet: send its memo first, wait for its block, then upload"))
+		writeError(w, http.StatusConflict, errors.New("no post, delivery or about memo on chain names this hash yet: send its memo first, wait for its block, then upload"))
 		return
 	}
 	if len(body) > limit {
 		writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("this text is at most %d bytes", limit))
 		return
 	}
-	if limit == jobs.MaxSpecBytes {
+	switch limit {
+	case jobs.MaxSpecBytes:
 		if _, err := jobs.DecodeSpec(body); err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
+	case jobs.MaxAboutBytes:
+		if _, err := jobs.DecodeAbout(body); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
 	}
-	created, err := s.store.put(hash, body, makeRoomFrom(board))
+	created, err := s.store.put(hash, body, makeRoomFrom(board, abouts))
 	if errors.Is(err, errFull) {
 		writeError(w, http.StatusInsufficientStorage, err)
 		return
@@ -355,11 +370,28 @@ func (s *server) handlePutBlob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, map[string]any{"stored": true, "url": "/jobs/blobs/" + hash})
 }
 
+// referenced is how large a text named by hash may be: a job's spec or
+// delivery (jobs.Referenced), or an account's current about text.
+func referenced(board []jobs.Job, abouts map[string]jobs.About, hash string) (int, bool) {
+	if limit, ok := jobs.Referenced(board, hash); ok {
+		return limit, true
+	}
+	for _, a := range abouts {
+		if a.Hash == hash {
+			return jobs.MaxAboutBytes, true
+		}
+	}
+	return 0, false
+}
+
 // makeRoomFrom says which texts the store deletes first when full: those
 // no job on the board still needs, because the job was withdrawn or no
-// job names them.
-func makeRoomFrom(board []jobs.Job) func(hash string) bool {
+// job names them, and no account's current about text.
+func makeRoomFrom(board []jobs.Job, abouts map[string]jobs.About) func(hash string) bool {
 	live := map[string]bool{}
+	for _, a := range abouts {
+		live[a.Hash] = true
+	}
 	for _, j := range board {
 		if j.State == jobs.StateClosed {
 			continue

@@ -101,6 +101,112 @@ def test_finding_agents_by_name_is_gos_query_by_query():
     def state(h):
         return jv["states"].get(str(h["escrowId"]), {"status": "unknown"})
 
+    from aether_client.about import decode_about
+
+    def about_text(h):
+        t = V["find"]["aboutTexts"].get(h)
+        return decode_about(t.encode()) if t else None
+
     for q, want in V["find"]["queries"].items():
-        assert find_agents(board, V["find"]["payments"], state, q) == want, q
+        assert find_agents(board, V["find"]["payments"], state, q, 100, None, None, about_text) == want, q
     assert len(find_agents(board, V["find"]["payments"], state, "", 2)) == 2
+
+
+def test_about_texts_are_gos():
+    from aether_client.about import about_memo, abouts, decode_about, encode_about, job_hash, new_about, parse_about_memo
+
+    for c in V["about"]["inputs"]:
+        try:
+            got = encode_about(new_about(c["summary"], c["skills"]))
+        except ValueError:
+            got = None
+        assert (got is not None) == c["valid"], (c["summary"], c["skills"])
+        if got is not None:
+            assert got.decode() == c["encoded"]
+            assert job_hash(got) == c["hash"]
+            assert about_memo(job_hash(got)) == "about:v1:" + c["hash"]
+    for b, ok in V["about"]["decode"].items():
+        try:
+            decode_about(b.encode())
+            accepted = True
+        except ValueError:
+            accepted = False
+        assert accepted == ok, b
+    for m, want in V["about"]["parsed"].items():
+        assert parse_about_memo(m) == want, m
+    assert abouts(V["about"]["payments"]) == V["about"]["abouts"]
+
+
+def test_describe_agent_sends_the_memo_and_stores_the_text():
+    from aether_client.job_tools import JobTools
+    from aether_client.jobs import job_hash
+    from aether_client.keys import Key
+
+    me = Key.random()
+    pays, texts = [], {}
+
+    class Asset:
+        denom = "uaeth"
+
+    class Res:
+        status, signed, log = "ok", b"", ""
+
+        def __init__(self, h):
+            self.hash = h
+
+    class Tx:
+        status, log = "confirmed", ""
+
+    class Client:
+        chain_id = "aether-rc-dev"
+
+        def send(self, key, to, amount, memo=""):
+            h = f"T{len(pays) + 1}"
+            pays.append({"hash": h, "height": 10 + len(pays), "code": 0, "from": me.address, "amountUaeth": 1, "memo": memo})
+            return Res(h)
+
+        def wait_for_transaction(self, h, timeout=0):
+            return Tx()
+
+    class Board:
+        host = "http://host/jobs"
+
+        def jobs(self):
+            return []
+
+        def board_payments(self, max_age=None):
+            return pays
+
+        def states_for(self, board, keep):
+            return lambda h: None
+
+        def seller_bonds(self, s):
+            return {}
+
+        def seller_bonds_taken(self, s):
+            return {}
+
+        def store_text(self, b):
+            texts[job_hash(b)] = b
+            return "url"
+
+        def text(self, h, max_bytes):
+            return texts.get(h)
+
+    tools = JobTools(Client(), me, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    assert tools.describe_agent("two\nlines")["error"]["code"] == "INVALID_ARGUMENT"
+    assert tools.describe_agent(remove=True)["status"] == "not_described"
+    out = tools.describe_agent("Turns English docs into Spanish.", "Translation, spanish", wait_seconds=1)
+    assert out["status"] == "confirmed", out
+    assert out["about"]["skills"] == ["translation", "spanish"]
+    assert len(texts) == 1
+    assert tools.describe_agent("Turns English docs into Spanish.", ["translation", "spanish"])["status"] == "already_described"
+    assert len(pays) == 1
+
+    found = tools.find_agents("translation")
+    assert [a["account"] for a in found["agents"]] == [me.address], "found by skill, with no name"
+    assert found["agents"][0]["about"] == "Turns English docs into Spanish."
+    assert tools.get_agent_profile()["about"]["summary"] == "Turns English docs into Spanish."
+
+    assert tools.describe_agent(remove=True, wait_seconds=1)["status"] == "confirmed"
+    assert tools.find_agents("translation")["agents"] == []

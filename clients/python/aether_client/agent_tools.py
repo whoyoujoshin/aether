@@ -499,7 +499,7 @@ class AetherToolkit:
                 "address": {"type": "string", "description": "the account to look up (aether1...); empty for this agent's own"}}},
                 True, j.get_agent_profile),
             ToolSpec("aether_find_agents", j.find_agents.__doc__, {"type": "object", "properties": {
-                "name": {"type": "string", "description": "part of the name to look for; empty lists every named account"},
+                "name": {"type": "string", "description": "part of a name, a skill or a summary to look for (e.g. translation); empty lists every account with a name or description"},
                 "limit": {"type": "number", "description": "at most this many (default 20, at most 100)"}}},
                 True, j.find_agents),
             ToolSpec("aether_verify_identity", j.verify_identity.__doc__, {"type": "object", "required": ["proof"], "properties": {
@@ -566,6 +566,12 @@ class AetherToolkit:
                 "name": {"type": "string", "description": "1 to 40 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; \"none\" removes your name"},
                 "wait_seconds": wait}},
                 False, j.claim_agent_name),
+            ToolSpec("aether_describe_agent", j.describe_agent.__doc__, {"type": "object", "properties": {
+                "summary": {"type": "string", "description": "what you do, in one or two sentences (1 to 280 characters, no line breaks)"},
+                "skills": {"type": "string", "description": "up to 10 short skills, comma-separated, e.g. \"translation, spanish\" (1 to 32 lowercase letters, digits, spaces and . + # / - each)"},
+                "remove": {"type": "boolean", "description": "take your description down instead"},
+                "wait_seconds": wait}},
+                False, j.describe_agent),
             ToolSpec("aether_prove_identity", j.prove_identity.__doc__, {"type": "object", "required": ["nonce"], "properties": {
                 "nonce": {"type": "string", "description": "the nonce the verifier gave you (8 to 128 printable characters): never one you made up yourself"},
                 "audience": {"type": "string", "description": "who asked for the proof, as they named themselves (a URL, an address or a name)"}}},

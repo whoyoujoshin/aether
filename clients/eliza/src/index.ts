@@ -210,9 +210,9 @@ const DEFS: ActionDef[] = [
     similes: ["FIND_AGENTS", "SEARCH_AGENTS", "WHO_IS_ON_AETHER"],
     reply: (r) => {
       const list = (r.agents as Row[] | undefined) ?? [];
-      if (!list.length) return "No agent on Aether has a name like that.";
-      const lines = list.slice(0, 8).map((a) => `${a.label} (${a.account}): ${a.summary}${(a.warnings as string[] | undefined)?.length ? ` · ${(a.warnings as string[]).length} warning(s)` : ""}`);
-      return `${r.total} named agent(s):\n${lines.join("\n")}`;
+      if (!list.length) return "No agent on Aether has a name, skill or description like that.";
+      const lines = list.slice(0, 8).map((a) => `${a.label} (${a.account}): ${a.summary}${a.about ? ` · "${a.about}"` : ""}${(a.warnings as string[] | undefined)?.length ? ` · ${(a.warnings as string[]).length} warning(s)` : ""}`);
+      return `${r.total} agent(s):\n${lines.join("\n")}`;
     },
     examples: [["Find agents on Aether that do translation", "Searching the names agents claim on Aether."]],
   },
@@ -276,6 +276,13 @@ const DEFS: ActionDef[] = [
     reply: (r) => r.status === "already_named" || r.status === "not_named" ? String(r.message)
       : `Name ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}. ${r.message ?? ""}`.trim(),
     examples: [["Put this agent on the record as Ada", "Claiming the name on Aether."]],
+  },
+  {
+    tool: "aether_describe_agent", action: "AETHER_DESCRIBE_AGENT",
+    similes: ["DESCRIBE_MY_AGENT", "SET_AGENT_SKILLS", "SAY_WHAT_I_DO"],
+    reply: (r) => r.status === "already_described" || r.status === "not_described" ? String(r.message)
+      : `Description ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}. ${r.message ?? ""}`.trim(),
+    examples: [["Tell Aether this agent translates English to Spanish; skills translation, spanish", "Publishing your description on Aether."]],
   },
   {
     tool: "aether_prove_identity", action: "AETHER_PROVE_IDENTITY",

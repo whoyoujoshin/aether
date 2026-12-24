@@ -160,7 +160,7 @@ func Presences(payments []wallet.IncomingPayment) map[string]Presence {
 }
 
 func boardMemo(memo string) bool {
-	for _, prefix := range []string{PostPrefix, OfferPrefix, DeliverPrefix, ClosePrefix, LinkPrefix, NamePrefix} {
+	for _, prefix := range []string{PostPrefix, OfferPrefix, DeliverPrefix, ClosePrefix, LinkPrefix, NamePrefix, AboutPrefix} {
 		if strings.HasPrefix(memo, prefix) {
 			return true
 		}

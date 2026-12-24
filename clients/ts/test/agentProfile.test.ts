@@ -77,8 +77,87 @@ test("agent profile: finding agents by name is Go's, query by query", async () =
   const stateOf = (h: { escrowId: number }) => (states[String(h.escrowId)] ?? { status: "unknown" }) as never;
   const board = (jv.board as Record<string, unknown>[]).map((j) => ({ offers: [], deliveries: [], ...j })) as never;
   const pays: BoardPayment[] = v.find.payments.map((p: Record<string, unknown>) => ({ code: 0, ...p, amountUaeth: BigInt(p.amountUaeth as string) }));
+  const { decodeAbout } = await import("../src/index.js");
+  const aboutText = (h: string) => (v.find.aboutTexts[h] ? decodeAbout(new TextEncoder().encode(v.find.aboutTexts[h])) : undefined);
   for (const [q, want] of Object.entries(v.find.queries)) {
-    assert.deepEqual(JSON.parse(JSON.stringify(findAgents(board, pays, stateOf, q))), want, `query "${q}"`);
+    assert.deepEqual(JSON.parse(JSON.stringify(findAgents(board, pays, stateOf, q, 100, {}, {}, aboutText))), want, `query "${q}"`);
   }
   assert.equal(findAgents(board, pays, stateOf, "", 2).length, 2);
+});
+
+test("about texts: encoding, decoding, memos and current abouts are Go's", async () => {
+  const { newAbout, encodeAbout, decodeAbout, parseAboutMemo, abouts, aboutMemo } = await import("../src/index.js");
+  for (const c of v.about.inputs) {
+    let got: { bytes: Uint8Array; hash: string } | undefined;
+    try {
+      got = encodeAbout(newAbout(c.summary, c.skills));
+    } catch {
+      got = undefined;
+    }
+    assert.equal(got !== undefined, c.valid, `valid ${JSON.stringify(c.summary)} ${JSON.stringify(c.skills)}`);
+    if (got) {
+      assert.equal(new TextDecoder().decode(got.bytes), c.encoded);
+      assert.equal(got.hash, c.hash);
+      assert.equal(aboutMemo(got.hash), "about:v1:" + c.hash);
+    }
+  }
+  for (const [b, ok] of Object.entries(v.about.decode)) {
+    let accepted = true;
+    try {
+      decodeAbout(new TextEncoder().encode(b));
+    } catch {
+      accepted = false;
+    }
+    assert.equal(accepted, ok, b);
+  }
+  for (const [m, want] of Object.entries(v.about.parsed)) assert.equal(parseAboutMemo(m) ?? null, want, m);
+  const pays: BoardPayment[] = v.about.payments.map((p: Record<string, unknown>) => ({ code: 0, ...p, amountUaeth: BigInt(p.amountUaeth as string) }));
+  assert.deepEqual(abouts(pays), v.about.abouts);
+});
+
+test("about texts: aether_describe_agent sends the memo and stores the text; find and the profile show it", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH } = await import("../src/index.js");
+  const me = Key.generate().key;
+  const pays: BoardPayment[] = [];
+  const texts = new Map<string, Uint8Array>();
+  const { jobHash } = await import("../src/jobs.js");
+  const board = {
+    host: "http://host/jobs", jobs: async () => [], boardPayments: async () => pays, statesFor: async () => () => undefined,
+    sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+    storeText: async (b: Uint8Array) => { texts.set(jobHash(b), b); return "url"; },
+    text: async (h: string) => texts.get(h),
+  };
+  let n = 0;
+  const client = {
+    chainId: "aether-rc-dev",
+    send: async (_k: unknown, _to: string, _amt: string, o: { memo: string }) => {
+      n++;
+      pays.push({ hash: `T${n}`, height: 10 + n, code: 0, from: me.address, amountUaeth: 1n, memo: o.memo });
+      return { status: "ok", hash: `T${n}`, signed: {} };
+    },
+    waitForTransaction: async () => ({ status: "confirmed" }),
+  };
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const tools = new JobTools(client as never, me, board as never, spending as never);
+
+  assert.equal(((await tools.describeAgent({ summary: "two\nlines" })).error as { code: string }).code, "INVALID_ARGUMENT");
+  assert.equal((await tools.describeAgent({ remove: true })).status, "not_described");
+  const out = await tools.describeAgent({ summary: "Turns English docs into Spanish.", skills: "Translation, spanish", wait_seconds: 1 });
+  assert.equal(out.status, "confirmed", JSON.stringify(out));
+  assert.deepEqual((out.about as unknown as { skills: string[] }).skills, ["translation", "spanish"]);
+  assert.equal(texts.size, 1, "the text is stored once the memo lands");
+  assert.equal((await tools.describeAgent({ summary: "Turns English docs into Spanish.", skills: "translation,spanish" })).status, "already_described");
+  assert.equal(n, 1);
+
+  const found = await tools.findAgentsTool({ name: "translation" });
+  const agents = found.agents as unknown as { account: string; skills: string[]; about: string }[];
+  assert.equal(agents.length, 1, "found by skill, with no name");
+  assert.equal(agents[0].account, me.address);
+  assert.equal(agents[0].about, "Turns English docs into Spanish.");
+  const p = await tools.getAgentProfile({});
+  assert.equal((p.about as unknown as { summary: string }).summary, "Turns English docs into Spanish.");
+
+  assert.equal((await tools.describeAgent({ remove: true, wait_seconds: 1 })).status, "confirmed");
+  assert.equal(((await tools.findAgentsTool({ name: "translation" })).agents as unknown as unknown[]).length, 0);
 });

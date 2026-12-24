@@ -132,6 +132,10 @@ func agentProfile(ctx context.Context, addr string) (agentprofile.Profile, error
 	if err != nil {
 		return agentprofile.Profile{}, err
 	}
+	abouts, err := jobBoard().Abouts(ctx, time.Minute)
+	if err != nil {
+		return agentprofile.Profile{}, err
+	}
 	client, err := newWalletClient()
 	if err != nil {
 		return agentprofile.Profile{}, err
@@ -139,6 +143,7 @@ func agentProfile(ctx context.Context, addr string) (agentprofile.Profile, error
 	defer client.Close()
 
 	src := agentprofile.Sources{Board: board, Names: names, Presence: presence, Links: links,
+		Abouts: abouts, AboutText: aboutTextFor(ctx),
 		State: jobEscrowState(ctx, client), Now: time.Now(),
 		Miner: func(a string) (*wallet.MinerStatus, error) { return client.MinerStatus(ctx, a) }}
 	if escrows, err := client.EscrowsCreatedWithTerms(ctx, jobs.BondTermsPrefix, 1, jobs.ScanLimit); err == nil {

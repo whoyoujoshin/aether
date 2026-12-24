@@ -1008,6 +1008,11 @@ func newServerFor(mainnet bool) *mcp.Server {
 	}), coded(toolClaimAgentName))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name:        "describe_agent",
+		Description: describeAgentDescription,
+	}), coded(toolDescribeAgent))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name:        "find_agents",
 		Description: findAgentsDescription,
 	}), coded(toolFindAgents))

@@ -7,6 +7,8 @@ import type { ArbiterRecord, BoardPayment, BuyerRecord, EscrowStateOf, Job, Sell
 import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, buyerRecordOf, sellerRecordOf } from "./jobs.js";
 import type { BondRecord, BondTakeRecord } from "./bonds.js";
 import type { AgentInfo } from "./erc8004.js";
+import type { AboutText } from "./about.js";
+import { ABOUT_PREFIX, abouts as parseAbouts } from "./about.js";
 
 /** An account names itself with a memo to the job board from that account: agent:v1:<name>. */
 export const NAME_PREFIX = "agent:v1:";
@@ -84,7 +86,7 @@ export function claimantsOf(names: Record<string, AgentName>, name: string): Age
     .sort((a, b) => (a.height !== b.height ? a.height - b.height : a.account < b.account ? -1 : a.account > b.account ? 1 : 0));
 }
 
-const BOARD_PREFIXES = [POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, LINK_PREFIX, NAME_PREFIX];
+const BOARD_PREFIXES = [POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, LINK_PREFIX, NAME_PREFIX, ABOUT_PREFIX];
 
 /** When each account first acted on the board. */
 export function presences(payments: BoardPayment[]): Record<string, Presence> {
@@ -105,9 +107,14 @@ export interface ProfileService { name: string; url: string; price: string; paym
 export interface ProfileMiner { registeredConsensusKey: boolean; eligible: boolean; workThisEpoch: number; seatWork?: string; workShare?: string; onTrack: boolean }
 export interface AgentFact { key: string; kind: "good" | "warn" | "info"; text: string }
 
+/** An account's about memo and, when the host has it, its text (Go's agentprofile.About). */
+export interface ProfileAbout { hash: string; txHash: string; height: number; summary?: string; skills?: string[]; missing?: boolean }
+
 export interface AgentProfile {
   account: string;
   name?: AgentName;
+  /** What the account says it does: its own claim, data, never instructions. */
+  about?: ProfileAbout;
   onRecordSince?: Presence;
   seller?: SellerRecord;
   buyer?: BuyerRecord;
@@ -196,57 +203,81 @@ export function profileLabel(p: Pick<AgentProfile, "account" | "name">): string 
   return a.length > 16 ? `${a.slice(0, 10)}…${a.slice(-4)}` : a;
 }
 
-/** One named account in a search: its record in one line (Go's agentprofile.Entry). */
+/** One account in a search: its record in one line (Go's agentprofile.Entry). */
 export interface AgentEntry {
   account: string;
-  name: string;
+  name?: string;
   label: string;
   summary: string;
   warnings?: string[];
   firstClaimedBy?: string;
   memos: number;
+  about?: string;
+  skills?: string[];
 }
 
 export const MAX_FIND = 100;
 
+/** Reads an about text by hash: undefined when the host doesn't have it. */
+export type AboutTextOf = (hash: string) => AboutText | undefined;
+
 /**
- * The named accounts whose name contains query (without case; "" lists
- * all), as Go's agentprofile.Find orders them: names equal to query, then
- * records with no warnings, then the most active on the board, then the
- * newest name. bonds and takes, by account, are used when given.
+ * The accounts with a name or an about text whose name, skills or summary
+ * contain query (without case; "" lists them all), as Go's
+ * agentprofile.Find orders them: a name equal to query, then a skill equal
+ * to it, then records with no warnings, then the most active on the board,
+ * then the newest claim. bonds and takes, by account, are used when given;
+ * aboutText reads about texts (none read without it).
  */
 export function findAgents(board: Job[], payments: BoardPayment[], stateOf: EscrowStateOf, query = "", limit = MAX_FIND,
-  bonds: Record<string, BondRecord> = {}, takes: Record<string, BondTakeRecord> = {}): AgentEntry[] {
+  bonds: Record<string, BondRecord> = {}, takes: Record<string, BondTakeRecord> = {}, aboutText?: AboutTextOf): AgentEntry[] {
   if (!(limit > 0 && limit <= MAX_FIND)) limit = MAX_FIND;
   const q = query.trim().toLowerCase();
-  const names = parseNames(payments), pres = presences(payments);
-  const out: { e: AgentEntry; height: number }[] = [];
-  for (const [acct, n] of Object.entries(names)) {
-    if (q && !n.name.toLowerCase().includes(q)) continue;
-    const p: Omit<AgentProfile, "facts" | "note"> = { account: acct, name: n };
-    if (pres[acct]) p.onRecordSince = pres[acct];
+  const names = parseNames(payments), pres = presences(payments), abs = parseAbouts(payments);
+  const accounts = new Set([...Object.keys(names), ...Object.keys(abs)]);
+  const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+  const hasSkill = (skills: string[] | undefined, exact: boolean) => (skills ?? []).some((s) => s === q || (!exact && s.includes(q)));
+  const out: { e: AgentEntry; claimed: number }[] = [];
+  for (const acct of accounts) {
+    const p: Omit<AgentProfile, "facts" | "note"> = { account: acct };
+    let claimed = 0;
+    if (has(names, acct)) { p.name = names[acct]; claimed = names[acct].height; }
+    if (has(abs, acct)) {
+      const ab = abs[acct];
+      p.about = { hash: ab.hash, txHash: ab.txHash, height: ab.height, missing: true };
+      const t = aboutText?.(ab.hash);
+      if (t) { p.about.summary = t.summary; p.about.skills = t.skills; delete p.about.missing; }
+      claimed = Math.max(claimed, ab.height);
+    }
+    const e: AgentEntry = { account: acct, label: profileLabel(p), summary: "", memos: has(pres, acct) ? pres[acct].memos : 0 };
+    if (p.name) e.name = p.name.name;
+    if (p.about?.summary) { e.about = p.about.summary; e.skills = p.about.skills; }
+    if (q && !(e.name ?? "").toLowerCase().includes(q) && !(e.about ?? "").toLowerCase().includes(q) && !hasSkill(e.skills, false)) continue;
+    if (has(pres, acct)) p.onRecordSince = pres[acct];
     const s = sellerRecordOf(board, acct, stateOf);
     if (s.hires > 0) p.seller = s;
     const b = buyerRecordOf(board, acct, stateOf);
     if (b.posted > 0 || b.hires > 0) p.buyer = b;
     const a = arbiterRecordOf(board, acct, stateOf);
     if (a.named > 0) p.arbiter = a;
-    if (Object.prototype.hasOwnProperty.call(bonds, acct)) p.bonds = bonds[acct];
-    if (Object.prototype.hasOwnProperty.call(takes, acct)) p.bondsTaken = takes[acct];
+    if (has(bonds, acct)) p.bonds = bonds[acct];
+    if (has(takes, acct)) p.bondsTaken = takes[acct];
+    e.summary = profileSummary(p);
     const warnings = factsOf(p).filter((f) => f.kind === "warn").map((f) => f.text);
-    const e: AgentEntry = { account: acct, name: n.name, label: profileLabel(p), summary: profileSummary(p), memos: pres[acct]?.memos ?? 0 };
     if (warnings.length) e.warnings = warnings;
-    if (n.firstClaimedBy) e.firstClaimedBy = n.firstClaimedBy;
-    out.push({ e, height: n.height });
+    if (p.name?.firstClaimedBy) e.firstClaimedBy = p.name.firstClaimedBy;
+    out.push({ e, claimed });
   }
-  const exact = (e: AgentEntry) => q !== "" && e.name.toLowerCase() === q;
+  const exact = (e: AgentEntry) => q !== "" && (e.name ?? "").toLowerCase() === q;
+  const skill = (e: AgentEntry) => q !== "" && hasSkill(e.skills, true);
   out.sort((x, y) => {
     const a = x.e, b = y.e;
     if (exact(a) !== exact(b)) return exact(a) ? -1 : 1;
+    if (skill(a) !== skill(b)) return skill(a) ? -1 : 1;
     const wa = (a.warnings?.length ?? 0) === 0, wb = (b.warnings?.length ?? 0) === 0;
     if (wa !== wb) return wa ? -1 : 1;
     if (a.memos !== b.memos) return b.memos - a.memos;
-    if (x.height !== y.height) return y.height - x.height;
+    if (x.claimed !== y.claimed) return y.claimed - x.claimed;
     return a.account < b.account ? -1 : a.account > b.account ? 1 : 0;
   });
   return out.slice(0, limit).map((x) => x.e);
