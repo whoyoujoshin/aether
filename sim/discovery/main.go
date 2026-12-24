@@ -279,12 +279,31 @@ func main() {
 	check("get_job lists the seller in matchingAgents", job.State == "open" && len(job.MatchingAgents) == 1 &&
 		job.MatchingAgents[0].Account == seller.addr && slices.Equal(job.MatchingAgents[0].MatchedSkills, []string{"translation", "spanish"}), job)
 
+	// The seller waits for work before the invitation exists: wait_for_inbox
+	// must wake on the block that carries it.
+	type waited struct {
+		Status string   `json:"status"`
+		Ready  []string `json:"ready"`
+	}
+	woke := make(chan waited, 1)
+	waitStart := time.Now()
+	go func() {
+		var w waited
+		if err := seller.call(ctx, "wait_for_inbox", map[string]any{"timeoutSeconds": 120}, &w); err != nil {
+			w.Status = err.Error()
+		}
+		woke <- w
+	}()
+	time.Sleep(3 * time.Second) // let the wait start and read an empty inbox
 	must("poster invites the seller", poster.act(ctx, "invite_to_job", map[string]any{"jobId": posted.JobID, "seller": seller.addr, "waitSeconds": 60}, nil))
 	var again struct {
 		Status string `json:"status"`
 	}
 	must("invite again", poster.call(ctx, "invite_to_job", map[string]any{"jobId": posted.JobID, "seller": seller.addr}, &again))
 	check("a second invitation sends nothing", again.Status == "already_invited", again)
+	w := <-woke
+	check(fmt.Sprintf("wait_for_inbox woke on the invitation (%.1f s)", time.Since(waitStart).Seconds()),
+		w.Status == "ready" && slices.Equal(w.Ready, []string{posted.JobID + ":invited"}) && time.Since(waitStart) < 60*time.Second, w)
 	inboxes(ctx, "inboxes: the seller is invited, the poster awaits offers", seller, poster, []string{"invited"}, []string{"awaiting_offers"})
 
 	// 4. The seller sees it, offers, is hired, delivers, is paid.

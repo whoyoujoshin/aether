@@ -4,10 +4,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
 	"github.com/whoyoujoshin/aether/jobs"
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 // claim_agent_name names this account with a board memo, sends nothing
@@ -329,6 +332,37 @@ func TestInviteToJob(t *testing.T) {
 	require.Equal(t, 1, sinbox.Act)
 	require.Equal(t, jobs.InboxInvited, sinbox.Items[0].Kind)
 	require.Contains(t, sinbox.Items[0].Next, "offer_on_job")
+
+	// wait_for_inbox: ready at once; with that item ignored it times out;
+	// and an invitation landing mid-wait ends the wait at the next block.
+	key := posted.JobID + ":" + jobs.InboxInvited
+	_, w, err := toolWaitForInbox(ctx, nil, waitForInboxInput{TimeoutSeconds: 5})
+	require.NoError(t, err)
+	require.Equal(t, "ready", w.Status)
+	require.Equal(t, []string{key}, w.Ready)
+	start := time.Now()
+	_, w, err = toolWaitForInbox(ctx, nil, waitForInboxInput{TimeoutSeconds: 1, Ignore: []string{key}})
+	require.NoError(t, err)
+	require.Equal(t, "timeout", w.Status)
+	require.GreaterOrEqual(t, time.Since(start), time.Second)
+	other := "aether1" + strings.Repeat("z", 58)
+	postHash := "ABCDEF0123456789" + strings.Repeat("0", 48)
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		f.fakeChain.mu.Lock()
+		one := sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1))
+		f.fakeChain.payments = append(f.fakeChain.payments,
+			wallet.IncomingPayment{Hash: postHash, Height: 10_000, From: other, Memo: jobs.PostMemo(strings.Repeat("c", 64)), Amount: one},
+			wallet.IncomingPayment{Hash: "INV2", Height: 10_001, From: other, Memo: jobs.InvitePrefix + "abcdef0123456789:" + seller, Amount: one})
+		f.fakeChain.mu.Unlock()
+		blocks.signal()
+	}()
+	start = time.Now()
+	_, w, err = toolWaitForInbox(ctx, nil, waitForInboxInput{TimeoutSeconds: 10, Ignore: []string{key}})
+	require.NoError(t, err)
+	require.Equal(t, "ready", w.Status)
+	require.Equal(t, []string{"abcdef0123456789:" + jobs.InboxInvited}, w.Ready)
+	require.Less(t, time.Since(start), 5*time.Second, "woken by the block, not the timeout")
 
 	as(t, dir, "third")
 	_, none, err := toolFindJobs(ctx, nil, findJobsInput{Invited: true})
