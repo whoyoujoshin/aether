@@ -17,7 +17,7 @@ import { isAddress, type Key } from "./keys.js";
 import { DEFAULT_GAS_LIMIT, type SignedTx } from "./tx.js";
 import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
-import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH } from "./jobs.js";
+import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, MAX_OFFERS } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
 import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
 import { BASE_CHAIN_ID, IDENTITY_REGISTRY, linkMemo, linkOn, parseLinkMemo, parseLinks, type AgentInfo } from "./erc8004.js";
@@ -451,6 +451,9 @@ export class JobTools {
       if (until) return error("JOB_NOT_OPEN", `job ${j.id} stopped taking offers at ${until} (the openFor its poster set)`);
       // Keyed by the offer it replaces too, so going back to an earlier price, or offering again after a withdrawal, sends.
       const mine = j.offers.find((o) => o.seller === this.key!.address);
+      if (!mine && j.offers.length >= MAX_OFFERS && !invitedSeller(j, this.key.address)) {
+        return error("JOB_FULL", `job ${j.id} already has ${MAX_OFFERS} offers, the most it keeps from sellers it didn't invite: an offer now would not count. Ask the poster to invite you, or wait for an offer to be withdrawn`);
+      }
       const [price, note] = offerParts(memo);
       if (mine && mine.price === price && (mine.note ?? "") === note) {
         return { status: "confirmed", jobId: j.id, txHash: mine.txHash, message: "this is already your offer on the job: nothing sent" };

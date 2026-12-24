@@ -455,7 +455,7 @@ def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dic
             prev = next((i for i, x in enumerate(j["offers"]) if x["seller"] == p["from"]), None)
             if prev is not None:
                 j["offers"][prev] = o  # a seller's latest offer replaces its earlier one
-            elif len(j["offers"]) < MAX_OFFERS:
+            elif len(j["offers"]) < MAX_OFFERS or invited_seller(j, p["from"]):  # invited sellers past the cap too
                 j["offers"].append(o)
             continue
         if memo.startswith(INVITE_PREFIX):

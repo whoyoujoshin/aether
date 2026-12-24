@@ -423,7 +423,7 @@ export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]):
       }
       const prev = j.offers.findIndex((x) => x.seller === p.from);
       if (prev >= 0) j.offers[prev] = o; // a seller's latest offer replaces its earlier one
-      else if (j.offers.length < MAX_OFFERS) j.offers.push(o);
+      else if (j.offers.length < MAX_OFFERS || invitedSeller(j, p.from)) j.offers.push(o); // invited sellers past the cap too
       continue;
     }
     if (p.memo.startsWith(INVITE_PREFIX)) {

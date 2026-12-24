@@ -1006,7 +1006,8 @@ func newServerFor(mainnet bool) *mcp.Server {
 	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "offer_on_job",
 		Description: "Offer to do an open job for a price (with its unit) and an optional one-line note. Costs 1 uaeth; your latest offer replaces earlier ones. " +
-			"The poster may then hire you, which locks the pay in escrow for you: get_job shows it. posterWarnings lists any warnings in the poster's record (delivered work it left unpaid until the deadline).",
+			"The poster may then hire you, which locks the pay in escrow for you: get_job shows it. posterWarnings lists any warnings in the poster's record (delivered work it left unpaid until the deadline). " +
+			"A job keeps 50 offers from sellers it didn't invite: on a full one this refuses (JOB_FULL, nothing sent) unless the poster invited you.",
 	}), coded(toolOfferOnJob))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{

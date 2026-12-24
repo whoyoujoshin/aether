@@ -76,8 +76,8 @@ const (
 	MaxTags          = 8
 	MaxNote          = 120 // bytes
 	// MaxOffers and MaxDeliveries bound what one job keeps: the first
-	// MaxOffers sellers' offers, and the hired seller's first
-	// MaxDeliveries deliveries.
+	// MaxOffers sellers' offers (and, beyond them, invited sellers'), and
+	// the hired seller's first MaxDeliveries deliveries.
 	MaxOffers     = 50
 	MaxDeliveries = 20
 	// MaxInvites bounds the sellers one job invites.
@@ -534,7 +534,11 @@ func Derive(payments []wallet.IncomingPayment, escrows []wallet.EscrowCreated) [
 			j.Withdrawals = slices.DeleteFunc(j.Withdrawals, func(w Withdrawal) bool { return w.Seller == p.From })
 			if prev := j.OfferOf(p.From); prev != nil {
 				*prev = o // a seller's latest offer replaces its earlier one
-			} else if len(j.Offers) < MaxOffers {
+			} else if len(j.Offers) < MaxOffers || j.InvitedSeller(p.From) {
+				// An invited seller's offer is kept even when the first
+				// MaxOffers sellers filled the job: offers cost little,
+				// invitations only the poster can send (so at most
+				// MaxOffers + MaxInvites).
 				j.Offers = append(j.Offers, o)
 			}
 			continue

@@ -41,8 +41,11 @@ const (
 	codeJobUnprotected       = "JOB_SELLER_UNPROTECTED"
 	// codeJobUnderpaid: deliver_job, and the hire locks less than this
 	// seller's own offer on the job, or another asset.
-	codeJobUnderpaid    = "JOB_UNDERPAID"
-	codeSellerWithdrew  = "SELLER_WITHDREW"
+	codeJobUnderpaid   = "JOB_UNDERPAID"
+	codeSellerWithdrew = "SELLER_WITHDREW"
+	// codeJobFull: offer_on_job on a job whose offer places are taken
+	// (jobs.MaxOffers), by a seller the poster didn't invite.
+	codeJobFull         = "JOB_FULL"
 	codeJobBoardOffline = "JOB_BOARD_UNAVAILABLE"
 	codeChecksOff       = "JOB_CHECKS_OFF"
 	codeCheckFailed     = "JOB_CHECK_FAILED"
@@ -916,6 +919,9 @@ func toolOfferOnJob(ctx context.Context, _ *mcp.CallToolRequest, in offerOnJobIn
 	}
 	if until, expired := jobExpired(ctx, *j); expired {
 		return nil, jobActionOutput{JobID: j.ID}, newError(codeJobNotOpen, "job "+j.ID+" stopped taking offers at "+until+" (the openFor its poster set)")
+	}
+	if len(j.Offers) >= jobs.MaxOffers && j.OfferOf(self) == nil && !j.InvitedSeller(self) {
+		return nil, jobActionOutput{JobID: j.ID}, newError(codeJobFull, fmt.Sprintf("job %s already has %d offers, the most it keeps from sellers it didn't invite: an offer now would not count. Ask the poster to invite you (invite_to_job), or wait for an offer to be withdrawn", j.ID, jobs.MaxOffers))
 	}
 	// Keyed by the offer it replaces as well as its own text, so going back
 	// to an earlier price, or offering again after withdraw_offer, sends.
