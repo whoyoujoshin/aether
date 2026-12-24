@@ -67,3 +67,8 @@ export {
 } from "./erc8004.js";
 export type { AgentInfo, AgentReaderOptions, Link as ERC8004Link, Registration as ERC8004Registration } from "./erc8004.js";
 export type { JobCheck, JobSpec, Job, JobState, Offer, Hire, Delivery, BoardPayment, SellerRecord, BuyerRecord, ArbiterRecord, EscrowStateOf, JobBoardOptions } from "./jobs.js";
+export {
+  IDENTITY_DOMAIN, IDENTITY_TOKEN_PREFIX, IDENTITY_MAX_FIELD, IDENTITY_MIN_NONCE, IDENTITY_MAX_AGE_SECONDS, IDENTITY_CLOCK_SKEW_SECONDS,
+  statementText, checkIdentityField, parseStatement, proofToken, parseProof, proveIdentity, verifyIdentity,
+  type IdentityStatement, type IdentityProof, type IdentityExpect, type IdentityResult,
+} from "./identity.js";

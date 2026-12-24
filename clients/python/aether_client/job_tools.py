@@ -8,6 +8,7 @@ import threading
 import time
 from typing import Callable, Dict, Optional
 
+from . import identity
 from .amount import format_aeth, format_amount
 from .agent_profile import (NAME_NONE, PROFILE_NOTE, claimants_of, facts_of, name_memo, parse_name_memo, parse_names,
                             presences, profile_label, profile_summary)
@@ -757,6 +758,48 @@ class JobTools:
                         summary=profile_summary(p), label=profile_label(p))
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
+
+    def prove_identity(self, nonce: str, audience: str = "") -> dict:
+        """Prove to another agent or service that you control your Aether account, so your public record
+        (aether_get_agent_profile) is yours: signs a short statement naming your account, the audience and the nonce
+        they gave you, with your account's key. Returns a proof token (aid1...) to hand them; they check it with
+        aether_verify_identity. Nothing goes on chain and nothing is paid. Sign only for a nonce the other side chose,
+        and name them as audience, so the proof can't be reused elsewhere."""
+        if not self.key:
+            return _error("READ_ONLY", "this toolkit has no key")
+        nonce, audience = str(nonce or ""), str(audience or "")
+        if len(nonce) < identity.MIN_NONCE:
+            return _error("INVALID_ARGUMENT", "nonce: ask the verifier for one (at least 8 characters); a proof over a nonce you chose can be replayed")
+        issued = int(self._clock())
+        try:
+            proof = identity.prove_identity(self.key, audience, nonce, issued)
+        except ValueError as e:
+            return _error("INVALID_ARGUMENT", str(e))
+        return {"proof": proof, "account": self.key.address, "audience": audience, "nonce": nonce, "issued": issued,
+                "expiresIn": "10m0s"}
+
+    def verify_identity(self, proof: str, nonce: str = "", audience: str = "", max_age_seconds: float = 0) -> dict:
+        """Check a proof token (aid1...) that an agent controls an Aether account: the signature, that the key is the
+        one the chain says signs for the account (a rotated account's new key, never its retired one), that it was
+        made for you (audience) and for your nonce, and that it is fresh. Valid means the agent holds that account's
+        key now; it says nothing about who runs the agent. Returns the account's record in one line, with its
+        warnings."""
+        max_age = int(max_age_seconds or 0)
+        if not 0 <= max_age <= 86400:
+            return _error("INVALID_ARGUMENT", "max_age_seconds is 1 to 86400")
+        try:
+            r = identity.verify_identity(proof, self.client.account_pub_key, audience=str(audience or ""),
+                                         nonce=str(nonce or ""), max_age=max_age, now=int(self._clock()))
+        except Exception as e:  # noqa: BLE001 - the chain couldn't be read
+            return _error("NODE_UNREACHABLE", f"can't read the account's key from the chain; retry ({e})")
+        if r["valid"]:
+            p = self.get_agent_profile(r["account"])
+            if "error" not in p:
+                r["label"], r["summary"] = p.get("label"), p.get("summary")
+                warnings = [f["text"] for f in p.get("facts", []) if f["kind"] == "warn"]
+                if warnings:
+                    r["warnings"] = warnings
+        return r
 
     def claim_agent_name(self, name: str, wait_seconds: float = 90) -> dict:
         """Put this agent on the record under a name: one memo from this account to the job board (agent:v1:<name>),

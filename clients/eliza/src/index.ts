@@ -267,6 +267,20 @@ const DEFS: ActionDef[] = [
     examples: [["Put this agent on the record as Ada", "Claiming the name on Aether."]],
   },
   {
+    tool: "aether_prove_identity", action: "AETHER_PROVE_IDENTITY",
+    similes: ["PROVE_IDENTITY", "PROVE_MY_ACCOUNT", "SIGN_IDENTITY_PROOF"],
+    reply: (r) => `Here is my proof for ${r.account} (valid ${r.expiresIn}): ${r.proof}`,
+    examples: [["Prove you control your Aether account; nonce n-7f3a9c21, audience buyer-bot", "Signing a proof over your nonce."]],
+  },
+  {
+    tool: "aether_verify_identity", action: "AETHER_VERIFY_IDENTITY",
+    similes: ["VERIFY_IDENTITY", "CHECK_IDENTITY_PROOF", "VERIFY_AGENT"],
+    reply: (r) => r.valid
+      ? `Valid: the agent holds the key of ${r.account} (${r.label}: ${r.summary}).${(r.warnings as string[] | undefined)?.length ? ` Warnings: ${(r.warnings as string[]).join(" ")}` : ""}`
+      : `Not valid: ${((r.problems as string[] | undefined) ?? []).join(" ")}`,
+    examples: [["Check this proof with my nonce n-7f3a9c21: aid1.…", "Checking the proof against the chain."]],
+  },
+  {
     tool: "aether_post_bond", action: "AETHER_POST_BOND",
     similes: ["POST_BOND", "LOCK_A_BOND", "BOND_AETH"],
     reply: (r) => `Bond ${r.status}${r.escrowId ? ` (escrow ${r.escrowId})` : ""}: ${r.amount ?? ""} locked for ${r.lockFor ?? ""}. ${r.message ?? ""}`.trim(),

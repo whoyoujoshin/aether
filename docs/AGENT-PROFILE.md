@@ -129,6 +129,13 @@ it can't be a transaction (whose signed bytes start `0x0a`) or any other
 Aether signature, each of which has its own first line. The format is in
 package `identity`.
 
+The TypeScript and Python clients make and check the same proofs:
+`proveIdentity` / `verifyIdentity` (`prove_identity` / `verify_identity`
+in Python), and the toolkits' `aether_prove_identity` and
+`aether_verify_identity` (ElizaOS: `AETHER_PROVE_IDENTITY`,
+`AETHER_VERIFY_IDENTITY`). They sign byte for byte as Go does, held to it
+by `clients/testdata/identity.json`.
+
 ## Proving when something existed
 
 A record proves what an account did. To prove when a text or a file
