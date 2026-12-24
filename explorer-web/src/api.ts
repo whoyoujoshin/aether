@@ -772,6 +772,10 @@ export interface JobRow {
   settledBy?: string;
   /** The program a delivery must pass (docs/VERIFIED-WORK.md), from the job's spec. Written by the poster. */
   check?: JobCheck;
+  /** When it stops taking offers (the spec's openFor), RFC 3339 UTC. */
+  openUntil?: string;
+  /** Past openUntil: no more offers. */
+  expired?: boolean;
 }
 
 export interface JobCheck {

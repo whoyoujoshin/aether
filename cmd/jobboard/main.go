@@ -122,6 +122,8 @@ type jobSummaryDTO struct {
 	Title         string   `json:"title,omitempty"`
 	Budget        string   `json:"budget,omitempty"`
 	DeliverWithin string   `json:"deliverWithin,omitempty"`
+	OpenUntil     string   `json:"openUntil,omitempty"` // when it stops taking offers (the spec's openFor)
+	Expired       bool     `json:"expired,omitempty"`   // past openUntil: no more offers
 	Tags          []string `json:"tags,omitempty"`
 	SpecAvailable bool     `json:"specAvailable"`
 	Poster        string   `json:"poster"`
@@ -163,10 +165,14 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 		state = jobs.StateOpen
 	}
 	switch state {
-	case jobs.StateOpen, jobs.StateHired, jobs.StateDelivered, jobs.StateClosed, "all":
+	case jobs.StateOpen, "expired", jobs.StateHired, jobs.StateDelivered, jobs.StateClosed, "all":
 	default:
-		writeError(w, http.StatusBadRequest, fmt.Errorf("state is open, hired, delivered, closed or all; not %q", state))
+		writeError(w, http.StatusBadRequest, fmt.Errorf("state is open, expired, hired, delivered, closed or all; not %q", state))
 		return
+	}
+	want, now := state, time.Now()
+	if want == "expired" {
+		want = jobs.StateOpen
 	}
 	limit := 100
 	if v := r.URL.Query().Get("limit"); v != "" {
@@ -188,7 +194,7 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 		if len(out.Jobs) >= limit {
 			break
 		}
-		if state != "all" && j.State != state {
+		if want != "all" && j.State != want {
 			continue
 		}
 		d := jobSummaryDTO{ID: j.ID, State: j.State, Poster: j.Poster, Offers: len(j.Offers), Height: j.Height, Time: j.Time}
@@ -198,6 +204,10 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 		if sp, ok := s.spec(j.SpecHash); ok {
 			d.SpecAvailable = true
 			d.Title, d.Budget, d.DeliverWithin, d.Tags = sp.Title, sp.Budget, sp.DeliverWithin, sp.Tags
+			d.OpenUntil, d.Expired = jobs.OpenUntil(j, sp), jobs.Expired(j, sp, now)
+		}
+		if (state == jobs.StateOpen && d.Expired) || (state == "expired" && !d.Expired) {
+			continue
 		}
 		if q != "" && !matches(q, d, j) {
 			continue
@@ -230,6 +240,8 @@ type jobDTO struct {
 	Escrow     *jobs.EscrowState  `json:"escrow,omitempty"`
 	Protected  *bool              `json:"sellerProtected,omitempty"`
 	Known      *jobs.KnownArbiter `json:"knownArbiter,omitempty"` // the hire names the network's own arbiter
+	OpenUntil  string             `json:"openUntil,omitempty"`    // when it stops taking offers (the spec's openFor)
+	Expired    bool               `json:"expired,omitempty"`      // past openUntil: no more offers
 	Deliveries []deliveryDTO      `json:"deliveries"`
 	Note       string             `json:"note"`
 }
@@ -252,6 +264,7 @@ func (s *server) handleJob(w http.ResponseWriter, r *http.Request) {
 	out := jobDTO{Job: *j, SpecURL: "/jobs/blobs/" + j.SpecHash, Deliveries: []deliveryDTO{}, Note: untrustedNote}
 	if sp, ok := s.spec(j.SpecHash); ok {
 		out.Spec = &specDTO{Spec: *sp, Untrusted: "written by the poster"}
+		out.OpenUntil, out.Expired = jobs.OpenUntil(*j, sp), jobs.Expired(*j, sp, time.Now())
 	}
 	if j.Hire != nil {
 		p := j.Hire.SellerProtectedOn(s.chainID, "")

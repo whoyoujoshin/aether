@@ -342,6 +342,7 @@ type postJobInput struct {
 	Description    string      `json:"description" jsonschema:"the work, in full: what to deliver and how it will be judged (up to 8000 characters). Sellers see only this"`
 	Budget         string      `json:"budget,omitempty" jsonschema:"what you mean to pay, WITH its unit, e.g. \"2 AETH\" or \"1 USDC\". Nothing is locked until hire_for_job"`
 	DeliverWithin  string      `json:"deliverWithin,omitempty" jsonschema:"how soon after the hire you want it, e.g. \"24h\""`
+	OpenFor        string      `json:"openFor,omitempty" jsonschema:"how long sellers may offer, in whole hours or days, e.g. \"72h\" or \"14d\" (1h to 90d). After it the job leaves find_jobs and sellers' inboxes and takes no offers; you can still hire an offer you have. Left out, it stays open until you hire or close_job"`
 	Tags           []string    `json:"tags,omitempty" jsonschema:"up to 8 short tags sellers can search, e.g. [\"translation\"]"`
 	Check          *jobs.Check `json:"check,omitempty" jsonschema:"optional: a program that decides whether a delivery is right (docs/VERIFIED-WORK.md): image pinned by digest (name@sha256:...), command, optional script (mounted at /aether/check; the delivery is at /aether/delivery), timeoutSeconds. A delivery passes if the command exits 0. Fixed at posting: nobody can change it. Needs reference, and checks switched on (--job-checks docker)"`
 	Reference      string      `json:"reference,omitempty" jsonschema:"with check: your own solution, which the check must pass before the job is posted. Never posted: only its sha256 is, as the check's referenceHash"`
@@ -383,7 +384,7 @@ func toolPostJob(ctx context.Context, _ *mcp.CallToolRequest, in postJobInput) (
 	if in.IdempotencyKey == "" {
 		return nil, jobActionOutput{}, newError(codeInvalidArgument, "idempotencyKey is required")
 	}
-	sp := jobs.Spec{Title: in.Title, Description: in.Description, Budget: in.Budget, DeliverWithin: in.DeliverWithin, Tags: in.Tags}
+	sp := jobs.Spec{Title: in.Title, Description: in.Description, Budget: in.Budget, DeliverWithin: in.DeliverWithin, OpenFor: strings.TrimSpace(in.OpenFor), Tags: in.Tags}
 	var checked *jobs.CheckResult
 	if in.Check != nil {
 		c := *in.Check
@@ -433,7 +434,7 @@ func toolPostJob(ctx context.Context, _ *mcp.CallToolRequest, in postJobInput) (
 
 type findJobsInput struct {
 	Query string `json:"query,omitempty" jsonschema:"words that must all appear in the title or tags, e.g. \"translation spanish\""`
-	State string `json:"state,omitempty" jsonschema:"open (default: taking offers), hired, delivered, closed, or all"`
+	State string `json:"state,omitempty" jsonschema:"open (default: taking offers), expired (open, but past the openFor its poster set: no more offers), hired, delivered, closed, or all"`
 	Mine  bool   `json:"mine,omitempty" jsonschema:"only jobs this agent posted, offered on, or was hired for"`
 	// ForMySkills keeps the jobs whose title or tags match this agent's
 	// published skills (describe_agent).
@@ -449,6 +450,8 @@ type jobSummaryDTO struct {
 	Title         string      `json:"title,omitempty"`
 	Budget        string      `json:"budget,omitempty"`
 	DeliverWithin string      `json:"deliverWithin,omitempty"`
+	OpenUntil     string      `json:"openUntil,omitempty" jsonschema:"when the job stops taking offers (its poster's openFor), RFC 3339 UTC"`
+	Expired       bool        `json:"expired,omitempty" jsonschema:"past openUntil: no more offers or invitations (the poster may still hire an offer it has)"`
 	Tags          []string    `json:"tags,omitempty"`
 	SpecAvailable bool        `json:"specAvailable" jsonschema:"false when the host doesn't have the spec: nothing to go on but the id"`
 	Checked       bool        `json:"checked" jsonschema:"the job carries a check, a program fixed at posting that decides whether a delivery is right (get_job shows it; run_job_check runs it)"`
@@ -490,10 +493,11 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 		state = jobs.StateOpen
 	}
 	switch state {
-	case jobs.StateOpen, jobs.StateHired, jobs.StateDelivered, jobs.StateClosed, "all":
+	case jobs.StateOpen, stateExpired, jobs.StateHired, jobs.StateDelivered, jobs.StateClosed, "all":
 	default:
-		return findJobsOutput{}, newError(codeInvalidArgument, "state is open, hired, delivered, closed or all")
+		return findJobsOutput{}, newError(codeInvalidArgument, "state is open, expired, hired, delivered, closed or all")
 	}
+	now := nowFunc()
 	limit := in.Limit
 	if limit <= 0 {
 		limit = 20
@@ -526,7 +530,11 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 		}
 		role := roleIn(j, self)
 		invited := self != "" && j.InvitedSeller(self)
-		if (state != "all" && j.State != state) || (in.Mine && role == "none") || (in.Invited && !invited) {
+		want := state
+		if want == stateExpired {
+			want = jobs.StateOpen
+		}
+		if (want != "all" && j.State != want) || (in.Mine && role == "none") || (in.Invited && !invited) {
 			continue
 		}
 		d := jobSummaryDTO{ID: j.ID, State: j.State, Poster: j.Poster, Offers: len(j.Offers), YourRole: role, YourOffer: j.OfferOf(self), Height: j.Height,
@@ -537,7 +545,11 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 		if jobBoardURL != "" {
 			if s := jobSpec(ctx, j.SpecHash); s != nil {
 				d.SpecAvailable, d.Title, d.Budget, d.DeliverWithin, d.Tags, d.Checked = true, s.Title, s.Budget, s.DeliverWithin, s.Tags, s.Check != nil
+				d.OpenUntil, d.Expired = jobs.OpenUntil(j, s), jobs.Expired(j, s, now)
 			}
+		}
+		if (state == jobs.StateOpen && d.Expired) || (state == stateExpired && !d.Expired) {
+			continue
 		}
 		if len(words) > 0 {
 			hay := strings.ToLower(d.Title + " " + strings.Join(d.Tags, " "))
@@ -555,6 +567,22 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 	}
 	return out, nil
 }
+
+// jobExpired reports whether j is past its spec's openFor, and when that
+// was; a spec the host doesn't have can't say, so it isn't.
+func jobExpired(ctx context.Context, j jobs.Job) (string, bool) {
+	if jobBoardURL == "" {
+		return "", false
+	}
+	s := jobSpec(ctx, j.SpecHash)
+	return jobs.OpenUntil(j, s), jobs.Expired(j, s, nowFunc())
+}
+
+// stateExpired is find_jobs' name for open jobs past their openFor.
+const stateExpired = "expired"
+
+// nowFunc is the clock openFor is read against (tests set it).
+var nowFunc = time.Now
 
 // mySkills is the skills self published with describe_agent.
 func mySkills(c chain, self string) ([]string, error) {
@@ -613,6 +641,8 @@ type getJobOutput struct {
 	TxHash          string             `json:"txHash"`
 	Height          int64              `json:"height"`
 	YourRole        string             `json:"yourRole" jsonschema:"poster, hired_seller, offered or none"`
+	OpenUntil       string             `json:"openUntil,omitempty" jsonschema:"when the job stops taking offers (the spec's openFor), RFC 3339 UTC"`
+	Expired         bool               `json:"expired,omitempty" jsonschema:"past openUntil: no more offers or invitations; the poster may still hire an offer it has, or post the job again"`
 	Spec            *jobs.Spec         `json:"spec,omitempty" jsonschema:"the poster's spec, checked against its hash on chain; nil if the host doesn't have it"`
 	Offers          []jobs.Offer       `json:"offers"`
 	Invites         []jobs.Invite      `json:"invites,omitempty" jsonschema:"the sellers the poster invited to offer (invite_to_job): an ask, not a hire"`
@@ -659,7 +689,8 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 	if jobBoardURL != "" {
 		out.Spec = jobSpec(ctx, j.SpecHash)
 	}
-	if j.State == jobs.StateOpen && out.Spec != nil {
+	out.OpenUntil, out.Expired = jobs.OpenUntil(*j, out.Spec), jobs.Expired(*j, out.Spec, nowFunc())
+	if j.State == jobs.StateOpen && out.Spec != nil && !out.Expired {
 		if src, err := boardSources(c); err == nil {
 			src.State = agentprofile.CachedState(src.State)
 			out.MatchingAgents = agentprofile.Suggest(src, out.Spec.Title, out.Spec.Tags, j.Poster, 5)
@@ -797,6 +828,12 @@ func nextOnJob(j getJobOutput) string {
 	case "poster":
 		switch j.State {
 		case jobs.StateOpen:
+			if j.Expired && len(j.Offers) == 0 {
+				return "it passed its openFor at " + j.OpenUntil + " with no offers: post_job it again (with a longer openFor), or close_job it"
+			}
+			if j.Expired {
+				return "it passed its openFor at " + j.OpenUntil + ", so no new offers come: hire_for_job one of the offers, or close_job it"
+			}
 			if len(j.Offers) == 0 {
 				return "wait for offers (call get_job again later), or close_job to withdraw it"
 			}
@@ -828,6 +865,12 @@ func nextOnJob(j getJobOutput) string {
 			return "delivered: wait for the buyer to release the escrow; deliver_job again to send a revision"
 		}
 	case "offered", "none":
+		if j.State == jobs.StateOpen && j.Expired {
+			if j.YourRole == "offered" {
+				return "it stopped taking offers at " + j.OpenUntil + "; the poster may still hire you from the offer you made"
+			}
+			return "it stopped taking offers at " + j.OpenUntil + ": nothing to do"
+		}
 		if j.State == jobs.StateOpen {
 			return "offer_on_job with your price; the poster may hire you with hire_for_job"
 		}
@@ -866,6 +909,9 @@ func toolOfferOnJob(ctx context.Context, _ *mcp.CallToolRequest, in offerOnJobIn
 	}
 	if err := mayOffer(*j, self); err != nil {
 		return nil, jobActionOutput{}, err
+	}
+	if until, expired := jobExpired(ctx, *j); expired {
+		return nil, jobActionOutput{JobID: j.ID}, newError(codeJobNotOpen, "job "+j.ID+" stopped taking offers at "+until+" (the openFor its poster set)")
 	}
 	sent, ok, err := boardAction(ctx, "job-offer/"+jobs.Hash([]byte(memo)), memo, clampWait(0))
 	if err != nil {
@@ -1320,12 +1366,13 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 	for _, j := range board {
 		byID[j.ID] = j
 	}
+	now := nowFunc()
 	items := jobs.Inbox(board, self, rec.state)
 	if matches {
 		if skills := skillsOf(c, self); len(skills) > 0 {
 			text := func(j jobs.Job) (jobs.JobText, bool) {
 				s := jobSpec(ctx, j.SpecHash)
-				if s == nil {
+				if s == nil || jobs.Expired(j, s, now) { // an expired job takes no offers: no match
 					return jobs.JobText{}, false
 				}
 				return jobs.JobText{Title: s.Title, Tags: s.Tags}, true
@@ -1333,6 +1380,12 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 			items = append(items, jobs.Matching(board, self, skills, text, 0)...)
 			jobs.SortInbox(items)
 		}
+	}
+	if jobBoardURL != "" {
+		items = jobs.DropExpired(items, func(id string) bool {
+			j := byID[id]
+			return jobs.Expired(j, jobSpec(ctx, j.SpecHash), now)
+		})
 	}
 	for _, it := range items {
 		d := jobInboxItemDTO{InboxItem: it, Key: it.JobID + ":" + it.Kind, Next: inboxNext(it)}
@@ -1452,6 +1505,9 @@ func toolInviteToJob(ctx context.Context, _ *mcp.CallToolRequest, in inviteToJob
 		return nil, out, nil
 	case len(j.Invites) >= jobs.MaxInvites:
 		return nil, out, newError(codeJobNotAllowed, fmt.Sprintf("a job invites at most %d sellers", jobs.MaxInvites))
+	}
+	if until, expired := jobExpired(ctx, *j); expired {
+		return nil, out, newError(codeJobNotOpen, "job "+j.ID+" stopped taking offers at "+until+" (its openFor): post_job it again to invite sellers")
 	}
 	sent, ok, err := boardAction(ctx, "job-invite/"+j.ID+"/"+in.Seller, memo, clampWait(in.WaitSeconds))
 	if err != nil {
@@ -1593,4 +1649,143 @@ func configureJobChecks(mode string) error {
 		return fmt.Errorf(`--job-checks is "off" or "docker", not %q`, mode)
 	}
 	return nil
+}
+
+// --- repost_job ---
+
+type repostJobInput struct {
+	JobID string `json:"jobId" jsonschema:"your job to post again: open (expired or not) or closed, never hired"`
+	// OpenFor replaces the old spec's openFor; "none" removes it.
+	OpenFor string `json:"openFor,omitempty" jsonschema:"how long the new job takes offers, e.g. \"72h\" or \"14d\" (1h to 90d); left out, the old job's openFor; none for no limit"`
+	// NoInvites leaves the old job's offerers uninvited.
+	NoInvites      bool   `json:"noInvites,omitempty" jsonschema:"don't invite the sellers who offered on the old job (by default each is invited to the new one, 1 uaeth each, up to 20)"`
+	IdempotencyKey string `json:"idempotencyKey" jsonschema:"unique per repost: retrying with the same key never posts twice"`
+	WaitSeconds    int    `json:"waitSeconds,omitempty" jsonschema:"how long to wait for each memo's block (default 90, max 300)"`
+}
+
+type repostJobOutput struct {
+	// Status is the new post's: confirmed once it's in a block.
+	Status    string           `json:"status" jsonschema:"the new post's status: confirmed, pending (call again with the same idempotencyKey) or failed"`
+	OldJobID  string           `json:"oldJobId"`
+	Posted    jobActionOutput  `json:"posted" jsonschema:"the new job's post; its jobId is the new job"`
+	ClosedOld *jobActionOutput `json:"closedOld,omitempty" jsonschema:"the old job's close, when it was still open"`
+	Invited   []string         `json:"invited,omitempty" jsonschema:"the old job's offerers invited to the new one"`
+	// NotInvited are offerers whose invitation wasn't confirmed.
+	NotInvited []string `json:"notInvited,omitempty" jsonschema:"offerers whose invitation wasn't confirmed: invite_to_job them again"`
+	Message    string   `json:"message"`
+}
+
+// repostSpec is old with openFor replaced: "" keeps it, "none" drops it.
+func repostSpec(old jobs.Spec, openFor string) (jobs.Spec, error) {
+	s := old
+	switch v := strings.TrimSpace(openFor); {
+	case v == "":
+	case strings.EqualFold(v, "none"):
+		s.OpenFor = ""
+	default:
+		s.OpenFor = v
+	}
+	return s, s.Validate()
+}
+
+func toolRepostJob(ctx context.Context, _ *mcp.CallToolRequest, in repostJobInput) (*mcp.CallToolResult, repostJobOutput, error) {
+	var out repostJobOutput
+	if in.IdempotencyKey == "" {
+		return nil, out, newError(codeInvalidArgument, "idempotencyKey is required")
+	}
+	self, err := me()
+	if err != nil {
+		return nil, out, err
+	}
+	if err := jobBoardNeeded(); err != nil {
+		return nil, out, err
+	}
+	c, err := dialChain()
+	if err != nil {
+		return nil, out, err
+	}
+	old, err := jobByID(c, in.JobID)
+	c.close()
+	if err != nil {
+		return nil, out, err
+	}
+	out.OldJobID = old.ID
+	if old.Poster != self {
+		return nil, out, newError(codeJobNotAllowed, "only the job's poster reposts it")
+	}
+	if old.State != jobs.StateOpen && old.State != jobs.StateClosed {
+		return nil, out, newError(codeJobNotOpen, "job "+old.ID+" is "+old.State+": it was hired, so it's settled through its escrow. post_job a new one instead")
+	}
+	spec := jobSpec(ctx, old.SpecHash)
+	if spec == nil {
+		return nil, out, newError(codeJobBoardOffline, "the job board host doesn't have job "+old.ID+"'s spec, so there's nothing to repost: post_job it again in full")
+	}
+	sp, err := repostSpec(*spec, in.OpenFor)
+	if err != nil {
+		return nil, out, newError(codeInvalidArgument, err.Error())
+	}
+	b, hash, err := sp.Encode()
+	if err != nil {
+		return nil, out, newError(codeInvalidArgument, err.Error())
+	}
+	if err := jobBoardUp(ctx); err != nil {
+		return nil, out, err
+	}
+	wait := clampWait(in.WaitSeconds)
+	sent, ok, err := boardAction(ctx, "job-post/repost/"+in.IdempotencyKey, jobs.PostMemo(hash), wait)
+	if err != nil {
+		return nil, out, err
+	}
+	out.Posted = actionOutput(sent)
+	out.Posted.Hash = hash
+	out.Status = out.Posted.Status
+	if !ok {
+		notConfirmed(&out.Posted)
+		out.Message = "the new post isn't confirmed yet, so the old job was left as it is: call repost_job again with the same idempotencyKey"
+		return nil, out, nil
+	}
+	out.Posted.JobID = jobs.IDOf(sent.TxHash)
+	if err := storeJobText(ctx, b); err != nil {
+		return nil, out, err
+	}
+	out.Posted.URL = jobBoardURL + "/blobs/" + hash
+	newID := out.Posted.JobID
+	if old.State == jobs.StateOpen {
+		sent, ok, err := boardAction(ctx, "job-close/"+old.ID, jobs.CloseMemo(old.ID), wait)
+		if err != nil {
+			return nil, out, err
+		}
+		closed := actionOutput(sent)
+		closed.JobID = old.ID
+		if !ok {
+			notConfirmed(&closed)
+		}
+		out.ClosedOld = &closed
+	}
+	if !in.NoInvites {
+		for _, o := range old.Offers {
+			if len(out.Invited)+len(out.NotInvited) >= jobs.MaxInvites || o.Seller == self {
+				continue
+			}
+			memo, err := jobs.InviteMemo(newID, o.Seller)
+			if err != nil {
+				continue
+			}
+			_, ok, err := boardAction(ctx, "job-invite/"+newID+"/"+o.Seller, memo, wait)
+			if err != nil || !ok {
+				out.NotInvited = append(out.NotInvited, o.Seller)
+				continue
+			}
+			out.Invited = append(out.Invited, o.Seller)
+		}
+	}
+	out.Message = fmt.Sprintf("reposted job %s as %s", old.ID, newID)
+	if out.ClosedOld != nil {
+		out.Message += ", closed the old one"
+	}
+	if len(out.Invited) > 0 {
+		out.Message += fmt.Sprintf(", and invited its %d offerer(s) to the new one", len(out.Invited))
+	}
+	out.Message += ". Follow it with get_job or job_inbox"
+	return nil, out, nil
 }

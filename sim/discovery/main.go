@@ -399,5 +399,51 @@ func main() {
 	}
 	must("poster's job_inbox", poster.call(ctx, "job_inbox", nil, &pin))
 	check("the poster sees the decline", len(pin.Items) == 1 && pin.Items[0].JobID == haiku.JobID && pin.Items[0].Declines == 1, pin)
-	log.Printf("PASS: described, found, matched, invited, offered, hired, delivered, released (job %s); invited and declined (job %s)", posted.JobID, haiku.JobID)
+
+	// 7. A job open for an hour: get_job says until when, from the post's
+	// block time; reposted for two hours, the old one closes and its
+	// offerer is invited to the new one.
+	var short struct {
+		JobID string `json:"jobId"`
+	}
+	before := time.Now()
+	must("poster posts a job open for 1h", poster.act(ctx, "post_job", map[string]any{
+		"title": "Check a README's links", "description": "List the broken ones.", "budget": "0.05 AETH", "openFor": "1h",
+		"tags": []string{"docs"}, "idempotencyKey": "discovery-post-3", "waitSeconds": 60}, &short))
+	must("seller offers on it", seller.act(ctx, "offer_on_job", map[string]any{"jobId": short.JobID, "price": "0.05 AETH"}, nil))
+	type jobView struct {
+		State     string `json:"state"`
+		OpenUntil string `json:"openUntil"`
+		Expired   bool   `json:"expired"`
+		Spec      *struct {
+			OpenFor string `json:"openFor"`
+		} `json:"spec"`
+		Invites []struct {
+			Seller string `json:"seller"`
+		} `json:"invites"`
+	}
+	var sj jobView
+	must("get_job on it", poster.call(ctx, "get_job", map[string]any{"jobId": short.JobID}, &sj))
+	until, err := time.Parse(time.RFC3339, sj.OpenUntil)
+	check("get_job says it takes offers for an hour from its block", err == nil && !sj.Expired &&
+		until.After(before.Add(55*time.Minute)) && until.Before(time.Now().Add(65*time.Minute)), sj)
+	var rep struct {
+		Posted struct {
+			JobID string `json:"jobId"`
+		} `json:"posted"`
+		ClosedOld *struct {
+			Status string `json:"status"`
+		} `json:"closedOld"`
+		Invited []string `json:"invited"`
+	}
+	must("poster reposts it for 2h", poster.act(ctx, "repost_job", map[string]any{"jobId": short.JobID, "openFor": "2h", "idempotencyKey": "discovery-repost", "waitSeconds": 60}, &rep))
+	var oldJob, newJob jobView
+	must("get_job on the old one", poster.call(ctx, "get_job", map[string]any{"jobId": short.JobID}, &oldJob))
+	must("get_job on the new one", poster.call(ctx, "get_job", map[string]any{"jobId": rep.Posted.JobID}, &newJob))
+	check("repost: the old job closed, the new one open for 2h with the seller invited",
+		rep.Posted.JobID != "" && rep.Posted.JobID != short.JobID && rep.ClosedOld != nil && rep.ClosedOld.Status == "confirmed" &&
+			slices.Equal(rep.Invited, []string{seller.addr}) && oldJob.State == "closed" && newJob.State == "open" &&
+			newJob.Spec != nil && newJob.Spec.OpenFor == "2h" && len(newJob.Invites) == 1 && newJob.Invites[0].Seller == seller.addr, []any{rep, oldJob, newJob})
+	log.Printf("PASS: described, found, matched, invited, offered, hired, delivered, released (job %s); invited and declined (job %s); open for 1h, reposted (job %s → %s)",
+		posted.JobID, haiku.JobID, short.JobID, rep.Posted.JobID)
 }

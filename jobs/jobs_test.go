@@ -220,3 +220,14 @@ func TestSellerProtectedOn(t *testing.T) {
 		require.Equal(t, c.want, c.hire.SellerProtectedOn(c.chain, c.trusted), "%+v on %s trusting %q", c.hire, c.chain, c.trusted)
 	}
 }
+
+func TestDecodeSpec_IgnoresAnOpenForItCantRead(t *testing.T) {
+	s, err := DecodeSpec([]byte(`{"title":"t","description":"d","openFor":"soon"}`))
+	if err != nil || s.OpenFor != "" || s.Title != "t" {
+		t.Fatalf("got %+v, %v", s, err)
+	}
+	s, err = DecodeSpec([]byte(`{"title":"t","description":"d","openFor":"3d"}`))
+	if err != nil || s.OpenFor != "3d" {
+		t.Fatalf("got %+v, %v", s, err)
+	}
+}

@@ -82,6 +82,30 @@
       "hash": "1334bec47fd4818ff633038f51b50580358cf9032317689503623941499566d4"
     },
     {
+      "name": "open for 72h",
+      "spec": {
+        "title": "Proofread the guide",
+        "description": "Typos only.",
+        "deliverWithin": "24h",
+        "openFor": "72h",
+        "tags": [
+          "docs"
+        ]
+      },
+      "bytes": "{\"title\":\"Proofread the guide\",\"description\":\"Typos only.\",\"deliverWithin\":\"24h\",\"openFor\":\"72h\",\"tags\":[\"docs\"]}",
+      "hash": "8f5c512b3c5958cbaf3ec3a6b9d23d8652f6bba93ee684756b54a249c7e7aa91"
+    },
+    {
+      "name": "open for 14d",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "openFor": "14d"
+      },
+      "bytes": "{\"title\":\"t\",\"description\":\"d\",\"openFor\":\"14d\"}",
+      "hash": "8fb7652d06d7428b18ccd59adc827ff59e0f1e0041cd620679d40cc13dd86850"
+    },
+    {
       "name": "checked, minimal",
       "spec": {
         "title": "t",
@@ -176,6 +200,33 @@
         "title": "t",
         "description": "d",
         "deliverWithin": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": true
+    },
+    {
+      "name": "openFor in minutes",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "openFor": "90m"
+      },
+      "error": true
+    },
+    {
+      "name": "openFor over 90 days",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "openFor": "91d"
+      },
+      "error": true
+    },
+    {
+      "name": "openFor zero",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "openFor": "0h"
       },
       "error": true
     },
@@ -2088,6 +2139,619 @@
         "-m",
         "pytest",
         "-q"
+      ]
+    }
+  ],
+  "openFor": [
+    {
+      "input": "72h",
+      "seconds": 259200,
+      "ok": true
+    },
+    {
+      "input": "1h",
+      "seconds": 3600,
+      "ok": true
+    },
+    {
+      "input": "14d",
+      "seconds": 1209600,
+      "ok": true
+    },
+    {
+      "input": "90d",
+      "seconds": 7776000,
+      "ok": true
+    },
+    {
+      "input": "91d",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": "2161h",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": "2160h",
+      "seconds": 7776000,
+      "ok": true
+    },
+    {
+      "input": "0h",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": "0d",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": "",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": "1.5h",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": "30m",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": "3H",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": "1w",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": " 2h",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": "12345h",
+      "seconds": 0,
+      "ok": false
+    },
+    {
+      "input": "007h",
+      "seconds": 25200,
+      "ok": true
+    }
+  ],
+  "expiry": [
+    {
+      "job": {
+        "id": "e1",
+        "poster": "",
+        "specHash": "",
+        "txHash": "",
+        "height": 0,
+        "time": "2026-12-20T10:00:00Z",
+        "state": "open",
+        "offers": null,
+        "deliveries": null
+      },
+      "openFor": "72h",
+      "now": "2026-12-23T09:59:59Z",
+      "openUntil": "2026-12-23T10:00:00Z",
+      "expired": false
+    },
+    {
+      "job": {
+        "id": "e2",
+        "poster": "",
+        "specHash": "",
+        "txHash": "",
+        "height": 0,
+        "time": "2026-12-20T10:00:00Z",
+        "state": "open",
+        "offers": null,
+        "deliveries": null
+      },
+      "openFor": "72h",
+      "now": "2026-12-23T10:00:00Z",
+      "openUntil": "2026-12-23T10:00:00Z",
+      "expired": true
+    },
+    {
+      "job": {
+        "id": "e3",
+        "poster": "",
+        "specHash": "",
+        "txHash": "",
+        "height": 0,
+        "time": "2026-12-20T04:00:00-06:00",
+        "state": "open",
+        "offers": null,
+        "deliveries": null
+      },
+      "openFor": "1d",
+      "now": "2026-12-21T10:00:00Z",
+      "openUntil": "2026-12-21T10:00:00Z",
+      "expired": true
+    },
+    {
+      "job": {
+        "id": "e4",
+        "poster": "",
+        "specHash": "",
+        "txHash": "",
+        "height": 0,
+        "time": "2026-12-20T10:00:00Z",
+        "state": "hired",
+        "offers": null,
+        "deliveries": null
+      },
+      "openFor": "1h",
+      "now": "2027-01-01T00:00:00Z",
+      "openUntil": "2026-12-20T11:00:00Z",
+      "expired": false
+    },
+    {
+      "job": {
+        "id": "e5",
+        "poster": "",
+        "specHash": "",
+        "txHash": "",
+        "height": 0,
+        "time": "2026-12-20T10:00:00Z",
+        "state": "open",
+        "offers": null,
+        "deliveries": null
+      },
+      "openFor": "",
+      "now": "2027-01-01T00:00:00Z",
+      "openUntil": "",
+      "expired": false
+    },
+    {
+      "job": {
+        "id": "e6",
+        "poster": "",
+        "specHash": "",
+        "txHash": "",
+        "height": 0,
+        "state": "open",
+        "offers": null,
+        "deliveries": null
+      },
+      "openFor": "1h",
+      "now": "2027-01-01T00:00:00Z",
+      "openUntil": "",
+      "expired": false
+    },
+    {
+      "job": {
+        "id": "e7",
+        "poster": "",
+        "specHash": "",
+        "txHash": "",
+        "height": 0,
+        "time": "2026-12-20T10:00:00Z",
+        "state": "open",
+        "offers": null,
+        "deliveries": null
+      },
+      "openFor": "30m",
+      "now": "2027-01-01T00:00:00Z",
+      "openUntil": "",
+      "expired": false
+    },
+    {
+      "job": {
+        "id": "e8",
+        "poster": "",
+        "specHash": "",
+        "txHash": "",
+        "height": 0,
+        "time": "2026-12-20T10:00:00Z",
+        "state": "closed",
+        "offers": null,
+        "deliveries": null
+      },
+      "openFor": "1h",
+      "now": "2027-01-01T00:00:00Z",
+      "openUntil": "2026-12-20T11:00:00Z",
+      "expired": false
+    }
+  ],
+  "dropExpired": [
+    {
+      "items": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ],
+      "expired": [
+        "000001698db1d5f8"
+      ],
+      "want": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ],
+      "expired": [
+        "000000bed1e4f80a",
+        "000001698db1d5f8"
+      ],
+      "want": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ],
+      "expired": [],
+      "want": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        }
+      ],
+      "expired": [
+        "000001698db1d5f8"
+      ],
+      "want": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        }
+      ],
+      "expired": [
+        "000000bed1e4f80a",
+        "000001698db1d5f8"
+      ],
+      "want": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        }
+      ],
+      "expired": [],
+      "want": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "spanish"
+          ]
+        },
+        {
+          "jobId": "00000191b9e20a30",
+          "kind": "awaiting_payment",
+          "act": false,
+          "height": 90,
+          "escrowId": 16,
+          "escrow": "open"
+        }
+      ],
+      "expired": [
+        "000001698db1d5f8"
+      ],
+      "want": [
+        {
+          "jobId": "00000191b9e20a30",
+          "kind": "awaiting_payment",
+          "act": false,
+          "height": 90,
+          "escrowId": 16,
+          "escrow": "open"
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "spanish"
+          ]
+        },
+        {
+          "jobId": "00000191b9e20a30",
+          "kind": "awaiting_payment",
+          "act": false,
+          "height": 90,
+          "escrowId": 16,
+          "escrow": "open"
+        }
+      ],
+      "expired": [
+        "000000bed1e4f80a",
+        "000001698db1d5f8"
+      ],
+      "want": [
+        {
+          "jobId": "00000191b9e20a30",
+          "kind": "awaiting_payment",
+          "act": false,
+          "height": 90,
+          "escrowId": 16,
+          "escrow": "open"
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "spanish"
+          ]
+        },
+        {
+          "jobId": "00000191b9e20a30",
+          "kind": "awaiting_payment",
+          "act": false,
+          "height": 90,
+          "escrowId": 16,
+          "escrow": "open"
+        }
+      ],
+      "expired": [],
+      "want": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "spanish"
+          ]
+        },
+        {
+          "jobId": "00000191b9e20a30",
+          "kind": "awaiting_payment",
+          "act": false,
+          "height": 90,
+          "escrowId": 16,
+          "escrow": "open"
+        }
       ]
     }
   ]

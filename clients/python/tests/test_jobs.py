@@ -148,3 +148,22 @@ def test_run_in_docker():
     assert not bad["passed"] and bad["exitCode"] == 1
     slow = run_docker_check({**check, "script": "sleep 30", "timeoutSeconds": 2}, b"")
     assert slow.get("timedOut") and not slow["passed"]
+
+
+def test_open_for_expiry_and_inbox_without_expired_jobs_are_gos():
+    import datetime
+    for c in V["openFor"]:
+        assert jobs.parse_open_for(c["input"]) == (c["seconds"] if c["ok"] else None), c["input"]
+    for c in V["expiry"]:
+        s = {"openFor": c["openFor"]}
+        now = datetime.datetime.fromisoformat(c["now"].replace("Z", "+00:00")).timestamp()
+        assert jobs.open_until(c["job"], s) == c["openUntil"], c["job"]["id"]
+        assert jobs.job_expired(c["job"], s, now) == c["expired"], c["job"]["id"]
+    for c in V["dropExpired"]:
+        assert jobs.drop_expired(c["items"], lambda i, e=c["expired"]: i in e) == c["want"]
+
+
+def test_to_seconds_utc():
+    from aether_client.rpc import to_seconds_utc
+    assert to_seconds_utc("2026-12-24T13:42:04.123456789Z") == "2026-12-24T13:42:04Z"
+    assert to_seconds_utc("2026-12-24T07:42:04-06:00") == "2026-12-24T13:42:04Z"

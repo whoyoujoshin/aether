@@ -311,3 +311,115 @@ test("hire: the amount defaults to the seller's offer, and a different one is no
   assert.match(tools.compareToOffer(at("5 AETH"), "0.5 AETH"), /typo/);
   assert.equal(tools.compareToOffer(at("1 AETH"), "5 FOO"), "", "an offer it can't read");
 });
+
+test("openFor: past it, a job leaves find_jobs and inboxes and takes no offers or invitations (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH, openUntil } = await import("../src/index.js");
+  const { deriveBoard, postMemo } = await import("../src/jobs.js");
+  const poster = Key.generate().key;
+  const seller = Key.generate().key;
+  const postHash = "B1B2C3D4E5F60718" + "0".repeat(48);
+  const pays: BoardPayment[] = [{ hash: postHash, height: 10, code: 0, from: poster.address, amountUaeth: 1n, memo: postMemo("a".repeat(64)) }];
+  const id = postHash.slice(0, 16).toLowerCase();
+  const posted = "2026-12-24T00:00:00Z";
+  const spec = { title: "Proofread the README", description: "Typos.", openFor: "2h" };
+  const board = {
+    host: "https://host.example/jobs", jobs: async () => deriveBoard(pays, []), job: async (j: string) => deriveBoard(pays, []).find((x) => x.id === j),
+    spec: async () => spec, text: async () => undefined,
+    boardPayments: async () => pays, statesFor: async () => () => undefined, sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+    openUntil: async (_j: unknown, s: { openFor?: string }) => openUntil({ time: posted }, s),
+    expired: async (j: { state: string }, s: { openFor?: string }, now: number) => j.state === "open" && now >= Date.parse(openUntil({ time: posted }, s)),
+  };
+  let n = 0;
+  const clientFor = (k: { address: string }) => ({
+    chainId: "aether-rc-dev",
+    send: async (_k: unknown, _to: string, _amt: string, o: { memo: string }) => {
+      n++;
+      pays.push({ hash: `T${n}`, height: 20 + n, code: 0, from: k.address, amountUaeth: 1n, memo: o.memo });
+      return { status: "ok", hash: `T${n}`, signed: {} };
+    },
+    waitForTransaction: async () => ({ status: "confirmed" }),
+  });
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  let now = Date.parse("2026-12-24T01:59:59Z");
+  const clock = () => now;
+  const asPoster = new JobTools(clientFor(poster) as never, poster, board as never, spending as never, clock);
+  const asSeller = new JobTools(clientFor(seller) as never, seller, board as never, spending as never, clock);
+  const code = (r: Record<string, unknown>) => (r.error as { code: string }).code;
+
+  assert.equal((await asPoster.inviteToJob({ job_id: id, seller: seller.address, wait_seconds: 1 })).status, "confirmed");
+  const open = (await asSeller.findJobs({})).jobs as unknown as { id: string; openUntil?: string; expired?: boolean }[];
+  assert.deepEqual(open.map((j) => [j.id, j.openUntil, j.expired]), [[id, "2026-12-24T02:00:00Z", undefined]]);
+  assert.deepEqual(((await asSeller.jobInboxTool()).items as unknown as { kind: string }[]).map((i) => i.kind), ["invited"]);
+
+  now = Date.parse("2026-12-24T02:00:00Z");
+  assert.deepEqual((await asSeller.findJobs({})).jobs, []);
+  assert.equal(((await asSeller.findJobs({ state: "expired" })).jobs as unknown as { expired: boolean }[])[0].expired, true);
+  assert.deepEqual((await asSeller.jobInboxTool()).items, [], "the invitation is gone with the job");
+  assert.equal(code(await asSeller.offerOnJob({ job_id: id, price: "0.5 AETH" })), "JOB_NOT_OPEN");
+  const other = Key.generate().key;
+  assert.equal(code(await asPoster.inviteToJob({ job_id: id, seller: other.address })), "JOB_NOT_OPEN");
+  const job = await asPoster.getJob({ job_id: id });
+  assert.equal(job.expired, true);
+  assert.match(String(job.next), /post_job it again/);
+  assert.deepEqual((await asPoster.jobInboxTool()).items, [], "no awaiting_offers for an expired job");
+});
+
+test("repost: the same spec as a new job, the old one closed and its offerers invited (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH, decodeSpec } = await import("../src/index.js");
+  const { deriveBoard, postMemo, offerMemo, encodeSpec } = await import("../src/jobs.js");
+  const poster = Key.generate().key;
+  const s1 = Key.generate().key;
+  const s2 = Key.generate().key;
+  const first = encodeSpec({ title: "A logo", description: "SVG.", budget: "1 AETH", openFor: "1h", tags: ["design"] });
+  const specs = new Map<string, Uint8Array>([[first.hash, first.bytes]]);
+  const postHash = "C1B2C3D4E5F60718" + "0".repeat(48);
+  const pays: BoardPayment[] = [{ hash: postHash, height: 10, code: 0, from: poster.address, amountUaeth: 1n, memo: postMemo(first.hash) }];
+  const id = postHash.slice(0, 16).toLowerCase();
+  for (const [i, s] of [s1, s2].entries()) pays.push({ hash: `O${i}`, height: 11 + i, code: 0, from: s.address, amountUaeth: 1n, memo: offerMemo(id, "0.5 AETH") });
+  const board = {
+    host: "https://host.example/jobs", up: async () => {}, jobs: async () => deriveBoard(pays, []), job: async (j: string) => deriveBoard(pays, []).find((x) => x.id === j),
+    spec: async (h: string) => (specs.has(h) ? decodeSpec(specs.get(h)!) : undefined), text: async () => undefined,
+    storeText: async (b: Uint8Array) => {
+      const { jobHash } = await import("../src/jobs.js");
+      specs.set(jobHash(b), b);
+      return `https://host.example/jobs/blobs/${jobHash(b)}`;
+    },
+    boardPayments: async () => pays, statesFor: async () => () => undefined, sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+  };
+  let n = 0;
+  const client = {
+    chainId: "aether-rc-dev",
+    send: async (_k: unknown, _to: string, _amt: string, o: { memo: string }) => {
+      n++;
+      const hash = `D${n}`.padEnd(64, "0");
+      pays.push({ hash, height: 20 + n, code: 0, from: poster.address, amountUaeth: 1n, memo: o.memo });
+      return { status: "ok", hash, signed: {} };
+    },
+    waitForTransaction: async () => ({ status: "confirmed" }),
+    getTransaction: async (hash: string) => ({ hash, status: "confirmed" }),
+  };
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const tools = new JobTools(client as never, poster, board as never, spending as never, () => Date.parse("2026-12-24T00:00:00Z"));
+  const code = (r: Record<string, unknown>) => (r.error as { code: string }).code;
+
+  assert.equal(code(await tools.repostJob({ job_id: id, open_for: "90m", idempotency_key: "bad" })), "INVALID_ARGUMENT");
+  const out = await tools.repostJob({ job_id: id, open_for: "3d", idempotency_key: "r", wait_seconds: 1 });
+  assert.ok(out.posted, JSON.stringify(out));
+  const newId = (out.posted as { jobId: string }).jobId;
+  assert.ok(newId && newId !== id, JSON.stringify(out));
+  assert.equal(out.status, "confirmed");
+  assert.equal((out.closedOld as { status: string }).status, "confirmed");
+  assert.deepEqual([...(out.invited as unknown as string[])].sort(), [s1.address, s2.address].sort());
+  const jobsNow = deriveBoard(pays, []);
+  assert.equal(jobsNow.find((j) => j.id === id)!.state, "closed");
+  const fresh = jobsNow.find((j) => j.id === newId)!;
+  assert.equal(fresh.invites?.length, 2);
+  const spec = await board.spec(fresh.specHash);
+  assert.deepEqual(spec, { title: "A logo", description: "SVG.", budget: "1 AETH", openFor: "3d", tags: ["design"] });
+  const sentBefore = n;
+  const replay = await tools.repostJob({ job_id: id, open_for: "3d", idempotency_key: "r", wait_seconds: 1 });
+  assert.equal((replay.posted as { jobId: string } | undefined)?.jobId, newId, JSON.stringify(replay));
+  assert.equal(n, sentBefore, "the same key sends nothing again");
+});

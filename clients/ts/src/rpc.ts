@@ -62,6 +62,12 @@ export class Rpc {
     return r.response.value ? base64.decode(r.response.value) : new Uint8Array();
   }
 
+  /** A block's time, RFC 3339 UTC to the second (as Go's SDK writes a transaction's timestamp). */
+  async blockTime(height: number): Promise<string> {
+    const r = await this.call<{ header: { time: string } }>("header", { height: String(height) });
+    return toSecondsUTC(r.header.time);
+  }
+
   async broadcastSync(tx: Uint8Array): Promise<{ code: number; codespace: string; log: string; hash: string }> {
     return this.call("broadcast_tx_sync", { tx: base64.encode(tx) });
   }
@@ -111,4 +117,13 @@ function hexToBytes(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
   return out;
+}
+
+/** An RFC 3339 time (CometBFT writes nanoseconds) to UTC, whole seconds: "2026-12-24T13:42:04Z". */
+export function toSecondsUTC(t: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.exec(t);
+  if (!m) throw new Error(`not an RFC 3339 time: ${t}`);
+  const ms = Date.parse(m[1] + m[3]);
+  if (Number.isNaN(ms)) throw new Error(`not an RFC 3339 time: ${t}`);
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 }

@@ -155,3 +155,24 @@ test("job checks: run in docker (AETHER_DOCKER_TESTS=1)", { skip: !process.env.A
   assert.equal(slow.timedOut, true);
   assert.equal(slow.passed, false);
 });
+
+test("jobs: openFor, when a job stops taking offers, and the inbox without expired jobs are Go's", async () => {
+  const { parseOpenFor, openUntil, jobExpired, dropExpired } = await import("../src/index.js");
+  for (const c of v.openFor as { input: string; seconds: number; ok: boolean }[]) {
+    assert.equal(parseOpenFor(c.input), c.ok ? c.seconds : undefined, c.input);
+  }
+  for (const c of v.expiry as { job: { id: string; state: string; time?: string }; openFor: string; now: string; openUntil: string; expired: boolean }[]) {
+    const s = { openFor: c.openFor };
+    assert.equal(openUntil(c.job, s), c.openUntil, c.job.id);
+    assert.equal(jobExpired(c.job, s, Date.parse(c.now)), c.expired, c.job.id);
+  }
+  for (const c of v.dropExpired as { items: InboxItem[]; expired: string[]; want: InboxItem[] }[]) {
+    assert.deepEqual(dropExpired(c.items, (id) => c.expired.includes(id)), c.want);
+  }
+});
+
+test("rpc: a block's time is RFC 3339 UTC to the second", async () => {
+  const { toSecondsUTC } = await import("../src/rpc.js");
+  assert.equal(toSecondsUTC("2026-12-24T13:42:04.123456789Z"), "2026-12-24T13:42:04Z");
+  assert.equal(toSecondsUTC("2026-12-24T07:42:04-06:00"), "2026-12-24T13:42:04Z");
+});
