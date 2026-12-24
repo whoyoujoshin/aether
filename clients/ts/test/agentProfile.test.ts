@@ -423,3 +423,52 @@ test("repost: the same spec as a new job, the old one closed and its offerers in
   assert.equal((replay.posted as { jobId: string } | undefined)?.jobId, newId, JSON.stringify(replay));
   assert.equal(n, sentBefore, "the same key sends nothing again");
 });
+
+test("withdraw_offer takes the offer back, and the same price can be offered again (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH } = await import("../src/index.js");
+  const { deriveBoard, postMemo, offerMemo } = await import("../src/jobs.js");
+  const poster = Key.generate().key;
+  const seller = Key.generate().key;
+  const postHash = "C1B2C3D4E5F60719" + "0".repeat(48);
+  const id = postHash.slice(0, 16).toLowerCase();
+  const pays: BoardPayment[] = [{ hash: postHash, height: 10, code: 0, from: poster.address, amountUaeth: 1n, memo: postMemo("a".repeat(64)) }];
+  const board = {
+    host: "", up: async () => {}, jobs: async () => deriveBoard(pays, []), job: async (j: string) => deriveBoard(pays, []).find((x) => x.id === j),
+    boardPayments: async () => pays, statesFor: async () => () => undefined, sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+  };
+  const sent: string[] = [];
+  const client = {
+    chainId: "aether-rc-dev",
+    send: async (_k: unknown, _to: string, _amt: string, o: { memo: string }) => {
+      sent.push(o.memo);
+      const hash = `E${sent.length}`.padEnd(64, "0");
+      pays.push({ hash, height: 20 + sent.length, code: 0, from: seller.address, amountUaeth: 1n, memo: o.memo });
+      return { status: "ok", hash, signed: {} };
+    },
+    waitForTransaction: async () => ({ status: "confirmed" }),
+    getTransaction: async (hash: string) => ({ hash, status: "confirmed" }),
+  };
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const tools = new JobTools(client as never, seller, board as never, spending as never, () => Date.parse("2026-12-24T00:00:00Z"));
+  const offers = () => deriveBoard(pays, [])[0].offers.map((o) => o.price);
+
+  assert.equal((await tools.withdrawOffer({ job_id: id })).status, "no_offer");
+  assert.equal((await tools.offerOnJob({ job_id: id, price: "0.5 AETH", wait_seconds: 1 })).status, "confirmed");
+  assert.match(String((await tools.offerOnJob({ job_id: id, price: "0.5 AETH", wait_seconds: 1 })).message), /^this is already your offer/);
+  assert.equal(sent.length, 1);
+  assert.equal((await tools.withdrawOffer({ job_id: id, wait_seconds: 1 })).status, "confirmed");
+  assert.deepEqual(offers(), []);
+  assert.equal(deriveBoard(pays, [])[0].withdrawals?.[0].seller, seller.address);
+  assert.equal((await tools.withdrawOffer({ job_id: id })).status, "no_offer");
+  assert.equal((await tools.offerOnJob({ job_id: id, price: "0.5 AETH", wait_seconds: 1 })).status, "confirmed");
+  assert.equal(sent.length, 3, "sent again, not replayed");
+  assert.deepEqual(offers(), ["0.5 AETH"]);
+  assert.equal(deriveBoard(pays, [])[0].withdrawals, undefined);
+  assert.equal((await tools.withdrawOffer({ job_id: id, wait_seconds: 1 })).status, "confirmed");
+  assert.equal(sent.at(-1), `job-withdraw:${id}`);
+  for (const p of ["1 AETH", "2 AETH", "1 AETH"]) await tools.offerOnJob({ job_id: id, price: p, wait_seconds: 1 });
+  assert.equal(sent.length, 7, "back to an earlier price sends");
+  assert.deepEqual(offers(), ["1 AETH"]);
+  assert.equal(sent.at(-1), offerMemo(id, "1 AETH"));
+});

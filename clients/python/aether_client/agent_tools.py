@@ -570,6 +570,9 @@ class AetherToolkit:
                 "address": {"type": "string", "description": "another account's inbox to read (aether1...); empty for this toolkit's own"},
                 "no_matches": {"type": "boolean", "description": "leave out open jobs matching the account's published skills"}}},
                 True, j.job_inbox),
+            ToolSpec("aether_withdraw_offer", j.withdraw_offer.__doc__, {"type": "object", "required": ["job_id"], "properties": {
+                "job_id": {"type": "string", "description": "the open job you offered on"}, "wait_seconds": wait}},
+                False, j.withdraw_offer),
             ToolSpec("aether_decline_invitation", j.decline_invitation.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "the job whose poster invited you"}, "wait_seconds": wait}},
                 False, j.decline_invitation),

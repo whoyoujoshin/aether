@@ -16,7 +16,7 @@ from .agent_profile import (MAX_FIND, NAME_NONE, PROFILE_NOTE, claimants_of, fac
 from .match import skills_for
 from .erc8004 import BASE_CHAIN_ID, IDENTITY_REGISTRY, link_memo, link_on, parse_link_memo, parse_links
 from .escrow import create_escrow_msg, escrow_created_id, get_escrow, refund_escrow_msg, release_escrow_msg
-from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, invite_memo, invited_seller, decline_memo, declined_by, job_inbox, matching_jobs, sort_inbox, drop_expired, _rfc3339_seconds, JobBoard, JobBoardError, arbiter_record_of,
+from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, invite_memo, invited_seller, decline_memo, declined_by, withdraw_memo, OFFER_PREFIX, job_inbox, matching_jobs, sort_inbox, drop_expired, _rfc3339_seconds, JobBoard, JobBoardError, arbiter_record_of,
                    buyer_record_of, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
                    post_memo, seller_protected, seller_protected_on, known_arbiter_of, default_arbiter, seller_record_of, spec_error, valid_job_id, TERMS_PREFIX)
 from .bonds import BOND_TAKE_UNCHECKED, bond_take_on, check_hire
@@ -260,6 +260,8 @@ class JobTools:
                    "yourRole": self._role(j), "offers": sorted(j["offers"], key=lambda o: o["height"])}
             if j.get("invites"):
                 out["invites"] = j["invites"]
+            if j.get("withdrawals"):
+                out["withdrawals"] = j["withdrawals"]
             if self.key and invited_seller(j, self.key.address):
                 out["invitedYou"] = True
             if self.board.host:
@@ -522,7 +524,18 @@ class JobTools:
             until = self._expired_at(j)
             if until:
                 return _error("JOB_NOT_OPEN", f"job {j['id']} stopped taking offers at {until} (the openFor its poster set)")
-            out, ok = self._board_action("job-offer/" + job_hash(memo.encode()), memo, wait_seconds)
+            # Keyed by the offer it replaces too, so going back to an earlier price, or offering again after a
+            # withdrawal, sends.
+            mine = next((o for o in j["offers"] if o["seller"] == self.key.address), None)
+            _, _, price_note = memo[len(OFFER_PREFIX):].partition(":")
+            o_price, _, o_note = price_note.partition(":")
+            if mine and mine["price"] == o_price and mine.get("note", "") == o_note:
+                return {"status": "confirmed", "jobId": j["id"], "txHash": mine["txHash"],
+                        "message": "this is already your offer on the job: nothing sent"}
+            gone = next((w for w in j.get("withdrawals", []) if w["seller"] == self.key.address), None)
+            prev = mine["txHash"] if mine else f"after/{gone['txHash']}" if gone else "none"
+            key = "job-offer/" + job_hash(f"{memo}\n{prev}".encode())
+            out, ok = self._board_action(key, memo, wait_seconds)
             out["jobId"] = j["id"]
             warnings = self._record_warnings(j["poster"])
             if warnings:
@@ -1021,6 +1034,40 @@ class JobTools:
             out["jobId"] = j["id"]
             if ok:
                 out["message"] = "declined: the job leaves your aether_job_inbox, and the poster sees the decline"
+            return out
+        except Exception as e:  # noqa: BLE001
+            return self._wrap(e)
+
+    def withdraw_offer(self, job_id: str, wait_seconds: float = 90) -> dict:
+        """Take back your offer on an open job: one memo from this account to the job board (job-withdraw:<job>), so
+        the poster no longer sees it and can't hire you on it. For work you can no longer take on, before the poster
+        hires you; once hired it's too late (deliver, or ask the poster to refund). aether_offer_on_job again later
+        counts as a new offer. Costs 0.000001 AETH plus the fee."""
+        if not self.key:
+            return _error("READ_ONLY", "this toolkit has no key")
+        try:
+            memo = withdraw_memo((job_id or "").strip().lower())
+        except ValueError as e:
+            return _error("INVALID_ARGUMENT", str(e))
+        try:
+            j, err = self._job(job_id)
+            if err:
+                return err
+            me = self.key.address
+            o = next((x for x in j["offers"] if x["seller"] == me), None)
+            if "hire" in j and j["hire"]["seller"] == me:
+                return _error("JOB_NOT_OPEN", f"you're hired on job {j['id']}: an offer can't be taken back after the hire "
+                                              "(aether_deliver_job, or ask the poster to refund the escrow)")
+            if o is None:
+                return {"status": "no_offer", "jobId": j["id"], "message": "you have no offer on this job: nothing sent"}
+            if j["state"] != "open":
+                return _error("JOB_NOT_OPEN", f"job {j['id']} is {j['state']}: nothing to withdraw")
+            # Keyed by the offer it takes back, so an offer made again can be withdrawn again.
+            out, ok = self._board_action(f"job-withdraw/{j['id']}/{o['txHash']}", memo, wait_seconds)
+            out["jobId"] = j["id"]
+            if ok:
+                out["message"] = ("withdrawn: the poster no longer sees your offer and can't hire you on it; "
+                                  "aether_offer_on_job again if you change your mind")
             return out
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)

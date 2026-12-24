@@ -40,6 +40,7 @@ CLOSE_PREFIX = "job-close:"
 # A poster's invitation to a seller to offer: "job-invite:<job id>:<seller address>".
 INVITE_PREFIX = "job-invite:"
 DECLINE_PREFIX = "job-decline:"  # an invited seller's no: "job-decline:<job id>"
+WITHDRAW_PREFIX = "job-withdraw:"  # a seller taking back its offer: "job-withdraw:<job id>"
 TERMS_PREFIX = "job:"  # a hire's escrow terms: "job:<job id>"
 ACTION_AMOUNT = 1  # uaeth sent with each memo
 ID_LENGTH = 16
@@ -261,6 +262,14 @@ def decline_memo(job_id: str) -> str:
     return DECLINE_PREFIX + job_id
 
 
+def withdraw_memo(job_id: str) -> str:
+    """Takes back the sender's offer on job_id (counts while the job is open; a later offer counts again).
+    Raises on a malformed id."""
+    if not valid_job_id(job_id):
+        raise ValueError(f"job id {job_id!r} is {ID_LENGTH} lowercase hex digits")
+    return WITHDRAW_PREFIX + job_id
+
+
 def declined_by(job: dict, seller: str) -> bool:
     """Whether seller declined the poster's invitation (Go's Job.DeclinedBy)."""
     return any(i["seller"] == seller and bool(i.get("declinedHeight")) for i in job.get("invites", []))
@@ -400,6 +409,10 @@ def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dic
             if note:
                 o["note"] = note
             o.update({"txHash": p["hash"], "height": p["height"]})
+            if "withdrawals" in j:
+                j["withdrawals"] = [w for w in j["withdrawals"] if w["seller"] != p["from"]]
+                if not j["withdrawals"]:
+                    del j["withdrawals"]
             prev = next((i for i, x in enumerate(j["offers"]) if x["seller"] == p["from"]), None)
             if prev is not None:
                 j["offers"][prev] = o  # a seller's latest offer replaces its earlier one
@@ -415,6 +428,17 @@ def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dic
                     or invited_seller(j, seller) or len(j.get("invites", [])) >= MAX_INVITES):
                 continue
             j.setdefault("invites", []).append({"seller": seller, "txHash": p["hash"], "height": p["height"]})
+            continue
+        if memo.startswith(WITHDRAW_PREFIX):
+            j = by_id.get(memo[len(WITHDRAW_PREFIX):])
+            if j is None or ("hire" in j and p["height"] > j["hire"]["height"]) or (j.get("closedHeight") and p["height"] > j["closedHeight"]):
+                continue
+            for i, o in enumerate(j["offers"]):
+                if o["seller"] == p["from"]:
+                    del j["offers"][i]
+                    if len(j.get("withdrawals", [])) < MAX_OFFERS:
+                        j.setdefault("withdrawals", []).append({"seller": p["from"], "txHash": p["hash"], "height": p["height"]})
+                    break
             continue
         if memo.startswith(DECLINE_PREFIX):
             j = by_id.get(memo[len(DECLINE_PREFIX):])

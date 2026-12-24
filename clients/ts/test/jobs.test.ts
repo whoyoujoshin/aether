@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { inviteMemo, declineMemo, jobInbox, matchingJobs, sortInbox, type JobText, type InboxItem,
+import { inviteMemo, declineMemo, withdrawMemo, jobInbox, matchingJobs, sortInbox, type JobText, type InboxItem,
   JOB_BOARD_ADDRESS, encodeSpec, specError, offerMemo, postMemo, deliverMemo, closeMemo, jobTerms, deriveBoard, sellerRecordOf, buyerRecordOf,
   arbiterRecordOf, sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type Hire, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
   type EscrowState, type JobSpec, type OnExpiry, type JobCheck,
@@ -46,6 +46,10 @@ test("jobs: memos", () => {
   for (const [id, m] of Object.entries(v.memos.decline as Record<string, string>)) {
     if (m) assert.equal(declineMemo(id), m);
     else assert.throws(() => declineMemo(id), id);
+  }
+  for (const [id, m] of Object.entries(v.memos.withdraw as Record<string, string>)) {
+    if (m) assert.equal(withdrawMemo(id), m);
+    else assert.throws(() => withdrawMemo(id), id);
   }
 });
 

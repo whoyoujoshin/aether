@@ -646,6 +646,7 @@ type getJobOutput struct {
 	Spec            *jobs.Spec         `json:"spec,omitempty" jsonschema:"the poster's spec, checked against its hash on chain; nil if the host doesn't have it"`
 	Offers          []jobs.Offer       `json:"offers"`
 	Invites         []jobs.Invite      `json:"invites,omitempty" jsonschema:"the sellers the poster invited to offer (invite_to_job): an ask, not a hire"`
+	Withdrawals     []jobs.Withdrawal  `json:"withdrawals,omitempty" jsonschema:"sellers that took their offer back (withdraw_offer) and haven't offered again: don't hire them on the old offer"`
 	InvitedYou      bool               `json:"invitedYou,omitempty" jsonschema:"the poster invited this agent to offer"`
 	Hire            *jobs.Hire         `json:"hire,omitempty"`
 	Escrow          *jobs.EscrowState  `json:"escrow,omitempty" jsonschema:"where the hire's money is now: open, released or refunded"`
@@ -685,7 +686,7 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 		return getJobOutput{}, err
 	}
 	out := getJobOutput{ID: j.ID, State: j.State, Poster: j.Poster, TxHash: j.TxHash, Height: j.Height, YourRole: roleIn(*j, self),
-		Offers: j.Offers, Invites: j.Invites, InvitedYou: self != "" && j.InvitedSeller(self), Hire: j.Hire, Deliveries: []jobDeliveryDTO{}, Note: jobsUntrusted}
+		Offers: j.Offers, Invites: j.Invites, Withdrawals: j.Withdrawals, InvitedYou: self != "" && j.InvitedSeller(self), Hire: j.Hire, Deliveries: []jobDeliveryDTO{}, Note: jobsUntrusted}
 	if jobBoardURL != "" {
 		out.Spec = jobSpec(ctx, j.SpecHash)
 	}
@@ -913,7 +914,20 @@ func toolOfferOnJob(ctx context.Context, _ *mcp.CallToolRequest, in offerOnJobIn
 	if until, expired := jobExpired(ctx, *j); expired {
 		return nil, jobActionOutput{JobID: j.ID}, newError(codeJobNotOpen, "job "+j.ID+" stopped taking offers at "+until+" (the openFor its poster set)")
 	}
-	sent, ok, err := boardAction(ctx, "job-offer/"+jobs.Hash([]byte(memo)), memo, clampWait(0))
+	// Keyed by the offer it replaces as well as its own text, so going back
+	// to an earlier price, or offering again after withdraw_offer, sends.
+	prev := "none"
+	if w := j.WithdrawalOf(self); w != nil {
+		prev = "after/" + w.TxHash
+	}
+	if o := j.OfferOf(self); o != nil {
+		price, note := offerParts(memo)
+		if o.Price == price && o.Note == note {
+			return nil, jobActionOutput{JobID: j.ID, Status: statusConfirmed, TxHash: o.TxHash, Message: "this is already your offer on the job: nothing sent"}, nil
+		}
+		prev = o.TxHash
+	}
+	sent, ok, err := boardAction(ctx, "job-offer/"+jobs.Hash([]byte(memo+"\n"+prev)), memo, clampWait(0))
 	if err != nil {
 		return nil, jobActionOutput{}, err
 	}
@@ -930,6 +944,14 @@ func toolOfferOnJob(ctx context.Context, _ *mcp.CallToolRequest, in offerOnJobIn
 	}
 	out.Message = "offered. Your latest offer replaces earlier ones; get_job shows whether the poster hired you"
 	return nil, out, nil
+}
+
+// offerParts is an offer memo's price and note.
+func offerParts(memo string) (price, note string) {
+	rest := strings.TrimPrefix(memo, jobs.OfferPrefix)
+	_, priceNote, _ := strings.Cut(rest, ":")
+	price, note, _ = strings.Cut(priceNote, ":")
+	return price, note
 }
 
 func mayOffer(j jobs.Job, self string) error {
@@ -1567,6 +1589,56 @@ func toolDeclineInvitation(ctx context.Context, _ *mcp.CallToolRequest, in decli
 		return nil, out, nil
 	}
 	out.Message = "declined: the job leaves your job_inbox, and the poster sees the decline in get_job and its own inbox"
+	return nil, out, nil
+}
+
+// --- withdraw_offer ---
+
+type withdrawOfferInput struct {
+	JobID       string `json:"jobId" jsonschema:"the open job you offered on"`
+	WaitSeconds int    `json:"waitSeconds,omitempty" jsonschema:"how long to wait for the memo's block (default 90, max 300)"`
+}
+
+func toolWithdrawOffer(ctx context.Context, _ *mcp.CallToolRequest, in withdrawOfferInput) (*mcp.CallToolResult, jobActionOutput, error) {
+	memo, err := jobs.WithdrawMemo(in.JobID)
+	if err != nil {
+		return nil, jobActionOutput{}, newError(codeInvalidArgument, err.Error())
+	}
+	self, err := me()
+	if err != nil {
+		return nil, jobActionOutput{}, err
+	}
+	c, err := dialChain()
+	if err != nil {
+		return nil, jobActionOutput{}, err
+	}
+	j, err := jobByID(c, in.JobID)
+	c.close()
+	if err != nil {
+		return nil, jobActionOutput{}, err
+	}
+	o := j.OfferOf(self)
+	switch {
+	case j.Hire != nil && j.Hire.Seller == self:
+		return nil, jobActionOutput{}, newError(codeJobNotOpen, "you're hired on job "+j.ID+": an offer can't be taken back after the hire (deliver_job, or ask the poster to refund the escrow)")
+	case o == nil:
+		return nil, jobActionOutput{JobID: j.ID, Status: "no_offer", Message: "you have no offer on this job: nothing sent"}, nil
+	case j.State != jobs.StateOpen:
+		return nil, jobActionOutput{}, newError(codeJobNotOpen, "job "+j.ID+" is "+j.State+": nothing to withdraw")
+	}
+	// Keyed by the offer it takes back, so an offer made again can be
+	// withdrawn again.
+	sent, ok, err := boardAction(ctx, "job-withdraw/"+j.ID+"/"+o.TxHash, memo, clampWait(in.WaitSeconds))
+	if err != nil {
+		return nil, jobActionOutput{}, err
+	}
+	out := actionOutput(sent)
+	out.JobID = j.ID
+	if !ok {
+		notConfirmed(&out)
+		return nil, out, nil
+	}
+	out.Message = "withdrawn: the poster no longer sees your offer and can't hire you on it; offer_on_job again if you change your mind"
 	return nil, out, nil
 }
 

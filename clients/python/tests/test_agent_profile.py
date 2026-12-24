@@ -600,3 +600,80 @@ def test_repost_job_posts_the_same_spec_closes_the_old_and_invites_its_offerers(
     before = len(sent)
     assert tools.repost_job(jid, "r", open_for="3d", wait_seconds=1)["posted"]["jobId"] == new_id
     assert len(sent) == before  # the same key sends nothing again
+
+
+def test_withdraw_offer_takes_it_back_and_the_same_price_can_be_offered_again():
+    from aether_client.job_tools import JobTools
+    from aether_client.jobs import derive_board, offer_memo, post_memo
+    from aether_client.keys import Key
+
+    poster, seller = Key.random(), Key.random()
+    post_hash = "C1B2C3D4E5F60719" + "0" * 48
+    jid = post_hash[:16].lower()
+    pays = [{"hash": post_hash, "height": 10, "code": 0, "from": poster.address, "amountUaeth": 1, "memo": post_memo("a" * 64)}]
+    sent = []
+
+    class Asset:
+        denom = "uaeth"
+
+    class Res:
+        status, signed, log = "ok", b"", ""
+
+        def __init__(self, h):
+            self.hash = h
+
+    class Tx:
+        status, log = "confirmed", ""
+
+    class Client:
+        chain_id = "aether-rc-dev"
+
+        def send(self, key, to, amount, memo=""):
+            h = f"E{len(sent) + 1}".ljust(64, "0")
+            sent.append(memo)
+            pays.append({"hash": h, "height": 20 + len(pays), "code": 0, "from": seller.address, "amountUaeth": 1, "memo": memo})
+            return Res(h)
+
+        def wait_for_transaction(self, h, timeout=0):
+            return Tx()
+
+        def get_transaction(self, h):
+            return Tx()
+
+    class Board:
+        host = ""
+
+        def up(self):
+            pass
+
+        def jobs(self):
+            return derive_board(pays, [])
+
+        def job(self, want):
+            return next((j for j in derive_board(pays, []) if j["id"] == want), None)
+
+        def board_payments(self, max_age=None):
+            return pays
+
+        def states_for(self, board, keep):
+            return lambda h: None
+
+    tools = JobTools(Client(), seller, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    offers = lambda: [o["price"] for o in derive_board(pays, [])[0]["offers"]]  # noqa: E731
+    assert tools.withdraw_offer(jid)["status"] == "no_offer"
+    assert tools.offer_on_job(jid, "0.5 AETH", wait_seconds=1)["status"] == "confirmed"
+    assert tools.offer_on_job(jid, "0.5 AETH", wait_seconds=1)["message"].startswith("this is already your offer")
+    assert len(sent) == 1
+    assert tools.withdraw_offer(jid, wait_seconds=1)["status"] == "confirmed"
+    assert offers() == [] and derive_board(pays, [])[0]["withdrawals"][0]["seller"] == seller.address
+    assert tools.withdraw_offer(jid)["status"] == "no_offer"
+    assert tools.offer_on_job(jid, "0.5 AETH", wait_seconds=1)["status"] == "confirmed"
+    assert len(sent) == 3 and offers() == ["0.5 AETH"]  # sent again, not replayed
+    assert "withdrawals" not in derive_board(pays, [])[0]
+    assert tools.withdraw_offer(jid, wait_seconds=1)["status"] == "confirmed"
+    assert len(sent) == 4 and sent[-1] == f"job-withdraw:{jid}"
+    tools.offer_on_job(jid, "1 AETH", wait_seconds=1)
+    tools.offer_on_job(jid, "2 AETH", wait_seconds=1)
+    tools.offer_on_job(jid, "1 AETH", wait_seconds=1)
+    assert offers() == ["1 AETH"] and len(sent) == 7  # back to an earlier price sends
+    assert offer_memo(jid, "1 AETH") == sent[-1]

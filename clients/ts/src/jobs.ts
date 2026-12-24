@@ -38,6 +38,8 @@ export const CLOSE_PREFIX = "job-close:";
 export const INVITE_PREFIX = "job-invite:";
 /** An invited seller's no: "job-decline:<job id>". */
 export const DECLINE_PREFIX = "job-decline:";
+/** A seller taking back its offer: "job-withdraw:<job id>". */
+export const WITHDRAW_PREFIX = "job-withdraw:";
 /** A hire's escrow terms: "job:<job id>". */
 export const TERMS_PREFIX = "job:";
 /** uaeth sent with each memo. */
@@ -145,7 +147,11 @@ export interface Job {
   deliveries: Delivery[];
   /** Sellers the poster invited to offer, while the job was open (first invitation each). */
   invites?: Invite[];
+  /** Sellers that took their offer back and have none now: the latest withdrawal each, at most MAX_OFFERS. */
+  withdrawals?: Withdrawal[];
 }
+/** A seller taking its offer back (withdrawMemo). */
+export interface Withdrawal { seller: string; txHash: string; height: number }
 
 /** Whether the job's poster invited seller. */
 export const invitedSeller = (j: Job, seller: string) => !!j.invites?.some((i) => i.seller === seller);
@@ -272,6 +278,11 @@ export function declineMemo(id: string): string {
   if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
   return DECLINE_PREFIX + id;
 }
+/** Takes back the sender's offer on job id (counts while the job is open; a later offer counts again). Throws on a malformed id. */
+export function withdrawMemo(id: string): string {
+  if (!validJobId(id)) throw new Error(`job id "${id}" is ${ID_LENGTH} lowercase hex digits`);
+  return WITHDRAW_PREFIX + id;
+}
 export const jobTerms = (id: string) => TERMS_PREFIX + id;
 
 /** A seller's offer: a price such as "1.5 AETH" and an optional note. Throws on a malformed one. */
@@ -375,6 +386,10 @@ export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]):
       if (!j || p.from === j.poster || p.height < j.height || !validPrice(price) || byteLength(note) > MAX_NOTE ||
         (j.hire && p.height > j.hire.height) || (j.closedHeight && p.height > j.closedHeight)) continue;
       const o: Offer = { seller: p.from, price, ...(note ? { note } : {}), txHash: p.hash, height: p.height };
+      if (j.withdrawals) {
+        j.withdrawals = j.withdrawals.filter((w) => w.seller !== p.from);
+        if (!j.withdrawals.length) delete j.withdrawals;
+      }
       const prev = j.offers.findIndex((x) => x.seller === p.from);
       if (prev >= 0) j.offers[prev] = o; // a seller's latest offer replaces its earlier one
       else if (j.offers.length < MAX_OFFERS) j.offers.push(o);
@@ -387,6 +402,16 @@ export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]):
         (j.hire && p.height > j.hire.height) || (j.closedHeight && p.height > j.closedHeight) ||
         invitedSeller(j, seller) || (j.invites?.length ?? 0) >= MAX_INVITES) continue;
       (j.invites ??= []).push({ seller, txHash: p.hash, height: p.height });
+      continue;
+    }
+    if (p.memo.startsWith(WITHDRAW_PREFIX)) {
+      const j = byId.get(p.memo.slice(WITHDRAW_PREFIX.length));
+      if (!j || (j.hire && p.height > j.hire.height) || (j.closedHeight && p.height > j.closedHeight)) continue;
+      const i = j.offers.findIndex((o) => o.seller === p.from);
+      if (i >= 0) {
+        j.offers.splice(i, 1);
+        if ((j.withdrawals?.length ?? 0) < MAX_OFFERS) (j.withdrawals ??= []).push({ seller: p.from, txHash: p.hash, height: p.height });
+      }
       continue;
     }
     if (p.memo.startsWith(DECLINE_PREFIX)) {

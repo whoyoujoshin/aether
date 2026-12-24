@@ -666,3 +666,78 @@ func TestJobs_RepostJob(t *testing.T) {
 	_, _, err = toolRepostJob(ctx, nil, repostJobInput{JobID: newID, IdempotencyKey: "r3", WaitSeconds: 1})
 	requireCode(t, err, codeJobNotOpen)
 }
+
+func TestJobs_WithdrawOffer(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	s1 := as(t, dir, "s1")
+	s2 := as(t, dir, "s2")
+	as(t, dir, "buyer")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", Budget: "1 AETH", Tags: []string{"design"}, IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+	offer := func(who, price string) jobActionOutput {
+		as(t, dir, who)
+		_, out, err := toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: price})
+		require.NoError(t, err)
+		return out
+	}
+	withdraw := func(who string) (jobActionOutput, error) {
+		as(t, dir, who)
+		_, out, err := toolWithdrawOffer(ctx, nil, withdrawOfferInput{JobID: posted.JobID, WaitSeconds: 1})
+		return out, err
+	}
+	sellers := func() map[string]string {
+		_, j, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+		require.NoError(t, err)
+		m := map[string]string{}
+		for _, o := range j.Offers {
+			m[o.Seller] = o.Price
+		}
+		return m
+	}
+
+	sends := func() int { f.fakeChain.mu.Lock(); defer f.fakeChain.mu.Unlock(); return len(f.fakeChain.payments) }
+	offer("s1", "0.5 AETH")
+	offer("s2", "0.7 AETH")
+	out, err := withdraw("buyer")
+	require.NoError(t, err)
+	require.Equal(t, "no_offer", out.Status)
+
+	out, err = withdraw("s1")
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, out.Status)
+	require.Equal(t, map[string]string{s2: "0.7 AETH"}, sellers())
+	out, err = withdraw("s1")
+	require.NoError(t, err)
+	require.Equal(t, "no_offer", out.Status, "a second withdrawal sends nothing")
+
+	// The same price again is a new offer, not a replay of the first.
+	n := sends()
+	again := offer("s1", "0.5 AETH")
+	require.Equal(t, statusConfirmed, again.Status)
+	require.Equal(t, n+1, sends(), "sent, not replayed")
+	require.Equal(t, map[string]string{s1: "0.5 AETH", s2: "0.7 AETH"}, sellers())
+	same := offer("s1", "0.5 AETH")
+	require.Equal(t, n+1, sends(), "the offer standing: nothing sent")
+	require.Contains(t, same.Message, "already your offer")
+	out, err = withdraw("s1")
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, out.Status, "withdrawn again: keyed by the offer it takes back")
+
+	// 1 → 2 → back to 1: the last stands.
+	offer("s2", "1 AETH")
+	offer("s2", "0.7 AETH")
+	require.Equal(t, map[string]string{s2: "0.7 AETH"}, sellers())
+
+	as(t, dir, "buyer")
+	_, _, err = toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: s2, ExpiresIn: "48h", IdempotencyKey: "h", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, err = withdraw("s2")
+	requireCode(t, err, codeJobNotOpen)
+}
