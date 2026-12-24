@@ -539,7 +539,7 @@ class JobTools:
         """The chain this toolkit's client is on ("" with no client: no known arbiters)."""
         return getattr(self.client, "chain_id", "") or ""
 
-    def hire_for_job(self, job_id: str, seller: str, amount: str, expires_in: str, idempotency_key: str,
+    def hire_for_job(self, job_id: str, seller: str, expires_in: str, idempotency_key: str, amount: str = "",
                      on_expiry: str = "release", arbiter: str = "", wait_seconds: float = 90,
                      require_clean_record: bool = False) -> dict:
         """Hire a seller for your job: locks amount in an Aether escrow that pays them when you release it
@@ -548,7 +548,8 @@ class JobTools:
         it to you. The hire names the network's own arbiter (the Aether Arbiter) unless you pass another or "none":
         either side can ask it for a paid ruling in a dispute, and sellers' tools trust it. Read the seller's record in
         aether_get_job first; the answer's sellerWarnings lists any warnings in it, and require_clean_record refuses the
-        hire instead, locking nothing."""
+        hire instead, locking nothing. Left out, amount is the seller's own offer on the job; otherwise amountNote says
+        when it differs from that offer."""
         if not self.key:
             return _error("READ_ONLY", "this toolkit has no key")
         me = self.key.address
@@ -578,12 +579,6 @@ class JobTools:
         if not (_ESCROW_MIN <= secs <= _ESCROW_MAX):
             return _error("INVALID_ARGUMENT", f'expires_in must be a duration from 1m to 8760h, e.g. "48h"; got "{expires_in}"')
         try:
-            asset, base = self.client.assets.parse(amount)
-        except ValueError as e:
-            return _error("INVALID_AMOUNT", str(e))
-        if base <= 0:
-            return _error("INVALID_AMOUNT", "the amount must be more than zero")
-        try:
             j, err = self._job(job_id)
             if err:
                 return err
@@ -593,6 +588,23 @@ class JobTools:
                 out["sellerOffer"] = offer
             if j["poster"] != me:
                 return _error("JOB_NOT_ALLOWED", "only the job's poster hires for it")
+            asked = (amount or "").strip()
+            amount = asked
+            if not amount:
+                if not offer:
+                    return _error("INVALID_ARGUMENT", "amount is required: this seller hasn't offered on the job, so there's no price to default to")
+                amount = offer["price"]
+            try:
+                asset, base = self.client.assets.parse(amount)
+            except ValueError as e:
+                return _error("INVALID_AMOUNT", str(e))
+            if base <= 0:
+                return _error("INVALID_AMOUNT", "the amount must be more than zero")
+            out["amount"] = amount
+            if offer and asked:
+                note = self._compare_to_offer(asset, base, offer["price"])
+                if note:
+                    out["amountNote"] = note
             key = "job-hire/" + idem
             what = "|".join(map(str, [j["id"], seller, asset.denom, base, on_expiry, arbiter, expires_in]))
             retry = self._sent.get(key, {}).get("what") == what
@@ -639,6 +651,22 @@ class JobTools:
             return out
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
+
+    def _compare_to_offer(self, asset, base: int, price: str) -> str:
+        """How a hire's amount differs from the seller's offer price, or "" (as Go's agentmcp compareToOffer)."""
+        try:
+            want_asset, want = self.client.assets.parse(price)
+        except (ValueError, KeyError):
+            return ""
+        if asset.denom != want_asset.denom:
+            return (f"the seller offered {price}, in {want_asset.symbol}; this hire pays in {asset.symbol}, so its deliver "
+                    "refuses it (JOB_UNDERPAID) unless it passes allow_underpaid")
+        if base > want:
+            return f"this locks {format_amount(asset, base)}, more than the seller's offer of {price}: check it isn't a typo"
+        if base < want:
+            return (f"this locks {format_amount(asset, base)}, less than the seller's offer of {price}, so its deliver "
+                    "refuses it (JOB_UNDERPAID) unless it passes allow_underpaid")
+        return ""
 
     def _underpaid(self, hire: dict, price: str) -> str:
         """How hire falls short of the seller's offer price, or "" when it pays at least that, or the offer's asset

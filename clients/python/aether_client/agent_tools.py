@@ -537,10 +537,10 @@ class AetherToolkit:
                     "wait_seconds": wait}},
                 False, j.offer_on_job),
             ToolSpec("aether_hire_for_job", j.hire_for_job.__doc__, {
-                "type": "object", "required": ["job_id", "seller", "amount", "expires_in", "idempotency_key"], "properties": {
+                "type": "object", "required": ["job_id", "seller", "expires_in", "idempotency_key"], "properties": {
                     "job_id": {"type": "string", "description": "your job's id"},
                     "seller": {"type": "string", "description": "the seller's aether1... address, usually one from the job's offers"},
-                    "amount": {"type": "string", "description": "what to lock for them, WITH its unit, e.g. \"1.5 AETH\""},
+                    "amount": {"type": "string", "description": "what to lock for them, WITH its unit, e.g. \"1.5 AETH\"; left out, the seller's own offer on the job"},
                     "expires_in": {"type": "string", "description": "the escrow's deadline from now, e.g. \"48h\": allow for the work and for checking it"},
                     "idempotency_key": {"type": "string", "description": "unique per hire: calling again with the same key never locks money twice"},
                     "on_expiry": {"type": "string", "description": "release (default) or refund"},

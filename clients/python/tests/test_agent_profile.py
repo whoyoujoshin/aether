@@ -91,6 +91,13 @@ def test_hire_shows_seller_warnings_and_require_clean_record_locks_nothing():
     assert len(sent) == 1
     assert [f["key"] for f in hired["sellerWarnings"]] == ["refunded"]
 
+    # Left out, the amount is the seller's own offer; with no offer there's nothing to default to.
+    no_amount = dict(args, amount="", idempotency_key="k2")
+    assert tools.hire_for_job(**no_amount)["error"]["code"] == "INVALID_ARGUMENT"
+    open_job["offers"] = [{"seller": seller, "price": "0.3 AETH", "txHash": "O1", "height": 21}]
+    defaulted = tools.hire_for_job(**no_amount)
+    assert defaulted["amount"] == "0.3 AETH" and "amountNote" not in defaulted
+
 
 def test_finding_agents_by_name_is_gos_query_by_query():
     from aether_client.agent_profile import find_agents

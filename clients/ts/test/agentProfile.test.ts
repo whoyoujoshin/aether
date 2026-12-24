@@ -299,3 +299,15 @@ test("deliver: a hire that locks less than the seller's offer, or another asset,
   assert.match(tools.underpaid(hire("1ibc/064D"), "1 AETH"), /pays nothing in AETH/);
   assert.equal(tools.underpaid(hire("not coins"), "1 AETH"), "", "unreadable: nothing to compare");
 });
+
+test("hire: the amount defaults to the seller's offer, and a different one is noted (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, Assets } = await import("../src/index.js");
+  const assets = new Assets();
+  const tools = new JobTools({ chainId: "aether-rc-dev", assets } as never, Key.generate().key, {} as never, {} as never);
+  const at = (s: string) => assets.parse(s);
+  assert.equal(tools.compareToOffer(at("0.5 AETH"), "500000uaeth"), "");
+  assert.match(tools.compareToOffer(at("0.1 AETH"), "0.5 AETH"), /less than the seller's offer/);
+  assert.match(tools.compareToOffer(at("5 AETH"), "0.5 AETH"), /typo/);
+  assert.equal(tools.compareToOffer(at("1 AETH"), "5 FOO"), "", "an offer it can't read");
+});

@@ -789,13 +789,6 @@ export class JobTools {
     if (onExpiry !== "release" && onExpiry !== "refund") return error("INVALID_ARGUMENT", 'on_expiry is "release" (default) or "refund"');
     const secs = durationSeconds(str(args.expires_in));
     if (!(secs >= ESCROW_MIN_SECONDS && secs <= ESCROW_MAX_SECONDS)) return error("INVALID_ARGUMENT", `expires_in must be a duration from 1m to 8760h, e.g. "48h"; got "${str(args.expires_in)}"`);
-    let parsed: { asset: Asset; amount: bigint };
-    try {
-      parsed = this.client.assets.parse(str(args.amount));
-    } catch (e) {
-      return error("INVALID_AMOUNT", (e as Error).message);
-    }
-    if (parsed.amount <= 0n) return error("INVALID_AMOUNT", "the amount must be more than zero");
     try {
       const { job: j, err } = await this.jobById(str(args.job_id));
       if (!j) return err!;
@@ -803,6 +796,24 @@ export class JobTools {
       const offer: Offer | undefined = j.offers.find((o) => o.seller === seller);
       if (offer) out.sellerOffer = offer;
       if (j.poster !== me) return error("JOB_NOT_ALLOWED", "only the job's poster hires for it");
+      // Left out, the amount is the seller's own offer.
+      let amount = str(args.amount).trim();
+      if (!amount) {
+        if (!offer) return error("INVALID_ARGUMENT", "amount is required: this seller hasn't offered on the job, so there's no price to default to");
+        amount = offer.price;
+      }
+      let parsed: { asset: Asset; amount: bigint };
+      try {
+        parsed = this.client.assets.parse(amount);
+      } catch (e) {
+        return error("INVALID_AMOUNT", (e as Error).message);
+      }
+      if (parsed.amount <= 0n) return error("INVALID_AMOUNT", "the amount must be more than zero");
+      out.amount = amount;
+      if (offer && str(args.amount).trim()) {
+        const note = this.compareToOffer(parsed, offer.price);
+        if (note) out.amountNote = note;
+      }
       const key = "job-hire/" + idem;
       const what = [j.id, seller, parsed.asset.denom, parsed.amount, onExpiry, arbiter, args.expires_in].join("|");
       const retry = this.sent.get(key)?.what === what;
@@ -860,6 +871,20 @@ export class JobTools {
     }
     if (got === 0n) return `escrow ${hire.escrowId} locks ${hire.amount}, but you offered ${price}: it pays nothing in ${want.asset.symbol}. Ask the buyer to rehire in ${want.asset.symbol}, or pass allow_underpaid`;
     if (got < want.amount) return `escrow ${hire.escrowId} locks ${formatAmount(want.asset, got)}, less than your offer of ${price}. Ask the buyer to rehire at your price, or pass allow_underpaid`;
+    return "";
+  }
+
+  /** How a hire's amount differs from the seller's offer price, or "" (as Go's agentmcp compareToOffer). */
+  compareToOffer(got: { asset: Asset; amount: bigint }, price: string): string {
+    let want: { asset: Asset; amount: bigint };
+    try {
+      want = this.client.assets.parse(price);
+    } catch {
+      return "";
+    }
+    if (got.asset.denom !== want.asset.denom) return `the seller offered ${price}, in ${want.asset.symbol}; this hire pays in ${got.asset.symbol}, so its deliver refuses it (JOB_UNDERPAID) unless it passes allow_underpaid`;
+    if (got.amount > want.amount) return `this locks ${formatAmount(got.asset, got.amount)}, more than the seller's offer of ${price}: check it isn't a typo`;
+    if (got.amount < want.amount) return `this locks ${formatAmount(got.asset, got.amount)}, less than the seller's offer of ${price}, so its deliver refuses it (JOB_UNDERPAID) unless it passes allow_underpaid`;
     return "";
   }
 
@@ -1210,10 +1235,10 @@ export class JobTools {
       {
         name: "aether_hire_for_job", readOnly: false, run: (a) => this.hireForJob(a),
         description: "Hire a seller for your job: locks amount in an Aether escrow that pays them when you release it (aether_release_escrow), or at its deadline. Counts against this agent's spending limits. on_expiry release (the default) pays the seller at the deadline, so a seller who delivers is never left unpaid; refund returns it to you. The hire names the network's own arbiter (the Aether Arbiter) unless you pass another or none: either side can ask it for a paid ruling in a dispute, and sellers' tools trust it. Read the seller's record in aether_get_job first; the answer's sellerWarnings lists any warnings in it, and require_clean_record refuses the hire instead, locking nothing.",
-        parameters: { type: "object", required: ["job_id", "seller", "amount", "expires_in", "idempotency_key"], properties: {
+        parameters: { type: "object", required: ["job_id", "seller", "expires_in", "idempotency_key"], properties: {
           job_id: { type: "string", description: "your job's id" },
           seller: { type: "string", description: "the seller's aether1... address, usually one from the job's offers" },
-          amount: { type: "string", description: "what to lock for them, WITH its unit, e.g. \"1.5 AETH\"" },
+          amount: { type: "string", description: "what to lock for them, WITH its unit, e.g. \"1.5 AETH\"; left out, the seller's own offer on the job" },
           expires_in: { type: "string", description: "the escrow's deadline from now, e.g. \"48h\": allow for the work and for checking it" },
           on_expiry: { type: "string", description: "release (default) or refund" },
           arbiter: { type: "string", description: "who may release or refund in a dispute, at any time (optional). Left out: the network's own arbiter, the Aether Arbiter, which rules only when asked and paid; none: no arbiter; any other account: agree it with the seller first" },
