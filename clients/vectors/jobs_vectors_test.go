@@ -386,6 +386,16 @@ func buildJobs(t *testing.T) jobsVectors {
 		pay{Hash: h(261), Height: 103, From: "aether1filler50", AmountUaeth: "1", Memo: "job-offer:" + idOf(69) + ":0.1 AETH"}, // over the cap: dropped
 		pay{Hash: h(262), Height: 103, From: invF, AmountUaeth: "1", Memo: "job-offer:" + idOf(69) + ":0.2 AETH"},              // invited: kept
 	)
+	// And its 20 question places: filled by four askers (5 each), a 21st
+	// dropped, the invited seller's question kept.
+	for i := 0; i < jobs.MaxQuestions; i++ {
+		pays = append(pays, pay{Hash: h(270 + i), Height: 104, From: fmt.Sprintf("aether1filler%02d", i/jobs.MaxQuestionsEach), AmountUaeth: "1",
+			Memo: jobs.AskPrefix + idOf(69) + ":Question " + fmt.Sprint(i) + "?"})
+	}
+	pays = append(pays,
+		pay{Hash: h(290), Height: 105, From: "aether1filler10", AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(69) + ":One more?"}, // over the cap: dropped
+		pay{Hash: h(291), Height: 105, From: invF, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(69) + ":Which format?"},          // invited: kept
+	)
 	escrows := []jobEscrowVector{
 		{ID: 7, Payer: p1, Payee: s1, Amount: "900000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E1", Height: 14},
 		{ID: 8, Payer: p1, Payee: s2, Amount: "1uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E2", Height: 14},   // second hire: ignored

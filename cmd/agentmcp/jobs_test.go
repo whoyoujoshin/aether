@@ -855,6 +855,7 @@ func TestJobs_FullJobTakesInvitedOffers(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	s1 := as(t, dir, "s1")
+	as(t, dir, "s2")
 	as(t, dir, "buyer")
 	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", Budget: "1 AETH", IdempotencyKey: "logo", WaitSeconds: 1})
 	require.NoError(t, err)
@@ -884,4 +885,25 @@ func TestJobs_FullJobTakesInvitedOffers(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, j.Offers, jobs.MaxOffers+1)
 	require.Equal(t, s1, j.Offers[jobs.MaxOffers].Seller)
+
+	// Its 20 question places fill too: an uninvited seller can't ask, the
+	// invited one still can.
+	f.fakeChain.mu.Lock()
+	h = f.fakeChain.payments[len(f.fakeChain.payments)-1].Height
+	for i := 0; i < jobs.MaxQuestions; i++ {
+		f.fakeChain.payments = append(f.fakeChain.payments, wallet.IncomingPayment{Hash: fmt.Sprintf("%064X", 0xE000+i), Height: h,
+			From: fmt.Sprintf("aether1filler%02d", i/jobs.MaxQuestionsEach), Memo: jobs.AskPrefix + posted.JobID + ":q" + fmt.Sprint(i) + "?",
+			Amount: sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1)), Timestamp: fakeBlockTime(h).Format(time.RFC3339)})
+	}
+	f.fakeChain.mu.Unlock()
+	as(t, dir, "s2")
+	_, _, err = toolAskAboutJob(ctx, nil, askAboutJobInput{JobID: posted.JobID, Question: "Colours?"})
+	requireCode(t, err, codeJobNotAllowed)
+	as(t, dir, "s1")
+	_, asked, err := toolAskAboutJob(ctx, nil, askAboutJobInput{JobID: posted.JobID, Question: "Colours?", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, asked.Status)
+	_, j, err = toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Len(t, j.Questions, jobs.MaxQuestions+1)
 }

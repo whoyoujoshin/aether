@@ -82,7 +82,8 @@ const (
 	MaxDeliveries = 20
 	// MaxInvites bounds the sellers one job invites.
 	MaxInvites = 20
-	// MaxQuestions a job keeps, at most MaxQuestionsEach from one asker;
+	// MaxQuestions a job keeps (and, beyond them, invited sellers'), at
+	// most MaxQuestionsEach from one asker;
 	// a question or answer is at most MaxQuestionText bytes.
 	MaxQuestions     = 20
 	MaxQuestionsEach = 5
@@ -557,7 +558,7 @@ func Derive(payments []wallet.IncomingPayment, escrows []wallet.EscrowCreated) [
 		if rest, ok := strings.CutPrefix(p.Memo, AskPrefix); ok {
 			id, text, _ := strings.Cut(rest, ":")
 			j := byID[id]
-			if j == nil || p.From == j.Poster || p.Height < j.Height || !validQuestionText(text) || len(j.Questions) >= MaxQuestions ||
+			if j == nil || p.From == j.Poster || p.Height < j.Height || !validQuestionText(text) || (len(j.Questions) >= MaxQuestions && !j.InvitedSeller(p.From)) ||
 				(j.ClosedHeight != 0 && p.Height > j.ClosedHeight) || (j.Hire != nil && p.Height > j.Hire.Height && p.From != j.Hire.Seller) {
 				continue
 			}

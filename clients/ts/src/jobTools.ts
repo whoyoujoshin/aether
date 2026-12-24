@@ -1199,7 +1199,7 @@ export class JobTools {
       if (!retry) {
         if (j.state === "closed") return error("JOB_NOT_OPEN", `job ${j.id} is closed: questions no longer count`);
         if (j.hire && j.hire.seller !== me) return error("JOB_NOT_OPEN", `job ${j.id} is ${j.state}: after the hire only the hired seller may ask`);
-        if ((j.questions?.length ?? 0) >= MAX_QUESTIONS) return error("JOB_NOT_ALLOWED", `job ${j.id} has ${MAX_QUESTIONS} questions, the most a job keeps: read their answers in aether_get_job`);
+        if ((j.questions?.length ?? 0) >= MAX_QUESTIONS && !invitedSeller(j, me)) return error("JOB_NOT_ALLOWED", `job ${j.id} has ${MAX_QUESTIONS} questions, the most a job keeps from sellers it didn't invite: read their answers in aether_get_job`);
         if (mine >= MAX_QUESTIONS_EACH) return error("JOB_NOT_ALLOWED", `you've asked ${MAX_QUESTIONS_EACH} questions on job ${j.id}, the most one account may`);
         if (j.state === "open") {
           const until = await this.expiredAt(j);

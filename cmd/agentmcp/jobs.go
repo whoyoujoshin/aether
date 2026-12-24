@@ -1660,8 +1660,8 @@ func toolAskAboutJob(ctx context.Context, _ *mcp.CallToolRequest, in askAboutJob
 		return nil, jobActionOutput{}, newError(codeJobNotOpen, "job "+j.ID+" is closed: questions no longer count")
 	case j.Hire != nil && j.Hire.Seller != self:
 		return nil, jobActionOutput{}, newError(codeJobNotOpen, "job "+j.ID+" is "+j.State+": after the hire only the hired seller may ask")
-	case len(j.Questions) >= jobs.MaxQuestions:
-		return nil, jobActionOutput{}, newError(codeJobNotAllowed, fmt.Sprintf("job %s has %d questions, the most a job keeps: read their answers in get_job", j.ID, jobs.MaxQuestions))
+	case len(j.Questions) >= jobs.MaxQuestions && !j.InvitedSeller(self):
+		return nil, jobActionOutput{}, newError(codeJobNotAllowed, fmt.Sprintf("job %s has %d questions, the most a job keeps from sellers it didn't invite: read their answers in get_job", j.ID, jobs.MaxQuestions))
 	case mine >= jobs.MaxQuestionsEach:
 		return nil, jobActionOutput{}, newError(codeJobNotAllowed, fmt.Sprintf("you've asked %d questions on job %s, the most one account may", jobs.MaxQuestionsEach, j.ID))
 	}

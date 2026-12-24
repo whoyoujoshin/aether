@@ -438,7 +438,7 @@ export function deriveBoard(payments: BoardPayment[], escrows: EscrowCreated[]):
     if (p.memo.startsWith(ASK_PREFIX)) {
       const [id, text] = cut(p.memo.slice(ASK_PREFIX.length), ":");
       const j = byId.get(id);
-      if (!j || p.from === j.poster || p.height < j.height || !validQuestionText(text) || (j.questions?.length ?? 0) >= MAX_QUESTIONS ||
+      if (!j || p.from === j.poster || p.height < j.height || !validQuestionText(text) || ((j.questions?.length ?? 0) >= MAX_QUESTIONS && !invitedSeller(j, p.from)) ||
         (j.closedHeight && p.height > j.closedHeight) || (j.hire && p.height > j.hire.height && p.from !== j.hire.seller)) continue;
       const qid = jobIdOf(p.hash);
       if (qid && (j.questions ?? []).filter((q) => q.asker === p.from).length < MAX_QUESTIONS_EACH) {

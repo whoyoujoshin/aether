@@ -1361,6 +1361,182 @@
       "from": "aether1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "amountUaeth": "1",
       "memo": "job-offer:000002b4fa3f84c6:0.2 AETH"
+    },
+    {
+      "hash": "00000A97A6B5C4C4000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler00",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 0?"
+    },
+    {
+      "hash": "00000AA1B1C1D1D2000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler00",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 1?"
+    },
+    {
+      "hash": "00000AABBCCDDEE0000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler00",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 2?"
+    },
+    {
+      "hash": "00000AB5C7D9EBEE000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler00",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 3?"
+    },
+    {
+      "hash": "00000ABFD2E5F8FC000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler00",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 4?"
+    },
+    {
+      "hash": "00000AC9DDF2060A000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler01",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 5?"
+    },
+    {
+      "hash": "00000AD3E8FE1318000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler01",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 6?"
+    },
+    {
+      "hash": "00000ADDF40A2026000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler01",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 7?"
+    },
+    {
+      "hash": "00000AE7FF162D34000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler01",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 8?"
+    },
+    {
+      "hash": "00000AF20A223A42000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler01",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 9?"
+    },
+    {
+      "hash": "00000AFC152E4750000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler02",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 10?"
+    },
+    {
+      "hash": "00000B06203A545E000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler02",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 11?"
+    },
+    {
+      "hash": "00000B102B46616C000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler02",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 12?"
+    },
+    {
+      "hash": "00000B1A36526E7A000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler02",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 13?"
+    },
+    {
+      "hash": "00000B24415E7B88000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler02",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 14?"
+    },
+    {
+      "hash": "00000B2E4C6A8896000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler03",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 15?"
+    },
+    {
+      "hash": "00000B38577695A4000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler03",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 16?"
+    },
+    {
+      "hash": "00000B426282A2B2000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler03",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 17?"
+    },
+    {
+      "hash": "00000B4C6D8EAFC0000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler03",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 18?"
+    },
+    {
+      "hash": "00000B56789ABCCE000000000000000000000000000000000000000000000000",
+      "height": 104,
+      "code": 0,
+      "from": "aether1filler03",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Question 19?"
+    },
+    {
+      "hash": "00000B6083A6C9DC000000000000000000000000000000000000000000000000",
+      "height": 105,
+      "code": 0,
+      "from": "aether1filler10",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:One more?"
+    },
+    {
+      "hash": "00000B6A8EB2D6EA000000000000000000000000000000000000000000000000",
+      "height": 105,
+      "code": 0,
+      "from": "aether1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "amountUaeth": "1",
+      "memo": "job-ask:000002b4fa3f84c6:Which format?"
     }
   ],
   "escrows": [
@@ -1810,6 +1986,155 @@
           "seller": "aether1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
           "txHash": "00000A33383D4238000000000000000000000000000000000000000000000000",
           "height": 102
+        }
+      ],
+      "questions": [
+        {
+          "id": "00000a97a6b5c4c4",
+          "asker": "aether1filler00",
+          "text": "Question 0?",
+          "txHash": "00000A97A6B5C4C4000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000aa1b1c1d1d2",
+          "asker": "aether1filler00",
+          "text": "Question 1?",
+          "txHash": "00000AA1B1C1D1D2000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000aabbccddee0",
+          "asker": "aether1filler00",
+          "text": "Question 2?",
+          "txHash": "00000AABBCCDDEE0000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000ab5c7d9ebee",
+          "asker": "aether1filler00",
+          "text": "Question 3?",
+          "txHash": "00000AB5C7D9EBEE000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000abfd2e5f8fc",
+          "asker": "aether1filler00",
+          "text": "Question 4?",
+          "txHash": "00000ABFD2E5F8FC000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000ac9ddf2060a",
+          "asker": "aether1filler01",
+          "text": "Question 5?",
+          "txHash": "00000AC9DDF2060A000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000ad3e8fe1318",
+          "asker": "aether1filler01",
+          "text": "Question 6?",
+          "txHash": "00000AD3E8FE1318000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000addf40a2026",
+          "asker": "aether1filler01",
+          "text": "Question 7?",
+          "txHash": "00000ADDF40A2026000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000ae7ff162d34",
+          "asker": "aether1filler01",
+          "text": "Question 8?",
+          "txHash": "00000AE7FF162D34000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000af20a223a42",
+          "asker": "aether1filler01",
+          "text": "Question 9?",
+          "txHash": "00000AF20A223A42000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000afc152e4750",
+          "asker": "aether1filler02",
+          "text": "Question 10?",
+          "txHash": "00000AFC152E4750000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000b06203a545e",
+          "asker": "aether1filler02",
+          "text": "Question 11?",
+          "txHash": "00000B06203A545E000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000b102b46616c",
+          "asker": "aether1filler02",
+          "text": "Question 12?",
+          "txHash": "00000B102B46616C000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000b1a36526e7a",
+          "asker": "aether1filler02",
+          "text": "Question 13?",
+          "txHash": "00000B1A36526E7A000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000b24415e7b88",
+          "asker": "aether1filler02",
+          "text": "Question 14?",
+          "txHash": "00000B24415E7B88000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000b2e4c6a8896",
+          "asker": "aether1filler03",
+          "text": "Question 15?",
+          "txHash": "00000B2E4C6A8896000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000b38577695a4",
+          "asker": "aether1filler03",
+          "text": "Question 16?",
+          "txHash": "00000B38577695A4000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000b426282a2b2",
+          "asker": "aether1filler03",
+          "text": "Question 17?",
+          "txHash": "00000B426282A2B2000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000b4c6d8eafc0",
+          "asker": "aether1filler03",
+          "text": "Question 18?",
+          "txHash": "00000B4C6D8EAFC0000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000b56789abcce",
+          "asker": "aether1filler03",
+          "text": "Question 19?",
+          "txHash": "00000B56789ABCCE000000000000000000000000000000000000000000000000",
+          "height": 104
+        },
+        {
+          "id": "00000b6a8eb2d6ea",
+          "asker": "aether1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "text": "Which format?",
+          "txHash": "00000B6A8EB2D6EA000000000000000000000000000000000000000000000000",
+          "height": 105
         }
       ]
     },
@@ -2606,6 +2931,13 @@
         "declines": 1
       },
       {
+        "jobId": "000002b4fa3f84c6",
+        "kind": "answer",
+        "act": true,
+        "height": 100,
+        "questions": 21
+      },
+      {
         "jobId": "000001698db1d5f8",
         "kind": "answer",
         "act": true,
@@ -3029,6 +3361,13 @@
           "height": 80,
           "offers": 2,
           "declines": 1
+        },
+        {
+          "jobId": "000002b4fa3f84c6",
+          "kind": "answer",
+          "act": true,
+          "height": 100,
+          "questions": 21
         },
         {
           "jobId": "000001698db1d5f8",

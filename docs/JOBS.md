@@ -414,13 +414,14 @@ it's read from the chain.
   refuses an uninvited seller's offer on a full job (`JOB_FULL`, nothing
   sent). An offer's note is at most 120 bytes, because the chain limits a
   memo to 256. A withdrawn offer frees its place.
-- **Questions:** a job keeps the first 20 questions, at most 5 from one
-  account; a question or answer is at most 200 bytes.
+- **Questions:** a job keeps the first 20 questions (past them, only an
+  invited seller's), at most 5 from one account; a question or answer is
+  at most 200 bytes.
 - **Filled slots:** each memo costs only 41 uaeth, so someone with a few
   accounts could fill a job's offers (about 0.002 AETH) or questions and
   keep uninvited sellers out. These are rules of the readers, not the
-  chain, so a poster isn't stuck: an invited seller's offer still counts on
-  a full job (`invite_to_job`, which only the poster can send),
+  chain, so a poster isn't stuck: an invited seller's offer and questions
+  still count on a full job (`invite_to_job`, which only the poster can send),
   `hire_for_job` needs no offer when it's given an `amount`, and
   `repost_job` with `noInvites` starts the job again without inviting the
   old offerers. Read each offerer's record in `get_job` before hiring.

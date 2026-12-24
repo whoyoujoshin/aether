@@ -1084,9 +1084,9 @@ class JobTools:
                     return _error("JOB_NOT_OPEN", f"job {j['id']} is closed: questions no longer count")
                 if "hire" in j and j["hire"]["seller"] != me:
                     return _error("JOB_NOT_OPEN", f"job {j['id']} is {j['state']}: after the hire only the hired seller may ask")
-                if len(j.get("questions", [])) >= MAX_QUESTIONS:
-                    return _error("JOB_NOT_ALLOWED", f"job {j['id']} has {MAX_QUESTIONS} questions, the most a job keeps: "
-                                                     "read their answers in aether_get_job")
+                if len(j.get("questions", [])) >= MAX_QUESTIONS and not invited_seller(j, me):
+                    return _error("JOB_NOT_ALLOWED", f"job {j['id']} has {MAX_QUESTIONS} questions, the most a job keeps from "
+                                                     "sellers it didn't invite: read their answers in aether_get_job")
                 if mine >= MAX_QUESTIONS_EACH:
                     return _error("JOB_NOT_ALLOWED", f"you've asked {MAX_QUESTIONS_EACH} questions on job {j['id']}, the most one account may")
                 if j["state"] == "open":

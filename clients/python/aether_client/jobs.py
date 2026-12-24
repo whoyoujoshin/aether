@@ -472,7 +472,7 @@ def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dic
             jid, _, text = memo[len(ASK_PREFIX):].partition(":")
             j = by_id.get(jid)
             if (j is None or p["from"] == j["poster"] or p["height"] < j["height"] or not _valid_question_text(text)
-                    or len(j.get("questions", [])) >= MAX_QUESTIONS or (j.get("closedHeight") and p["height"] > j["closedHeight"])
+                    or (len(j.get("questions", [])) >= MAX_QUESTIONS and not invited_seller(j, p["from"])) or (j.get("closedHeight") and p["height"] > j["closedHeight"])
                     or ("hire" in j and p["height"] > j["hire"]["height"] and p["from"] != j["hire"]["seller"])):
                 continue
             qid = job_id_of(p["hash"])
