@@ -57,6 +57,10 @@ type activityDTO struct {
 	VolumeAeth   string  `json:"volumeAeth,omitempty"`
 	Ratings      int     `json:"ratings"`
 	AverageScore float64 `json:"averageScore,omitempty"`
+	// SharedPayee is set when other listed services use the same payee.
+	// Invoice memos are hashes, so counts are attributed by price; two
+	// services at the same price still share them.
+	SharedPayee bool `json:"sharedPayee,omitempty"`
 }
 
 func serviceDirectory() *directory.Directory {
@@ -120,7 +124,7 @@ func handleServices(w http.ResponseWriter, r *http.Request) {
 		if r := l.Reputation; r != nil {
 			sum := directory.Summarize(r.Ratings, nil)
 			s.Activity = &activityDTO{WindowBlocks: directory.DefaultWindow, Payments: r.Stats.Payments, Payers: r.Stats.Payers,
-				Volume: r.Stats.Volume.String(), Ratings: sum.Count, AverageScore: sum.Average}
+				Volume: r.Stats.Volume.String(), Ratings: sum.Count, AverageScore: sum.Average, SharedPayee: r.Stats.SharedPayee}
 			if a, ok := assets.ByDenom(s.Asset); ok {
 				s.Activity.Volume = a.Decimal(r.Stats.Volume)
 			}

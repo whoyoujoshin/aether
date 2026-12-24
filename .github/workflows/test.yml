@@ -22,6 +22,12 @@ jobs:
         run: |
           go test ./cmd/explorer/ -count=1 -timeout 20m
           go test ./cmd/agentmcp/ -count=1 -timeout 20m -run 'TestToolAnnotations'
+      - name: Audit fuzz seeds, escrow, accountauth, claims, paywall, directory
+        env:
+          GOTOOLCHAIN: go1.26.10
+        run: |
+          go test ./x/escrow/ ./x/accountauth/ ./x402/ ./paywall/ ./directory/ ./cmd/facilitator/ -count=1 -timeout 20m
+          go test -race ./x402/ ./paywall/ ./directory/ ./cmd/facilitator/ -count=1 -timeout 20m
       - name: Test the history indexer against PostgreSQL, and the wallet's use of it
         env:
           GOTOOLCHAIN: go1.26.10

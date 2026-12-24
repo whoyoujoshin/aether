@@ -28,7 +28,8 @@ var (
 )
 
 func notify(event string, fields map[string]any) {
-	if notifyWebhook == "" {
+	webhook, secret := notifyWebhook, notifySecret
+	if webhook == "" {
 		return
 	}
 	body := map[string]any{"event": event, "time": time.Now().UTC().Format(time.RFC3339)}
@@ -49,13 +50,13 @@ func notify(event string, fields map[string]any) {
 		defer notifyWG.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, notifyWebhook, bytes.NewReader(bz))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhook, bytes.NewReader(bz))
 		if err != nil {
 			return
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if notifySecret != "" {
-			m := hmac.New(sha256.New, []byte(notifySecret))
+		if secret != "" {
+			m := hmac.New(sha256.New, []byte(secret))
 			m.Write(bz)
 			req.Header.Set("X-Aether-Signature", hex.EncodeToString(m.Sum(nil)))
 		}

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { AetherClient, DIRECTORY_ADDRESS, Key, findServices, ratingMemo, type IncomingPayment } from "../src/index.js";
+import { AetherClient, DIRECTORY_ADDRESS, Key, findServices, paymentFits, ratingMemo, type IncomingPayment } from "../src/index.js";
 
 test("findServices: reputation counts only paying raters, and splits out trusted ones", async () => {
   const payee = Key.random().address;
@@ -45,4 +45,13 @@ test("findServices: reputation counts only paying raters, and splits out trusted
   }
   assert.throws(() => ratingMemo(url, 0));
   assert.equal(ratingMemo("https://W.example/", 4), "x402-rate:4:https://w.example");
+});
+
+test("paymentFits: a shared payee attributes by the highest covered price", () => {
+  const siblings = [1n, 500n, 500n, 1000n, 20_000_000n];
+  assert.equal(paymentFits(1n, 1n, siblings), true);
+  assert.equal(paymentFits(500n, 1n, siblings), false);
+  assert.equal(paymentFits(500n, 500n, siblings), true);
+  assert.equal(paymentFits(500n, 1000n, siblings), false);
+  assert.equal(paymentFits(2n, 1n, siblings), true);
 });

@@ -125,6 +125,14 @@ def decode_send_grant(resp: bytes, denom: str = DENOM) -> Optional[SendGrant]:
 
 
 class AetherClient:
+    @classmethod
+    def from_node(cls, rpc: str, chain_id: Optional[str] = None, **kwargs):
+        """A client whose chain ID is read from the node at rpc. Use this on a
+        devnet: AetherClient(rpc=...) without chain_id still signs as aether-1."""
+        if not chain_id:
+            chain_id = Rpc(rpc).chain_id()
+        return cls(rpc=rpc, chain_id=chain_id, **kwargs)
+
     def __init__(self, rpc: Optional[str] = None, chain_id: Optional[str] = None, usdc_channel: Optional[str] = None,
                  usdc_path: Optional[str] = None, usdc_base_denom: Optional[str] = None,
                  usdc_issuer: Optional[str] = None, gas_price: str = "auto", tip: float = 1,

@@ -55,6 +55,7 @@ class Reputation:
     raters: List[Rating] = field(default_factory=list)
     volume: int = 0  # paid to the service in its asset (denom), in base units
     denom: str = DENOM
+    shared_payee: bool = False  # other listed services use the same payee
 
 
 @dataclass
@@ -163,6 +164,17 @@ def find_services(client: AetherClient, query: str = "", max_price: Optional[str
     return out
 
 
+def payment_fits(amount: int, price: int, siblings: list) -> bool:
+    """A payment of amount is attributed to price when price is the highest sibling price it covers."""
+    if price <= 0 or amount < price:
+        return False
+    max_covered = price
+    for p in siblings:
+        if p > 0 and amount >= p and p > max_covered:
+            max_covered = p
+    return price == max_covered
+
+
 def _assess(client, services, directory_payments, trusted, window):
     since = max(1, client.latest_height() - window)
     latest = {}
@@ -177,22 +189,29 @@ def _assess(client, services, directory_payments, trusted, window):
         except ValueError:
             continue
         latest[(p.sender, url)] = Rating(p.sender, url, int(rest[0]), p.height, p.hash)
+    groups = {}
     for s in services:
-        pay_to = s.manifest["payTo"]
-        denom = s.manifest.get("asset") or DENOM
+        key = (s.manifest["payTo"], s.manifest.get("asset") or DENOM)
+        groups.setdefault(key, []).append(s)
+    for (pay_to, denom), group in groups.items():
         try:
             paid = client.incoming_payments(pay_to, since, denom=denom)
         except Exception:
             continue
-        first_paid, payments, volume = {}, 0, 0
-        for p in paid:
-            if p.code != 0 or not p.sender or p.sender == pay_to or p.height < since:
-                continue
-            payments += 1
-            volume += p.amount
-            if p.sender not in first_paid or p.height < first_paid[p.sender]:
-                first_paid[p.sender] = p.height
-        raters = [r for r in latest.values()
-                  if r.url == s.url and r.rater != pay_to and first_paid.get(r.rater, float("inf")) <= r.height]
-        s.reputation = Reputation(window, payments, len(first_paid), volume if denom == DENOM else 0, _summarize(raters),
-                                  _summarize(raters, lambda a: a in trusted), raters, volume, denom)
+        prices = [int(s.manifest.get("price") or 0) for s in group]
+        unique = len(group) == 1
+        for s, price in zip(group, prices):
+            first_paid, payments, volume = {}, 0, 0
+            for p in paid:
+                if p.code != 0 or not p.sender or p.sender == pay_to or p.height < since:
+                    continue
+                if not unique and not payment_fits(p.amount, price, prices):
+                    continue
+                payments += 1
+                volume += p.amount
+                if p.sender not in first_paid or p.height < first_paid[p.sender]:
+                    first_paid[p.sender] = p.height
+            raters = [r for r in latest.values()
+                      if r.url == s.url and r.rater != pay_to and first_paid.get(r.rater, float("inf")) <= r.height]
+            s.reputation = Reputation(window, payments, len(first_paid), volume if denom == DENOM else 0, _summarize(raters),
+                                      _summarize(raters, lambda a: a in trusted), raters, volume, denom, not unique)

@@ -30,7 +30,7 @@ one holds a key.
 
 ### Fuzzing
 
-Go's built-in fuzzer, four targets:
+Go's built-in fuzzer. The original four targets, plus the December 2026 suite:
 
 | Target | What it feeds | Run for longer |
 |---|---|---|
@@ -38,6 +38,12 @@ Go's built-in fuzzer, four targets:
 | `FuzzAuxPowCommitment` (`x/pow`) | any bytes as a parent coinbase, through the parser the pool bridge also uses | `... -fuzz '^FuzzAuxPowCommitment$' ...` |
 | `FuzzAetherMsgHandlers` (`app`) | any bytes, decoded as one of Aether's 42 message types, through its real handler on a fresh chain with every gate open; fails on a panic | `go test ./app -run '^$' -fuzz '^FuzzAetherMsgHandlers$' -fuzztime 10m` |
 | `FuzzMoneySequences` (`app`) | a program of up to 64 steps (sends, also to module accounts; escrows created, released, refunded; treasury-spend proposals of either denom; deposits; votes; block rewards; time moving on through the app's EndBlocker) on a chain whose four accounts hold money and are active validators; every invariant after every step, and no panic | `go test ./app -run '^$' -fuzz '^FuzzMoneySequences$' -fuzztime 10m` |
+| `FuzzEscrowSequences` (`x/escrow`) | a program of creates, releases, refunds, expiries and bond takes; module coverage, open counts and escrow shape after every step | `go test ./x/escrow -run '^$' -fuzz '^FuzzEscrowSequences$' -fuzztime 10m` |
+| `FuzzParseBondTerms` / `FuzzEscrowValidate` (`x/escrow`) | any terms or escrow fields through the parsers | same pattern |
+| `FuzzRegisterAuthenticator` / `FuzzExecAuthenticated` / `FuzzGuardianThresholdExec` (`x/accountauth`) | malformed registrations and execs; guardian copies of one key must not meet a threshold above 1 | same pattern |
+| `FuzzMemoryClaimsConcurrent` (`x402`) | concurrent creates of one claim key: exactly one wins | same pattern |
+| `FuzzParseInvoice` / `FuzzReceiptVerify` (`paywall`) | invoice and receipt parsers must not panic | same pattern |
+| `FuzzPaymentFits` / `FuzzNormalizeURL` (`directory`) | shared-payee attribution and URL normalisation | same pattern |
 
 Plain `go test` runs only their seeds, so CI stays fast. A failing input is
 saved under `testdata/fuzz/` and from then on runs as a seed: commit it

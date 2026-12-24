@@ -92,9 +92,10 @@ type yourHistoryDTO struct {
 
 type reputationDTO struct {
 	WindowBlocks int64     `json:"windowBlocks" jsonschema:"how far back the numbers below look"`
-	Payments     int       `json:"payments" jsonschema:"payments to its payee in the window. CAN BE FAKED for free (a seller paying itself from other accounts): a hint, not proof"`
+	Payments     int       `json:"payments" jsonschema:"payments attributed to this service in the window. CAN BE FAKED for free (a seller paying itself from other accounts): a hint, not proof"`
 	Payers       int       `json:"payers" jsonschema:"distinct accounts that paid it; can be faked the same way"`
 	Volume       amountDTO `json:"volume"`
+	SharedPayee  bool      `json:"sharedPayee,omitempty" jsonschema:"other listed services use the same payee; invoice memos are hashes, so counts are attributed by price and two services at the same price still share them"`
 	// Ratings count only from accounts that paid the service first.
 	Ratings        ratingSummaryDTO `json:"ratings" jsonschema:"all ratings from paying accounts; can be faked the same way"`
 	TrustedRatings ratingSummaryDTO `json:"trustedRatings" jsonschema:"ratings from accounts you trust (your owner, this agent, --trust): these can't be faked"`
@@ -199,7 +200,7 @@ func findServicesAmong(ctx context.Context, in findServicesInput, trusted map[st
 			mine := directory.Summarize(r.Ratings, func(rater string) bool { return trusted[rater] })
 			s.Reputation = &reputationDTO{
 				WindowBlocks: directory.DefaultWindow, Payments: r.Stats.Payments, Payers: r.Stats.Payers, Volume: newAssetAmountDTO(asset, r.Stats.Volume),
-				Ratings: ratingSummaryDTO(all), TrustedRatings: ratingSummaryDTO(mine),
+				Ratings: ratingSummaryDTO(all), TrustedRatings: ratingSummaryDTO(mine), SharedPayee: r.Stats.SharedPayee,
 			}
 		}
 		s.YourHistory = history(l.URL)

@@ -46,6 +46,10 @@ func (b *fakeBank) SendCoinsFromModuleToAccount(_ context.Context, module string
 	return b.move("module:"+module, to.String(), amt)
 }
 
+func (b *fakeBank) ModuleBalances() sdk.Coins {
+	return b.balances["module:"+ModuleName]
+}
+
 var (
 	payer   = sdk.AccAddress("escrow_test_payer___").String()
 	payee   = sdk.AccAddress("escrow_test_payee___").String()

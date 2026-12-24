@@ -4,7 +4,7 @@ from .amount import (AETH, DENOM, Asset, Assets, decimal_of, format_aeth, format
                      usdc, usdc_at, usdc_for, DEFAULT_USDC_BASE_DENOM)
 from .client import AetherClient, IncomingPayment, SendGrant, SendResult, TransactionInfo, Transfer, decode_send_grant, transfers
 from .directory import (ANNOUNCE_PREFIX, DEFAULT_WINDOW, DELIST_PREFIX, DIRECTORY_ADDRESS, RATE_PREFIX, Rating, RatingSummary, Reputation,
-                        Service, fetch_manifest, find_services, normalize_url, rate_service, rating_memo)
+                        Service, fetch_manifest, find_services, normalize_url, payment_fits, rate_service, rating_memo)
 from .keys import PREFIX, PUBKEY_BYTES, PUBKEY_TYPE_URL, Key, address_bytes, address_of, is_address
 from .paywall import (DEPOSIT_MEMO_PREFIX, PULL_GRANT_SECONDS, SCHEME_MEMO, SCHEME_PREPAID, SCHEME_PULL, FetchPaidResult, PaymentError,
                       fetch_paid, deposit_memo, memo_for, memo_payment_header, service_slug, prepaid_payment_header, present_payment, pull_payment_header,
