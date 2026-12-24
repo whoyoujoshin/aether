@@ -570,6 +570,25 @@ export function buyerRecordOf(board: Job[], poster: string, state: EscrowStateOf
 }
 
 /** The hires that named arbiter: who uses it and how it rules. */
+/** One sign, read from an arbiter's record, that it may be a buyer's own account (as Go's jobs.ArbiterWarning). */
+export interface ArbiterWarning { code: "own_hires" | "one_poster" | "never_released"; message: string }
+
+/** How many hires (or refunded deliveries) a pattern needs before it's a warning. */
+export const ARBITER_WARN_AFTER = 3;
+
+/** The warnings in an arbiter's record, in a fixed order (as Go's jobs.ArbiterWarnings). */
+export function arbiterWarnings(r: ArbiterRecord): ArbiterWarning[] {
+  const out: ArbiterWarning[] = [];
+  if (r.ownHires > 0) out.push({ code: "own_hires", message: `it was the poster or the seller on ${r.ownHires} of the hires that named it` });
+  if (r.named >= ARBITER_WARN_AFTER && r.topPosterHires === r.named) {
+    out.push({ code: "one_poster", message: `all ${r.named} hires that named it came from one poster: likely the buyer's own account` });
+  }
+  if (r.refundedDelivered >= ARBITER_WARN_AFTER && r.releasedToSeller === 0) {
+    out.push({ code: "never_released", message: `it refunded the buyer on ${r.refundedDelivered} delivered hires and never released one to a seller` });
+  }
+  return out;
+}
+
 export function arbiterRecordOf(board: Job[], arbiter: string, state: EscrowStateOf): ArbiterRecord {
   const r: ArbiterRecord = { named: 0, posters: 0, topPosterHires: 0, sellers: 0, sellersPaid: 0, ownHires: 0, ruled: 0, releasedToSeller: 0, refundedToBuyer: 0,
     refundedDelivered: 0, refundedUndelivered: 0, releasedUndelivered: 0, settledOtherwise: 0, open: 0 };

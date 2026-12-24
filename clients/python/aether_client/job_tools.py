@@ -17,7 +17,7 @@ from .match import skills_for
 from .erc8004 import BASE_CHAIN_ID, IDENTITY_REGISTRY, link_memo, link_on, parse_link_memo, parse_links
 from .escrow import create_escrow_msg, escrow_created_id, get_escrow, refund_escrow_msg, release_escrow_msg
 from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, MAX_OFFERS, job_feed_url, invite_memo, invited_seller, decline_memo, declined_by, withdraw_memo, ask_memo, answer_memo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, OFFER_PREFIX, job_inbox, matching_jobs, sort_inbox, drop_expired, _rfc3339_seconds, JobBoard, JobBoardError, arbiter_record_of,
-                   buyer_record_of, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
+                   arbiter_warnings, buyer_record_of, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
                    post_memo, seller_protected, seller_protected_on, known_arbiter_of, default_arbiter, seller_record_of, spec_error, valid_job_id, TERMS_PREFIX)
 from .bonds import BOND_TAKE_UNCHECKED, bond_take_on, check_hire
 from .keys import is_address
@@ -311,6 +311,9 @@ class JobTools:
             out["sellerRecords"] = sellers
             if arbiter:
                 out["arbiterRecord"] = arbiter_record_of(board, arbiter, state_of)
+                warnings = arbiter_warnings(out["arbiterRecord"])
+                if warnings:
+                    out["arbiterWarnings"] = warnings
             try:
                 bonds = self.board.seller_bonds(list(sellers))
             except Exception:  # noqa: BLE001 - bonds are extra; the job still reads

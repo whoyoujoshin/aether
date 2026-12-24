@@ -35,7 +35,7 @@ DURATION=${DURATION:-10m}
 THREADS=${THREADS:-1}
 BUDGET=${BUDGET:-1000000}
 HIRE_MODE=${HIRE_MODE:-release}
-ARBITER_TRUST=${ARBITER_TRUST:-record}  # record, any or known (sim/agentsim/jobs.go)
+ARBITER_TRUST=${ARBITER_TRUST:-record}  # record, warnings, any or known (sim/agentsim/jobs.go)
 PPROF=${PPROF:-}  # e.g. localhost:6060 to serve aetherd's pprof (heap profiles of a long run)
 MODEL=${MODEL:-claude-opus-5-5}; MODEL_EFFORT=${MODEL_EFFORT:-medium}; MODEL_EVERY=${MODEL_EVERY:-45s}; MODEL_MAX_USD=${MODEL_MAX_USD:-3}
 pkill -f "$S/bin/" 2>/dev/null; sleep 1

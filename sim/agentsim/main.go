@@ -609,7 +609,7 @@ func main() {
 	flag.IntVar(&cfg.nice, "nice", 10, "nice level of the agents, so the node keeps its CPU")
 	flag.StringVar(&cfg.jobBoard, "job-board", "", "the job board host's /jobs URL (needed for the job roles)")
 	flag.StringVar(&cfg.hireMode, "hire-mode", "release", "how posters hire: release, reputation, arbiter or both (jobs.go)")
-	flag.StringVar(&cfg.arbiterTrust, "arbiter-trust", "record", "when sellers deliver under a named arbiter: record (get_job's arbiterRecord), any, or known (the simulator's arbiter agents)")
+	flag.StringVar(&cfg.arbiterTrust, "arbiter-trust", "record", "when sellers deliver under a named arbiter: record (get_job's arbiterRecord, more than one poster), warnings (none of get_job's arbiterWarnings), any, or known (the simulator's arbiter agents)")
 	flag.Int64Var(&cfg.jobBudget, "job-budget", 200_000, "uaeth a poster offers per job")
 	flag.Int64Var(&cfg.jobReserve, "job-reserve", 50_000, "uaeth a poster keeps beyond a job's budget, for fees")
 	flag.Int64Var(&cfg.sellerReserve, "seller-reserve", 5_000, "uaeth a seller holds before it offers")
@@ -633,9 +633,9 @@ func main() {
 		log.Fatalf("--hire-mode: release, reputation, arbiter or both, not %q", cfg.hireMode)
 	}
 	switch cfg.arbiterTrust {
-	case "record", "any", "known":
+	case "record", "warnings", "any", "known":
 	default:
-		log.Fatalf("--arbiter-trust: record, any or known, not %q", cfg.arbiterTrust)
+		log.Fatalf("--arbiter-trust: record, warnings, any or known, not %q", cfg.arbiterTrust)
 	}
 	if (cfg.roles["rigged"] > 0) != (cfg.roles["shill"] > 0) {
 		log.Fatal("a rigged poster needs its shill, and a shill a rigged poster: add both to --roles")

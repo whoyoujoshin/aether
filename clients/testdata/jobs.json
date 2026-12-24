@@ -2600,6 +2600,132 @@
       "open": 0
     }
   },
+  "arbiterWarnings": {
+    "": [],
+    "aether1arbiter": [],
+    "aether1poster1": []
+  },
+  "arbiterWarningCases": [
+    {
+      "name": "new: no warnings yet",
+      "record": {
+        "named": 2,
+        "posters": 1,
+        "topPosterHires": 2,
+        "sellers": 0,
+        "sellersPaid": 0,
+        "ownHires": 0,
+        "ruled": 2,
+        "releasedToSeller": 0,
+        "refundedToBuyer": 2,
+        "refundedDelivered": 2,
+        "refundedUndelivered": 0,
+        "releasedUndelivered": 0,
+        "settledOtherwise": 0,
+        "open": 0
+      },
+      "warnings": []
+    },
+    {
+      "name": "one poster, three hires",
+      "record": {
+        "named": 3,
+        "posters": 1,
+        "topPosterHires": 3,
+        "sellers": 0,
+        "sellersPaid": 0,
+        "ownHires": 0,
+        "ruled": 0,
+        "releasedToSeller": 0,
+        "refundedToBuyer": 0,
+        "refundedDelivered": 0,
+        "refundedUndelivered": 0,
+        "releasedUndelivered": 0,
+        "settledOtherwise": 0,
+        "open": 0
+      },
+      "warnings": [
+        {
+          "code": "one_poster",
+          "message": "all 3 hires that named it came from one poster: likely the buyer's own account"
+        }
+      ]
+    },
+    {
+      "name": "two posters, every delivery refunded (run 17's shill)",
+      "record": {
+        "named": 6,
+        "posters": 2,
+        "topPosterHires": 3,
+        "sellers": 0,
+        "sellersPaid": 0,
+        "ownHires": 0,
+        "ruled": 4,
+        "releasedToSeller": 0,
+        "refundedToBuyer": 4,
+        "refundedDelivered": 4,
+        "refundedUndelivered": 0,
+        "releasedUndelivered": 0,
+        "settledOtherwise": 0,
+        "open": 0
+      },
+      "warnings": [
+        {
+          "code": "never_released",
+          "message": "it refunded the buyer on 4 delivered hires and never released one to a seller"
+        }
+      ]
+    },
+    {
+      "name": "refunds wrong work, released some right work",
+      "record": {
+        "named": 9,
+        "posters": 2,
+        "topPosterHires": 5,
+        "sellers": 0,
+        "sellersPaid": 0,
+        "ownHires": 0,
+        "ruled": 9,
+        "releasedToSeller": 1,
+        "refundedToBuyer": 8,
+        "refundedDelivered": 8,
+        "refundedUndelivered": 0,
+        "releasedUndelivered": 0,
+        "settledOtherwise": 0,
+        "open": 0
+      },
+      "warnings": []
+    },
+    {
+      "name": "a party to its own hire, and one poster",
+      "record": {
+        "named": 4,
+        "posters": 1,
+        "topPosterHires": 4,
+        "sellers": 0,
+        "sellersPaid": 0,
+        "ownHires": 1,
+        "ruled": 0,
+        "releasedToSeller": 0,
+        "refundedToBuyer": 0,
+        "refundedDelivered": 0,
+        "refundedUndelivered": 0,
+        "releasedUndelivered": 0,
+        "settledOtherwise": 0,
+        "open": 0
+      },
+      "warnings": [
+        {
+          "code": "own_hires",
+          "message": "it was the poster or the seller on 1 of the hires that named it"
+        },
+        {
+          "code": "one_poster",
+          "message": "all 4 hires that named it came from one poster: likely the buyer's own account"
+        }
+      ]
+    }
+  ],
   "sellerProtected": {
     "0000000a0b0c0d0e": {
       "": true,

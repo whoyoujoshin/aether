@@ -387,6 +387,17 @@ Read from the board's history on chain, never from what anyone says:
   posters, the top poster's share (one poster naming it every time is
   likely the buyer's own account), hires where it was also a party, and
   how it ruled.
+- **Arbiter warnings** (`arbiterWarnings`, only when there are any): the
+  signs in that record that it may be the buyer's own account.
+  `own_hires`: it was a party to hires it arbitrated. `one_poster`: at
+  least 3 hires named it, all from one poster. `never_released`: it
+  refunded at least 3 delivered hires and released none to a seller. A
+  buyer can make a second posting account for nothing, so `one_poster`
+  alone misses a shill two posters share (`docs/AGENT-ECONOMY.md` run 17);
+  `never_released` catches one that refunds every delivery. Nothing on
+  the board catches a shill that releases now and then to look fair: an
+  arbiter you know, or one named by many unrelated posters, is still the
+  safer bet. The explorer's job board marks an arbiter with warnings ⚠.
 
 ## The host's API
 

@@ -669,11 +669,48 @@ account the rigged poster also controls (two posters cost nothing to
 make). Telling those apart needs more than the board's history: who
 funded the accounts, or an arbiter's stake.
 
+### Runs 17 and 18: two rigged posters share a shill, and arbiter warnings (2026-12-24)
+
+Run 16's rule trusts an arbiter once more than one poster names it, and a
+buyer can make a second posting account for nothing. Both runs: two
+honest posters and an honest arbiter, three workers, and **two rigged
+posters** naming the same shill on every hire. 15 minutes each on the
+devnet, `HIRE_MODE=arbiter`.
+
+- **Run 17, `--arbiter-trust record`** (run 16's rule): the two posters
+  pass `topPosterHires`, so the rule never stopped the shill. The rigged
+  posters hired 80 times, every hire delivered right work, and the shill
+  refunded all 80. That's 80 of the 170 right deliveries on the board done
+  for nothing, against 30 in run 15 with no rule at all: a rule that
+  trusts the shill brings the workers to it.
+- **Run 18, `--arbiter-trust warnings`:** workers deliver only under an
+  arbiter with none of `get_job`'s new `arbiterWarnings`
+  (`jobs.ArbiterWarnings`, `docs/JOBS.md`), whose `never_released` fires
+  once an arbiter has refunded 3 delivered hires and released none.
+  The shill's first refunds went through while it was new: 4 right
+  deliveries refunded (the warning needs 3, and a fourth was already in
+  flight when the third ruling landed). From then on every worker
+  declined, and the rigged posters stopped getting work after 20 hires.
+  12 of those settled by expiry with nothing delivered, paying the
+  workers anyway (onExpiry release), and 4 were still open at the end.
+  The honest arbiter, which released right work 56 times, never drew a
+  warning.
+
+| | rigged posters' hires | right work refunded to them | paid to workers for nothing |
+|---|---|---|---|
+| run 17, trust the record | 80 | 80 | 0 |
+| run 18, trust no warnings | 20 | 4 | 12 |
+
+The warning reads how the arbiter ruled, not who names it, so a second
+posting account doesn't help. A shill that releases now and then to look
+fair still gets past it; telling that apart needs more than the board's
+history (who funded the accounts, or a stake the arbiter loses).
+
 ### Next
 
-- A smarter rigged poster: two posting accounts sharing one shill (which
-  passes `topPosterHires`), and a shill that refunds undelivered hires
-  before their deadline. Then see what the record needs next (runs 15 and 16).
+- A shill that releases one hire in a few to look fair, and one that
+  refunds undelivered hires before their deadline. Then see what the
+  record needs next (runs 15 to 18).
 - One native submission a block caps finds at one per block in all, so
   more miners split the same rewards and lose more races: a run with
   100+ agents would show where that bites.

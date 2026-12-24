@@ -17,6 +17,7 @@ import { isAddress, type Key } from "./keys.js";
 import { DEFAULT_GAS_LIMIT, type SignedTx } from "./tx.js";
 import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
+import { arbiterWarnings, type ArbiterRecord } from "./jobs.js";
 import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, MAX_OFFERS, jobFeedUrl } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
 import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
@@ -271,7 +272,11 @@ export class JobTools {
       for (const o of j.offers) sellers[o.seller] = sellerRecordOf(board, o.seller, stateOf);
       if (j.hire) sellers[j.hire.seller] = sellerRecordOf(board, j.hire.seller, stateOf);
       out.sellerRecords = sellers;
-      if (arbiter) out.arbiterRecord = arbiterRecordOf(board, arbiter, stateOf);
+      if (arbiter) {
+        out.arbiterRecord = arbiterRecordOf(board, arbiter, stateOf);
+        const warnings = arbiterWarnings(out.arbiterRecord as unknown as ArbiterRecord);
+        if (warnings.length) out.arbiterWarnings = warnings;
+      }
       const bonds = await this.board.sellerBonds(Object.keys(sellers)).catch(() => undefined);
       if (bonds && Object.keys(bonds).length) out.sellerBonds = bonds;
       const taken = await this.board.sellerBondsTaken(Object.keys(sellers)).catch(() => undefined);

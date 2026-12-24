@@ -598,6 +598,24 @@ def buyer_record_of(board: List[dict], poster: str, state: StateOf) -> dict:
     return r
 
 
+ARBITER_WARN_AFTER = 3  # how many hires (or refunded deliveries) a pattern needs before it's a warning
+
+
+def arbiter_warnings(r: dict) -> List[dict]:
+    """The warnings in an arbiter's record, in a fixed order (as Go's jobs.ArbiterWarnings): own_hires, one_poster,
+    never_released (refunded delivered hires and never released one itself)."""
+    out = []
+    if r["ownHires"] > 0:
+        out.append({"code": "own_hires", "message": f"it was the poster or the seller on {r['ownHires']} of the hires that named it"})
+    if r["named"] >= ARBITER_WARN_AFTER and r["topPosterHires"] == r["named"]:
+        out.append({"code": "one_poster",
+                    "message": f"all {r['named']} hires that named it came from one poster: likely the buyer's own account"})
+    if r["refundedDelivered"] >= ARBITER_WARN_AFTER and r["releasedToSeller"] == 0:
+        out.append({"code": "never_released",
+                    "message": f"it refunded the buyer on {r['refundedDelivered']} delivered hires and never released one to a seller"})
+    return out
+
+
 def arbiter_record_of(board: List[dict], arbiter: str, state: StateOf) -> dict:
     r = dict(named=0, posters=0, topPosterHires=0, sellers=0, sellersPaid=0, ownHires=0, ruled=0, releasedToSeller=0,
              refundedToBuyer=0, refundedDelivered=0, refundedUndelivered=0, releasedUndelivered=0, settledOtherwise=0, open=0)

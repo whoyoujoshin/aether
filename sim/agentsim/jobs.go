@@ -130,6 +130,9 @@ type jobView struct {
 	Deliveries      []jobDelivery            `json:"deliveries"`
 	SellerRecords   map[string]*sellerRecord `json:"sellerRecords"`
 	ArbiterRecord   *arbiterRecord           `json:"arbiterRecord"`
+	ArbiterWarnings []struct {
+		Code string `json:"code"`
+	} `json:"arbiterWarnings"`
 }
 
 type jobSummary struct {
@@ -537,6 +540,10 @@ func (a *agent) trusts(j jobView) bool {
 		return true
 	case "known":
 		return a.sim.isRole("arbiter", j.Hire.Arbiter)
+	case "warnings":
+		// get_job's arbiterWarnings (jobs.ArbiterWarnings): deliver only
+		// under an arbiter with none, and a record to read.
+		return j.ArbiterRecord != nil && len(j.ArbiterWarnings) == 0
 	}
 	return trustRecord(j.ArbiterRecord)
 }

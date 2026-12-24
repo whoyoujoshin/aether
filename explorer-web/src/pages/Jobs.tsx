@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { api, ArbiterRecord, BuyerRecord, JobCheck, JobRow, SellerRecord, type AgentInfo, type BondRecord, type BondTakeRecord } from "../api";
+import { api, BuyerRecord, JobCheck, JobRow, SellerRecord, type AgentInfo, type BondRecord, type BondTakeRecord } from "../api";
 import { useApi } from "../hooks";
 import { AddressLink } from "../components/Hash";
 import { ErrorBanner, HeadStat } from "../components/ui";
@@ -177,10 +177,6 @@ function CheckDetails({ c }: { c: JobCheck }) {
   );
 }
 
-/** Whether one poster is all that names the arbiter (or it arbitrates its own hires). */
-function soloArbiter(r: ArbiterRecord): boolean {
-  return r.ownHires > 0 || (r.named >= 2 && r.topPosterHires === r.named);
-}
 
 export default function Jobs() {
   const board = useApi(api.jobs, [], 30000);
@@ -322,10 +318,11 @@ export default function Jobs() {
                   </span>
                   <span
                     className="mono"
-                    style={{ color: soloArbiter(r) ? "var(--warn)" : undefined }}
-                    title={soloArbiter(r) ? "Named by one poster only, or a party to its own hires: it may be the buyer's own account" : undefined}
+                    style={{ color: d?.arbiterWarnings?.[addr] ? "var(--warn)" : undefined }}
+                    title={d?.arbiterWarnings?.[addr]?.map((w) => w.message).join("; ") || undefined}
                   >
                     {r.named} named · {r.posters} poster{r.posters === 1 ? "" : "s"}
+                    {d?.arbiterWarnings?.[addr] && " ⚠"}
                   </span>
                   <span className="mono" style={{ color: "var(--green)" }}>
                     {r.releasedToSeller} to seller

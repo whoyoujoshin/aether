@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"fmt"
 	"slices"
 	"sort"
 )
@@ -129,6 +130,50 @@ func ArbiterRecordOf(board []Job, arbiter string, state EscrowStateFunc) Arbiter
 		r.TopPosterHires = max(r.TopPosterHires, n)
 	}
 	return r
+}
+
+// ArbiterWarning is one sign, read from an arbiter's record, that it may be
+// a buyer's own account rather than a fair judge.
+type ArbiterWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// Arbiter warning codes (ArbiterWarnings).
+const (
+	// WarnArbiterOwnHires: it was the poster or the seller on hires that
+	// named it.
+	WarnArbiterOwnHires = "own_hires"
+	// WarnArbiterOnePoster: named at least ArbiterWarnAfter times, all by
+	// one poster.
+	WarnArbiterOnePoster = "one_poster"
+	// WarnArbiterNeverReleased: it refunded at least ArbiterWarnAfter
+	// delivered hires and released none itself. A fair arbiter refunds
+	// wrong work but releases right work; one that only ever refunds is
+	// keeping the work for the buyers that name it.
+	WarnArbiterNeverReleased = "never_released"
+)
+
+// ArbiterWarnAfter is how many hires (or refunded deliveries) a pattern
+// needs before it's a warning: a new arbiter gets the benefit of the doubt.
+const ArbiterWarnAfter = 3
+
+// ArbiterWarnings reads the warnings in an arbiter's record, in a fixed
+// order. Two posters a buyer controls can pass one_poster; never_released
+// still catches an arbiter that refunds every delivery, unless it pays
+// real sellers to look fair.
+func ArbiterWarnings(r ArbiterRecord) []ArbiterWarning {
+	out := []ArbiterWarning{}
+	if r.OwnHires > 0 {
+		out = append(out, ArbiterWarning{WarnArbiterOwnHires, fmt.Sprintf("it was the poster or the seller on %d of the hires that named it", r.OwnHires)})
+	}
+	if r.Named >= ArbiterWarnAfter && r.TopPosterHires == r.Named {
+		out = append(out, ArbiterWarning{WarnArbiterOnePoster, fmt.Sprintf("all %d hires that named it came from one poster: likely the buyer's own account", r.Named)})
+	}
+	if r.RefundedDelivered >= ArbiterWarnAfter && r.ReleasedToSeller == 0 {
+		out = append(out, ArbiterWarning{WarnArbiterNeverReleased, fmt.Sprintf("it refunded the buyer on %d delivered hires and never released one to a seller", r.RefundedDelivered)})
+	}
+	return out
 }
 
 // EscrowStateFunc reads a hire's escrow state.

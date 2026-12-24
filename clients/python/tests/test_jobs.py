@@ -112,6 +112,10 @@ def test_records_and_protection_are_gos():
         assert buyer_record_of(board, a, state) == want, a
     for a, want in V["arbiterRecords"].items():
         assert arbiter_record_of(board, a, state) == want, a
+    for a, want in V["arbiterWarnings"].items():
+        assert jobs.arbiter_warnings(arbiter_record_of(board, a, state)) == want, a
+    for c in V["arbiterWarningCases"]:
+        assert jobs.arbiter_warnings(c["record"]) == c["warnings"], c["name"]
     for jid, by_trusted in V["sellerProtected"].items():
         j = next(x for x in board if x["id"] == jid)
         for trusted, want in by_trusted.items():
