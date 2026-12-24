@@ -238,6 +238,7 @@ func handleAgents(w http.ResponseWriter, r *http.Request) {
 			"integration": repoURL + "/blob/main/docs/AGENT_INTEGRATION.md",
 			"releases":    repoURL + "/releases",
 			"services":    "/api/services",
+			"discovery":   "/discovery/resources",
 			"miner":       "/api/miner?addr=aether1...",
 			"minerAlerts": repoURL + "#miner-and-validator-alerts",
 			"openapi":     "/api/openapi.json",
