@@ -391,11 +391,17 @@ Read from the board's history on chain, never from what anyone says:
   signs in that record that it may be the buyer's own account.
   `own_hires`: it was a party to hires it arbitrated. `one_poster`: at
   least 3 hires named it, all from one poster. `never_released`: it
-  refunded at least 3 delivered hires and released none to a seller. A
-  buyer can make a second posting account for nothing, so `one_poster`
-  alone misses a shill two posters share (`docs/AGENT-ECONOMY.md` run 17);
-  `never_released` catches one that refunds every delivery. Nothing on
-  the board catches a shill that releases now and then to look fair: an
+  refunded at least 3 delivered hires and released none to a seller.
+  `refunds_paid_sellers`: at least 3 of its refunds after delivery, and
+  more than half of them, went to sellers that a buyer or another arbiter
+  paid on other hires (the record's `refundedPaidSellers`; a payment at
+  the deadline doesn't count). A buyer can make a second posting account
+  for nothing, so `one_poster` alone misses a shill two posters share
+  (`docs/AGENT-ECONOMY.md` run 17); `never_released` catches one that
+  refunds every delivery, and `refunds_paid_sellers` one that releases now
+  and then to look fair (runs 19 and 20), since a fair arbiter's refunds
+  after delivery go mostly to sellers nobody pays. A shill that refunds
+  only new sellers, with no paid hires yet, still gets past them: an
   arbiter you know, or one named by many unrelated posters, is still the
   safer bet. The explorer's job board marks an arbiter with warnings ⚠.
 

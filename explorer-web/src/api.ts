@@ -828,6 +828,7 @@ export interface ArbiterRecord {
   releasedToSeller: number;
   refundedToBuyer: number;
   refundedDelivered: number;
+  refundedPaidSellers?: number;
   refundedUndelivered: number;
   releasedUndelivered: number;
   settledOtherwise: number;
@@ -841,7 +842,7 @@ export interface JobBoard {
   posters: Record<string, BuyerRecord>;
   sellers: Record<string, SellerRecord>;
   arbiters?: Record<string, ArbiterRecord>;
-  /** Signs in an arbiter's record that it may be a buyer's own account (jobs.ArbiterWarnings): own_hires, one_poster, never_released. */
+  /** Signs in an arbiter's record that it may be a buyer's own account (jobs.ArbiterWarnings): own_hires, one_poster, never_released, refunds_paid_sellers. */
   arbiterWarnings?: Record<string, { code: string; message: string }[]>;
   // ERC-8004 agents hired sellers linked on Base, as Base reports them.
   agents?: Record<string, AgentInfo>;

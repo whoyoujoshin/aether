@@ -435,7 +435,7 @@ func buildJobs(t *testing.T) jobsVectors {
 		"12": {Status: jobs.EscrowReleased, By: "expiry"},
 		"13": {Status: jobs.EscrowRefunded, By: arb},
 		"14": {Status: jobs.EscrowOpen},
-		"16": {Status: jobs.EscrowOpen},
+		"16": {Status: jobs.EscrowReleased, By: p2}, // seller2, paid by its buyer: the arbiter refunded it on escrow 11
 	}
 	state := func(hr jobs.Hire) (jobs.EscrowState, error) {
 		s, ok := v.States[strings.TrimSpace(jsonNum(hr.EscrowID))]
@@ -625,6 +625,9 @@ func arbiterWarningCases() []arbiterWarningCase {
 		{Name: "two posters, every delivery refunded (run 17's shill)", Record: jobs.ArbiterRecord{Named: 6, Posters: 2, TopPosterHires: 3, Ruled: 4, RefundedToBuyer: 4, RefundedDelivered: 4}},
 		{Name: "refunds wrong work, released some right work", Record: jobs.ArbiterRecord{Named: 9, Posters: 2, TopPosterHires: 5, Ruled: 9, ReleasedToSeller: 1, RefundedToBuyer: 8, RefundedDelivered: 8}},
 		{Name: "a party to its own hire, and one poster", Record: jobs.ArbiterRecord{Named: 4, Posters: 1, TopPosterHires: 4, OwnHires: 1}},
+		{Name: "releases one in four, refunds sellers others pay (run 19's shill)", Record: jobs.ArbiterRecord{Named: 8, Posters: 2, TopPosterHires: 4, Ruled: 8, ReleasedToSeller: 2, RefundedToBuyer: 6, RefundedDelivered: 6, RefundedPaidSellers: 6}},
+		{Name: "half its refunds to sellers others pay: not more than half", Record: jobs.ArbiterRecord{Named: 8, Posters: 3, TopPosterHires: 3, Ruled: 8, ReleasedToSeller: 2, RefundedToBuyer: 6, RefundedDelivered: 6, RefundedPaidSellers: 3}},
+		{Name: "two refunds to sellers others pay: too few", Record: jobs.ArbiterRecord{Named: 4, Posters: 2, TopPosterHires: 2, Ruled: 3, ReleasedToSeller: 1, RefundedToBuyer: 2, RefundedDelivered: 2, RefundedPaidSellers: 2}},
 	}
 	for i := range cases {
 		cases[i].Warnings = jobs.ArbiterWarnings(cases[i].Record)

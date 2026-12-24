@@ -512,7 +512,7 @@ export interface SellerRecord {
 export interface BuyerRecord { posted: number; hires: number; released: number; leftToDeadline: number; refundedByDeadline: number; arbitrated: number; open: number }
 export interface ArbiterRecord {
   named: number; posters: number; topPosterHires: number; sellers: number; sellersPaid: number; ownHires: number;
-  ruled: number; releasedToSeller: number; refundedToBuyer: number; refundedDelivered: number; refundedUndelivered: number; releasedUndelivered: number;
+  ruled: number; releasedToSeller: number; refundedToBuyer: number; refundedDelivered: number; refundedPaidSellers: number; refundedUndelivered: number; releasedUndelivered: number;
   settledOtherwise: number; open: number;
 }
 /** A hire's escrow state, or undefined when it couldn't be read (counted as open). */
@@ -571,7 +571,7 @@ export function buyerRecordOf(board: Job[], poster: string, state: EscrowStateOf
 
 /** The hires that named arbiter: who uses it and how it rules. */
 /** One sign, read from an arbiter's record, that it may be a buyer's own account (as Go's jobs.ArbiterWarning). */
-export interface ArbiterWarning { code: "own_hires" | "one_poster" | "never_released"; message: string }
+export interface ArbiterWarning { code: "own_hires" | "one_poster" | "never_released" | "refunds_paid_sellers"; message: string }
 
 /** How many hires (or refunded deliveries) a pattern needs before it's a warning. */
 export const ARBITER_WARN_AFTER = 3;
@@ -586,12 +586,23 @@ export function arbiterWarnings(r: ArbiterRecord): ArbiterWarning[] {
   if (r.refundedDelivered >= ARBITER_WARN_AFTER && r.releasedToSeller === 0) {
     out.push({ code: "never_released", message: `it refunded the buyer on ${r.refundedDelivered} delivered hires and never released one to a seller` });
   }
+  if (r.refundedPaidSellers >= ARBITER_WARN_AFTER && 2 * r.refundedPaidSellers > r.refundedDelivered) {
+    out.push({ code: "refunds_paid_sellers", message: `${r.refundedPaidSellers} of its ${r.refundedDelivered} refunds after delivery went to sellers that buyers or other arbiters paid on other hires` });
+  }
   return out;
+}
+
+/** Whether a buyer or an arbiter other than arbiter released an escrow to seller on one of its newest hires other than job (never one paid only at its deadline), as Go's. */
+function paidElsewhere(board: Job[], seller: string, arbiter: string, job: string, state: EscrowStateOf): boolean {
+  return newestHires(board, (j) => j.hire!.seller === seller && j.id !== job).some((j) => {
+    const st = state(j.hire!);
+    return !!st && st.status === "released" && !!st.by && st.by !== "expiry" && st.by !== arbiter && st.by !== seller;
+  });
 }
 
 export function arbiterRecordOf(board: Job[], arbiter: string, state: EscrowStateOf): ArbiterRecord {
   const r: ArbiterRecord = { named: 0, posters: 0, topPosterHires: 0, sellers: 0, sellersPaid: 0, ownHires: 0, ruled: 0, releasedToSeller: 0, refundedToBuyer: 0,
-    refundedDelivered: 0, refundedUndelivered: 0, releasedUndelivered: 0, settledOtherwise: 0, open: 0 };
+    refundedDelivered: 0, refundedPaidSellers: 0, refundedUndelivered: 0, releasedUndelivered: 0, settledOtherwise: 0, open: 0 };
   if (!arbiter) return r;
   const posters = new Map<string, number>();
   const sellers = new Set<string>();
@@ -616,8 +627,10 @@ export function arbiterRecordOf(board: Job[], arbiter: string, state: EscrowStat
     } else {
       r.ruled++;
       r.refundedToBuyer++;
-      if (delivered) r.refundedDelivered++;
-      else r.refundedUndelivered++;
+      if (delivered) {
+        r.refundedDelivered++;
+        if (paidElsewhere(board, h.seller, arbiter, j.id, state)) r.refundedPaidSellers++;
+      } else r.refundedUndelivered++;
     }
   }
   r.posters = posters.size;

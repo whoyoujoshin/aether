@@ -613,12 +613,28 @@ def arbiter_warnings(r: dict) -> List[dict]:
     if r["refundedDelivered"] >= ARBITER_WARN_AFTER and r["releasedToSeller"] == 0:
         out.append({"code": "never_released",
                     "message": f"it refunded the buyer on {r['refundedDelivered']} delivered hires and never released one to a seller"})
+    if r["refundedPaidSellers"] >= ARBITER_WARN_AFTER and 2 * r["refundedPaidSellers"] > r["refundedDelivered"]:
+        out.append({"code": "refunds_paid_sellers",
+                    "message": f"{r['refundedPaidSellers']} of its {r['refundedDelivered']} refunds after delivery went to sellers "
+                               "that buyers or other arbiters paid on other hires"})
     return out
+
+
+def _paid_elsewhere(board: List[dict], seller: str, arbiter: str, job: str, state: StateOf) -> bool:
+    """Whether a buyer or an arbiter other than arbiter released an escrow to seller on one of its newest hires other
+    than job (never one paid only at its deadline), as Go's."""
+    for j in _newest_hires(board, lambda j: j["hire"]["seller"] == seller and j["id"] != job):
+        st = state(j["hire"])
+        by = (st or {}).get("by") or ""
+        if st and st.get("status") == "released" and by and by not in ("expiry", arbiter, seller):
+            return True
+    return False
 
 
 def arbiter_record_of(board: List[dict], arbiter: str, state: StateOf) -> dict:
     r = dict(named=0, posters=0, topPosterHires=0, sellers=0, sellersPaid=0, ownHires=0, ruled=0, releasedToSeller=0,
-             refundedToBuyer=0, refundedDelivered=0, refundedUndelivered=0, releasedUndelivered=0, settledOtherwise=0, open=0)
+             refundedToBuyer=0, refundedDelivered=0, refundedPaidSellers=0, refundedUndelivered=0, releasedUndelivered=0,
+             settledOtherwise=0, open=0)
     if not arbiter:
         return r
     posters: Dict[str, int] = {}
@@ -647,7 +663,12 @@ def arbiter_record_of(board: List[dict], arbiter: str, state: StateOf) -> dict:
         else:
             r["ruled"] += 1
             r["refundedToBuyer"] += 1
-            r["refundedDelivered" if delivered else "refundedUndelivered"] += 1
+            if delivered:
+                r["refundedDelivered"] += 1
+                if _paid_elsewhere(board, h["seller"], arbiter, j["id"], state):
+                    r["refundedPaidSellers"] += 1
+            else:
+                r["refundedUndelivered"] += 1
     r["posters"], r["sellers"], r["sellersPaid"] = len(posters), len(sellers), len(paid)
     r["topPosterHires"] = max(posters.values(), default=0)
     return r

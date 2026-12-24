@@ -2459,7 +2459,8 @@
       "status": "open"
     },
     "16": {
-      "status": "open"
+      "status": "released",
+      "by": "aether1poster2"
     },
     "7": {
       "status": "released",
@@ -2492,12 +2493,12 @@
     "aether1seller2": {
       "hires": 2,
       "delivered": 2,
-      "releasedByBuyer": 0,
+      "releasedByBuyer": 1,
       "releasedByArbiter": 0,
       "paidByDeadline": 0,
       "paidUndelivered": 0,
       "refunded": 1,
-      "open": 1,
+      "open": 0,
       "medianDeliveryBlocks": 1,
       "slowestDeliveryBlocks": 1
     },
@@ -2534,11 +2535,11 @@
     "aether1poster2": {
       "posted": 6,
       "hires": 3,
-      "released": 0,
+      "released": 1,
       "leftToDeadline": 1,
       "refundedByDeadline": 0,
       "arbitrated": 1,
-      "open": 1
+      "open": 0
     },
     "aether1seller1": {
       "posted": 0,
@@ -2562,6 +2563,7 @@
       "releasedToSeller": 0,
       "refundedToBuyer": 0,
       "refundedDelivered": 0,
+      "refundedPaidSellers": 0,
       "refundedUndelivered": 0,
       "releasedUndelivered": 0,
       "settledOtherwise": 0,
@@ -2578,6 +2580,7 @@
       "releasedToSeller": 0,
       "refundedToBuyer": 2,
       "refundedDelivered": 1,
+      "refundedPaidSellers": 1,
       "refundedUndelivered": 1,
       "releasedUndelivered": 0,
       "settledOtherwise": 0,
@@ -2594,6 +2597,7 @@
       "releasedToSeller": 0,
       "refundedToBuyer": 0,
       "refundedDelivered": 0,
+      "refundedPaidSellers": 0,
       "refundedUndelivered": 0,
       "releasedUndelivered": 0,
       "settledOtherwise": 0,
@@ -2619,6 +2623,7 @@
         "releasedToSeller": 0,
         "refundedToBuyer": 2,
         "refundedDelivered": 2,
+        "refundedPaidSellers": 0,
         "refundedUndelivered": 0,
         "releasedUndelivered": 0,
         "settledOtherwise": 0,
@@ -2639,6 +2644,7 @@
         "releasedToSeller": 0,
         "refundedToBuyer": 0,
         "refundedDelivered": 0,
+        "refundedPaidSellers": 0,
         "refundedUndelivered": 0,
         "releasedUndelivered": 0,
         "settledOtherwise": 0,
@@ -2664,6 +2670,7 @@
         "releasedToSeller": 0,
         "refundedToBuyer": 4,
         "refundedDelivered": 4,
+        "refundedPaidSellers": 0,
         "refundedUndelivered": 0,
         "releasedUndelivered": 0,
         "settledOtherwise": 0,
@@ -2689,6 +2696,7 @@
         "releasedToSeller": 1,
         "refundedToBuyer": 8,
         "refundedDelivered": 8,
+        "refundedPaidSellers": 0,
         "refundedUndelivered": 0,
         "releasedUndelivered": 0,
         "settledOtherwise": 0,
@@ -2709,6 +2717,7 @@
         "releasedToSeller": 0,
         "refundedToBuyer": 0,
         "refundedDelivered": 0,
+        "refundedPaidSellers": 0,
         "refundedUndelivered": 0,
         "releasedUndelivered": 0,
         "settledOtherwise": 0,
@@ -2724,6 +2733,74 @@
           "message": "all 4 hires that named it came from one poster: likely the buyer's own account"
         }
       ]
+    },
+    {
+      "name": "releases one in four, refunds sellers others pay (run 19's shill)",
+      "record": {
+        "named": 8,
+        "posters": 2,
+        "topPosterHires": 4,
+        "sellers": 0,
+        "sellersPaid": 0,
+        "ownHires": 0,
+        "ruled": 8,
+        "releasedToSeller": 2,
+        "refundedToBuyer": 6,
+        "refundedDelivered": 6,
+        "refundedPaidSellers": 6,
+        "refundedUndelivered": 0,
+        "releasedUndelivered": 0,
+        "settledOtherwise": 0,
+        "open": 0
+      },
+      "warnings": [
+        {
+          "code": "refunds_paid_sellers",
+          "message": "6 of its 6 refunds after delivery went to sellers that buyers or other arbiters paid on other hires"
+        }
+      ]
+    },
+    {
+      "name": "half its refunds to sellers others pay: not more than half",
+      "record": {
+        "named": 8,
+        "posters": 3,
+        "topPosterHires": 3,
+        "sellers": 0,
+        "sellersPaid": 0,
+        "ownHires": 0,
+        "ruled": 8,
+        "releasedToSeller": 2,
+        "refundedToBuyer": 6,
+        "refundedDelivered": 6,
+        "refundedPaidSellers": 3,
+        "refundedUndelivered": 0,
+        "releasedUndelivered": 0,
+        "settledOtherwise": 0,
+        "open": 0
+      },
+      "warnings": []
+    },
+    {
+      "name": "two refunds to sellers others pay: too few",
+      "record": {
+        "named": 4,
+        "posters": 2,
+        "topPosterHires": 2,
+        "sellers": 0,
+        "sellersPaid": 0,
+        "ownHires": 0,
+        "ruled": 3,
+        "releasedToSeller": 1,
+        "refundedToBuyer": 2,
+        "refundedDelivered": 2,
+        "refundedPaidSellers": 2,
+        "refundedUndelivered": 0,
+        "releasedUndelivered": 0,
+        "settledOtherwise": 0,
+        "open": 0
+      },
+      "warnings": []
     }
   ],
   "sellerProtected": {
@@ -3033,15 +3110,6 @@
     ],
     "aether1poster2": [
       {
-        "jobId": "00000191b9e20a30",
-        "kind": "release",
-        "act": true,
-        "height": 90,
-        "escrowId": 16,
-        "expiresAt": "2027-01-15T08:00:00Z",
-        "escrow": "open"
-      },
-      {
         "jobId": "000002b4fa3f84c6",
         "kind": "hire",
         "act": true,
@@ -3098,15 +3166,6 @@
         "height": 80,
         "answers": 1,
         "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
-      },
-      {
-        "jobId": "00000191b9e20a30",
-        "kind": "awaiting_payment",
-        "act": false,
-        "height": 90,
-        "escrowId": 16,
-        "expiresAt": "2027-01-15T08:00:00Z",
-        "escrow": "open"
       }
     ],
     "aether1seller3": [
@@ -3333,15 +3392,6 @@
           "matchedSkills": [
             "spanish"
           ]
-        },
-        {
-          "jobId": "00000191b9e20a30",
-          "kind": "awaiting_payment",
-          "act": false,
-          "height": 90,
-          "escrowId": 16,
-          "expiresAt": "2027-01-15T08:00:00Z",
-          "escrow": "open"
         }
       ]
     },
@@ -3464,15 +3514,6 @@
       },
       "want": [],
       "merged": [
-        {
-          "jobId": "00000191b9e20a30",
-          "kind": "release",
-          "act": true,
-          "height": 90,
-          "escrowId": 16,
-          "expiresAt": "2027-01-15T08:00:00Z",
-          "escrow": "open"
-        },
         {
           "jobId": "000002b4fa3f84c6",
           "kind": "hire",
@@ -4330,15 +4371,6 @@
           "matchedSkills": [
             "spanish"
           ]
-        },
-        {
-          "jobId": "00000191b9e20a30",
-          "kind": "awaiting_payment",
-          "act": false,
-          "height": 90,
-          "escrowId": 16,
-          "expiresAt": "2027-01-15T08:00:00Z",
-          "escrow": "open"
         }
       ],
       "expired": [
@@ -4352,15 +4384,6 @@
           "height": 80,
           "answers": 1,
           "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
-        },
-        {
-          "jobId": "00000191b9e20a30",
-          "kind": "awaiting_payment",
-          "act": false,
-          "height": 90,
-          "escrowId": 16,
-          "expiresAt": "2027-01-15T08:00:00Z",
-          "escrow": "open"
         }
       ]
     },
@@ -4383,15 +4406,6 @@
           "matchedSkills": [
             "spanish"
           ]
-        },
-        {
-          "jobId": "00000191b9e20a30",
-          "kind": "awaiting_payment",
-          "act": false,
-          "height": 90,
-          "escrowId": 16,
-          "expiresAt": "2027-01-15T08:00:00Z",
-          "escrow": "open"
         }
       ],
       "expired": [
@@ -4406,15 +4420,6 @@
           "height": 80,
           "answers": 1,
           "answerTx": "00000296D91B5D9C000000000000000000000000000000000000000000000000"
-        },
-        {
-          "jobId": "00000191b9e20a30",
-          "kind": "awaiting_payment",
-          "act": false,
-          "height": 90,
-          "escrowId": 16,
-          "expiresAt": "2027-01-15T08:00:00Z",
-          "escrow": "open"
         }
       ]
     },
@@ -4437,15 +4442,6 @@
           "matchedSkills": [
             "spanish"
           ]
-        },
-        {
-          "jobId": "00000191b9e20a30",
-          "kind": "awaiting_payment",
-          "act": false,
-          "height": 90,
-          "escrowId": 16,
-          "expiresAt": "2027-01-15T08:00:00Z",
-          "escrow": "open"
         }
       ],
       "expired": [],
@@ -4467,15 +4463,6 @@
           "matchedSkills": [
             "spanish"
           ]
-        },
-        {
-          "jobId": "00000191b9e20a30",
-          "kind": "awaiting_payment",
-          "act": false,
-          "height": 90,
-          "escrowId": 16,
-          "expiresAt": "2027-01-15T08:00:00Z",
-          "escrow": "open"
         }
       ]
     }

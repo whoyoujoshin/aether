@@ -78,10 +78,29 @@ type ArbiterRecord struct {
 	ReleasedToSeller    int `json:"releasedToSeller"`
 	RefundedToBuyer     int `json:"refundedToBuyer"`
 	RefundedDelivered   int `json:"refundedDelivered" jsonschema:"refunds after the seller delivered: right when the work was wrong, the ruling a seller should weigh"`
+	// RefundedPaidSellers are refunds after delivery to a seller that a
+	// buyer, or another arbiter, released an escrow to on another hire:
+	// a seller others pay for its work. A fair arbiter's refunds after
+	// delivery go mostly to sellers nobody pays; a buyer's own arbiter
+	// refunds good sellers too.
+	RefundedPaidSellers int `json:"refundedPaidSellers" jsonschema:"refunds after delivery to sellers that buyers or other arbiters paid on other hires"`
 	RefundedUndelivered int `json:"refundedUndelivered" jsonschema:"refunds with nothing delivered"`
 	ReleasedUndelivered int `json:"releasedUndelivered" jsonschema:"releases with nothing delivered"`
 	SettledOtherwise    int `json:"settledOtherwise" jsonschema:"settled without it: by the buyer, the seller or the deadline"`
 	Open                int `json:"open"`
+}
+
+// paidElsewhere is whether a buyer or an arbiter other than arbiter
+// released an escrow to seller on one of its newest hires other than job
+// (never one paid only at its deadline).
+func paidElsewhere(board []Job, seller, arbiter, job string, state EscrowStateFunc) bool {
+	for _, h := range newestHires(board, func(j Job) bool { return j.Hire.Seller == seller && j.ID != job }) {
+		st, err := state(*h.Hire)
+		if err == nil && st.Status == EscrowReleased && st.By != "expiry" && st.By != arbiter && st.By != seller && st.By != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // ArbiterRecordOf reads arbiter's record from board.
@@ -120,6 +139,9 @@ func ArbiterRecordOf(board []Job, arbiter string, state EscrowStateFunc) Arbiter
 			r.RefundedToBuyer++
 			if delivered {
 				r.RefundedDelivered++
+				if paidElsewhere(board, j.Hire.Seller, arbiter, j.ID, state) {
+					r.RefundedPaidSellers++
+				}
 			} else {
 				r.RefundedUndelivered++
 			}
@@ -147,6 +169,11 @@ const (
 	// WarnArbiterOnePoster: named at least ArbiterWarnAfter times, all by
 	// one poster.
 	WarnArbiterOnePoster = "one_poster"
+	// WarnArbiterRefundsPaidSellers: at least ArbiterWarnAfter of its
+	// refunds after delivery, and more than half of them, went to sellers
+	// that buyers or other arbiters pay on other hires. It catches a
+	// buyer's own arbiter that releases now and then to look fair.
+	WarnArbiterRefundsPaidSellers = "refunds_paid_sellers"
 	// WarnArbiterNeverReleased: it refunded at least ArbiterWarnAfter
 	// delivered hires and released none itself. A fair arbiter refunds
 	// wrong work but releases right work; one that only ever refunds is
@@ -160,8 +187,9 @@ const ArbiterWarnAfter = 3
 
 // ArbiterWarnings reads the warnings in an arbiter's record, in a fixed
 // order. Two posters a buyer controls can pass one_poster; never_released
-// still catches an arbiter that refunds every delivery, unless it pays
-// real sellers to look fair.
+// catches an arbiter that refunds every delivery, and refunds_paid_sellers
+// one that releases now and then to look fair but refunds sellers others
+// pay.
 func ArbiterWarnings(r ArbiterRecord) []ArbiterWarning {
 	out := []ArbiterWarning{}
 	if r.OwnHires > 0 {
@@ -172,6 +200,9 @@ func ArbiterWarnings(r ArbiterRecord) []ArbiterWarning {
 	}
 	if r.RefundedDelivered >= ArbiterWarnAfter && r.ReleasedToSeller == 0 {
 		out = append(out, ArbiterWarning{WarnArbiterNeverReleased, fmt.Sprintf("it refunded the buyer on %d delivered hires and never released one to a seller", r.RefundedDelivered)})
+	}
+	if r.RefundedPaidSellers >= ArbiterWarnAfter && 2*r.RefundedPaidSellers > r.RefundedDelivered {
+		out = append(out, ArbiterWarning{WarnArbiterRefundsPaidSellers, fmt.Sprintf("%d of its %d refunds after delivery went to sellers that buyers or other arbiters paid on other hires", r.RefundedPaidSellers, r.RefundedDelivered)})
 	}
 	return out
 }
