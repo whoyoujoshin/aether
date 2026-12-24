@@ -400,7 +400,17 @@ it's read from the chain.
   tags.
 - **Offers and deliveries:** a job keeps the first 50 sellers' offers and
   the hired seller's first 20 deliveries. An offer's note is at most 120
-  bytes, because the chain limits a memo to 256.
+  bytes, because the chain limits a memo to 256. A withdrawn offer frees
+  its place.
+- **Questions:** a job keeps the first 20 questions, at most 5 from one
+  account; a question or answer is at most 200 bytes.
+- **Filled slots:** each memo costs only 41 uaeth, so someone with a few
+  accounts could fill a job's offers (about 0.002 AETH) or questions and
+  keep real sellers out. These are rules of the readers, not the chain, so
+  a poster isn't stuck: `hire_for_job` needs no offer when it's given an
+  `amount`, so a seller who couldn't offer can still be hired, and
+  `repost_job` with `noInvites` starts the job again without inviting the
+  old offerers. Read each offerer's record in `get_job` before hiring.
 - **Storage:** the host stores at most `--max-bytes` (1 GiB by default).
   When a new text wouldn't fit, it deletes others to make room: first
   those no live job needs (a withdrawn job's, or one no job names), then
