@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
+	"github.com/whoyoujoshin/aether/jobcheck"
 	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x/escrow"
@@ -296,6 +298,138 @@ func TestCheckedJobs(t *testing.T) {
 	if rec.ruling.Method != methodCheck || rec.ruling.Verdict != verdictRefund || rec.ruling.Check == nil || w.judge.calls != 0 {
 		t.Fatalf("%+v", rec.ruling)
 	}
+}
+
+func startRunner(t *testing.T, exec jobcheck.Executor) (*jobcheck.Client, *httptest.Server, ed25519.PublicKey) {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := []byte(strings.Repeat("r", 32))
+	s := &jobcheck.Server{Secret: secret, Key: priv, Exec: exec}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	pub := priv.Public().(ed25519.PublicKey)
+	return &jobcheck.Client{BaseURL: srv.URL, Secret: secret, Pub: pub, HTTP: srv.Client()}, srv, pub
+}
+
+func checkedSpec() jobs.Spec {
+	spec := plainSpec
+	spec.Check = &jobs.Check{Image: "docker.io/library/alpine@sha256:" + strings.Repeat("a", 64), Command: []string{"true"}}
+	return spec
+}
+
+func TestCheckedJobsRemoteRunnerRelease(t *testing.T) {
+	w := newWorld(t, checkedSpec(), true)
+	client, _, _ := startRunner(t, jobcheck.Mock{Handler: func(ctx context.Context, c jobs.Check, delivery []byte) (jobcheck.Result, error) {
+		return jobcheck.Result{Passed: true, OutputHash: jobs.Hash([]byte("ok")), Output: "ok", OutputBytes: 2}, nil
+	}})
+	w.svc.remote = client
+	rec, err := w.svc.rule(context.Background(), jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.ruling.Method != methodCheck || rec.ruling.Verdict != verdictRelease || rec.ruling.Check == nil || !rec.ruling.Check.Passed {
+		t.Fatalf("%+v", rec.ruling)
+	}
+	if rec.ruling.CheckAttestation == nil || rec.ruling.CheckAttestation.Verdict.JobID != jobID {
+		t.Fatal("ruling is missing the signed verdict")
+	}
+	if err := jobcheck.Verify(client.Pub, *rec.ruling.CheckAttestation); err != nil {
+		t.Fatal(err)
+	}
+	if w.judge.calls != 0 {
+		t.Fatal("a checked job asked the model")
+	}
+	if len(w.chain.sends) != 1 || !w.chain.sends[0].release {
+		t.Fatalf("sent %+v", w.chain.sends)
+	}
+}
+
+func TestCheckedJobsRemoteRunnerRefund(t *testing.T) {
+	w := newWorld(t, checkedSpec(), true)
+	client, _, _ := startRunner(t, jobcheck.Mock{Handler: func(ctx context.Context, c jobs.Check, delivery []byte) (jobcheck.Result, error) {
+		return jobcheck.Result{Passed: false, ExitCode: 1, OutputHash: jobs.Hash(nil)}, nil
+	}})
+	w.svc.remote = client
+	rec, err := w.svc.rule(context.Background(), jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.ruling.Verdict != verdictRefund || rec.ruling.CheckAttestation == nil || rec.ruling.CheckAttestation.Verdict.Passed {
+		t.Fatalf("%+v", rec.ruling)
+	}
+}
+
+func TestCheckedJobsFailClosed(t *testing.T) {
+	spec := checkedSpec()
+
+	t.Run("unreachable", func(t *testing.T) {
+		w := newWorld(t, spec, true)
+		w.svc.remote = &jobcheck.Client{BaseURL: "http://127.0.0.1:1", Secret: []byte(strings.Repeat("r", 32)), Pub: make(ed25519.PublicKey, ed25519.PublicKeySize)}
+		if _, err := w.svc.rule(context.Background(), jobID); refusalCode(t, err) != "check_error" {
+			t.Fatal(err)
+		}
+		if len(w.chain.sends) != 0 || w.svc.store.forJob(jobID) != nil {
+			t.Fatal("ruled with the runner down")
+		}
+	})
+
+	t.Run("timeout", func(t *testing.T) {
+		w := newWorld(t, spec, true)
+		client, _, _ := startRunner(t, jobcheck.Mock{Handler: func(ctx context.Context, c jobs.Check, delivery []byte) (jobcheck.Result, error) {
+			select {
+			case <-ctx.Done():
+				return jobcheck.Result{}, ctx.Err()
+			case <-time.After(3 * time.Second):
+				return jobcheck.Result{Passed: true, OutputHash: jobs.Hash(nil)}, nil
+			}
+		}})
+		client.HTTP = &http.Client{Timeout: 50 * time.Millisecond}
+		w.svc.remote = client
+		if _, err := w.svc.rule(context.Background(), jobID); refusalCode(t, err) != "check_error" {
+			t.Fatal(err)
+		}
+		if len(w.chain.sends) != 0 {
+			t.Fatal("ruled after a runner timeout")
+		}
+	})
+
+	t.Run("bad signature", func(t *testing.T) {
+		w := newWorld(t, spec, true)
+		client, _, _ := startRunner(t, jobcheck.Mock{})
+		other, _, _ := ed25519.GenerateKey(nil)
+		client.Pub = other
+		w.svc.remote = client
+		if _, err := w.svc.rule(context.Background(), jobID); refusalCode(t, err) != "check_error" {
+			t.Fatal(err)
+		}
+		if len(w.chain.sends) != 0 {
+			t.Fatal("ruled on a verdict the pinned key did not sign")
+		}
+	})
+
+	t.Run("auth failure", func(t *testing.T) {
+		w := newWorld(t, spec, true)
+		client, _, _ := startRunner(t, jobcheck.Mock{})
+		client.Secret = []byte(strings.Repeat("z", 32))
+		w.svc.remote = client
+		if _, err := w.svc.rule(context.Background(), jobID); refusalCode(t, err) != "check_error" {
+			t.Fatal(err)
+		}
+		if len(w.chain.sends) != 0 {
+			t.Fatal("ruled after the runner refused auth")
+		}
+	})
+
+	t.Run("precheck runner down", func(t *testing.T) {
+		w := newWorld(t, spec, true)
+		w.svc.remote = &jobcheck.Client{BaseURL: "http://127.0.0.1:1", Secret: []byte(strings.Repeat("r", 32)), Pub: make(ed25519.PublicKey, ed25519.PublicKeySize)}
+		if _, err := w.svc.precheck(context.Background(), jobID); refusalCode(t, err) != "check_error" {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestDailyLimit(t *testing.T) {

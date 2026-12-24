@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/whoyoujoshin/aether/jobcheck"
 	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x/escrow"
@@ -42,24 +43,25 @@ const (
 // Ruling is the document whose hash goes on chain. Its JSON is stored and
 // served byte for byte; its fields are what the arbiter saw and decided.
 type Ruling struct {
-	Version      string            `json:"version"`
-	ChainID      string            `json:"chainId"`
-	Arbiter      string            `json:"arbiter"`
-	JobID        string            `json:"jobId"`
-	EscrowID     uint64            `json:"escrowId"`
-	Buyer        string            `json:"buyer"`
-	Seller       string            `json:"seller"`
-	Amount       string            `json:"amount"`
-	SpecHash     string            `json:"specHash"`
-	DeliveryHash string            `json:"deliveryHash,omitempty"`
-	DeliveryTx   string            `json:"deliveryTx,omitempty"`
-	Method       string            `json:"method"`
-	Model        string            `json:"model,omitempty"`
-	Check        *jobs.CheckResult `json:"check,omitempty"`
-	Findings     []Finding         `json:"findings,omitempty"`
-	Verdict      string            `json:"verdict"`
-	Reasons      string            `json:"reasons"`
-	DecidedAt    string            `json:"decidedAt"`
+	Version          string                  `json:"version"`
+	ChainID          string                  `json:"chainId"`
+	Arbiter          string                  `json:"arbiter"`
+	JobID            string                  `json:"jobId"`
+	EscrowID         uint64                  `json:"escrowId"`
+	Buyer            string                  `json:"buyer"`
+	Seller           string                  `json:"seller"`
+	Amount           string                  `json:"amount"`
+	SpecHash         string                  `json:"specHash"`
+	DeliveryHash     string                  `json:"deliveryHash,omitempty"`
+	DeliveryTx       string                  `json:"deliveryTx,omitempty"`
+	Method           string                  `json:"method"`
+	Model            string                  `json:"model,omitempty"`
+	Check            *jobs.CheckResult       `json:"check,omitempty"`
+	CheckAttestation *jobcheck.SignedVerdict `json:"checkAttestation,omitempty"`
+	Findings         []Finding               `json:"findings,omitempty"`
+	Verdict          string                  `json:"verdict"`
+	Reasons          string                  `json:"reasons"`
+	DecidedAt        string                  `json:"decidedAt"`
 }
 
 // Finding is one requirement of the spec and whether the delivery meets it.
@@ -136,8 +138,9 @@ type service struct {
 	chain  chain
 	board  board
 	texts  texts
-	judge  judge       // nil: unchecked jobs aren't ruled on
-	checks jobs.Runner // nil: checked jobs aren't ruled on
+	judge  judge            // nil: unchecked jobs aren't ruled on
+	checks jobs.Runner      // nil: checked jobs aren't ruled on locally
+	remote *jobcheck.Client // nil: no isolated runner; docker or off
 	store  *store
 	now    func() time.Time
 
@@ -265,21 +268,30 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 	r.DeliveryHash, r.DeliveryTx = latest.Hash, latest.TxHash
 
 	if spec.Check != nil {
-		if s.checks == nil {
+		if s.checks == nil && s.remote == nil {
 			return nil, refuse(http.StatusConflict, "checks_off",
 				"job %s has a check, and this arbiter doesn't run checks yet; the escrow's deadline decides it", jobID)
 		}
 		if dry {
+			if s.remote != nil {
+				hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				err := s.remote.Health(hctx)
+				cancel()
+				if err != nil {
+					return nil, refuse(http.StatusServiceUnavailable, "check_error",
+						"the check runner isn't reachable: %v", err)
+				}
+			}
 			r.Method = methodCheck
 			return r, nil
 		}
 		cctx, cancel := context.WithTimeout(ctx, spec.Check.Timeout()+6*time.Minute) // pull + run
-		res, err := s.checks.Run(cctx, *spec.Check, delivery)
+		res, att, err := s.runCheck(cctx, jobID, *spec.Check, delivery)
 		cancel()
 		if err != nil {
 			return nil, refuse(http.StatusServiceUnavailable, "check_error", "couldn't run job %s's check: %v", jobID, err)
 		}
-		r.Method, r.Check = methodCheck, &res
+		r.Method, r.Check, r.CheckAttestation = methodCheck, &res, att
 		if res.Passed {
 			r.Verdict = verdictRelease
 			r.Reasons = "The delivery passed the job's check, which the buyer fixed when posting the job."
@@ -318,6 +330,29 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 	r.Method, r.Model, r.Findings, r.Verdict, r.Reasons = methodModel, j.Model, j.Findings, j.Verdict, j.Reasons
 	r.DecidedAt = s.now().UTC().Format(time.RFC3339)
 	return r, nil
+}
+
+// runCheck runs a job's check. With an isolated runner it verifies the
+// signed verdict and fails closed on any error; with a local docker
+// runner it uses that (dev only: Docker on the Arbiter host is as good
+// as root).
+func (s *service) runCheck(ctx context.Context, jobID string, c jobs.Check, delivery []byte) (jobs.CheckResult, *jobcheck.SignedVerdict, error) {
+	if s.remote != nil {
+		signed, err := s.remote.RunJob(ctx, jobID, c, delivery)
+		if err != nil {
+			return jobs.CheckResult{}, nil, err
+		}
+		res := signed.CheckResult()
+		if res.DeliveryHash != jobs.Hash(delivery) {
+			return jobs.CheckResult{}, nil, fmt.Errorf("verdict delivery hash doesn't match the delivery")
+		}
+		return res, &signed, nil
+	}
+	if s.checks == nil {
+		return jobs.CheckResult{}, nil, jobs.ErrChecksOff
+	}
+	res, err := s.checks.Run(ctx, c, delivery)
+	return res, nil, err
 }
 
 // noDelivery refunds a hire whose seller delivered nothing in the time the

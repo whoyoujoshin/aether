@@ -25,10 +25,14 @@ address, and only that one, when you mean this arbiter.
 
 The check is the poster's own program, fixed in the spec before anyone
 offered, so a checked job's ruling is the one both sides agreed to in
-advance. Running it needs Docker (the locked-down container in
-[VERIFIED-WORK.md](VERIFIED-WORK.md)), and access to Docker is as good as
-root on the host, so the hosted arbiter doesn't run checks yet: a checked
-job is turned down (`checks_off`) until its operator decides to run them.
+advance. Running it runs untrusted code. The hosted Arbiter turns checks
+on with `--job-checks runner`: it calls [jobcheckd](JOB-CHECK-RUNNER.md)
+on a **dedicated server that is never Tokyo, London, or sync4**, verifies
+the signed verdict, and fails closed if the runner is down, times out, or
+returns a bad signature. Until an operator sets that up, a checked job is
+turned down (`checks_off`) and the escrow's deadline decides it.
+`--job-checks docker` runs the check on the Arbiter host and is for
+development only.
 
 For other jobs Claude (the model `--model` names, at medium effort; each
 ruling records which) gets the spec's fields and
@@ -125,7 +129,8 @@ the ruling's `escrowId` from the arbiter's address, and carries that memo.
 The document names the chain, the arbiter, the job, the escrow, buyer,
 seller, amount, the spec's and delivery's hashes and the delivery
 transaction, how it was decided (`check`, `model` with the model's name, or
-`no-delivery`), the check's result or the model's findings, the verdict,
+`no-delivery`), the check's result (and, when the isolated runner decided
+it, `checkAttestation`, the signed verdict), or the model's findings, the verdict,
 the reasons and the time.
 
 ## Limits
@@ -177,8 +182,11 @@ arbiter --job-board http://127.0.0.1:8404/jobs --grpc localhost:9190 \
 ```
 
 The Claude API key comes from `ANTHROPIC_API_KEY` or the systemd credential
-`anthropic`; `--no-judge` runs without one. `--job-checks docker` runs
-checks. Behind a paywall with `--free /help,/check,/ruling,/rulings`.
+`anthropic`; `--no-judge` runs without one. `--job-checks runner` plus
+`--job-check-runner`, `--job-check-pubkey` and the HMAC secret turns
+checked jobs on; the runner itself is installed only on its dedicated
+server ([JOB-CHECK-RUNNER.md](JOB-CHECK-RUNNER.md)), never on Tokyo,
+London, or sync4. Behind a paywall with `--free /help,/check,/ruling,/rulings`.
 On Tokyo, `scripts/agentservices/install-mainnet.sh` with `ARBITER=yes`
 installs both (see the comments at its top). `scripts/rc/arbiter.sh`
 rehearses it on a devnet with a stand-in for the Claude API.
