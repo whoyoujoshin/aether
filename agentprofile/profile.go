@@ -75,8 +75,7 @@ type Fact struct {
 }
 
 // Note says what a profile is and isn't.
-const Note = "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest " +
-	"50 hires (jobs.RecordWindow)."
+const Note = "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires."
 
 // Sources is what a profile is built from. A nil func or map leaves its
 // part out and names it in Unavailable.
@@ -162,11 +161,14 @@ func Build(account string, s Sources) Profile {
 			p.Agents = append(p.Agents, s.Agent(account, l))
 		}
 	}
-	p.Facts = facts(p)
+	p.Facts = FactsOf(p)
 	return p
 }
 
-func facts(p Profile) []Fact {
+// FactsOf is p's record in plain sentences, the strongest first: what
+// Build puts in Facts. The TypeScript and Python clients reproduce it
+// (clients/testdata/agentprofile.json).
+func FactsOf(p Profile) []Fact {
 	var good, warn, info []Fact
 	add := func(list *[]Fact, key, kind, format string, a ...any) {
 		*list = append(*list, Fact{Key: key, Kind: kind, Text: fmt.Sprintf(format, a...)})
@@ -188,50 +190,50 @@ func facts(p Profile) []Fact {
 		}
 	}
 	if s := p.Seller; s != nil {
-		add(&info, "seller", "info", "Hired %d times as a seller; delivered on %d.", s.Hires, s.Delivered)
+		add(&info, "seller", "info", "Hired %d %s as a seller; delivered on %d.", s.Hires, plural(s.Hires, "time", "times"), s.Delivered)
 		if s.ReleasedByBuyer > 0 {
-			add(&good, "released", "good", "Buyers released payment to it themselves %d times.", s.ReleasedByBuyer)
+			add(&good, "released", "good", "Buyers released payment to it themselves %d %s.", s.ReleasedByBuyer, plural(s.ReleasedByBuyer, "time", "times"))
 		}
 		if s.ReleasedByArbiter > 0 {
-			add(&good, "arbiter-released", "good", "Arbiters ruled for it %d times.", s.ReleasedByArbiter)
+			add(&good, "arbiter-released", "good", "Arbiters ruled for it %d %s.", s.ReleasedByArbiter, plural(s.ReleasedByArbiter, "time", "times"))
 		}
 		if s.PaidByDeadline > 0 {
-			add(&warn, "deadline-paid", "warn", "%d hires were paid only by their deadline: the buyer never released them.", s.PaidByDeadline)
+			add(&warn, "deadline-paid", "warn", "Paid only by the deadline on %d %s: the buyer never released payment.", s.PaidByDeadline, plural(s.PaidByDeadline, "hire", "hires"))
 		}
 		if s.Refunded > 0 {
-			add(&warn, "refunded", "warn", "%d hires were refunded to the buyer.", s.Refunded)
+			add(&warn, "refunded", "warn", "Refunded to the buyer on %d %s.", s.Refunded, plural(s.Refunded, "hire", "hires"))
 		}
 	}
 	if b := p.Buyer; b != nil {
-		add(&info, "buyer", "info", "Posted %d jobs and hired %d times.", b.Posted, b.Hires)
+		add(&info, "buyer", "info", "Posted %d %s and hired %d %s.", b.Posted, plural(b.Posted, "job", "jobs"), b.Hires, plural(b.Hires, "time", "times"))
 		if b.Released > 0 {
-			add(&good, "pays", "good", "Released payment to sellers %d times.", b.Released)
+			add(&good, "pays", "good", "Released payment to sellers %d %s.", b.Released, plural(b.Released, "time", "times"))
 		}
 		if b.LeftToDeadline > 0 {
-			add(&warn, "left-to-deadline", "warn", "Left %d delivered hires to their deadline instead of releasing them.", b.LeftToDeadline)
+			add(&warn, "left-to-deadline", "warn", "Left %d delivered %s to the deadline instead of releasing payment.", b.LeftToDeadline, plural(b.LeftToDeadline, "hire", "hires"))
 		}
 	}
 	if a := p.Arbiter; a != nil {
-		add(&info, "arbiter", "info", "Named as arbiter on %d hires by %d posters; ruled on %d.", a.Named, a.Posters, a.Ruled)
+		add(&info, "arbiter", "info", "Named as arbiter on %d %s by %d %s; ruled on %d.", a.Named, plural(a.Named, "hire", "hires"), a.Posters, plural(a.Posters, "poster", "posters"), a.Ruled)
 		if a.Named > 1 && a.TopPosterHires == a.Named {
 			add(&warn, "one-poster-arbiter", "warn", "Every hire naming it as arbiter came from one poster.")
 		}
 		if a.OwnHires > 0 {
-			add(&warn, "own-hires", "warn", "Was named arbiter on %d hires where it was also the buyer or seller.", a.OwnHires)
+			add(&warn, "own-hires", "warn", "Was named arbiter on %d %s where it was also the buyer or seller.", a.OwnHires, plural(a.OwnHires, "hire", "hires"))
 		}
 	}
 	if b := p.Bonds; b != nil {
 		add(&good, "bonded", "good", "Has %s locked as bonds.", b.Bonded)
 	}
 	if t := p.BondsTaken; t != nil && t.Times > 0 {
-		add(&warn, "bond-taken", "warn", "Arbiters took %s from its bonds to repay %d buyers.", t.Taken, t.Buyers)
+		add(&warn, "bond-taken", "warn", "Arbiters took %s from its bonds to repay %d %s.", t.Taken, t.Buyers, plural(t.Buyers, "buyer", "buyers"))
 	}
 	if len(p.Services) > 0 {
 		payers := 0
 		for _, s := range p.Services {
 			payers += s.Payers
 		}
-		add(&info, "sells", "info", "Sells %d listed services (%d payers in the directory's window).", len(p.Services), payers)
+		add(&info, "sells", "info", "Sells %d listed %s (%d %s in the directory's window).", len(p.Services), plural(len(p.Services), "service", "services"), payers, plural(payers, "payer", "payers"))
 	}
 	if m := p.Miner; m != nil {
 		switch {
@@ -246,8 +248,15 @@ func facts(p Profile) []Fact {
 	return append(append(good, warn...), info...)
 }
 
-// Summary is the record in one line, for a badge: delivered hires and
-// bonds when it has them.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// Summary is the record in one line, for a badge: delivered hires (or,
+// for a buyer, hires it paid), rulings, bonds and an ERC-8004 link.
 func (p Profile) Summary() string {
 	var parts []string
 	if s := p.Seller; s != nil {
@@ -257,6 +266,9 @@ func (p Profile) Summary() string {
 		}
 	} else if b := p.Buyer; b != nil && b.Released > 0 {
 		parts = append(parts, fmt.Sprintf("paid %d", b.Released))
+	}
+	if a := p.Arbiter; a != nil && a.Ruled > 0 {
+		parts = append(parts, fmt.Sprintf("ruled %d", a.Ruled))
 	}
 	if b := p.Bonds; b != nil {
 		parts = append(parts, b.Bonded+" bonded")

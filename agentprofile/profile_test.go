@@ -1,6 +1,7 @@
 package agentprofile
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -88,6 +89,10 @@ func TestBuild(t *testing.T) {
 	empty := Build("aether1nobody", Sources{})
 	require.Equal(t, "no record yet", empty.Summary())
 	require.Empty(t, empty.Facts)
+}
+
+func TestNoteNamesTheRecordWindow(t *testing.T) {
+	require.Contains(t, Note, fmt.Sprintf("newest %d hires.", jobs.RecordWindow))
 }
 
 func TestBadgeEscapesTheName(t *testing.T) {

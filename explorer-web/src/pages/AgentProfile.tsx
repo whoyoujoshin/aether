@@ -143,7 +143,7 @@ export default function AgentProfilePage() {
             <Card title="Services it sells">
               {p.services!.map((s) => (
                 <div key={s.url}>
-                  <a href={s.url} rel="nofollow noopener noreferrer" target="_blank">{s.name}</a> · {s.price} · {s.payments} payments from {s.payers} payers
+                  <a href={s.url} rel="nofollow noopener noreferrer" target="_blank">{s.name}</a> · {s.price} · {s.payments} {s.payments === 1 ? "payment" : "payments"} from {s.payers} {s.payers === 1 ? "payer" : "payers"}
                 </div>
               ))}
             </Card>

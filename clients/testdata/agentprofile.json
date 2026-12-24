@@ -1,0 +1,578 @@
+{
+  "comment": "agent profiles: package agentprofile and jobs/names.go, docs/AGENT-PROFILE.md",
+  "nameMemos": [
+    {
+      "name": "Ada",
+      "valid": true,
+      "memo": "agent:v1:Ada"
+    },
+    {
+      "name": "a",
+      "valid": true,
+      "memo": "agent:v1:a"
+    },
+    {
+      "name": "Lumi Trades",
+      "valid": true,
+      "memo": "agent:v1:Lumi Trades"
+    },
+    {
+      "name": "x.y_z-1",
+      "valid": true,
+      "memo": "agent:v1:x.y_z-1"
+    },
+    {
+      "name": "A23456789012345678901234567890123456789",
+      "valid": true,
+      "memo": "agent:v1:A23456789012345678901234567890123456789"
+    },
+    {
+      "name": "",
+      "valid": false
+    },
+    {
+      "name": " ada",
+      "valid": false
+    },
+    {
+      "name": "ada ",
+      "valid": false
+    },
+    {
+      "name": "-ada",
+      "valid": false
+    },
+    {
+      "name": "none",
+      "valid": false
+    },
+    {
+      "name": "NONE",
+      "valid": false
+    },
+    {
+      "name": "a\nb",
+      "valid": false
+    },
+    {
+      "name": "ada\u003cb\u003e",
+      "valid": false
+    },
+    {
+      "name": "A234567890123456789012345678901234567890",
+      "valid": true,
+      "memo": "agent:v1:A234567890123456789012345678901234567890"
+    },
+    {
+      "name": "ädä",
+      "valid": false
+    },
+    {
+      "name": "a  b",
+      "valid": true,
+      "memo": "agent:v1:a  b"
+    }
+  ],
+  "parsed": {
+    "Agent:v1:Ada": null,
+    "agent:v1:": null,
+    "agent:v1: bad": null,
+    "agent:v1:Ada": "Ada",
+    "agent:v1:Ada Lovelace": "Ada Lovelace",
+    "agent:v1:none": "none",
+    "agent:v2:Ada": null
+  },
+  "payments": [
+    {
+      "hash": "N1",
+      "height": 10,
+      "code": 0,
+      "from": "aether1profilea",
+      "amountUaeth": "1",
+      "memo": "agent:v1:Ada"
+    },
+    {
+      "hash": "O1",
+      "height": 8,
+      "code": 0,
+      "from": "aether1profilea",
+      "amountUaeth": "1",
+      "memo": "job-offer:0123456789abcdef:1 AETH"
+    },
+    {
+      "hash": "N2",
+      "height": 12,
+      "code": 0,
+      "from": "aether1profileb",
+      "amountUaeth": "1",
+      "memo": "agent:v1:Bob"
+    },
+    {
+      "hash": "N3",
+      "height": 14,
+      "code": 0,
+      "from": "aether1profileb",
+      "amountUaeth": "1",
+      "memo": "agent:v1:Bobby"
+    },
+    {
+      "hash": "N4",
+      "height": 15,
+      "code": 0,
+      "from": "aether1profilec",
+      "amountUaeth": "1",
+      "memo": "agent:v1:ada"
+    },
+    {
+      "hash": "N5",
+      "height": 16,
+      "code": 0,
+      "from": "aether1profilee",
+      "amountUaeth": "1",
+      "memo": "agent:v1:Eve"
+    },
+    {
+      "hash": "N6",
+      "height": 17,
+      "code": 0,
+      "from": "aether1profilee",
+      "amountUaeth": "1",
+      "memo": "agent:v1:none"
+    },
+    {
+      "hash": "N7",
+      "height": 18,
+      "code": 0,
+      "from": "aether1profilef",
+      "amountUaeth": "1",
+      "memo": "agent:v1: bad"
+    },
+    {
+      "hash": "N8",
+      "height": 19,
+      "code": 5,
+      "from": "aether1profileg",
+      "amountUaeth": "1",
+      "memo": "agent:v1:Gee"
+    },
+    {
+      "hash": "N9",
+      "height": 20,
+      "code": 0,
+      "from": "aether1profileh",
+      "amountUaeth": "0",
+      "memo": "agent:v1:Hal"
+    },
+    {
+      "hash": "L1",
+      "height": 21,
+      "code": 0,
+      "from": "aether1profilec",
+      "amountUaeth": "1",
+      "memo": "erc8004:8453:7"
+    },
+    {
+      "hash": "X1",
+      "height": 22,
+      "code": 0,
+      "from": "aether1profilec",
+      "amountUaeth": "1",
+      "memo": "hello"
+    }
+  ],
+  "names": {
+    "aether1profilea": {
+      "account": "aether1profilea",
+      "name": "Ada",
+      "txHash": "N1",
+      "height": 10,
+      "claimants": 2
+    },
+    "aether1profileb": {
+      "account": "aether1profileb",
+      "name": "Bobby",
+      "txHash": "N3",
+      "height": 14,
+      "claimants": 1
+    },
+    "aether1profilec": {
+      "account": "aether1profilec",
+      "name": "ada",
+      "txHash": "N4",
+      "height": 15,
+      "firstClaimedBy": "aether1profilea",
+      "firstClaimedAt": 10,
+      "claimants": 2
+    }
+  },
+  "presences": {
+    "aether1profilea": {
+      "firstHeight": 8,
+      "firstTx": "O1",
+      "memos": 2
+    },
+    "aether1profileb": {
+      "firstHeight": 12,
+      "firstTx": "N2",
+      "memos": 2
+    },
+    "aether1profilec": {
+      "firstHeight": 15,
+      "firstTx": "N4",
+      "memos": 2
+    },
+    "aether1profilee": {
+      "firstHeight": 16,
+      "firstTx": "N5",
+      "memos": 2
+    },
+    "aether1profilef": {
+      "firstHeight": 18,
+      "firstTx": "N7",
+      "memos": 1
+    }
+  },
+  "claimants": {
+    "ADA": [
+      "aether1profilea",
+      "aether1profilec"
+    ],
+    "Bobby": [
+      "aether1profileb"
+    ],
+    "nobody": []
+  },
+  "profiles": [
+    {
+      "name": "empty",
+      "profile": {
+        "account": "aether1nobodyhereatallxyz",
+        "facts": [],
+        "note": "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires."
+      },
+      "summary": "no record yet",
+      "label": "aether1nob…lxyz"
+    },
+    {
+      "name": "seller",
+      "profile": {
+        "account": "aether1profilec",
+        "name": {
+          "account": "aether1profilec",
+          "name": "ada",
+          "txHash": "N4",
+          "height": 15,
+          "firstClaimedBy": "aether1profilea",
+          "firstClaimedAt": 10,
+          "claimants": 2
+        },
+        "onRecordSince": {
+          "firstHeight": 8,
+          "firstTx": "O1",
+          "memos": 2
+        },
+        "seller": {
+          "hires": 5,
+          "delivered": 4,
+          "releasedByBuyer": 2,
+          "releasedByArbiter": 1,
+          "paidByDeadline": 1,
+          "paidUndelivered": 0,
+          "refunded": 1,
+          "open": 0
+        },
+        "bonds": {
+          "bonded": "25 AETH",
+          "uaeth": "25000000",
+          "lockedThrough": 0,
+          "bonds": null,
+          "note": ""
+        },
+        "bondsTaken": {
+          "times": 1,
+          "hires": 1,
+          "buyers": 1,
+          "taken": "2 AETH",
+          "uaeth": "2000000",
+          "lastAt": 0,
+          "takes": null,
+          "note": ""
+        },
+        "services": [
+          {
+            "name": "hello",
+            "url": "https://x/svc/hello",
+            "price": "0.000001 AETH",
+            "payments": 3,
+            "payers": 2
+          },
+          {
+            "name": "verify",
+            "url": "https://x/svc/verify",
+            "price": "0.0005 AETH",
+            "payments": 1,
+            "payers": 1
+          }
+        ],
+        "miner": {
+          "registeredConsensusKey": true,
+          "eligible": true,
+          "workThisEpoch": 3,
+          "onTrack": true
+        },
+        "erc8004Agents": [
+          {
+            "chainId": 8453,
+            "agentId": "7",
+            "linkTx": "",
+            "linked": true
+          },
+          {
+            "chainId": 1,
+            "agentId": "9",
+            "linkTx": "",
+            "linked": false,
+            "problem": "only links on Base are checked"
+          }
+        ],
+        "facts": [
+          {
+            "key": "erc8004",
+            "kind": "good",
+            "text": "Linked both ways to ERC-8004 agent #7 on chain 8453."
+          },
+          {
+            "key": "released",
+            "kind": "good",
+            "text": "Buyers released payment to it themselves 2 times."
+          },
+          {
+            "key": "arbiter-released",
+            "kind": "good",
+            "text": "Arbiters ruled for it 1 time."
+          },
+          {
+            "key": "bonded",
+            "kind": "good",
+            "text": "Has 25 AETH locked as bonds."
+          },
+          {
+            "key": "validator",
+            "kind": "good",
+            "text": "Mines with a registered consensus key and is on track for a validator seat."
+          },
+          {
+            "key": "name-taken",
+            "kind": "warn",
+            "text": "Another account claimed \"ada\" first, at block 10: check the address, not the name."
+          },
+          {
+            "key": "deadline-paid",
+            "kind": "warn",
+            "text": "Paid only by the deadline on 1 hire: the buyer never released payment."
+          },
+          {
+            "key": "refunded",
+            "kind": "warn",
+            "text": "Refunded to the buyer on 1 hire."
+          },
+          {
+            "key": "bond-taken",
+            "kind": "warn",
+            "text": "Arbiters took 2 AETH from its bonds to repay 1 buyer."
+          },
+          {
+            "key": "name",
+            "kind": "info",
+            "text": "Claims the name \"ada\" since block 15."
+          },
+          {
+            "key": "on-record",
+            "kind": "info",
+            "text": "First acted on the job board at block 8."
+          },
+          {
+            "key": "erc8004-claim",
+            "kind": "info",
+            "text": "Claims ERC-8004 agent #9 on chain 1, but the agent doesn't name this account back."
+          },
+          {
+            "key": "seller",
+            "kind": "info",
+            "text": "Hired 5 times as a seller; delivered on 4."
+          },
+          {
+            "key": "sells",
+            "kind": "info",
+            "text": "Sells 2 listed services (3 payers in the directory's window)."
+          }
+        ],
+        "note": "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires."
+      },
+      "summary": "4 delivered · 2 released · 25 AETH bonded · ERC-8004",
+      "label": "ada"
+    },
+    {
+      "name": "buyer",
+      "profile": {
+        "account": "aether1profilea",
+        "name": {
+          "account": "aether1profilea",
+          "name": "Ada",
+          "txHash": "N1",
+          "height": 10,
+          "claimants": 2
+        },
+        "buyer": {
+          "posted": 3,
+          "hires": 2,
+          "released": 1,
+          "leftToDeadline": 1,
+          "refundedByDeadline": 0,
+          "arbitrated": 0,
+          "open": 0
+        },
+        "miner": {
+          "registeredConsensusKey": true,
+          "eligible": false,
+          "workThisEpoch": 0,
+          "onTrack": false
+        },
+        "facts": [
+          {
+            "key": "pays",
+            "kind": "good",
+            "text": "Released payment to sellers 1 time."
+          },
+          {
+            "key": "left-to-deadline",
+            "kind": "warn",
+            "text": "Left 1 delivered hire to the deadline instead of releasing payment."
+          },
+          {
+            "key": "name",
+            "kind": "info",
+            "text": "Claims the name \"Ada\" since block 10."
+          },
+          {
+            "key": "buyer",
+            "kind": "info",
+            "text": "Posted 3 jobs and hired 2 times."
+          },
+          {
+            "key": "miner-key",
+            "kind": "info",
+            "text": "Mines with a registered consensus key."
+          }
+        ],
+        "note": "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires."
+      },
+      "summary": "paid 1",
+      "label": "Ada"
+    },
+    {
+      "name": "arbiter",
+      "profile": {
+        "account": "aether1profileb",
+        "arbiter": {
+          "named": 4,
+          "posters": 1,
+          "topPosterHires": 4,
+          "sellers": 0,
+          "sellersPaid": 0,
+          "ownHires": 1,
+          "ruled": 2,
+          "releasedToSeller": 0,
+          "refundedToBuyer": 0,
+          "refundedDelivered": 0,
+          "refundedUndelivered": 0,
+          "releasedUndelivered": 0,
+          "settledOtherwise": 0,
+          "open": 0
+        },
+        "miner": {
+          "registeredConsensusKey": false,
+          "eligible": false,
+          "workThisEpoch": 1,
+          "onTrack": false
+        },
+        "facts": [
+          {
+            "key": "one-poster-arbiter",
+            "kind": "warn",
+            "text": "Every hire naming it as arbiter came from one poster."
+          },
+          {
+            "key": "own-hires",
+            "kind": "warn",
+            "text": "Was named arbiter on 1 hire where it was also the buyer or seller."
+          },
+          {
+            "key": "arbiter",
+            "kind": "info",
+            "text": "Named as arbiter on 4 hires by 1 poster; ruled on 2."
+          },
+          {
+            "key": "miner",
+            "kind": "info",
+            "text": "Mines on Aether."
+          }
+        ],
+        "note": "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires."
+      },
+      "summary": "ruled 2",
+      "label": "aether1profileb"
+    },
+    {
+      "name": "paid buyer only",
+      "profile": {
+        "account": "aether1profilee",
+        "buyer": {
+          "posted": 1,
+          "hires": 1,
+          "released": 1,
+          "leftToDeadline": 0,
+          "refundedByDeadline": 0,
+          "arbitrated": 0,
+          "open": 0
+        },
+        "facts": [
+          {
+            "key": "pays",
+            "kind": "good",
+            "text": "Released payment to sellers 1 time."
+          },
+          {
+            "key": "buyer",
+            "kind": "info",
+            "text": "Posted 1 job and hired 1 time."
+          }
+        ],
+        "note": "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires."
+      },
+      "summary": "paid 1",
+      "label": "aether1profilee"
+    },
+    {
+      "name": "on record only",
+      "profile": {
+        "account": "aether1profilee",
+        "onRecordSince": {
+          "firstHeight": 42,
+          "firstTx": "T",
+          "memos": 1
+        },
+        "facts": [
+          {
+            "key": "on-record",
+            "kind": "info",
+            "text": "First acted on the job board at block 42."
+          }
+        ],
+        "note": "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires."
+      },
+      "summary": "on record since 42",
+      "label": "aether1profilee"
+    }
+  ]
+}

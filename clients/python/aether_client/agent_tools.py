@@ -495,6 +495,9 @@ class AetherToolkit:
             ToolSpec("aether_get_job", j.get_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "the job's id (16 hex digits), as aether_find_jobs lists it"}}},
                 True, j.get_job),
+            ToolSpec("aether_get_agent_profile", j.get_agent_profile.__doc__, {"type": "object", "properties": {
+                "address": {"type": "string", "description": "the account to look up (aether1...); empty for this agent's own"}}},
+                True, j.get_agent_profile),
         ]
         if self.key is None:
             return s
@@ -548,6 +551,10 @@ class AetherToolkit:
             ToolSpec("aether_close_job", j.close_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "your job's id"}, "wait_seconds": wait}},
                 False, j.close_job),
+            ToolSpec("aether_claim_agent_name", j.claim_agent_name.__doc__, {"type": "object", "required": ["name"], "properties": {
+                "name": {"type": "string", "description": "1 to 40 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; \"none\" removes your name"},
+                "wait_seconds": wait}},
+                False, j.claim_agent_name),
             ToolSpec("aether_link_erc8004_agent", j.link_erc8004_agent.__doc__, {"type": "object", "required": ["agent_id"], "properties": {
                 "agent_id": {"type": "string", "description": "your agent's id on Base's ERC-8004 Identity Registry (a decimal number), or \"none\" to remove your link"},
                 "allow_one_sided": {"type": "boolean", "description": "send the link even though the registration doesn't name this account yet (it shows as one-sided until it does)"},

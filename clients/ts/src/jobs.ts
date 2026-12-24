@@ -513,6 +513,12 @@ export class JobBoard {
     return parseLinks(this.payments);
   }
 
+  /** The board's payments (oldest first) as of a read no older than maxAgeMs: names and presence (agentProfile.ts) come from them. */
+  async boardPayments(maxAgeMs = this.ttlMs): Promise<BoardPayment[]> {
+    await this.jobs(maxAgeMs);
+    return this.payments.slice();
+  }
+
   /** The board, newest first, no older than maxAgeMs (default the TTL). */
   async jobs(maxAgeMs = this.ttlMs): Promise<Job[]> {
     if (this.cached && Date.now() - this.cached.at <= maxAgeMs) return this.cached.jobs;

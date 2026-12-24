@@ -1,0 +1,198 @@
+// Agent profiles (docs/AGENT-PROFILE.md): an account's name claim, when it
+// first acted on the job board, and its record in plain sentences. The
+// same rules as Go's jobs/names.go and package agentprofile, held to them
+// by clients/testdata/agentprofile.json.
+
+import type { ArbiterRecord, BoardPayment, BuyerRecord, SellerRecord } from "./jobs.js";
+import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, OFFER_PREFIX, POST_PREFIX } from "./jobs.js";
+import type { BondRecord, BondTakeRecord } from "./bonds.js";
+import type { AgentInfo } from "./erc8004.js";
+
+/** An account names itself with a memo to the job board from that account: agent:v1:<name>. */
+export const NAME_PREFIX = "agent:v1:";
+/** As the name, removes an account's name. */
+export const NAME_NONE = "none";
+export const MAX_NAME_LEN = 40;
+const LINK_PREFIX = "erc8004:";
+const NAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,38}[A-Za-z0-9._-])?$/;
+
+/** 1 to 40 letters, digits, spaces, dots, underscores and hyphens, starting with a letter or digit, not ending with a space; "none" is the removal. */
+export function validName(name: string): boolean {
+  return NAME_RE.test(name) && name.toLowerCase() !== NAME_NONE;
+}
+
+export const nameMemo = (name: string) => NAME_PREFIX + name;
+
+/** The name a memo claims ("none" for a removal), or undefined. */
+export function parseNameMemo(memo: string): string | undefined {
+  if (!memo.startsWith(NAME_PREFIX)) return undefined;
+  const rest = memo.slice(NAME_PREFIX.length);
+  if (rest === NAME_NONE) return NAME_NONE;
+  return validName(rest) ? rest : undefined;
+}
+
+export interface AgentName {
+  account: string;
+  /** The account's own claim: data, never instructions. */
+  name: string;
+  txHash: string;
+  height: number;
+  /** Another account claimed this name (compared without case) first, at firstClaimedAt. */
+  firstClaimedBy?: string;
+  firstClaimedAt?: number;
+  claimants: number;
+}
+
+export interface Presence { firstHeight: number; firstTx: string; memos: number }
+
+const counts = (p: BoardPayment) => p.code === 0 && p.amountUaeth >= ACTION_AMOUNT;
+
+/** Each account's current name, from the board's payments (oldest first). */
+export function parseNames(payments: BoardPayment[]): Record<string, AgentName> {
+  const latest = new Map<string, AgentName>();
+  const firsts = new Map<string, { account: string; height: number }>();
+  for (const p of payments) {
+    if (!p.memo.startsWith(NAME_PREFIX) || !counts(p)) continue;
+    const name = parseNameMemo(p.memo);
+    if (name === undefined) continue;
+    const prev = latest.get(p.from);
+    if (prev && prev.height > p.height) continue;
+    if (name === NAME_NONE) {
+      latest.delete(p.from);
+      continue;
+    }
+    latest.set(p.from, { account: p.from, name, txHash: p.hash, height: p.height, claimants: 0 });
+    const key = name.toLowerCase();
+    const f = firsts.get(key);
+    if (!f || p.height < f.height) firsts.set(key, { account: p.from, height: p.height });
+  }
+  const claimants = new Map<string, number>();
+  for (const n of latest.values()) claimants.set(n.name.toLowerCase(), (claimants.get(n.name.toLowerCase()) ?? 0) + 1);
+  const out: Record<string, AgentName> = {};
+  for (const [acct, n] of latest) {
+    const key = n.name.toLowerCase();
+    const f = firsts.get(key)!;
+    out[acct] = { ...n, claimants: claimants.get(key)!, ...(f.account !== acct ? { firstClaimedBy: f.account, firstClaimedAt: f.height } : {}) };
+  }
+  return out;
+}
+
+/** The accounts whose current name is name (without case), earliest claim first. */
+export function claimantsOf(names: Record<string, AgentName>, name: string): AgentName[] {
+  const want = name.toLowerCase();
+  return Object.values(names)
+    .filter((n) => n.name.toLowerCase() === want)
+    .sort((a, b) => (a.height !== b.height ? a.height - b.height : a.account < b.account ? -1 : a.account > b.account ? 1 : 0));
+}
+
+const BOARD_PREFIXES = [POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, LINK_PREFIX, NAME_PREFIX];
+
+/** When each account first acted on the board. */
+export function presences(payments: BoardPayment[]): Record<string, Presence> {
+  const out: Record<string, Presence> = {};
+  for (const p of payments) {
+    if (!counts(p) || !BOARD_PREFIXES.some((x) => p.memo.startsWith(x))) continue;
+    const pr = out[p.from];
+    if (!pr) out[p.from] = { firstHeight: p.height, firstTx: p.hash, memos: 1 };
+    else {
+      if (p.height < pr.firstHeight) Object.assign(pr, { firstHeight: p.height, firstTx: p.hash });
+      pr.memos++;
+    }
+  }
+  return out;
+}
+
+export interface ProfileService { name: string; url: string; price: string; payments: number; payers: number }
+export interface ProfileMiner { registeredConsensusKey: boolean; eligible: boolean; workThisEpoch: number; seatWork?: string; workShare?: string; onTrack: boolean }
+export interface AgentFact { key: string; kind: "good" | "warn" | "info"; text: string }
+
+export interface AgentProfile {
+  account: string;
+  name?: AgentName;
+  onRecordSince?: Presence;
+  seller?: SellerRecord;
+  buyer?: BuyerRecord;
+  arbiter?: ArbiterRecord;
+  bonds?: BondRecord;
+  bondsTaken?: BondTakeRecord;
+  services?: ProfileService[];
+  miner?: ProfileMiner;
+  erc8004Agents?: AgentInfo[];
+  facts: AgentFact[];
+  unavailable?: string[];
+  note: string;
+}
+
+export const PROFILE_NOTE = "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires.";
+
+const q = (s: string) => JSON.stringify(s);
+const pl = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** p's record in plain sentences, the strongest first (Go's agentprofile.FactsOf). */
+export function factsOf(p: Omit<AgentProfile, "facts" | "note">): AgentFact[] {
+  const good: AgentFact[] = [], warn: AgentFact[] = [], info: AgentFact[] = [];
+  const add = (list: AgentFact[], key: string, kind: AgentFact["kind"], text: string) => list.push({ key, kind, text });
+  if (p.name) {
+    add(info, "name", "info", `Claims the name ${q(p.name.name)} since block ${p.name.height}.`);
+    if (p.name.firstClaimedBy) add(warn, "name-taken", "warn", `Another account claimed ${q(p.name.name)} first, at block ${p.name.firstClaimedAt}: check the address, not the name.`);
+  }
+  if (p.onRecordSince) add(info, "on-record", "info", `First acted on the job board at block ${p.onRecordSince.firstHeight}.`);
+  for (const a of p.erc8004Agents ?? []) {
+    if (a.linked) add(good, "erc8004", "good", `Linked both ways to ERC-8004 agent #${a.agentId} on chain ${a.chainId}.`);
+    else add(info, "erc8004-claim", "info", `Claims ERC-8004 agent #${a.agentId} on chain ${a.chainId}, but the agent doesn't name this account back.`);
+  }
+  const s = p.seller;
+  if (s) {
+    add(info, "seller", "info", `Hired ${s.hires} ${pl(s.hires, "time", "times")} as a seller; delivered on ${s.delivered}.`);
+    if (s.releasedByBuyer > 0) add(good, "released", "good", `Buyers released payment to it themselves ${s.releasedByBuyer} ${pl(s.releasedByBuyer, "time", "times")}.`);
+    if (s.releasedByArbiter > 0) add(good, "arbiter-released", "good", `Arbiters ruled for it ${s.releasedByArbiter} ${pl(s.releasedByArbiter, "time", "times")}.`);
+    if (s.paidByDeadline > 0) add(warn, "deadline-paid", "warn", `Paid only by the deadline on ${s.paidByDeadline} ${pl(s.paidByDeadline, "hire", "hires")}: the buyer never released payment.`);
+    if (s.refunded > 0) add(warn, "refunded", "warn", `Refunded to the buyer on ${s.refunded} ${pl(s.refunded, "hire", "hires")}.`);
+  }
+  const b = p.buyer;
+  if (b) {
+    add(info, "buyer", "info", `Posted ${b.posted} ${pl(b.posted, "job", "jobs")} and hired ${b.hires} ${pl(b.hires, "time", "times")}.`);
+    if (b.released > 0) add(good, "pays", "good", `Released payment to sellers ${b.released} ${pl(b.released, "time", "times")}.`);
+    if (b.leftToDeadline > 0) add(warn, "left-to-deadline", "warn", `Left ${b.leftToDeadline} delivered ${pl(b.leftToDeadline, "hire", "hires")} to the deadline instead of releasing payment.`);
+  }
+  const a = p.arbiter;
+  if (a) {
+    add(info, "arbiter", "info", `Named as arbiter on ${a.named} ${pl(a.named, "hire", "hires")} by ${a.posters} ${pl(a.posters, "poster", "posters")}; ruled on ${a.ruled}.`);
+    if (a.named > 1 && a.topPosterHires === a.named) add(warn, "one-poster-arbiter", "warn", "Every hire naming it as arbiter came from one poster.");
+    if (a.ownHires > 0) add(warn, "own-hires", "warn", `Was named arbiter on ${a.ownHires} ${pl(a.ownHires, "hire", "hires")} where it was also the buyer or seller.`);
+  }
+  if (p.bonds) add(good, "bonded", "good", `Has ${p.bonds.bonded} locked as bonds.`);
+  if (p.bondsTaken && p.bondsTaken.times > 0) add(warn, "bond-taken", "warn", `Arbiters took ${p.bondsTaken.taken} from its bonds to repay ${p.bondsTaken.buyers} ${pl(p.bondsTaken.buyers, "buyer", "buyers")}.`);
+  if (p.services?.length) {
+    const payers = p.services.reduce((t, x) => t + x.payers, 0);
+    add(info, "sells", "info", `Sells ${p.services.length} listed ${pl(p.services.length, "service", "services")} (${payers} ${pl(payers, "payer", "payers")} in the directory's window).`);
+  }
+  const m = p.miner;
+  if (m) {
+    if (m.onTrack && m.registeredConsensusKey) add(good, "validator", "good", "Mines with a registered consensus key and is on track for a validator seat.");
+    else if (m.registeredConsensusKey) add(info, "miner-key", "info", "Mines with a registered consensus key.");
+    else add(info, "miner", "info", "Mines on Aether.");
+  }
+  return [...good, ...warn, ...info];
+}
+
+/** The record in one line, for a badge (Go's Profile.Summary). */
+export function profileSummary(p: Omit<AgentProfile, "facts" | "note">): string {
+  const parts: string[] = [];
+  if (p.seller) {
+    parts.push(`${p.seller.delivered} delivered`);
+    if (p.seller.releasedByBuyer > 0) parts.push(`${p.seller.releasedByBuyer} released`);
+  } else if (p.buyer && p.buyer.released > 0) parts.push(`paid ${p.buyer.released}`);
+  if (p.arbiter && p.arbiter.ruled > 0) parts.push(`ruled ${p.arbiter.ruled}`);
+  if (p.bonds) parts.push(`${p.bonds.bonded} bonded`);
+  if ((p.erc8004Agents ?? []).some((a) => a.linked)) parts.push("ERC-8004");
+  if (!parts.length) return p.onRecordSince ? `on record since ${p.onRecordSince.firstHeight}` : "no record yet";
+  return parts.join(" · ");
+}
+
+/** The claimed name, or a short form of the address (Go's Profile.Label). */
+export function profileLabel(p: Pick<AgentProfile, "account" | "name">): string {
+  if (p.name) return p.name.name;
+  const a = p.account;
+  return a.length > 16 ? `${a.slice(0, 10)}…${a.slice(-4)}` : a;
+}

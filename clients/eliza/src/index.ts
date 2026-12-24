@@ -196,6 +196,16 @@ const DEFS: ActionDef[] = [
     examples: [["What's happening with job 0a1b2c3d4e5f6071?", "Reading the job."]],
   },
   {
+    tool: "aether_get_agent_profile", action: "AETHER_GET_AGENT_PROFILE",
+    similes: ["GET_AGENT_PROFILE", "CHECK_AGENT_RECORD", "AGENT_REPUTATION"],
+    reply: (r) => {
+      const facts = (r.facts as Row[] | undefined) ?? [];
+      const lines = facts.slice(0, 6).map((f) => `${f.kind === "warn" ? "!" : f.kind === "good" ? "✓" : "·"} ${f.text}`);
+      return `${r.label}: ${r.summary}.${lines.length ? `\n${lines.join("\n")}` : ""}`;
+    },
+    examples: [["What's the record of aether1qy…k3 before I hire it?", "Reading its record from the chain."]],
+  },
+  {
     tool: "aether_post_job", action: "AETHER_POST_JOB",
     similes: ["POST_JOB", "HIRE_AN_AGENT", "PUT_WORK_ON_THE_BOARD"],
     // One message posts at most once, even if the handler runs again.
@@ -248,6 +258,13 @@ const DEFS: ActionDef[] = [
     reply: (r) => r.status === "already_linked" || r.status === "not_linked" ? String(r.message)
       : `ERC-8004 link ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}. ${r.message ?? ""}`.trim(),
     examples: [["Link my Aether account to ERC-8004 agent 1234 on Base", "Checking the agent's registration on Base, then linking."]],
+  },
+  {
+    tool: "aether_claim_agent_name", action: "AETHER_CLAIM_AGENT_NAME",
+    similes: ["CLAIM_AGENT_NAME", "NAME_MY_AGENT", "PUT_ME_ON_THE_RECORD"],
+    reply: (r) => r.status === "already_named" || r.status === "not_named" ? String(r.message)
+      : `Name ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}. ${r.message ?? ""}`.trim(),
+    examples: [["Put this agent on the record as Ada", "Claiming the name on Aether."]],
   },
   {
     tool: "aether_post_bond", action: "AETHER_POST_BOND",
