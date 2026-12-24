@@ -190,3 +190,11 @@ test("rpc: a block's time is RFC 3339 UTC to the second", async () => {
   assert.equal(toSecondsUTC("2026-12-24T13:42:04.123456789Z"), "2026-12-24T13:42:04Z");
   assert.equal(toSecondsUTC("2026-12-24T07:42:04-06:00"), "2026-12-24T13:42:04Z");
 });
+
+test("jobFeedUrl: an explorer's https job board host gives the account's feed (as agentmcp)", async () => {
+  const { jobFeedUrl } = await import("../src/index.js");
+  assert.equal(jobFeedUrl("https://explorer.aethchain.org/jobs", "aether1x"), "https://explorer.aethchain.org/job-board/feed.atom?for=aether1x");
+  assert.equal(jobFeedUrl("https://explorer.aethchain.org/jobs/", "aether1x"), "https://explorer.aethchain.org/job-board/feed.atom?for=aether1x");
+  assert.equal(jobFeedUrl("http://127.0.0.1:8404/jobs", "aether1x"), "");
+  assert.equal(jobFeedUrl("", "aether1x"), "");
+});

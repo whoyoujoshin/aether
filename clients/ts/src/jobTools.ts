@@ -17,7 +17,7 @@ import { isAddress, type Key } from "./keys.js";
 import { DEFAULT_GAS_LIMIT, type SignedTx } from "./tx.js";
 import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
-import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, MAX_OFFERS } from "./jobs.js";
+import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, MAX_OFFERS, jobFeedUrl } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
 import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
 import { BASE_CHAIN_ID, IDENTITY_REGISTRY, linkMemo, linkOn, parseLinkMemo, parseLinks, type AgentInfo } from "./erc8004.js";
@@ -745,6 +745,8 @@ export class JobTools {
       const current = parseAbouts(await this.board.boardPayments(0))[me];
       const base: ToolResult = { account: me };
       if (about && enc) Object.assign(base, { about, hash: enc.hash, url: `${this.board.host}/blobs/${enc.hash}` });
+      const feed = about?.skills?.length ? jobFeedUrl(this.board.host ?? "", me) : "";
+      if (feed) base.jobFeedUrl = feed;
       if (remove && !current) return { status: "not_described", ...base, message: "this account has no description: nothing to remove" };
       if (enc && current?.hash === enc.hash) {
         await this.board.storeText(enc.bytes); // the memo may have landed while the upload didn't
@@ -1020,9 +1022,11 @@ export class JobTools {
           if (j.state === "open" && (await boardExpired(this.board, j, await this.board.spec(j.specHash), now))) expired.add(j.id);
         }
       }
+      let feed = "";
       if (!bool(args.no_matches)) {
         const skills = await this.skillsOf(me);
         if (skills.length) {
+          feed = jobFeedUrl(this.board.host ?? "", me);
           const texts = new Map<string, JobText>();
           for (const j of board) {
             if (j.state !== "open" || !this.board.host || expired.has(j.id)) continue;
@@ -1041,7 +1045,7 @@ export class JobTools {
         if (it.act) act++;
         items.push({ ...it, ...(spec?.title ? { title: spec.title } : {}), next: INBOX_NEXT[it.kind](it) + (it.expiresAt ? ` (escrow deadline ${it.expiresAt})` : "") } as unknown as ToolResult);
       }
-      return { account: me, act, items: items as unknown as ToolResult[], note: UNTRUSTED };
+      return { account: me, act, items: items as unknown as ToolResult[], ...(feed ? { jobFeedUrl: feed } : {}), note: UNTRUSTED };
     } catch (e) {
       return this.wrap(e);
     }

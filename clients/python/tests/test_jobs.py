@@ -187,3 +187,11 @@ def test_to_seconds_utc():
     from aether_client.rpc import to_seconds_utc
     assert to_seconds_utc("2026-12-24T13:42:04.123456789Z") == "2026-12-24T13:42:04Z"
     assert to_seconds_utc("2026-12-24T07:42:04-06:00") == "2026-12-24T13:42:04Z"
+
+
+def test_job_feed_url():
+    from aether_client.jobs import job_feed_url
+    assert job_feed_url("https://explorer.aethchain.org/jobs", "aether1x") == "https://explorer.aethchain.org/job-board/feed.atom?for=aether1x"
+    assert job_feed_url("https://explorer.aethchain.org/jobs/", "aether1x") == "https://explorer.aethchain.org/job-board/feed.atom?for=aether1x"
+    assert job_feed_url("http://127.0.0.1:8404/jobs", "aether1x") == ""
+    assert job_feed_url("", "aether1x") == ""

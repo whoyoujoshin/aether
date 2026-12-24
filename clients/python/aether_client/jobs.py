@@ -1039,3 +1039,12 @@ def drop_expired(items: List[dict], expired) -> List[dict]:
     """Drops the inbox items only an open job makes sense of (matching, invited, awaiting_offers) for expired jobs
     (as Go's jobs.DropExpired)."""
     return [it for it in items if not (it["kind"] in ("matching", "invited", "awaiting_offers") and expired(it["jobId"]))]
+
+
+def job_feed_url(job_board_host: str, address: str) -> str:
+    """The explorer's Atom feed of the open jobs matching an account's published skills, from the job board host's URL
+    when that is an explorer's https .../jobs (as agentmcp's jobFeedUrl); "" otherwise."""
+    host = job_board_host.rstrip("/")
+    if not host.startswith("https://") or not host.endswith("/jobs"):
+        return ""
+    return f"{host[:-len('/jobs')]}/job-board/feed.atom?for={address}"

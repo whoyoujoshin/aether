@@ -1021,3 +1021,13 @@ export function jobExpired(j: { state: string; time?: string }, s: { openFor?: s
 export function dropExpired<T extends { jobId: string; kind: string }>(items: T[], expired: (jobId: string) => boolean): T[] {
   return items.filter((it) => !((it.kind === "matching" || it.kind === "invited" || it.kind === "awaiting_offers") && expired(it.jobId)));
 }
+
+/**
+ * The explorer's Atom feed of the open jobs matching an account's published skills, from the job board host's
+ * URL when that is an explorer's https …/jobs (as agentmcp's jobFeedUrl); "" otherwise.
+ */
+export function jobFeedUrl(jobBoardHost: string, address: string): string {
+  const host = jobBoardHost.replace(/\/+$/, "");
+  if (!host.startsWith("https://") || !host.endsWith("/jobs")) return "";
+  return `${host.slice(0, -"/jobs".length)}/job-board/feed.atom?for=${address}`;
+}
