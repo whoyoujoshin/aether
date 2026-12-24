@@ -68,6 +68,11 @@ type config struct {
 	jobBoard     string // the host's /jobs URL
 	hireMode     string // release, reputation or arbiter
 	arbiterTrust string // record, warnings, any or known
+	// offerArbiter: workers' offers name the arbiter they accept ("none",
+	// "known": one of the simulator's arbiter agents; "": no terms).
+	offerArbiter string
+	// riggedOverride: rigged posters pass allowRefusedArbiter.
+	riggedOverride bool
 	// shillReleaseEvery: a shill releases one ruling in this many (0:
 	// never), to look fair.
 	shillReleaseEvery int
@@ -152,13 +157,14 @@ type sample struct {
 // --- one agent ---
 
 type agent struct {
-	name, role string
-	sess       *mcp.ClientSession
-	cmd        *exec.Cmd
-	res        *agentResult
-	sim        *sim
-	mu         sync.Mutex
-	rng        *rand.Rand
+	name, role   string
+	sess         *mcp.ClientSession
+	cmd          *exec.Cmd
+	res          *agentResult
+	sim          *sim
+	mu           sync.Mutex
+	termsArbiter string // --offer-arbiter known: the arbiter its offers name
+	rng          *rand.Rand
 
 	poster  *posterState
 	seller  *sellerState
@@ -617,6 +623,8 @@ func main() {
 	flag.StringVar(&cfg.hireMode, "hire-mode", "release", "how posters hire: release, reputation, arbiter or both (jobs.go)")
 	flag.IntVar(&cfg.shillReleaseEvery, "shill-release-every", 0, "a shill releases one ruling in this many to look fair (0: it refunds every delivery)")
 	ignoreWarnings := flag.String("arbiter-warnings-ignore", "", "arbiter warning codes, comma-separated, that --arbiter-trust warnings doesn't count")
+	flag.StringVar(&cfg.offerArbiter, "offer-arbiter", "", "arbiter terms in workers' offers: none, known (one of the simulator's arbiter agents), or empty for no terms")
+	flag.BoolVar(&cfg.riggedOverride, "rigged-override", false, "rigged posters hire past a seller's arbiter terms (allowRefusedArbiter)")
 	flag.StringVar(&cfg.arbiterTrust, "arbiter-trust", "record", "when sellers deliver under a named arbiter: record (get_job's arbiterRecord, more than one poster), warnings (none of get_job's arbiterWarnings), any, or known (the simulator's arbiter agents)")
 	flag.Int64Var(&cfg.jobBudget, "job-budget", 200_000, "uaeth a poster offers per job")
 	flag.Int64Var(&cfg.jobReserve, "job-reserve", 50_000, "uaeth a poster keeps beyond a job's budget, for fees")
@@ -645,6 +653,14 @@ func main() {
 		if w = strings.TrimSpace(w); w != "" {
 			cfg.ignoreWarnings[w] = true
 		}
+	}
+	switch cfg.offerArbiter {
+	case "", "none", "known":
+	default:
+		log.Fatalf("--offer-arbiter: none, known or empty, not %q", cfg.offerArbiter)
+	}
+	if cfg.offerArbiter == "known" && cfg.roles["arbiter"] == 0 {
+		log.Fatal("--offer-arbiter known needs an arbiter in --roles")
 	}
 	switch cfg.arbiterTrust {
 	case "record", "warnings", "any", "known":
