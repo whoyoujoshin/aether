@@ -570,6 +570,7 @@ func main() {
 	if err := registerFaucetProxy(mux); err != nil {
 		log.Fatalf("--faucet-api: %v", err)
 	}
+	registerDiscovery(mux)
 	mux.HandleFunc("/llms.txt", handleLLMsTxt)
 	mux.HandleFunc("/robots.txt", handleRobotsTxt)
 	mux.HandleFunc("/sitemap.xml", handleSitemap)

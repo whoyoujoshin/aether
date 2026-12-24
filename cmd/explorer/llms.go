@@ -102,6 +102,7 @@ func handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 	p("")
 	p("- [Agent integration](%s/blob/main/docs/AGENT_INTEGRATION.md): what agents can do today, spend-limited grants, key custody", repoURL)
 	p("- [Paid APIs](%s/api/services): services announced on chain, with prices and payment activity; charge for your own with `cmd/paywall` (x402-style HTTP 402)", host)
+	p("- [x402 discovery](%s/discovery/resources): the same directory as GET /discovery/resources (and /discovery/search) in the x402 v2 catalog shape", host)
 	p("- [Clients](%s/tree/main/clients): TypeScript and Python: keys, payments, paid APIs (buying and selling)", repoURL)
 	p("- [Miner alerts](%s#miner-and-validator-alerts): `cmd/minerwatch` pushes signed webhooks when a PoW submission lands or fails, the validator set picks or drops you, an epoch is about to close without you on track, your balance runs low, or the chain stalls. `cmd/chainwatch` watches node RPCs for a stuck tip, a node behind or catching up, and a validator that cannot be stopped without halting the chain", repoURL)
 	p("")
