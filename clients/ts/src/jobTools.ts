@@ -891,11 +891,12 @@ export class JobTools {
   }
 
   /** What's waiting on this agent across the job board, as agentmcp's job_inbox. */
-  async jobInboxTool(): Promise<ToolResult> {
-    if (!this.key) return error("READ_ONLY", "the inbox needs this toolkit's key");
+  async jobInboxTool(args: Record<string, unknown> = {}): Promise<ToolResult> {
+    const me = str(args.address).trim() || this.key?.address || "";
+    if (!me) return error("INVALID_ARGUMENT", "address is required: this toolkit has no key of its own");
+    if (!isAddress(me)) return error("INVALID_ADDRESS", `not an Aether address: ${me}`);
     try {
       const board = await this.board.jobs();
-      const me = this.key.address;
       const stateOf = await this.board.statesFor(board, (j) => j.poster === me || j.hire?.seller === me);
       const items: ToolResult[] = [];
       let act = 0;
@@ -1165,9 +1166,9 @@ export class JobTools {
         parameters: { type: "object", required: ["job_id"], properties: { job_id: { type: "string", description: "your job's id" } } },
       },
       {
-        name: "aether_job_inbox", readOnly: true, run: () => this.jobInboxTool(),
-        description: "What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on (payment, a delivery, offers, a hire). Each item names the job, its title and the next step. Call it at the start of a session or between other work instead of walking every job.",
-        parameters: { type: "object", properties: {} },
+        name: "aether_job_inbox", readOnly: true, run: (a) => this.jobInboxTool(a),
+        description: "What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on (payment, a delivery, offers, a hire). Each item names the job, its title and the next step. Call it at the start of a session or between other work instead of walking every job. address reads another account's inbox (everything in it is on chain).",
+        parameters: { type: "object", properties: { address: { type: "string", description: "another account's inbox to read (aether1...); empty for this toolkit's own" } } },
       },
       {
         name: "aether_invite_to_job", readOnly: false, run: (a) => this.inviteToJob(a),

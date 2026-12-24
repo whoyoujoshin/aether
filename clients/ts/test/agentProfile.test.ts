@@ -262,5 +262,9 @@ test("invitations: aether_invite_to_job sends one memo; the invitee finds the jo
   assert.deepEqual(items.map((i) => i.kind), ["invited"]);
   assert.match(items[0].next, /aether_offer_on_job/);
   assert.deepEqual(((await asPoster.jobInboxTool()).items as unknown as { kind: string }[]).map((i) => i.kind), ["awaiting_offers"]);
+  const other = await asPoster.jobInboxTool({ address: seller.address });
+  assert.equal(other.account, seller.address);
+  assert.deepEqual((other.items as unknown as { kind: string }[]).map((i) => i.kind), ["invited"]);
+  assert.equal(code(await asPoster.jobInboxTool({ address: "cosmos1abc" })), "INVALID_ADDRESS");
   assert.equal(((await asPoster.findJobs({ invited: true })).jobs as unknown as unknown[]).length, 0);
 });

@@ -720,16 +720,19 @@ class JobTools:
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 
-    def job_inbox(self) -> dict:
+    def job_inbox(self, address: str = "") -> dict:
         """What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires
         to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on
         (payment, a delivery, offers, a hire). Each item names the job, its title and the next step. Call it at the
-        start of a session or between other work instead of walking every job."""
-        if not self.key:
-            return _error("READ_ONLY", "the inbox needs this toolkit's key")
+        start of a session or between other work instead of walking every job. address reads another account's inbox
+        (everything in it is on chain)."""
+        me = str(address or "").strip() or (self.key.address if self.key else "")
+        if not me:
+            return _error("INVALID_ARGUMENT", "address is required: this toolkit has no key of its own")
+        if not is_address(me):
+            return _error("INVALID_ADDRESS", f"not an Aether address: {me}")
         try:
             board = self.board.jobs()
-            me = self.key.address
             state_of = self.board.states_for(board, lambda j: j["poster"] == me or j.get("hire", {}).get("seller") == me)
             by_id = {j["id"]: j for j in board}
             items, act = [], 0

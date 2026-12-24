@@ -29,7 +29,7 @@ var publicMCP string
 // cmd/agentmcp's publicToolNames.
 var publicMCPTools = []string{
 	"get_balance", "get_miner_status", "get_account_authenticators", "get_transaction_status", "find_services", "get_inflow_caps",
-	"find_jobs", "get_job", "get_agent_profile", "find_agents", "verify_identity", "verify_notarization",
+	"find_jobs", "get_job", "get_agent_profile", "find_agents", "job_inbox", "verify_identity", "verify_notarization",
 }
 
 const mcpRegistryName = "io.github.whoyoujoshin/aether-wallet"

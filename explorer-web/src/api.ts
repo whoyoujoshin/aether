@@ -965,6 +965,17 @@ export interface AgentProfile {
 export interface AgentNames { agents: AgentName[]; total: number; memo: string; note: string }
 export interface AgentEntry { account: string; name?: string; label: string; summary: string; warnings?: string[]; firstClaimedBy?: string; memos: number; about?: string; skills?: string[] }
 export type AgentSuggestion = AgentEntry & { matchedSkills: string[] };
+export interface AgentInboxItem {
+  jobId: string;
+  kind: "release" | "deliver" | "hire" | "invited" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
+  act: boolean;
+  height: number;
+  offers?: number;
+  escrowId?: number;
+  escrow?: string;
+  title?: string;
+}
+export interface AgentInbox { account: string; act: number; items: AgentInboxItem[]; note: string }
 export interface AgentSuggestResult { agents: AgentSuggestion[]; note: string }
 export interface AgentFindResult { agents: AgentEntry[]; total: number; note: string }
 export interface IdentityCheck {
@@ -1012,6 +1023,7 @@ export const api = {
   arenaLeaderboard: () => getJSON<ArenaLeaderboard>("/api/arena/leaderboard"),
   arenaAgent: (addr: string) => getJSON<{ agent: ArenaAgent; matches: ArenaMatch[] }>(`/api/arena/agent?addr=${encodeURIComponent(addr)}`),
   agentProfile: (addr: string) => getJSON<AgentProfile>(`/api/agent?addr=${encodeURIComponent(addr)}`),
+  agentInbox: (addr: string) => getJSON<AgentInbox>(`/api/agent/inbox?addr=${encodeURIComponent(addr)}`),
   agentSuggest: (title: string, tags: string[], exclude: string) =>
     getJSON<AgentSuggestResult>(`/api/agent/suggest?title=${encodeURIComponent(title)}&tags=${encodeURIComponent(tags.join(","))}&exclude=${encodeURIComponent(exclude)}`),
   agentFind: (q = "", limit = 50) => getJSON<AgentFindResult>(`/api/agent/find?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ""}`),

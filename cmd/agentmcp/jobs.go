@@ -1142,7 +1142,9 @@ func toolCloseJob(ctx context.Context, _ *mcp.CallToolRequest, in closeJobInput)
 
 // --- job_inbox ---
 
-type jobInboxInput struct{}
+type jobInboxInput struct {
+	Address string `json:"address,omitempty" jsonschema:"another account's inbox to read (aether1...); empty for this agent's own. Inboxes are public: everything in them is on chain"`
+}
 
 type jobInboxItemDTO struct {
 	jobs.InboxItem
@@ -1180,12 +1182,31 @@ func inboxNext(it jobs.InboxItem) string {
 	return ""
 }
 
-func toolJobInbox(ctx context.Context, _ *mcp.CallToolRequest, _ jobInboxInput) (*mcp.CallToolResult, jobInboxOutput, error) {
+func toolJobInbox(ctx context.Context, _ *mcp.CallToolRequest, in jobInboxInput) (*mcp.CallToolResult, jobInboxOutput, error) {
+	if in.Address != "" {
+		addr, err := requirePublicAddress(in.Address)
+		if err != nil {
+			return nil, jobInboxOutput{}, err
+		}
+		out, err := inboxFor(ctx, addr)
+		return nil, out, err
+	}
 	self, err := me()
 	if err != nil {
 		return nil, jobInboxOutput{}, err
 	}
 	out, err := inboxFor(ctx, self)
+	return nil, out, err
+}
+
+// toolJobInboxPublic is job_inbox on the keyless server: the address is
+// required, and it never opens the keyring.
+func toolJobInboxPublic(ctx context.Context, _ *mcp.CallToolRequest, in publicAddressInput) (*mcp.CallToolResult, jobInboxOutput, error) {
+	addr, err := requirePublicAddress(in.Address)
+	if err != nil {
+		return nil, jobInboxOutput{}, err
+	}
+	out, err := inboxFor(ctx, addr)
 	return nil, out, err
 }
 

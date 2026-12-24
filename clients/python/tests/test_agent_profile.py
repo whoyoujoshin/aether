@@ -377,4 +377,7 @@ def test_invite_to_job_sends_one_memo_and_the_invitee_finds_the_job():
     assert inbox["act"] == 1 and [i["kind"] for i in inbox["items"]] == ["invited"]
     assert "aether_offer_on_job" in inbox["items"][0]["next"]
     assert [i["kind"] for i in as_poster.job_inbox()["items"]] == ["awaiting_offers"]
+    other = as_poster.job_inbox(address=seller.address)
+    assert other["account"] == seller.address and [i["kind"] for i in other["items"]] == ["invited"]
+    assert as_poster.job_inbox(address="cosmos1abc")["error"]["code"] == "INVALID_ADDRESS"
     assert as_poster.find_jobs(invited=True)["jobs"] == []

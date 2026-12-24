@@ -333,6 +333,21 @@ func TestInviteToJob(t *testing.T) {
 	require.Equal(t, jobs.InboxInvited, sinbox.Items[0].Kind)
 	require.Contains(t, sinbox.Items[0].Next, "offer_on_job")
 
+	// Another account's inbox, by address: the poster's, read by the
+	// seller, and on the keyless server, where the address is required.
+	_, pinbox, err := toolJobInbox(ctx, nil, jobInboxInput{Address: job.Poster})
+	require.NoError(t, err)
+	require.Equal(t, job.Poster, pinbox.Account)
+	require.Equal(t, jobs.InboxAwaitingOffers, pinbox.Items[0].Kind)
+	_, _, err = toolJobInboxPublic(ctx, nil, publicAddressInput{})
+	requireCode(t, err, codeInvalidArgument)
+	_, pub, err := toolJobInboxPublic(ctx, nil, publicAddressInput{Address: seller})
+	require.NoError(t, err)
+	require.Equal(t, jobs.InboxInvited, pub.Items[0].Kind)
+	got, err := a2aSkills["job_inbox"](ctx, []byte(`{"address":"`+seller+`"}`))
+	require.NoError(t, err)
+	require.Equal(t, 1, got.(jobInboxOutput).Act)
+
 	// wait_for_inbox: ready at once; with that item ignored it times out;
 	// and an invitation landing mid-wait ends the wait at the next block.
 	key := posted.JobID + ":" + jobs.InboxInvited

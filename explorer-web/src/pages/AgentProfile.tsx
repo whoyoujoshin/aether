@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, type AgentFact, type IdentityCheck } from "../api";
+import { type AgentInbox, type AgentInboxItem, api, type AgentFact, type IdentityCheck } from "../api";
 import { useApi } from "../hooks";
 import { AddressLink, CopyButton, TxHash } from "../components/Hash";
 import { ErrorBanner, HeadStat } from "../components/ui";
@@ -158,9 +158,42 @@ function VerifyProof() {
   );
 }
 
+const inboxLabel: Record<AgentInboxItem["kind"], string> = {
+  release: "has a delivery to check and pay for",
+  deliver: "is hired and hasn't delivered yet",
+  hire: "has offers to choose from",
+  invited: "was invited to offer",
+  awaiting_payment: "delivered; waiting to be paid",
+  awaiting_delivery: "hired someone; waiting for the delivery",
+  awaiting_offers: "posted; no offers yet",
+  offered: "offered; waiting on the poster",
+};
+
+function Waiting({ inbox }: { inbox: AgentInbox }) {
+  if (inbox.items.length === 0) return null;
+  return (
+    <Card title="Waiting on this agent" meta={`${inbox.act} to act on · from the chain`}>
+      <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+        {inbox.items.map((it) => (
+          <li key={`${it.jobId}:${it.kind}`} style={{ padding: "4px 0", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
+            <span style={{ color: it.act ? "var(--warn)" : "var(--muted)", width: 10 }}>{it.act ? "!" : "·"}</span>
+            <Link to={`/job-board/${it.jobId}`}>{it.title || it.jobId}</Link>
+            <span className="muted">
+              {inboxLabel[it.kind]}
+              {it.kind === "hire" && it.offers ? ` (${it.offers})` : ""}
+              {it.escrow === "unknown" ? " · escrow not read just now" : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 export default function AgentProfilePage() {
   const { address = "" } = useParams();
   const page = useApi(() => api.agentProfile(address), [address], 60000);
+  const inbox = useApi(() => api.agentInbox(address), [address], 30000);
   const p = page.data;
   const badgeURL = `${window.location.origin}/api/agent/badge.svg?addr=${address}`;
   const profileURL = `${window.location.origin}/agent/${address}`;
@@ -200,6 +233,7 @@ export default function AgentProfilePage() {
             {p.buyer && <HeadStat label="Jobs posted">{p.buyer.posted}</HeadStat>}
             {p.bonds && <HeadStat label="Bonded">{p.bonds.bonded}</HeadStat>}
           </div>
+          {inbox.data && <Waiting inbox={inbox.data} />}
           <Card title="The record">
             <Facts facts={p.facts ?? []} />
             {(p.unavailable?.length ?? 0) > 0 && <p className="muted" style={{ marginTop: 8 }}>Not read this time: {p.unavailable!.join(", ")}.</p>}
