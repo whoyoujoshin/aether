@@ -373,4 +373,8 @@ def test_invite_to_job_sends_one_memo_and_the_invitee_finds_the_job():
     found = as_seller.find_jobs(invited=True)["jobs"]
     assert [(j["id"], j.get("invitedYou"), j.get("invites")) for j in found] == [(jid, True, 1)]
     assert as_seller.get_job(jid)["invitedYou"] is True
+    inbox = as_seller.job_inbox()
+    assert inbox["act"] == 1 and [i["kind"] for i in inbox["items"]] == ["invited"]
+    assert "aether_offer_on_job" in inbox["items"][0]["next"]
+    assert [i["kind"] for i in as_poster.job_inbox()["items"]] == ["awaiting_offers"]
     assert as_poster.find_jobs(invited=True)["jobs"] == []

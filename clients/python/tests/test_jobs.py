@@ -75,6 +75,9 @@ def test_records_and_protection_are_gos():
 
     for a, want in V["sellerRecords"].items():
         assert seller_record_of(board, a, state) == want, a
+    for a, want in V["inbox"].items():
+        assert jobs.job_inbox(board, a, state) == want, a
+    assert [i["escrow"] for i in jobs.job_inbox(board, "aether1seller1", lambda h: None)] == ["unknown"] * 3  # its settled hires too
     for a, want in V["buyerRecords"].items():
         assert buyer_record_of(board, a, state) == want, a
     for a, want in V["arbiterRecords"].items():

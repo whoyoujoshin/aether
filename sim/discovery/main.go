@@ -167,6 +167,35 @@ func (a *agent) waitFunded(ctx context.Context, min int64) error {
 	return fmt.Errorf("%s (%s) wasn't funded with %d uaeth", a.name, a.addr, min)
 }
 
+// inbox is the kinds in a's job_inbox, in order.
+func (a *agent) inbox(ctx context.Context) []string {
+	var out struct {
+		Items []struct {
+			Kind string `json:"kind"`
+		} `json:"items"`
+	}
+	must(a.name+"'s job_inbox", a.call(ctx, "job_inbox", nil, &out))
+	kinds := []string{}
+	for _, it := range out.Items {
+		kinds = append(kinds, it.Kind)
+	}
+	return kinds
+}
+
+// inboxes checks both agents' inboxes (escrow states settle a block later,
+// so it reads again for a few seconds before failing).
+func inboxes(ctx context.Context, step string, seller, poster *agent, wantSeller, wantPoster []string) {
+	var s, p []string
+	for i := 0; i < 10; i++ {
+		s, p = seller.inbox(ctx), poster.inbox(ctx)
+		if slices.Equal(s, wantSeller) && slices.Equal(p, wantPoster) {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	check(step, slices.Equal(s, wantSeller) && slices.Equal(p, wantPoster), map[string]any{"seller": s, "poster": p})
+}
+
 func must(step string, err error) {
 	if err != nil {
 		log.Printf("FAIL %s: %v", step, err)
@@ -256,6 +285,7 @@ func main() {
 	}
 	must("invite again", poster.call(ctx, "invite_to_job", map[string]any{"jobId": posted.JobID, "seller": seller.addr}, &again))
 	check("a second invitation sends nothing", again.Status == "already_invited", again)
+	inboxes(ctx, "inboxes: the seller is invited, the poster awaits offers", seller, poster, []string{"invited"}, []string{"awaiting_offers"})
 
 	// 4. The seller sees it, offers, is hired, delivers, is paid.
 	type summary struct {
@@ -281,9 +311,13 @@ func main() {
 	must("poster hires the seller", poster.act(ctx, "hire_for_job", map[string]any{"jobId": posted.JobID, "seller": seller.addr,
 		"amount": "200000uaeth", "expiresIn": "1h", "onExpiry": "release", "arbiter": "none", "idempotencyKey": "discovery-hire-1", "waitSeconds": 60}, &hired))
 	check("the hire is an escrow", hired.Escrow.EscrowID != 0, hired)
+	inboxes(ctx, "inboxes: the seller delivers, the poster awaits it", seller, poster, []string{"deliver"}, []string{"awaiting_delivery"})
 	must("seller delivers", seller.act(ctx, "deliver_job", map[string]any{"jobId": posted.JobID,
 		"content": "# Hola\nEsto es una prueba.", "waitSeconds": 60}, nil))
+	inboxes(ctx, "inboxes: the poster releases, the seller awaits payment", seller, poster, []string{"awaiting_payment"}, []string{"release"})
 	must("poster releases the escrow", poster.act(ctx, "release_escrow", map[string]any{"id": hired.Escrow.EscrowID, "waitSeconds": 60}, nil))
+
+	inboxes(ctx, "inboxes: nothing waits on either", seller, poster, []string{}, []string{})
 
 	// 5. The seller's record shows all of it.
 	var prof struct {

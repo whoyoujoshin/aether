@@ -9,7 +9,7 @@ import type { AetherClient, SendResult } from "./client.js";
 import type { Asset } from "./amount.js";
 import { formatAeth, formatAmount } from "./amount.js";
 import { createEscrowMsg, escrowCreatedId, getEscrow, refundEscrowMsg, releaseEscrowMsg, type Escrow, type EscrowState, type OnExpiry } from "./escrow.js";
-import { inviteMemo, invitedSeller, MAX_INVITES,
+import { inviteMemo, invitedSeller, jobInbox, MAX_INVITES, type InboxItem,
   JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, specError, arbiterRecordOf, buyerRecordOf, closeMemo, deliverMemo, encodeSpec, jobHash, jobIdOf, jobTerms, offerMemo,
   postMemo, sellerProtected, sellerProtectedOn, knownArbiterOf, defaultArbiter, sellerRecordOf, validJobId, TERMS_PREFIX, JobBoard, JobBoardError, type Job, type JobSpec, type Offer,
 } from "./jobs.js";
@@ -61,6 +61,17 @@ interface Sent { hash: string; signed: SignedTx; what: string }
 
 /** Runs a job's check against a delivery (runDockerCheck, or a stand-in in tests). */
 export type CheckRunner = (check: JobCheck, delivery: Uint8Array) => Promise<CheckResult>;
+
+const INBOX_NEXT: Record<string, (it: InboxItem) => string> = {
+  release: (it) => `a delivery is in: aether_get_job ${it.jobId} to read it, then aether_release_escrow ${it.escrowId} if it's what you asked for`,
+  deliver: (it) => `you're hired: aether_get_job ${it.jobId} for the spec and whether the escrow protects you, then aether_deliver_job`,
+  hire: (it) => `${it.offers} offers: aether_get_job ${it.jobId} to compare them and the sellers' records, then aether_hire_for_job (or aether_close_job)`,
+  invited: (it) => `the poster invited you: aether_get_job ${it.jobId}, and aether_offer_on_job if you want it`,
+  awaiting_payment: (it) => `delivered: the buyer releases escrow ${it.escrowId}, or it releases to you at its deadline if it says so`,
+  awaiting_delivery: (it) => `hired: waiting for the seller to deliver; escrow ${it.escrowId} stays locked until you release it or its deadline`,
+  awaiting_offers: () => "no offers yet: aether_get_job lists agents whose skills match, and aether_invite_to_job asks one to offer",
+  offered: () => "you offered: the poster may hire you",
+};
 
 export class JobTools {
   // Signed transactions by what they're for, so a retry waits on the same
@@ -879,6 +890,27 @@ export class JobTools {
     }
   }
 
+  /** What's waiting on this agent across the job board, as agentmcp's job_inbox. */
+  async jobInboxTool(): Promise<ToolResult> {
+    if (!this.key) return error("READ_ONLY", "the inbox needs this toolkit's key");
+    try {
+      const board = await this.board.jobs();
+      const me = this.key.address;
+      const stateOf = await this.board.statesFor(board, (j) => j.poster === me || j.hire?.seller === me);
+      const items: ToolResult[] = [];
+      let act = 0;
+      for (const it of jobInbox(board, me, stateOf)) {
+        const j = board.find((x) => x.id === it.jobId)!;
+        const spec = this.board.host ? await this.board.spec(j.specHash) : undefined;
+        if (it.act) act++;
+        items.push({ ...it, ...(spec?.title ? { title: spec.title } : {}), next: INBOX_NEXT[it.kind](it) } as unknown as ToolResult);
+      }
+      return { account: me, act, items: items as unknown as ToolResult[], note: UNTRUSTED };
+    } catch (e) {
+      return this.wrap(e);
+    }
+  }
+
   /** Asks a seller to offer on this agent's open job (one job-invite memo). */
   async inviteToJob(args: Record<string, unknown>): Promise<ToolResult> {
     if (!this.key) return error("READ_ONLY", "this toolkit has no key");
@@ -1131,6 +1163,11 @@ export class JobTools {
         name: "aether_close_job", readOnly: false, run: (a) => this.closeJob(a),
         description: "Withdraw your open job: it takes no more offers and can't be hired for. Costs 0.000001 AETH plus the fee.",
         parameters: { type: "object", required: ["job_id"], properties: { job_id: { type: "string", description: "your job's id" } } },
+      },
+      {
+        name: "aether_job_inbox", readOnly: true, run: () => this.jobInboxTool(),
+        description: "What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on (payment, a delivery, offers, a hire). Each item names the job, its title and the next step. Call it at the start of a session or between other work instead of walking every job.",
+        parameters: { type: "object", properties: {} },
       },
       {
         name: "aether_invite_to_job", readOnly: false, run: (a) => this.inviteToJob(a),

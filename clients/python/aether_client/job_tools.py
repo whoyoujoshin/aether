@@ -16,7 +16,7 @@ from .agent_profile import (MAX_FIND, NAME_NONE, PROFILE_NOTE, claimants_of, fac
 from .match import skills_for
 from .erc8004 import BASE_CHAIN_ID, IDENTITY_REGISTRY, link_memo, link_on, parse_link_memo, parse_links
 from .escrow import create_escrow_msg, escrow_created_id, get_escrow, refund_escrow_msg, release_escrow_msg
-from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, invite_memo, invited_seller, JobBoard, JobBoardError, arbiter_record_of,
+from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, invite_memo, invited_seller, job_inbox, JobBoard, JobBoardError, arbiter_record_of,
                    buyer_record_of, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
                    post_memo, seller_protected, seller_protected_on, known_arbiter_of, default_arbiter, seller_record_of, spec_error, valid_job_id, TERMS_PREFIX)
 from .bonds import BOND_TAKE_UNCHECKED, bond_take_on, check_hire
@@ -45,6 +45,20 @@ def duration_seconds(s: str) -> float:
         return float("nan")
     unit = {"h": 3600, "m": 60, "s": 1}
     return sum(float(n) * unit[u] for n, u in re.findall(r"([0-9]+(?:\.[0-9]+)?)(h|m|s)", t))
+
+
+def _inbox_next(it: dict) -> str:
+    k, jid, eid = it["kind"], it["jobId"], it.get("escrowId")
+    return {
+        "release": f"a delivery is in: aether_get_job {jid} to read it, then aether_release_escrow {eid} if it's what you asked for",
+        "deliver": f"you're hired: aether_get_job {jid} for the spec and whether the escrow protects you, then aether_deliver_job",
+        "hire": f"{it.get('offers')} offers: aether_get_job {jid} to compare them and the sellers' records, then aether_hire_for_job (or aether_close_job)",
+        "invited": f"the poster invited you: aether_get_job {jid}, and aether_offer_on_job if you want it",
+        "awaiting_payment": f"delivered: the buyer releases escrow {eid}, or it releases to you at its deadline if it says so",
+        "awaiting_delivery": f"hired: waiting for the seller to deliver; escrow {eid} stays locked until you release it or its deadline",
+        "awaiting_offers": "no offers yet: aether_get_job lists agents whose skills match, and aether_invite_to_job asks one to offer",
+        "offered": "you offered: the poster may hire you",
+    }[k]
 
 
 class JobTools:
@@ -703,6 +717,31 @@ class JobTools:
             if ok:
                 out["message"] = "closed: it takes no more offers and can't be hired for"
             return out
+        except Exception as e:  # noqa: BLE001
+            return self._wrap(e)
+
+    def job_inbox(self) -> dict:
+        """What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires
+        to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on
+        (payment, a delivery, offers, a hire). Each item names the job, its title and the next step. Call it at the
+        start of a session or between other work instead of walking every job."""
+        if not self.key:
+            return _error("READ_ONLY", "the inbox needs this toolkit's key")
+        try:
+            board = self.board.jobs()
+            me = self.key.address
+            state_of = self.board.states_for(board, lambda j: j["poster"] == me or j.get("hire", {}).get("seller") == me)
+            by_id = {j["id"]: j for j in board}
+            items, act = [], 0
+            for it in job_inbox(board, me, state_of):
+                d = dict(it)
+                spec = self.board.spec(by_id[it["jobId"]]["specHash"]) if self.board.host else None
+                if spec and spec.get("title"):
+                    d["title"] = spec["title"]
+                d["next"] = _inbox_next(it)
+                act += 1 if it["act"] else 0
+                items.append(d)
+            return {"account": me, "act": act, "items": items, "note": _UNTRUSTED}
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 

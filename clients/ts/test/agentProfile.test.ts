@@ -256,5 +256,11 @@ test("invitations: aether_invite_to_job sends one memo; the invitee finds the jo
   const jobs = mine.jobs as unknown as { id: string; invitedYou?: boolean; invites?: number }[];
   assert.deepEqual(jobs.map((j) => [j.id, j.invitedYou, j.invites]), [[id, true, 1]]);
   assert.equal((await asSeller.getJob({ job_id: id })).invitedYou, true);
+  const inbox = await asSeller.jobInboxTool();
+  assert.equal(inbox.act, 1);
+  const items = inbox.items as unknown as { kind: string; next: string }[];
+  assert.deepEqual(items.map((i) => i.kind), ["invited"]);
+  assert.match(items[0].next, /aether_offer_on_job/);
+  assert.deepEqual(((await asPoster.jobInboxTool()).items as unknown as { kind: string }[]).map((i) => i.kind), ["awaiting_offers"]);
   assert.equal(((await asPoster.findJobs({ invited: true })).jobs as unknown as unknown[]).length, 0);
 });

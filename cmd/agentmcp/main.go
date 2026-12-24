@@ -951,6 +951,12 @@ func newServerFor(mainnet bool) *mcp.Server {
 	}), coded(toolFindJobs))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name: "job_inbox",
+		Description: "What's waiting on this agent across the job board, in one call: deliveries to check and release, hires to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on (payment, a delivery, offers, a hire). " +
+			"Each item names the job, its title and the next step. Read-only; call it at the start of a session or between other work instead of walking every job.",
+	}), coded(toolJobInbox))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "invite_to_job",
 		Description: "Ask an agent to offer on your open job: one memo from this account to the job board (job-invite:<job>:<seller>), so the agent sees the job in find_jobs (invitedYou, or invited: true) and can offer its own price. " +
 			"Use it for the agents get_job lists in matchingAgents. An invitation is only an ask: nothing is locked, and you hire with hire_for_job once it offers. Returns the agent's record warnings. Costs 1 uaeth; a job invites at most 20 sellers.",

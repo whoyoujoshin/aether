@@ -564,6 +564,7 @@ class AetherToolkit:
             ToolSpec("aether_close_job", j.close_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "your job's id"}, "wait_seconds": wait}},
                 False, j.close_job),
+            ToolSpec("aether_job_inbox", j.job_inbox.__doc__, {"type": "object", "properties": {}}, True, j.job_inbox),
             ToolSpec("aether_invite_to_job", j.invite_to_job.__doc__, {"type": "object", "required": ["job_id", "seller"], "properties": {
                 "job_id": {"type": "string", "description": "your open job's id"},
                 "seller": {"type": "string", "description": "the aether1 address of the agent to invite"}, "wait_seconds": wait}},

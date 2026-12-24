@@ -102,6 +102,7 @@ type jobsVectors struct {
 	ProtectedOn []jobProtectedOnVector         `json:"sellerProtectedOn"`
 	EscrowMsgs  []jobMsgVector                 `json:"escrowMsgs"`
 	Memos       map[string]map[string]string   `json:"memos"` // kind -> args -> memo
+	Inbox       map[string][]jobs.InboxItem    `json:"inbox"` // address -> jobs.Inbox over board and states
 	DockerArgs  []jobDockerArgsVector          `json:"dockerArgs"`
 }
 
@@ -250,8 +251,15 @@ func buildJobs(t *testing.T) jobsVectors {
 		{Hash: h(23), Height: 42, From: s2, AmountUaeth: "1", Memo: jobs.DeliverMemo(idOf(22), hash('2'))},
 		{Hash: h(24), Height: 50, From: p2, AmountUaeth: "1", Memo: jobs.PostMemo(hash('3'))}, // job E: paid by deadline
 		{Hash: h(25), Height: 52, From: s1, AmountUaeth: "1", Memo: jobs.DeliverMemo(idOf(24), hash('4'))},
-		{Hash: h(26), Height: 60, From: p2, AmountUaeth: "1", Memo: jobs.PostMemo(hash('5'))},  // job F: arbiter refunds undelivered
-		{Hash: h(27), Height: 70, From: arb, AmountUaeth: "1", Memo: jobs.PostMemo(hash('6'))}, // job G: arbiter posts, names itself? no: hires s3
+		{Hash: h(26), Height: 60, From: p2, AmountUaeth: "1", Memo: jobs.PostMemo(hash('5'))},                  // job F: arbiter refunds undelivered
+		{Hash: h(27), Height: 70, From: arb, AmountUaeth: "1", Memo: jobs.PostMemo(hash('6'))},                 // job G: arbiter posts, names itself? no: hires s3
+		{Hash: h(36), Height: 80, From: p2, AmountUaeth: "1", Memo: jobs.PostMemo(hash('7'))},                  // job H: open with offers
+		{Hash: h(37), Height: 81, From: p2, AmountUaeth: "1", Memo: jobs.InvitePrefix + idOf(36) + ":" + inv1}, // inv1 invited, then offers
+		{Hash: h(38), Height: 82, From: inv1, AmountUaeth: "1", Memo: "job-offer:" + idOf(36) + ":2 AETH"},
+		{Hash: h(39), Height: 82, From: s3, AmountUaeth: "1", Memo: "job-offer:" + idOf(36) + ":3 AETH"},
+		{Hash: h(40), Height: 90, From: p2, AmountUaeth: "1", Memo: jobs.PostMemo(hash('8'))}, // job I: delivered, escrow open
+		{Hash: h(41), Height: 92, From: s2, AmountUaeth: "1", Memo: jobs.DeliverMemo(idOf(40), hash('9'))},
+		{Hash: h(42), Height: 95, From: p1, AmountUaeth: "1", Memo: jobs.PostMemo(hash('0'))}, // job J: hired, escrow state unknown
 	}
 	escrows := []jobEscrowVector{
 		{ID: 7, Payer: p1, Payee: s1, Amount: "900000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E1", Height: 14},
@@ -263,6 +271,8 @@ func buildJobs(t *testing.T) jobsVectors {
 		{ID: 13, Payer: p2, Payee: s3, Arbiter: arb, Amount: "1uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(26)), TxHash: "E7", Height: 61},
 		{ID: 14, Payer: arb, Payee: s3, Amount: "1uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_UNSPECIFIED", Terms: jobs.Terms(idOf(27)), TxHash: "E8", Height: 71},
 		{ID: 15, Payer: p1, Payee: s3, Amount: "1uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: "job:ffffffffffffffff", TxHash: "E9", Height: 72}, // no such job
+		{ID: 16, Payer: p2, Payee: s2, Amount: "1000000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(40)), TxHash: "E10", Height: 91},
+		{ID: 17, Payer: p1, Payee: s1, Amount: "1000000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(42)), TxHash: "E11", Height: 96}, // not in states
 	}
 	v.Payments, v.Escrows = pays, escrows
 
@@ -286,6 +296,7 @@ func buildJobs(t *testing.T) jobsVectors {
 		"12": {Status: jobs.EscrowReleased, By: "expiry"},
 		"13": {Status: jobs.EscrowRefunded, By: arb},
 		"14": {Status: jobs.EscrowOpen},
+		"16": {Status: jobs.EscrowOpen},
 	}
 	state := func(hr jobs.Hire) (jobs.EscrowState, error) {
 		s, ok := v.States[strings.TrimSpace(jsonNum(hr.EscrowID))]
@@ -303,6 +314,10 @@ func buildJobs(t *testing.T) jobsVectors {
 	}
 	for _, a := range []string{arb, p1, ""} {
 		v.Arbiters[a] = jobs.ArbiterRecordOf(v.Board, a, state)
+	}
+	v.Inbox = map[string][]jobs.InboxItem{}
+	for _, a := range []string{p1, p2, s1, s2, s3, arb, inv1, inv2, ""} {
+		v.Inbox[a] = jobs.Inbox(v.Board, a, state)
 	}
 	v.Protected = map[string]map[string]bool{}
 	for _, j := range v.Board {

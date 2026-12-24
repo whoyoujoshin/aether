@@ -729,3 +729,51 @@ class JobBoard:
                 except Exception:  # noqa: BLE001 - counted as unsettled
                     got[j["hire"]["escrowId"]] = None
         return lambda h: got.get(h["escrowId"])
+
+
+_INBOX_ORDER = {"release": 0, "deliver": 1, "hire": 2, "invited": 3, "awaiting_payment": 4, "awaiting_delivery": 5,
+                "awaiting_offers": 6, "offered": 7}
+
+
+def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
+    """What's waiting on self_addr across the board, as Go's jobs.Inbox: the jobs where it has something to do
+    first (release, deliver, hire, invited), then what it's waiting on, newest post first within a kind."""
+    out: List[dict] = []
+    if not self_addr:
+        return out
+
+    def escrow(h):
+        st = state(h)
+        if st is None or st.get("status") == "unknown":
+            return "unknown", True
+        return st["status"], st["status"] == "open"
+
+    def add(j, kind):
+        it = {"jobId": j["id"], "kind": kind, "act": _INBOX_ORDER[kind] < _INBOX_ORDER["awaiting_payment"], "height": j["height"]}
+        out.append(it)
+        return it
+
+    for j in board:
+        if j["poster"] == self_addr:
+            if j["state"] == "open":
+                it = add(j, "hire" if j["offers"] else "awaiting_offers")
+                if j["offers"]:
+                    it["offers"] = len(j["offers"])
+            elif j["state"] in ("hired", "delivered") and "hire" in j:
+                st, is_open = escrow(j["hire"])
+                if not is_open:
+                    continue
+                it = add(j, "release" if j["state"] == "delivered" else "awaiting_delivery")
+                it.update(escrowId=j["hire"]["escrowId"], escrow=st)
+        elif "hire" in j and j["hire"]["seller"] == self_addr:
+            st, is_open = escrow(j["hire"])
+            if not is_open:
+                continue
+            it = add(j, "awaiting_payment" if j["deliveries"] else "deliver")
+            it.update(escrowId=j["hire"]["escrowId"], escrow=st)
+        elif j["state"] == "open" and any(o["seller"] == self_addr for o in j["offers"]):
+            add(j, "offered")
+        elif j["state"] == "open" and invited_seller(j, self_addr):
+            add(j, "invited")
+    out.sort(key=lambda it: (_INBOX_ORDER[it["kind"]], -it["height"], it["jobId"]))
+    return out

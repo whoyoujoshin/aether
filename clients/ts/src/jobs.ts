@@ -708,3 +708,61 @@ export class JobBoard {
 function boardPayment(p: IncomingPayment): BoardPayment {
   return { hash: p.hash, height: p.height, code: p.code, from: p.from, amountUaeth: p.amountUaeth, memo: p.memo };
 }
+
+/** One job waiting on an agent, or that it's waiting on (Go's jobs.InboxItem). */
+export interface InboxItem {
+  jobId: string;
+  kind: "release" | "deliver" | "hire" | "invited" | "awaiting_payment" | "awaiting_delivery" | "awaiting_offers" | "offered";
+  /** True for kinds that ask the agent to do something. */
+  act: boolean;
+  height: number;
+  offers?: number;
+  escrowId?: number;
+  /** open, or unknown when the escrow couldn't be read (listed as if open). */
+  escrow?: string;
+}
+
+const INBOX_ORDER: Record<InboxItem["kind"], number> = {
+  release: 0, deliver: 1, hire: 2, invited: 3, awaiting_payment: 4, awaiting_delivery: 5, awaiting_offers: 6, offered: 7,
+};
+
+/** What's waiting on self across the board, as Go's jobs.Inbox: things to do first, then what it's waiting on. */
+export function jobInbox(board: Job[], self: string, state: EscrowStateOf): InboxItem[] {
+  const out: InboxItem[] = [];
+  if (!self) return out;
+  const escrow = (h: Hire): [string, boolean] => {
+    const st = state(h);
+    if (!st || st.status === "unknown") return ["unknown", true];
+    return [st.status, st.status === "open"];
+  };
+  const add = (j: Job, kind: InboxItem["kind"]): InboxItem => {
+    const it: InboxItem = { jobId: j.id, kind, act: INBOX_ORDER[kind] < INBOX_ORDER.awaiting_payment, height: j.height };
+    out.push(it);
+    return it;
+  };
+  for (const j of board) {
+    if (j.poster === self) {
+      if (j.state === "open") {
+        const it = add(j, j.offers.length ? "hire" : "awaiting_offers");
+        if (j.offers.length) it.offers = j.offers.length;
+      } else if ((j.state === "hired" || j.state === "delivered") && j.hire) {
+        const [st, open] = escrow(j.hire);
+        if (!open) continue;
+        const it = add(j, j.state === "delivered" ? "release" : "awaiting_delivery");
+        it.escrowId = j.hire.escrowId;
+        it.escrow = st;
+      }
+    } else if (j.hire && j.hire.seller === self) {
+      const [st, open] = escrow(j.hire);
+      if (!open) continue;
+      const it = add(j, j.deliveries.length ? "awaiting_payment" : "deliver");
+      it.escrowId = j.hire.escrowId;
+      it.escrow = st;
+    } else if (j.state === "open" && j.offers.some((o) => o.seller === self)) {
+      add(j, "offered");
+    } else if (j.state === "open" && invitedSeller(j, self)) {
+      add(j, "invited");
+    }
+  }
+  return out.sort((a, b) => INBOX_ORDER[a.kind] - INBOX_ORDER[b.kind] || b.height - a.height || (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
+}

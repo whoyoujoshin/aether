@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/whoyoujoshin/aether/jobs"
 )
 
 // claim_agent_name names this account with a board memo, sends nothing
@@ -305,6 +307,12 @@ func TestInviteToJob(t *testing.T) {
 	require.Len(t, job.Invites, 1)
 	require.Equal(t, seller, job.Invites[0].Seller)
 	require.False(t, job.InvitedYou, "the poster isn't the invitee")
+	_, inbox, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	require.Len(t, inbox.Items, 1)
+	require.Equal(t, jobs.InboxAwaitingOffers, inbox.Items[0].Kind)
+	require.Equal(t, "Translate a README", inbox.Items[0].Title)
+	require.Zero(t, inbox.Act)
 
 	as(t, dir, "seller")
 	_, _, err = toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: seller})
@@ -316,6 +324,11 @@ func TestInviteToJob(t *testing.T) {
 	_, mine, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
 	require.NoError(t, err)
 	require.True(t, mine.InvitedYou)
+	_, sinbox, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	require.Equal(t, 1, sinbox.Act)
+	require.Equal(t, jobs.InboxInvited, sinbox.Items[0].Kind)
+	require.Contains(t, sinbox.Items[0].Next, "offer_on_job")
 
 	as(t, dir, "third")
 	_, none, err := toolFindJobs(ctx, nil, findJobsInput{Invited: true})

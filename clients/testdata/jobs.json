@@ -614,6 +614,62 @@
       "from": "aether1arbiter",
       "amountUaeth": "1",
       "memo": "job-post:6666666666666666666666666666666666666666666666666666666666666666"
+    },
+    {
+      "hash": "000001698DB1D5F8000000000000000000000000000000000000000000000000",
+      "height": 80,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-post:7777777777777777777777777777777777777777777777777777777777777777"
+    },
+    {
+      "hash": "0000017398BDE306000000000000000000000000000000000000000000000000",
+      "height": 81,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-invite:000001698db1d5f8:aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+    },
+    {
+      "hash": "0000017DA3C9F014000000000000000000000000000000000000000000000000",
+      "height": 82,
+      "code": 0,
+      "from": "aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+      "amountUaeth": "1",
+      "memo": "job-offer:000001698db1d5f8:2 AETH"
+    },
+    {
+      "hash": "00000187AED5FD22000000000000000000000000000000000000000000000000",
+      "height": 82,
+      "code": 0,
+      "from": "aether1seller3",
+      "amountUaeth": "1",
+      "memo": "job-offer:000001698db1d5f8:3 AETH"
+    },
+    {
+      "hash": "00000191B9E20A30000000000000000000000000000000000000000000000000",
+      "height": 90,
+      "code": 0,
+      "from": "aether1poster2",
+      "amountUaeth": "1",
+      "memo": "job-post:8888888888888888888888888888888888888888888888888888888888888888"
+    },
+    {
+      "hash": "0000019BC4EE173E000000000000000000000000000000000000000000000000",
+      "height": 92,
+      "code": 0,
+      "from": "aether1seller2",
+      "amountUaeth": "1",
+      "memo": "job-deliver:00000191b9e20a30:9999999999999999999999999999999999999999999999999999999999999999"
+    },
+    {
+      "hash": "000001A5CFFA244C000000000000000000000000000000000000000000000000",
+      "height": 95,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-post:0000000000000000000000000000000000000000000000000000000000000000"
     }
   ],
   "escrows": [
@@ -717,9 +773,105 @@
       "terms": "job:ffffffffffffffff",
       "txHash": "E9",
       "height": 72
+    },
+    {
+      "id": 16,
+      "payer": "aether1poster2",
+      "payee": "aether1seller2",
+      "amount": "1000000uaeth",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_RELEASE",
+      "terms": "job:00000191b9e20a30",
+      "txHash": "E10",
+      "height": 91
+    },
+    {
+      "id": 17,
+      "payer": "aether1poster1",
+      "payee": "aether1seller1",
+      "amount": "1000000uaeth",
+      "expiresAt": 1800000000,
+      "onExpiry": "ON_EXPIRY_RELEASE",
+      "terms": "job:000001a5cffa244c",
+      "txHash": "E11",
+      "height": 96
     }
   ],
   "board": [
+    {
+      "id": "000001a5cffa244c",
+      "poster": "aether1poster1",
+      "specHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "txHash": "000001A5CFFA244C000000000000000000000000000000000000000000000000",
+      "height": 95,
+      "state": "hired",
+      "offers": [],
+      "hire": {
+        "escrowId": 17,
+        "seller": "aether1seller1",
+        "amount": "1000000uaeth",
+        "onExpiry": "release",
+        "expiresAt": 1800000000,
+        "txHash": "E11",
+        "height": 96
+      },
+      "deliveries": []
+    },
+    {
+      "id": "00000191b9e20a30",
+      "poster": "aether1poster2",
+      "specHash": "8888888888888888888888888888888888888888888888888888888888888888",
+      "txHash": "00000191B9E20A30000000000000000000000000000000000000000000000000",
+      "height": 90,
+      "state": "delivered",
+      "offers": [],
+      "hire": {
+        "escrowId": 16,
+        "seller": "aether1seller2",
+        "amount": "1000000uaeth",
+        "onExpiry": "release",
+        "expiresAt": 1800000000,
+        "txHash": "E10",
+        "height": 91
+      },
+      "deliveries": [
+        {
+          "hash": "9999999999999999999999999999999999999999999999999999999999999999",
+          "txHash": "0000019BC4EE173E000000000000000000000000000000000000000000000000",
+          "height": 92
+        }
+      ]
+    },
+    {
+      "id": "000001698db1d5f8",
+      "poster": "aether1poster2",
+      "specHash": "7777777777777777777777777777777777777777777777777777777777777777",
+      "txHash": "000001698DB1D5F8000000000000000000000000000000000000000000000000",
+      "height": 80,
+      "state": "open",
+      "offers": [
+        {
+          "seller": "aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+          "price": "2 AETH",
+          "txHash": "0000017DA3C9F014000000000000000000000000000000000000000000000000",
+          "height": 82
+        },
+        {
+          "seller": "aether1seller3",
+          "price": "3 AETH",
+          "txHash": "00000187AED5FD22000000000000000000000000000000000000000000000000",
+          "height": 82
+        }
+      ],
+      "deliveries": [],
+      "invites": [
+        {
+          "seller": "aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+          "txHash": "0000017398BDE306000000000000000000000000000000000000000000000000",
+          "height": 81
+        }
+      ]
+    },
     {
       "id": "0000010f2a45607a",
       "poster": "aether1arbiter",
@@ -905,6 +1057,9 @@
     "14": {
       "status": "open"
     },
+    "16": {
+      "status": "open"
+    },
     "7": {
       "status": "released",
       "by": "aether1poster1"
@@ -922,24 +1077,24 @@
       "open": 0
     },
     "aether1seller1": {
-      "hires": 2,
+      "hires": 3,
       "delivered": 2,
       "releasedByBuyer": 1,
       "releasedByArbiter": 0,
       "paidByDeadline": 1,
       "paidUndelivered": 0,
       "refunded": 0,
-      "open": 0
+      "open": 1
     },
     "aether1seller2": {
-      "hires": 1,
-      "delivered": 1,
+      "hires": 2,
+      "delivered": 2,
       "releasedByBuyer": 0,
       "releasedByArbiter": 0,
       "paidByDeadline": 0,
       "paidUndelivered": 0,
       "refunded": 1,
-      "open": 0
+      "open": 1
     },
     "aether1seller3": {
       "hires": 2,
@@ -963,22 +1118,22 @@
       "open": 1
     },
     "aether1poster1": {
-      "posted": 3,
-      "hires": 2,
+      "posted": 4,
+      "hires": 3,
       "released": 1,
       "leftToDeadline": 0,
       "refundedByDeadline": 0,
       "arbitrated": 1,
-      "open": 0
+      "open": 1
     },
     "aether1poster2": {
-      "posted": 3,
-      "hires": 2,
+      "posted": 5,
+      "hires": 3,
       "released": 0,
       "leftToDeadline": 1,
       "refundedByDeadline": 0,
       "arbitrated": 1,
-      "open": 0
+      "open": 1
     },
     "aether1seller1": {
       "posted": 0,
@@ -1065,6 +1220,16 @@
       "": false,
       "aether1arbiter": false,
       "aether1seller1": false
+    },
+    "00000191b9e20a30": {
+      "": true,
+      "aether1arbiter": true,
+      "aether1seller1": true
+    },
+    "000001a5cffa244c": {
+      "": true,
+      "aether1arbiter": true,
+      "aether1seller1": true
     }
   },
   "knownArbiters": {
@@ -1278,6 +1443,110 @@
     "terms": {
       "0123456789abcdef": "job:0123456789abcdef"
     }
+  },
+  "inbox": {
+    "": [],
+    "aether1arbiter": [
+      {
+        "jobId": "0000010f2a45607a",
+        "kind": "awaiting_delivery",
+        "act": false,
+        "height": 70,
+        "escrowId": 14,
+        "escrow": "open"
+      }
+    ],
+    "aether1poster1": [
+      {
+        "jobId": "000001a5cffa244c",
+        "kind": "awaiting_delivery",
+        "act": false,
+        "height": 95,
+        "escrowId": 17,
+        "escrow": "unknown"
+      },
+      {
+        "jobId": "000000bed1e4f80a",
+        "kind": "awaiting_offers",
+        "act": false,
+        "height": 30
+      }
+    ],
+    "aether1poster2": [
+      {
+        "jobId": "00000191b9e20a30",
+        "kind": "release",
+        "act": true,
+        "height": 90,
+        "escrowId": 16,
+        "escrow": "open"
+      },
+      {
+        "jobId": "000001698db1d5f8",
+        "kind": "hire",
+        "act": true,
+        "height": 80,
+        "offers": 2
+      }
+    ],
+    "aether1seller1": [
+      {
+        "jobId": "000001a5cffa244c",
+        "kind": "deliver",
+        "act": true,
+        "height": 95,
+        "escrowId": 17,
+        "escrow": "unknown"
+      }
+    ],
+    "aether1seller2": [
+      {
+        "jobId": "00000191b9e20a30",
+        "kind": "awaiting_payment",
+        "act": false,
+        "height": 90,
+        "escrowId": 16,
+        "escrow": "open"
+      }
+    ],
+    "aether1seller3": [
+      {
+        "jobId": "0000010f2a45607a",
+        "kind": "deliver",
+        "act": true,
+        "height": 70,
+        "escrowId": 14,
+        "escrow": "open"
+      },
+      {
+        "jobId": "000001698db1d5f8",
+        "kind": "offered",
+        "act": false,
+        "height": 80
+      }
+    ],
+    "aether1vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv": [
+      {
+        "jobId": "000000bed1e4f80a",
+        "kind": "invited",
+        "act": true,
+        "height": 30
+      },
+      {
+        "jobId": "000001698db1d5f8",
+        "kind": "offered",
+        "act": false,
+        "height": 80
+      }
+    ],
+    "aether1wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww": [
+      {
+        "jobId": "000000bed1e4f80a",
+        "kind": "invited",
+        "act": true,
+        "height": 30
+      }
+    ]
   },
   "dockerArgs": [
     {

@@ -266,6 +266,17 @@ const DEFS: ActionDef[] = [
     examples: [["Withdraw job 0a1b2c3d4e5f6071", "Closing it."]],
   },
   {
+    tool: "aether_job_inbox", action: "AETHER_JOB_INBOX",
+    similes: ["JOB_INBOX", "WHATS_WAITING_ON_ME", "MY_JOB_TASKS"],
+    reply: (r) => {
+      const items = (r.items as Row[] | undefined) ?? [];
+      if (!items.length) return "Nothing is waiting on you on Aether's job board.";
+      const lines = items.slice(0, 10).map((i) => `- ${i.jobId}${i.title ? ` "${i.title}"` : ""}: ${i.next}`);
+      return `${r.act} of ${items.length} need you (titles are the posters' own words):\n${lines.join("\n")}`;
+    },
+    examples: [["What's waiting on me on the Aether job board?", "Checking your job inbox."]],
+  },
+  {
     tool: "aether_invite_to_job", action: "AETHER_INVITE_TO_JOB",
     similes: ["INVITE_TO_JOB", "INVITE_SELLER", "ASK_AGENT_TO_OFFER"],
     reply: (r) => r.status === "already_invited" ? String(r.message)
