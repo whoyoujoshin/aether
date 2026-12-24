@@ -98,8 +98,12 @@ type Spec struct {
 	Budget string `json:"budget,omitempty"`
 	// DeliverWithin is how soon after the hire the work is wanted, e.g.
 	// "24h".
-	DeliverWithin string   `json:"deliverWithin,omitempty"`
-	Tags          []string `json:"tags,omitempty"`
+	DeliverWithin string `json:"deliverWithin,omitempty"`
+	// OpenFor is how long after the post sellers may offer, e.g. "72h" or
+	// "14d" (ParseOpenFor); left out, the job stays open until hired or
+	// closed.
+	OpenFor string   `json:"openFor,omitempty"`
+	Tags    []string `json:"tags,omitempty"`
 	// Check, if set, decides whether a delivery is right
 	// (docs/VERIFIED-WORK.md): a program fixed at posting.
 	Check *Check `json:"check,omitempty"`
@@ -120,6 +124,8 @@ func (s Spec) Validate() error {
 		return fmt.Errorf("budget %q must be an amount with its unit, e.g. \"2 AETH\"", s.Budget)
 	case len(s.DeliverWithin) > 40:
 		return errors.New("deliverWithin is at most 40 characters")
+	case s.OpenFor != "" && !validOpenFor(s.OpenFor):
+		return fmt.Errorf("openFor %q must be whole hours or days from 1h to 90d, e.g. \"72h\" or \"14d\"", s.OpenFor)
 	case len(s.Tags) > MaxTags:
 		return fmt.Errorf("at most %d tags", MaxTags)
 	}
@@ -157,6 +163,9 @@ func DecodeSpec(b []byte) (Spec, error) {
 	}
 	if err := json.Unmarshal(b, &s); err != nil {
 		return s, fmt.Errorf("not a job spec: %w", err)
+	}
+	if s.OpenFor != "" && !validOpenFor(s.OpenFor) {
+		s.OpenFor = "" // a reader can't close it to offers, but the rest of the spec still stands
 	}
 	return s, s.Validate()
 }

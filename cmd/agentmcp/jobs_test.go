@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
@@ -54,7 +55,7 @@ func (j *jobsFake) broadcast(s wallet.SignedTx) (wallet.BroadcastResult, error) 
 			if m.ToAddress == jobs.Address() {
 				j.fakeChain.mu.Lock()
 				j.fakeChain.payments = append(j.fakeChain.payments, wallet.IncomingPayment{Hash: res.TxHash, Height: d.Height, From: m.FromAddress,
-					Memo: tx.(sdk.TxWithMemo).GetMemo(), Amount: sdk.Coins(m.Amount)})
+					Memo: tx.(sdk.TxWithMemo).GetMemo(), Amount: sdk.Coins(m.Amount), Timestamp: fakeBlockTime(d.Height).Format(time.RFC3339)})
 				j.fakeChain.mu.Unlock()
 			}
 		case *escrow.MsgCreateEscrow:
@@ -523,4 +524,72 @@ func TestCompareToOffer(t *testing.T) {
 	require.Contains(t, compareToOffer("0.1 AETH", "0.5 AETH"), "less than the seller's offer")
 	require.Contains(t, compareToOffer("5 AETH", "0.5 AETH"), "typo")
 	require.Empty(t, compareToOffer("1 AETH", "5 FOO"), "an offer it can't read")
+}
+
+// fakeBlockTime is the fake chain's block time: one block every 6 s from
+// midnight UTC on 2026-12-24.
+func fakeBlockTime(h int64) time.Time {
+	return time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC).Add(time.Duration(h) * 6 * time.Second)
+}
+
+func TestJobs_OpenForClosesTheJobToOffers(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL, prevNow := jobBoardURL, nowFunc
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL, nowFunc = prevURL, prevNow })
+	ctx := context.Background()
+	dir := t.TempDir()
+	seller := as(t, dir, "seller")
+	as(t, dir, "buyer")
+
+	_, _, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", OpenFor: "90m", IdempotencyKey: "bad", WaitSeconds: 1})
+	requireCode(t, err, codeInvalidArgument)
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", OpenFor: "2h", IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, job, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.NotEmpty(t, job.OpenUntil)
+	until, err := time.Parse(time.RFC3339, job.OpenUntil)
+	require.NoError(t, err)
+
+	// Before openUntil: listed, and a seller may offer.
+	nowFunc = func() time.Time { return until.Add(-time.Second) }
+	_, found, err := toolFindJobs(ctx, nil, findJobsInput{})
+	require.NoError(t, err)
+	require.Len(t, found.Jobs, 1)
+	require.Equal(t, job.OpenUntil, found.Jobs[0].OpenUntil)
+	require.False(t, found.Jobs[0].Expired)
+	as(t, dir, "seller")
+	_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.5 AETH"})
+	require.NoError(t, err)
+
+	// From openUntil: gone from open jobs, listed as expired, no more offers or invitations.
+	nowFunc = func() time.Time { return until }
+	_, found, err = toolFindJobs(ctx, nil, findJobsInput{})
+	require.NoError(t, err)
+	require.Empty(t, found.Jobs)
+	_, found, err = toolFindJobs(ctx, nil, findJobsInput{State: "expired"})
+	require.NoError(t, err)
+	require.Len(t, found.Jobs, 1)
+	require.True(t, found.Jobs[0].Expired)
+	other := as(t, dir, "other")
+	_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.4 AETH"})
+	requireCode(t, err, codeJobNotOpen)
+	as(t, dir, "buyer")
+	_, _, err = toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: other, WaitSeconds: 1})
+	requireCode(t, err, codeJobNotOpen)
+	_, job, err = toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.True(t, job.Expired)
+	require.Contains(t, job.Next, "hire_for_job one of the offers")
+
+	// The poster may still hire the offer it had.
+	_, hired, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: seller, ExpiresIn: "24h", IdempotencyKey: "h", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, hired.Escrow.Status)
+	_, job, err = toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.False(t, job.Expired, "a hired job never expires")
 }

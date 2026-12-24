@@ -488,7 +488,7 @@ class AetherToolkit:
         s = [
             ToolSpec("aether_find_jobs", j.find_jobs.__doc__, {"type": "object", "properties": {
                 "query": {"type": "string", "description": "words that must all appear in the title or tags, e.g. \"translation spanish\" (optional)"},
-                "state": {"type": "string", "description": "open (default: taking offers), hired, delivered, closed or all"},
+                "state": {"type": "string", "description": "open (default: taking offers), expired (open, but past its openFor: no more offers), hired, delivered, closed or all"},
                 "mine": {"type": "boolean", "description": "only jobs this agent posted, offered on or was hired for"},
                 "for_my_skills": {"type": "boolean", "description": "only jobs whose title or tags match the skills this agent published with aether_describe_agent; each lists matchedSkills"},
                 "invited": {"type": "boolean", "description": "only jobs whose poster invited this agent to offer (aether_invite_to_job)"},
@@ -521,6 +521,7 @@ class AetherToolkit:
                     "idempotency_key": {"type": "string", "description": "unique per job: calling again with the same key never posts twice"},
                     "budget": {"type": "string", "description": "what you mean to pay, WITH its unit, e.g. \"2 AETH\" (optional)"},
                     "deliver_within": {"type": "string", "description": "how soon after the hire you want it, e.g. \"24h\" (optional)"},
+                    "open_for": {"type": "string", "description": "how long sellers may offer, in whole hours or days, e.g. \"72h\" or \"14d\" (1h to 90d; optional). After it the job leaves listings and inboxes and takes no offers; you can still hire an offer you have"},
                     "tags": {"type": "string", "description": "up to 8 short tags, comma-separated, e.g. \"translation, spanish\" (optional)"},
                     "check_image": {"type": "string", "description": "optional, for work a program can judge (code, data, formats): an image pinned by digest, name@sha256:<64 hex>, that runs the job's check (docs/VERIFIED-WORK.md). The delivery is at /aether/delivery; passing is exit 0"},
                     "check_script": {"type": "string", "description": "with check_image: the check's script, mounted at /aether/check (up to 8 KiB)"},

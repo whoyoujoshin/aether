@@ -143,6 +143,9 @@ def spec_error(spec: dict) -> Optional[str]:
         return f'budget "{budget}" must be an amount with its unit, e.g. "2 AETH"'
     if _utf8_len(spec.get("deliverWithin") or "") > 40:
         return "deliverWithin is at most 40 characters"
+    open_for = spec.get("openFor") or ""
+    if open_for and parse_open_for(open_for) is None:
+        return f'openFor "{open_for}" must be whole hours or days from 1h to 90d, e.g. "72h" or "14d"'
     tags = spec.get("tags") or []
     if len(tags) > MAX_TAGS:
         return f"at most {MAX_TAGS} tags"
@@ -175,6 +178,8 @@ def encode_spec(spec: dict):
         parts.append(f'"budget":{go_json_string(spec["budget"])}')
     if spec.get("deliverWithin"):
         parts.append(f'"deliverWithin":{go_json_string(spec["deliverWithin"])}')
+    if spec.get("openFor"):
+        parts.append(f'"openFor":{go_json_string(spec["openFor"])}')
     if spec.get("tags"):
         parts.append('"tags":[' + ",".join(go_json_string(t) for t in spec["tags"]) + "]")
     c = spec.get("check")
@@ -204,6 +209,9 @@ def decode_spec(b: bytes) -> dict:
     for k in ("budget", "deliverWithin"):
         if v.get(k):
             spec[k] = str(v[k])
+    # An openFor a reader can't read is dropped: the rest of the spec still stands (as Go's DecodeSpec).
+    if v.get("openFor") and parse_open_for(str(v["openFor"])) is not None:
+        spec["openFor"] = str(v["openFor"])
     if isinstance(v.get("tags"), list) and v["tags"]:
         spec["tags"] = [str(t) for t in v["tags"]]
     if isinstance(v.get("check"), dict):
@@ -578,6 +586,27 @@ class JobBoard:
         self._lock = threading.Lock()
         self._specs: Dict[str, Optional[dict]] = {}
         self._settled: Dict[int, dict] = {}
+        self._post_times: Dict[int, str] = {}
+
+    def open_until(self, job: dict, spec: Optional[dict]) -> str:
+        """When job stops taking offers (its post's block time plus spec's openFor), RFC 3339 UTC, or "" when spec
+        sets no openFor or the block's time can't be read. Reads the block's time once per height."""
+        if not spec or parse_open_for(spec.get("openFor") or "") is None:
+            return ""
+        h = job["height"]
+        if h not in self._post_times:
+            try:
+                self._post_times[h] = self.client.rpc.block_time(h)
+            except Exception:  # noqa: BLE001 - a node that can't say: not expired
+                return ""
+        return open_until({"time": self._post_times[h]}, spec)
+
+    def expired(self, job: dict, spec: Optional[dict], now: Optional[float] = None) -> bool:
+        """Whether an open job is past its spec's openFor at now (seconds since the epoch; default the clock)."""
+        if job.get("state") != "open":
+            return False
+        until = self.open_until(job, spec)
+        return until != "" and (time.time() if now is None else now) >= _rfc3339_seconds(until)
 
     def jobs(self, max_age: Optional[float] = None) -> List[dict]:
         """The board, newest first, no older than max_age seconds (default the TTL)."""
@@ -851,3 +880,54 @@ def job_inbox(board: List[dict], self_addr: str, state: StateOf) -> List[dict]:
         elif j["state"] == "open" and invited_seller(j, self_addr) and not declined_by(j, self_addr):
             add(j, "invited")
     return sort_inbox(out)
+
+
+MAX_OPEN_FOR_SECONDS = 90 * 24 * 3600  # the longest a spec's openFor may keep a job open
+_OPEN_FOR = re.compile(r"^([0-9]{1,4})(h|d)\Z")
+
+
+def parse_open_for(s: str) -> Optional[int]:
+    """A spec's openFor in seconds: whole hours ("72h") or days ("14d"), 1h to 90d; None otherwise (as Go's
+    jobs.ParseOpenFor)."""
+    m = _OPEN_FOR.match(s or "")
+    if not m:
+        return None
+    secs = int(m.group(1)) * (86400 if m.group(2) == "d" else 3600)
+    return secs if 3600 <= secs <= MAX_OPEN_FOR_SECONDS else None
+
+
+def _rfc3339_seconds(t: str) -> float:
+    import datetime
+    if t.endswith("Z"):
+        t = t[:-1] + "+00:00"
+    return datetime.datetime.fromisoformat(t).timestamp()
+
+
+def open_until(job: dict, spec: Optional[dict]) -> str:
+    """When the job stops taking offers: its post's time plus the spec's openFor, RFC 3339 UTC; "" when either is
+    missing (as Go's jobs.OpenUntil)."""
+    import datetime
+    secs = parse_open_for((spec or {}).get("openFor") or "")
+    t = job.get("time") or ""
+    if secs is None or not t:
+        return ""
+    try:
+        posted = _rfc3339_seconds(t)
+    except ValueError:
+        return ""
+    return datetime.datetime.fromtimestamp(int(posted) + secs, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def job_expired(job: dict, spec: Optional[dict], now: float) -> bool:
+    """Whether an open job is past its openFor at now (seconds since the epoch): it takes no more offers or
+    invitations (as Go's jobs.Expired)."""
+    if job.get("state") != "open":
+        return False
+    until = open_until(job, spec)
+    return until != "" and now >= _rfc3339_seconds(until)
+
+
+def drop_expired(items: List[dict], expired) -> List[dict]:
+    """Drops the inbox items only an open job makes sense of (matching, invited, awaiting_offers) for expired jobs
+    (as Go's jobs.DropExpired)."""
+    return [it for it in items if not (it["kind"] in ("matching", "invited", "awaiting_offers") and expired(it["jobId"]))]

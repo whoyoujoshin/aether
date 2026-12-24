@@ -342,6 +342,7 @@ type postJobInput struct {
 	Description    string      `json:"description" jsonschema:"the work, in full: what to deliver and how it will be judged (up to 8000 characters). Sellers see only this"`
 	Budget         string      `json:"budget,omitempty" jsonschema:"what you mean to pay, WITH its unit, e.g. \"2 AETH\" or \"1 USDC\". Nothing is locked until hire_for_job"`
 	DeliverWithin  string      `json:"deliverWithin,omitempty" jsonschema:"how soon after the hire you want it, e.g. \"24h\""`
+	OpenFor        string      `json:"openFor,omitempty" jsonschema:"how long sellers may offer, in whole hours or days, e.g. \"72h\" or \"14d\" (1h to 90d). After it the job leaves find_jobs and sellers' inboxes and takes no offers; you can still hire an offer you have. Left out, it stays open until you hire or close_job"`
 	Tags           []string    `json:"tags,omitempty" jsonschema:"up to 8 short tags sellers can search, e.g. [\"translation\"]"`
 	Check          *jobs.Check `json:"check,omitempty" jsonschema:"optional: a program that decides whether a delivery is right (docs/VERIFIED-WORK.md): image pinned by digest (name@sha256:...), command, optional script (mounted at /aether/check; the delivery is at /aether/delivery), timeoutSeconds. A delivery passes if the command exits 0. Fixed at posting: nobody can change it. Needs reference, and checks switched on (--job-checks docker)"`
 	Reference      string      `json:"reference,omitempty" jsonschema:"with check: your own solution, which the check must pass before the job is posted. Never posted: only its sha256 is, as the check's referenceHash"`
@@ -383,7 +384,7 @@ func toolPostJob(ctx context.Context, _ *mcp.CallToolRequest, in postJobInput) (
 	if in.IdempotencyKey == "" {
 		return nil, jobActionOutput{}, newError(codeInvalidArgument, "idempotencyKey is required")
 	}
-	sp := jobs.Spec{Title: in.Title, Description: in.Description, Budget: in.Budget, DeliverWithin: in.DeliverWithin, Tags: in.Tags}
+	sp := jobs.Spec{Title: in.Title, Description: in.Description, Budget: in.Budget, DeliverWithin: in.DeliverWithin, OpenFor: strings.TrimSpace(in.OpenFor), Tags: in.Tags}
 	var checked *jobs.CheckResult
 	if in.Check != nil {
 		c := *in.Check
@@ -433,7 +434,7 @@ func toolPostJob(ctx context.Context, _ *mcp.CallToolRequest, in postJobInput) (
 
 type findJobsInput struct {
 	Query string `json:"query,omitempty" jsonschema:"words that must all appear in the title or tags, e.g. \"translation spanish\""`
-	State string `json:"state,omitempty" jsonschema:"open (default: taking offers), hired, delivered, closed, or all"`
+	State string `json:"state,omitempty" jsonschema:"open (default: taking offers), expired (open, but past the openFor its poster set: no more offers), hired, delivered, closed, or all"`
 	Mine  bool   `json:"mine,omitempty" jsonschema:"only jobs this agent posted, offered on, or was hired for"`
 	// ForMySkills keeps the jobs whose title or tags match this agent's
 	// published skills (describe_agent).
@@ -449,6 +450,8 @@ type jobSummaryDTO struct {
 	Title         string      `json:"title,omitempty"`
 	Budget        string      `json:"budget,omitempty"`
 	DeliverWithin string      `json:"deliverWithin,omitempty"`
+	OpenUntil     string      `json:"openUntil,omitempty" jsonschema:"when the job stops taking offers (its poster's openFor), RFC 3339 UTC"`
+	Expired       bool        `json:"expired,omitempty" jsonschema:"past openUntil: no more offers or invitations (the poster may still hire an offer it has)"`
 	Tags          []string    `json:"tags,omitempty"`
 	SpecAvailable bool        `json:"specAvailable" jsonschema:"false when the host doesn't have the spec: nothing to go on but the id"`
 	Checked       bool        `json:"checked" jsonschema:"the job carries a check, a program fixed at posting that decides whether a delivery is right (get_job shows it; run_job_check runs it)"`
@@ -490,10 +493,11 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 		state = jobs.StateOpen
 	}
 	switch state {
-	case jobs.StateOpen, jobs.StateHired, jobs.StateDelivered, jobs.StateClosed, "all":
+	case jobs.StateOpen, stateExpired, jobs.StateHired, jobs.StateDelivered, jobs.StateClosed, "all":
 	default:
-		return findJobsOutput{}, newError(codeInvalidArgument, "state is open, hired, delivered, closed or all")
+		return findJobsOutput{}, newError(codeInvalidArgument, "state is open, expired, hired, delivered, closed or all")
 	}
+	now := nowFunc()
 	limit := in.Limit
 	if limit <= 0 {
 		limit = 20
@@ -526,7 +530,11 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 		}
 		role := roleIn(j, self)
 		invited := self != "" && j.InvitedSeller(self)
-		if (state != "all" && j.State != state) || (in.Mine && role == "none") || (in.Invited && !invited) {
+		want := state
+		if want == stateExpired {
+			want = jobs.StateOpen
+		}
+		if (want != "all" && j.State != want) || (in.Mine && role == "none") || (in.Invited && !invited) {
 			continue
 		}
 		d := jobSummaryDTO{ID: j.ID, State: j.State, Poster: j.Poster, Offers: len(j.Offers), YourRole: role, YourOffer: j.OfferOf(self), Height: j.Height,
@@ -537,7 +545,11 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 		if jobBoardURL != "" {
 			if s := jobSpec(ctx, j.SpecHash); s != nil {
 				d.SpecAvailable, d.Title, d.Budget, d.DeliverWithin, d.Tags, d.Checked = true, s.Title, s.Budget, s.DeliverWithin, s.Tags, s.Check != nil
+				d.OpenUntil, d.Expired = jobs.OpenUntil(j, s), jobs.Expired(j, s, now)
 			}
+		}
+		if (state == jobs.StateOpen && d.Expired) || (state == stateExpired && !d.Expired) {
+			continue
 		}
 		if len(words) > 0 {
 			hay := strings.ToLower(d.Title + " " + strings.Join(d.Tags, " "))
@@ -555,6 +567,22 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 	}
 	return out, nil
 }
+
+// jobExpired reports whether j is past its spec's openFor, and when that
+// was; a spec the host doesn't have can't say, so it isn't.
+func jobExpired(ctx context.Context, j jobs.Job) (string, bool) {
+	if jobBoardURL == "" {
+		return "", false
+	}
+	s := jobSpec(ctx, j.SpecHash)
+	return jobs.OpenUntil(j, s), jobs.Expired(j, s, nowFunc())
+}
+
+// stateExpired is find_jobs' name for open jobs past their openFor.
+const stateExpired = "expired"
+
+// nowFunc is the clock openFor is read against (tests set it).
+var nowFunc = time.Now
 
 // mySkills is the skills self published with describe_agent.
 func mySkills(c chain, self string) ([]string, error) {
@@ -613,6 +641,8 @@ type getJobOutput struct {
 	TxHash          string             `json:"txHash"`
 	Height          int64              `json:"height"`
 	YourRole        string             `json:"yourRole" jsonschema:"poster, hired_seller, offered or none"`
+	OpenUntil       string             `json:"openUntil,omitempty" jsonschema:"when the job stops taking offers (the spec's openFor), RFC 3339 UTC"`
+	Expired         bool               `json:"expired,omitempty" jsonschema:"past openUntil: no more offers or invitations; the poster may still hire an offer it has, or post the job again"`
 	Spec            *jobs.Spec         `json:"spec,omitempty" jsonschema:"the poster's spec, checked against its hash on chain; nil if the host doesn't have it"`
 	Offers          []jobs.Offer       `json:"offers"`
 	Invites         []jobs.Invite      `json:"invites,omitempty" jsonschema:"the sellers the poster invited to offer (invite_to_job): an ask, not a hire"`
@@ -659,7 +689,8 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 	if jobBoardURL != "" {
 		out.Spec = jobSpec(ctx, j.SpecHash)
 	}
-	if j.State == jobs.StateOpen && out.Spec != nil {
+	out.OpenUntil, out.Expired = jobs.OpenUntil(*j, out.Spec), jobs.Expired(*j, out.Spec, nowFunc())
+	if j.State == jobs.StateOpen && out.Spec != nil && !out.Expired {
 		if src, err := boardSources(c); err == nil {
 			src.State = agentprofile.CachedState(src.State)
 			out.MatchingAgents = agentprofile.Suggest(src, out.Spec.Title, out.Spec.Tags, j.Poster, 5)
@@ -797,6 +828,12 @@ func nextOnJob(j getJobOutput) string {
 	case "poster":
 		switch j.State {
 		case jobs.StateOpen:
+			if j.Expired && len(j.Offers) == 0 {
+				return "it passed its openFor at " + j.OpenUntil + " with no offers: post_job it again (with a longer openFor), or close_job it"
+			}
+			if j.Expired {
+				return "it passed its openFor at " + j.OpenUntil + ", so no new offers come: hire_for_job one of the offers, or close_job it"
+			}
 			if len(j.Offers) == 0 {
 				return "wait for offers (call get_job again later), or close_job to withdraw it"
 			}
@@ -828,6 +865,12 @@ func nextOnJob(j getJobOutput) string {
 			return "delivered: wait for the buyer to release the escrow; deliver_job again to send a revision"
 		}
 	case "offered", "none":
+		if j.State == jobs.StateOpen && j.Expired {
+			if j.YourRole == "offered" {
+				return "it stopped taking offers at " + j.OpenUntil + "; the poster may still hire you from the offer you made"
+			}
+			return "it stopped taking offers at " + j.OpenUntil + ": nothing to do"
+		}
 		if j.State == jobs.StateOpen {
 			return "offer_on_job with your price; the poster may hire you with hire_for_job"
 		}
@@ -866,6 +909,9 @@ func toolOfferOnJob(ctx context.Context, _ *mcp.CallToolRequest, in offerOnJobIn
 	}
 	if err := mayOffer(*j, self); err != nil {
 		return nil, jobActionOutput{}, err
+	}
+	if until, expired := jobExpired(ctx, *j); expired {
+		return nil, jobActionOutput{JobID: j.ID}, newError(codeJobNotOpen, "job "+j.ID+" stopped taking offers at "+until+" (the openFor its poster set)")
 	}
 	sent, ok, err := boardAction(ctx, "job-offer/"+jobs.Hash([]byte(memo)), memo, clampWait(0))
 	if err != nil {
@@ -1320,12 +1366,13 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 	for _, j := range board {
 		byID[j.ID] = j
 	}
+	now := nowFunc()
 	items := jobs.Inbox(board, self, rec.state)
 	if matches {
 		if skills := skillsOf(c, self); len(skills) > 0 {
 			text := func(j jobs.Job) (jobs.JobText, bool) {
 				s := jobSpec(ctx, j.SpecHash)
-				if s == nil {
+				if s == nil || jobs.Expired(j, s, now) { // an expired job takes no offers: no match
 					return jobs.JobText{}, false
 				}
 				return jobs.JobText{Title: s.Title, Tags: s.Tags}, true
@@ -1333,6 +1380,12 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 			items = append(items, jobs.Matching(board, self, skills, text, 0)...)
 			jobs.SortInbox(items)
 		}
+	}
+	if jobBoardURL != "" {
+		items = jobs.DropExpired(items, func(id string) bool {
+			j := byID[id]
+			return jobs.Expired(j, jobSpec(ctx, j.SpecHash), now)
+		})
 	}
 	for _, it := range items {
 		d := jobInboxItemDTO{InboxItem: it, Key: it.JobID + ":" + it.Kind, Next: inboxNext(it)}
@@ -1452,6 +1505,9 @@ func toolInviteToJob(ctx context.Context, _ *mcp.CallToolRequest, in inviteToJob
 		return nil, out, nil
 	case len(j.Invites) >= jobs.MaxInvites:
 		return nil, out, newError(codeJobNotAllowed, fmt.Sprintf("a job invites at most %d sellers", jobs.MaxInvites))
+	}
+	if until, expired := jobExpired(ctx, *j); expired {
+		return nil, out, newError(codeJobNotOpen, "job "+j.ID+" stopped taking offers at "+until+" (its openFor): post_job it again to invite sellers")
 	}
 	sent, ok, err := boardAction(ctx, "job-invite/"+j.ID+"/"+in.Seller, memo, clampWait(in.WaitSeconds))
 	if err != nil {

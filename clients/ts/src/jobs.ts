@@ -67,6 +67,8 @@ export interface JobSpec {
   budget?: string;
   /** How soon after the hire the work is wanted, e.g. "24h". */
   deliverWithin?: string;
+  /** How long after the post sellers may offer: whole hours or days, "72h" or "14d" (parseOpenFor). */
+  openFor?: string;
   tags?: string[];
   /** A program, fixed at posting, that decides whether a delivery is right (docs/VERIFIED-WORK.md). */
   check?: JobCheck;
@@ -175,6 +177,7 @@ export function specError(s: JobSpec): string | undefined {
   if (runeCount(s.description) > MAX_DESCRIPTION) return `the description is over ${MAX_DESCRIPTION} characters`;
   if (s.budget && !validPrice(s.budget)) return `budget "${s.budget}" must be an amount with its unit, e.g. "2 AETH"`;
   if (s.deliverWithin && byteLength(s.deliverWithin) > 40) return "deliverWithin is at most 40 characters";
+  if (s.openFor && parseOpenFor(s.openFor) === undefined) return `openFor "${s.openFor}" must be whole hours or days from 1h to 90d, e.g. "72h" or "14d"`;
   const tags = s.tags ?? [];
   if (tags.length > MAX_TAGS) return `at most ${MAX_TAGS} tags`;
   for (const t of tags) if (typeof t !== "string" || t === "" || byteLength(t) > 32) return "each tag is 1 to 32 characters";
@@ -210,6 +213,7 @@ export function encodeSpec(s: JobSpec): { bytes: Uint8Array; hash: string } {
   let json = `{"title":${goJsonString(s.title)},"description":${goJsonString(s.description)}`;
   if (s.budget) json += `,"budget":${goJsonString(s.budget)}`;
   if (s.deliverWithin) json += `,"deliverWithin":${goJsonString(s.deliverWithin)}`;
+  if (s.openFor) json += `,"openFor":${goJsonString(s.openFor)}`;
   if (s.tags && s.tags.length) json += `,"tags":[${s.tags.map(goJsonString).join(",")}]`;
   if (s.check) {
     const c = s.check;
@@ -232,6 +236,8 @@ export function decodeSpec(b: Uint8Array): JobSpec {
   const s: JobSpec = { title: String(v.title ?? ""), description: String(v.description ?? "") };
   if (v.budget) s.budget = String(v.budget);
   if (v.deliverWithin) s.deliverWithin = String(v.deliverWithin);
+  // An openFor a reader can't read is dropped: the rest of the spec still stands (as Go's DecodeSpec).
+  if (v.openFor && parseOpenFor(String(v.openFor)) !== undefined) s.openFor = String(v.openFor);
   if (Array.isArray(v.tags) && v.tags.length) s.tags = v.tags.map(String);
   if (v.check && typeof v.check === "object") {
     const c = v.check;
@@ -571,6 +577,31 @@ export class JobBoard {
     this.agents = opts.agents === undefined ? new AgentReader({ fetch: opts.fetch }) : opts.agents;
   }
 
+  private postTimes = new Map<number, Promise<string>>();
+
+  /**
+   * When job stops taking offers (its post's block time plus spec's openFor), RFC 3339 UTC, or "" when spec
+   * sets no openFor or the block's time can't be read. Reads the block's time once per height.
+   */
+  async openUntil(job: Job, spec: JobSpec | null | undefined): Promise<string> {
+    if (!spec?.openFor || parseOpenFor(spec.openFor) === undefined) return "";
+    let t = this.postTimes.get(job.height);
+    if (!t) {
+      t = this.client.rpc.blockTime(job.height).catch(() => "");
+      this.postTimes.set(job.height, t);
+    }
+    const time = await t;
+    if (!time) this.postTimes.delete(job.height); // try again next time
+    return openUntil({ time }, spec);
+  }
+
+  /** Whether an open job is past its spec's openFor at now (ms since the epoch; default the clock). */
+  async expired(job: Job, spec: JobSpec | null | undefined, now = Date.now()): Promise<boolean> {
+    if (job.state !== "open") return false;
+    const until = await this.openUntil(job, spec);
+    return until !== "" && now >= Date.parse(until);
+  }
+
   /** account's ERC-8004 link on chainId and its latest link memo (an unlink included), read fresh. */
   async linkState(account: string, chainId: number): Promise<{ current?: Link; lastMemoTx: string }> {
     await this.jobs(0);
@@ -845,4 +876,41 @@ export function jobInbox(board: Job[], self: string, state: EscrowStateOf): Inbo
     }
   }
   return sortInbox(out);
+}
+
+/** The longest a spec's openFor may keep a job open, in seconds (90 days). */
+export const MAX_OPEN_FOR_SECONDS = 90 * 24 * 3600;
+
+/** A spec's openFor in seconds: whole hours ("72h") or days ("14d"), 1h to 90d; undefined otherwise (as Go's jobs.ParseOpenFor). */
+export function parseOpenFor(s: string): number | undefined {
+  const m = /^([0-9]{1,4})(h|d)$/.exec(s);
+  if (!m) return undefined;
+  const secs = Number(m[1]) * (m[2] === "d" ? 86400 : 3600);
+  return secs >= 3600 && secs <= MAX_OPEN_FOR_SECONDS ? secs : undefined;
+}
+
+/** RFC 3339 in UTC to the second, as Go's time.Format(time.RFC3339) writes a UTC time. */
+function rfc3339(ms: number): string {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** When the job stops taking offers: its post's time plus the spec's openFor, RFC 3339 UTC; "" when either is missing (as Go's jobs.OpenUntil). */
+export function openUntil(j: { time?: string }, s?: { openFor?: string } | null): string {
+  const secs = s?.openFor ? parseOpenFor(s.openFor) : undefined;
+  if (secs === undefined || !j.time) return "";
+  const posted = Date.parse(j.time);
+  if (Number.isNaN(posted)) return "";
+  return rfc3339(posted + secs * 1000);
+}
+
+/** Whether an open job is past its openFor at now (ms since the epoch): it takes no more offers or invitations (as Go's jobs.Expired). */
+export function jobExpired(j: { state: string; time?: string }, s: { openFor?: string } | null | undefined, now: number): boolean {
+  if (j.state !== "open") return false;
+  const until = openUntil(j, s);
+  return until !== "" && now >= Date.parse(until);
+}
+
+/** Drops the inbox items only an open job makes sense of (matching, invited, awaiting_offers) for expired jobs (as Go's jobs.DropExpired). */
+export function dropExpired<T extends { jobId: string; kind: string }>(items: T[], expired: (jobId: string) => boolean): T[] {
+  return items.filter((it) => !((it.kind === "matching" || it.kind === "invited" || it.kind === "awaiting_offers") && expired(it.jobId)));
 }

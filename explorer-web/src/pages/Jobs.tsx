@@ -28,6 +28,12 @@ function aethText(s?: string): string {
 const tag = (color: string, bg: string) => ({ color, background: bg });
 
 function Outcome({ j }: { j: JobRow }) {
+  if (!j.seller && j.expired)
+    return (
+      <span className="tag muted" title={`It stopped taking offers at ${j.openUntil}, the time its poster set`}>
+        OFFERS CLOSED · {j.offers} offer{j.offers === 1 ? "" : "s"}
+      </span>
+    );
   if (!j.seller) return <span className="muted">{j.state === "closed" ? "withdrawn" : `${j.offers} offer${j.offers === 1 ? "" : "s"}`}</span>;
   if (!j.escrow || j.escrow === "open")
     return <span className="tag muted">{j.deliveries > 0 ? "DELIVERED · UNPAID" : "HIRED"}</span>;

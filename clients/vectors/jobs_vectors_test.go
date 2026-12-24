@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -105,6 +106,34 @@ type jobsVectors struct {
 	Inbox       map[string][]jobs.InboxItem    `json:"inbox"` // address -> jobs.Inbox over board and states
 	Matching    []jobMatchingVector            `json:"matching"`
 	DockerArgs  []jobDockerArgsVector          `json:"dockerArgs"`
+	OpenFor     []jobOpenForVector             `json:"openFor"`     // jobs.ParseOpenFor
+	Expiry      []jobExpiryVector              `json:"expiry"`      // jobs.OpenUntil and jobs.Expired
+	DropExpired []jobDropExpiredVector         `json:"dropExpired"` // jobs.DropExpired
+}
+
+// jobOpenForVector is jobs.ParseOpenFor: seconds and whether it's valid.
+type jobOpenForVector struct {
+	Input   string `json:"input"`
+	Seconds int64  `json:"seconds"`
+	OK      bool   `json:"ok"`
+}
+
+// jobExpiryVector is jobs.OpenUntil and jobs.Expired for a job posted at
+// job.time whose spec sets openFor, read at now.
+type jobExpiryVector struct {
+	Job       jobs.Job `json:"job"`
+	OpenFor   string   `json:"openFor"`
+	Now       string   `json:"now"`
+	OpenUntil string   `json:"openUntil"`
+	Expired   bool     `json:"expired"`
+}
+
+// jobDropExpiredVector is jobs.DropExpired over items, the jobs in expired
+// having passed their openFor.
+type jobDropExpiredVector struct {
+	Items   []jobs.InboxItem `json:"items"`
+	Expired []string         `json:"expired"`
+	Want    []jobs.InboxItem `json:"want"`
 }
 
 // jobMatchingVector is jobs.Matching over the board for self's skills, with
@@ -146,6 +175,8 @@ func buildJobs(t *testing.T) jobsVectors {
 			Check: &jobs.Check{Image: "docker.io/library/golang@sha256:" + strings.Repeat("0a", 32), Command: []string{"sh", "/aether/check"},
 				Script:         "#!/bin/sh\nset -e\ncp /aether/delivery /tmp/main.go && cd /tmp && go run main.go | diff - <(printf '1\\n2\\nFizz\\n') && echo \"<ok> & done\"\n",
 				TimeoutSeconds: 120, ReferenceHash: strings.Repeat("c", 64)}}},
+		{"open for 72h", jobs.Spec{Title: "Proofread the guide", Description: "Typos only.", DeliverWithin: "24h", OpenFor: "72h", Tags: []string{"docs"}}},
+		{"open for 14d", jobs.Spec{Title: "t", Description: "d", OpenFor: "14d"}},
 		{"checked, minimal", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "ghcr.io/a/b-c_d.e:1@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}}}},
 	}
 	for _, s := range specs {
@@ -167,6 +198,9 @@ func buildJobs(t *testing.T) jobsVectors {
 		{"empty tag", jobs.Spec{Title: "t", Description: "d", Tags: []string{""}}},
 		{"long tag", jobs.Spec{Title: "t", Description: "d", Tags: []string{strings.Repeat("x", 33)}}},
 		{"long deliverWithin", jobs.Spec{Title: "t", Description: "d", DeliverWithin: strings.Repeat("x", 41)}},
+		{"openFor in minutes", jobs.Spec{Title: "t", Description: "d", OpenFor: "90m"}},
+		{"openFor over 90 days", jobs.Spec{Title: "t", Description: "d", OpenFor: "91d"}},
+		{"openFor zero", jobs.Spec{Title: "t", Description: "d", OpenFor: "0h"}},
 		{"check image by tag", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine:3.20", Command: []string{"true"}}}},
 		{"check with no command", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64)}}},
 		{"check with an empty argument", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"sh", ""}}}},
@@ -373,6 +407,44 @@ func buildJobs(t *testing.T) jobsVectors {
 		c.Merged = append(jobs.Inbox(v.Board, c.Self, state), c.Want...)
 		jobs.SortInbox(c.Merged)
 		v.Matching = append(v.Matching, c)
+	}
+	for _, in := range []string{"72h", "1h", "14d", "90d", "91d", "2161h", "2160h", "0h", "0d", "", "1.5h", "30m", "3H", "1w", " 2h", "12345h", "007h"} {
+		d, ok := jobs.ParseOpenFor(in)
+		v.OpenFor = append(v.OpenFor, jobOpenForVector{Input: in, Seconds: int64(d / time.Second), OK: ok})
+	}
+	posted := "2026-12-20T10:00:00Z"
+	for _, c := range []jobExpiryVector{
+		{Job: jobs.Job{ID: "e1", State: jobs.StateOpen, Time: posted}, OpenFor: "72h", Now: "2026-12-23T09:59:59Z"},
+		{Job: jobs.Job{ID: "e2", State: jobs.StateOpen, Time: posted}, OpenFor: "72h", Now: "2026-12-23T10:00:00Z"},
+		{Job: jobs.Job{ID: "e3", State: jobs.StateOpen, Time: "2026-12-20T04:00:00-06:00"}, OpenFor: "1d", Now: "2026-12-21T10:00:00Z"},
+		{Job: jobs.Job{ID: "e4", State: jobs.StateHired, Time: posted}, OpenFor: "1h", Now: "2027-01-01T00:00:00Z"},
+		{Job: jobs.Job{ID: "e5", State: jobs.StateOpen, Time: posted}, OpenFor: "", Now: "2027-01-01T00:00:00Z"},
+		{Job: jobs.Job{ID: "e6", State: jobs.StateOpen, Time: ""}, OpenFor: "1h", Now: "2027-01-01T00:00:00Z"},
+		{Job: jobs.Job{ID: "e7", State: jobs.StateOpen, Time: posted}, OpenFor: "30m", Now: "2027-01-01T00:00:00Z"},
+		{Job: jobs.Job{ID: "e8", State: jobs.StateClosed, Time: posted}, OpenFor: "1h", Now: "2027-01-01T00:00:00Z"},
+	} {
+		now, err := time.Parse(time.RFC3339, c.Now)
+		require.NoError(t, err)
+		s := &jobs.Spec{OpenFor: c.OpenFor}
+		c.OpenUntil, c.Expired = jobs.OpenUntil(c.Job, s), jobs.Expired(c.Job, s, now)
+		v.Expiry = append(v.Expiry, c)
+	}
+	for _, m := range v.Matching {
+		if len(m.Merged) == 0 {
+			continue
+		}
+		for _, gone := range [][]string{{open80}, {open30, open80}, {}} {
+			set := map[string]bool{}
+			for _, id := range gone {
+				set[id] = true
+			}
+			items := append([]jobs.InboxItem(nil), m.Merged...)
+			v.DropExpired = append(v.DropExpired, jobDropExpiredVector{Items: m.Merged, Expired: gone,
+				Want: jobs.DropExpired(items, func(id string) bool { return set[id] })})
+		}
+		if len(v.DropExpired) >= 9 {
+			break
+		}
 	}
 	v.Protected = map[string]map[string]bool{}
 	for _, j := range v.Board {

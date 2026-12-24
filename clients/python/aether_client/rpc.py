@@ -60,6 +60,10 @@ class Rpc:
             raise RpcError(f"{path}: {r.get('log')}", r.get("code"))
         return base64.b64decode(r["value"]) if r.get("value") else b""
 
+    def block_time(self, height: int) -> str:
+        """A block's time, RFC 3339 UTC to the second (as Go's SDK writes a transaction's timestamp)."""
+        return to_seconds_utc(self.call("header", {"height": str(height)})["header"]["time"])
+
     def broadcast_sync(self, tx: bytes) -> dict:
         return self.call("broadcast_tx_sync", {"tx": base64.b64encode(tx).decode()})
 
@@ -75,3 +79,15 @@ class Rpc:
     def tx_search(self, query: str, page: int, per_page: int):
         r = self.call("tx_search", {"query": query, "page": str(page), "per_page": str(per_page), "order_by": "asc"})
         return [_to_tx(t) for t in r["txs"]], int(r["total_count"])
+
+
+def to_seconds_utc(t: str) -> str:
+    """An RFC 3339 time (CometBFT writes nanoseconds) to UTC, whole seconds: "2026-12-24T13:42:04Z"."""
+    import datetime
+    import re as _re
+    m = _re.match(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})\Z", t or "")
+    if not m:
+        raise ValueError(f"not an RFC 3339 time: {t}")
+    zone = "+00:00" if m.group(3) == "Z" else m.group(3)
+    d = datetime.datetime.fromisoformat(m.group(1) + zone).astimezone(datetime.timezone.utc)
+    return d.strftime("%Y-%m-%dT%H:%M:%SZ")
