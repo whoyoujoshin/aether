@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -41,6 +42,7 @@ func main() {
 	gatewayHost := flag.String("gateway-host", "", "Host header for /g/; pair with --console-host so seller responses cannot reach the console origin")
 	consoleHost := flag.String("console-host", "", "Host header for the developer console and management API")
 	maxBody := flag.Int64("max-body", 1<<20, "maximum request body in bytes")
+	maxConcurrent := flag.Int("max-concurrent", 64, "most /g/ requests handled at once; more get 503")
 	baseNetwork := flag.String("base-network", "base", `"base" or "base-sepolia"`)
 	baseFacilitator := flag.String("base-facilitator", "", "facilitator for Base USDC (default: Coinbase's on base, x402.org on base-sepolia)")
 	cdpKeyFile := flag.String("cdp-key-file", "", "Coinbase Developer Platform API key file for this gateway only; do not reuse another service's CDP key")
@@ -53,9 +55,15 @@ func main() {
 	if *dryRun && !*allowPrivate && !listenLoopback(*listen) {
 		log.Fatal("--dry-run requires a loopback --listen or --allow-private")
 	}
+	if err := checkPublicFlags(*dryRun, *allowPrivate, *publicURL, *gatewayHost, *consoleHost); err != nil {
+		log.Fatal(err)
+	}
 	adminKey, err := loadAdminKey(*adminKeyFile)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if *cdpKeyFile == "" {
+		*cdpKeyFile = credentialFile("cdp-key")
 	}
 	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
 		log.Fatal(err)
@@ -78,6 +86,8 @@ func main() {
 	pay.BaseNetwork = evmNet
 
 	var accountKeys wallet.AccountKeys
+	var nodePing func() error
+	claimsDir := ""
 	if !*dryRun {
 		client, err := wallet.NewClient(*grpcEndpoint)
 		if err != nil {
@@ -86,10 +96,18 @@ func main() {
 		defer client.Close()
 		accountKeys = wallet.NewCachedAccountKeys(client, wallet.DefaultAccountKeyTTL)
 		pay.Lookup = client.GetTransactionByHash
+		nodePing = func() error {
+			_, err := client.GetLatestHeight()
+			return err
+		}
 		facAETH := x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})
-		claims, err := x402.OpenFileClaims(filepath.Join(*dataDir, "settlement-claims"))
+		claimsDir = filepath.Join(*dataDir, "settlement-claims")
+		claims, err := x402.OpenFileClaims(claimsDir)
 		if err != nil {
 			log.Fatal(err)
+		}
+		if err := x402gateway.ProbeDir(claimsDir); err != nil {
+			log.Fatalf("settlement-claims directory is not writable: %v", err)
 		}
 		facAETH.Claims = claims
 		pay.AETH = facAETH
@@ -114,17 +132,20 @@ func main() {
 	}
 
 	gw := x402gateway.NewServer(x402gateway.Config{
-		Listen:       *listen,
-		DataDir:      *dataDir,
-		PublicURL:    *publicURL,
-		WebDir:       *webDir,
-		AllowPrivate: *allowPrivate,
-		MaxBody:      *maxBody,
-		AdminKey:     adminKey,
-		GatewayHost:  *gatewayHost,
-		ConsoleHost:  *consoleHost,
-		AccountKeys:  accountKeys,
-		Pay:          pay,
+		Listen:        *listen,
+		DataDir:       *dataDir,
+		PublicURL:     *publicURL,
+		WebDir:        *webDir,
+		AllowPrivate:  *allowPrivate,
+		MaxBody:       *maxBody,
+		AdminKey:      adminKey,
+		GatewayHost:   *gatewayHost,
+		ConsoleHost:   *consoleHost,
+		AccountKeys:   accountKeys,
+		Pay:           pay,
+		ClaimsDir:     claimsDir,
+		MaxConcurrent: *maxConcurrent,
+		NodePing:      nodePing,
 	}, store)
 	gw.StartJanitor(context.Background())
 
@@ -158,8 +179,9 @@ func newHTTPServer(addr string, h http.Handler) *http.Server {
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      120 * time.Second,
+		WriteTimeout:      240 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
 	}
 }
 
@@ -175,14 +197,40 @@ func listenLoopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+func checkPublicFlags(dryRun, allowPrivate bool, publicURL, gatewayHost, consoleHost string) error {
+	if dryRun {
+		return nil
+	}
+	if allowPrivate {
+		return fmt.Errorf("--allow-private is only for --dry-run")
+	}
+	if strings.TrimSpace(publicURL) == "" {
+		return fmt.Errorf("--public-url is required unless --dry-run")
+	}
+	if gatewayHost == "" || consoleHost == "" {
+		return fmt.Errorf("--gateway-host and --console-host are required unless --dry-run")
+	}
+	if strings.EqualFold(gatewayHost, consoleHost) {
+		return fmt.Errorf("--gateway-host and --console-host must be different hosts")
+	}
+	return nil
+}
+
+func credentialFile(name string) string {
+	dir := os.Getenv("CREDENTIALS_DIRECTORY")
+	if dir == "" {
+		return ""
+	}
+	cand := filepath.Join(dir, name)
+	if _, err := os.Stat(cand); err == nil {
+		return cand
+	}
+	return ""
+}
+
 func loadAdminKey(path string) (string, error) {
 	if path == "" {
-		if dir := os.Getenv("CREDENTIALS_DIRECTORY"); dir != "" {
-			cand := filepath.Join(dir, "admin-key")
-			if _, err := os.Stat(cand); err == nil {
-				path = cand
-			}
-		}
+		path = credentialFile("admin-key")
 	}
 	if path == "" {
 		return "", nil

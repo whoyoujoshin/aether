@@ -56,9 +56,13 @@ export default function Console() {
     setError("");
     try {
       const r = await api.verify({ address, nonce, publicKey, signature });
-      setKey(r.apiKey);
-      setKeyState(r.apiKey);
-      setNotice("Signed in. The session token stays in this tab's memory only.");
+      setKey(r.token);
+      setKeyState(r.token);
+      if (r.apiKey) {
+        setNotice("Signed in. Copy the API key now; it is shown only on first login. The session stays in this tab's memory only. API key: " + r.apiKey);
+      } else {
+        setNotice("Signed in. The session token stays in this tab's memory only. Rotate the API key if you need a new one.");
+      }
       await refresh();
     } catch (e) {
       setError((e as Error).message);

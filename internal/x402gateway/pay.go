@@ -128,7 +128,8 @@ func (s *Server) paidHandler(ep Endpoint, next http.Handler) http.Handler {
 func (s *Server) guardPaid(ep Endpoint, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(paywall.HeaderPaymentSignature) != "" || r.Header.Get(paywall.HeaderPayment) != "" {
-			if !s.facLimit.Allow("facilitator", 120) {
+			if !s.facLimit.Allow("facilitator:"+callerIP(r), facRatePerMin) {
+				w.Header().Set("Retry-After", "10")
 				http.Error(w, "payment facilitator busy; retry shortly", http.StatusTooManyRequests)
 				return
 			}
@@ -265,7 +266,8 @@ func (s *Server) baseOnlyGate(ep Endpoint, next http.Handler) http.Handler {
 			http.Error(w, "payment facilitator unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		if !s.facLimit.Allow("facilitator", 120) {
+		if !s.facLimit.Allow("facilitator:"+callerIP(r), facRatePerMin) {
+			w.Header().Set("Retry-After", "10")
 			http.Error(w, "payment facilitator busy; retry shortly", http.StatusTooManyRequests)
 			return
 		}
@@ -306,7 +308,8 @@ func (s *Server) baseOnlyGate(ep Endpoint, next http.Handler) http.Handler {
 			rec.flush()
 			return
 		}
-		if !s.facLimit.Allow("facilitator", 120) {
+		if !s.facLimit.Allow("facilitator:"+callerIP(r), facRatePerMin) {
+			w.Header().Set("Retry-After", "10")
 			http.Error(w, "payment facilitator busy; retry shortly", http.StatusTooManyRequests)
 			return
 		}

@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+const maxLimiterCallers = 100_000
+
 // limiter is a per-key token bucket: rate tokens a minute, burst the same.
 type limiter struct {
 	mu      sync.Mutex
@@ -71,6 +73,17 @@ func (l *limiter) Allow(key string, perMinute int) bool {
 	b := l.buckets[key]
 	rate := float64(perMinute) / 60
 	if b == nil {
+		if len(l.buckets) >= maxLimiterCallers {
+			cutoff := now.Add(-15 * time.Minute)
+			for k, old := range l.buckets {
+				if old.last.Before(cutoff) {
+					delete(l.buckets, k)
+				}
+			}
+		}
+		if len(l.buckets) >= maxLimiterCallers {
+			return false
+		}
 		b = &bucket{tokens: float64(perMinute), last: now, rate: rate, burst: float64(perMinute)}
 		l.buckets[key] = b
 	}
@@ -85,4 +98,38 @@ func (l *limiter) Allow(key string, perMinute int) bool {
 	}
 	b.tokens--
 	return true
+}
+
+// gate is a counting semaphore for in-flight requests.
+type gate struct {
+	ch chan struct{}
+}
+
+func newGate(n int) *gate {
+	if n <= 0 {
+		n = defaultMaxConcurrent
+	}
+	return &gate{ch: make(chan struct{}, n)}
+}
+
+func (g *gate) acquire() bool {
+	if g == nil {
+		return true
+	}
+	select {
+	case g.ch <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (g *gate) release() {
+	if g == nil {
+		return
+	}
+	select {
+	case <-g.ch:
+	default:
+	}
 }
