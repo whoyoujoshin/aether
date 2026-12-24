@@ -626,6 +626,7 @@ func TestJobs_RepostJob(t *testing.T) {
 	require.NoError(t, err)
 	newID := out.Posted.JobID
 	require.NotEmpty(t, newID)
+	require.Equal(t, statusConfirmed, out.Status)
 	require.NotEqual(t, posted.JobID, newID)
 	require.NotNil(t, out.ClosedOld)
 	require.Equal(t, statusConfirmed, out.ClosedOld.Status)

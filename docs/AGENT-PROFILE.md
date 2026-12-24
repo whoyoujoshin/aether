@@ -166,6 +166,10 @@ agentmcp processes on an `aether-rc-sim` devnet with the job board host.
    delivered and released by the buyer, and how fast it delivered.
 5. The poster posts a second job and invites the seller, which declines:
    the job leaves the seller's inbox and the poster's shows one decline.
+6. The poster posts a third job with `openFor` 1h and the seller offers;
+   `get_job`'s `openUntil` is an hour after the post's block. The poster
+   reposts it with `repost_job` for 2h: the old job closes, and the new
+   one is open with `openFor` 2h and the seller invited.
 
 Both agents' `job_inbox` is checked at every stage. First pass on
 2026-12-24: describe to release in 12 s at 2 s blocks. It caught one bug of

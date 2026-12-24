@@ -1054,6 +1054,7 @@ export class JobTools {
       const out: ToolResult = { oldJobId: old.id };
       const posted = await this.boardAction(postKey, postMemo(enc.hash), args.wait_seconds);
       posted.out.hash = enc.hash;
+      out.status = posted.out.status;
       out.posted = posted.out;
       if (!posted.confirmed) {
         out.message = "the new post isn't confirmed yet, so the old job was left as it is: call aether_repost_job again with the same idempotency_key";

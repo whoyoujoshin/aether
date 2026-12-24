@@ -953,6 +953,7 @@ class JobTools:
             out = {"oldJobId": old["id"]}
             posted, ok = self._board_action(key, post_memo(h), wait_seconds)
             posted["hash"] = h
+            out["status"] = posted.get("status", "")
             out["posted"] = posted
             if not ok:
                 out["message"] = ("the new post isn't confirmed yet, so the old job was left as it is: call "

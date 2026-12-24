@@ -1664,6 +1664,8 @@ type repostJobInput struct {
 }
 
 type repostJobOutput struct {
+	// Status is the new post's: confirmed once it's in a block.
+	Status    string           `json:"status" jsonschema:"the new post's status: confirmed, pending (call again with the same idempotencyKey) or failed"`
 	OldJobID  string           `json:"oldJobId"`
 	Posted    jobActionOutput  `json:"posted" jsonschema:"the new job's post; its jobId is the new job"`
 	ClosedOld *jobActionOutput `json:"closedOld,omitempty" jsonschema:"the old job's close, when it was still open"`
@@ -1736,6 +1738,7 @@ func toolRepostJob(ctx context.Context, _ *mcp.CallToolRequest, in repostJobInpu
 	}
 	out.Posted = actionOutput(sent)
 	out.Posted.Hash = hash
+	out.Status = out.Posted.Status
 	if !ok {
 		notConfirmed(&out.Posted)
 		out.Message = "the new post isn't confirmed yet, so the old job was left as it is: call repost_job again with the same idempotencyKey"

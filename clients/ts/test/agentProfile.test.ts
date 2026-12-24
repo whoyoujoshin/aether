@@ -409,6 +409,7 @@ test("repost: the same spec as a new job, the old one closed and its offerers in
   assert.ok(out.posted, JSON.stringify(out));
   const newId = (out.posted as { jobId: string }).jobId;
   assert.ok(newId && newId !== id, JSON.stringify(out));
+  assert.equal(out.status, "confirmed");
   assert.equal((out.closedOld as { status: string }).status, "confirmed");
   assert.deepEqual([...(out.invited as unknown as string[])].sort(), [s1.address, s2.address].sort());
   const jobsNow = deriveBoard(pays, []);

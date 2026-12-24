@@ -590,7 +590,7 @@ def test_repost_job_posts_the_same_spec_closes_the_old_and_invites_its_offerers(
     out = tools.repost_job(jid, "r", open_for="3d", wait_seconds=1)
     new_id = out["posted"]["jobId"]
     assert new_id and new_id != jid, out
-    assert out["closedOld"]["status"] == "confirmed"
+    assert out["status"] == "confirmed" and out["closedOld"]["status"] == "confirmed"
     assert sorted(out["invited"]) == sorted([s1.address, s2.address])
     board = derive_board(pays, [])
     assert next(j for j in board if j["id"] == jid)["state"] == "closed"
