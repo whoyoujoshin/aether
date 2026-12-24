@@ -299,3 +299,82 @@ def test_get_job_suggests_agents_and_find_jobs_for_my_skills():
     mine = tools.find_jobs(for_my_skills=True)
     assert [j["id"] for j in mine["jobs"]] == ["0000000000000001"], mine
     assert mine["jobs"][0]["matchedSkills"] == ["translation", "spanish"]
+
+
+def test_invite_to_job_sends_one_memo_and_the_invitee_finds_the_job():
+    from aether_client.job_tools import JobTools
+    from aether_client.jobs import derive_board, post_memo
+    from aether_client.keys import Key
+
+    poster, seller = Key.random(), Key.random()
+    post_hash = "A1B2C3D4E5F60718" + "0" * 48
+    pays = [{"hash": post_hash, "height": 10, "code": 0, "from": poster.address, "amountUaeth": 1, "memo": post_memo("a" * 64)}]
+    jid = post_hash[:16].lower()
+
+    class Asset:
+        denom = "uaeth"
+
+    class Res:
+        status, signed, log = "ok", b"", ""
+
+        def __init__(self, h):
+            self.hash = h
+
+    class Tx:
+        status, log = "confirmed", ""
+
+    def client_for(k):
+        class Client:
+            chain_id = "aether-rc-dev"
+
+            def send(self, key, to, amount, memo=""):
+                h = f"T{len(pays) + 1}"
+                pays.append({"hash": h, "height": 20 + len(pays), "code": 0, "from": k.address, "amountUaeth": 1, "memo": memo})
+                return Res(h)
+
+            def wait_for_transaction(self, h, timeout=0):
+                return Tx()
+        return Client()
+
+    class Board:
+        host = ""
+
+        def jobs(self):
+            return derive_board(pays, [])
+
+        def job(self, want):
+            return next((j for j in derive_board(pays, []) if j["id"] == want), None)
+
+        def board_payments(self, max_age=None):
+            return pays
+
+        def states_for(self, board, keep):
+            return lambda h: None
+
+        def seller_bonds(self, s):
+            return {}
+
+        def seller_bonds_taken(self, s):
+            return {}
+
+    as_poster = JobTools(client_for(poster), poster, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    as_seller = JobTools(client_for(seller), seller, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    assert as_poster.invite_to_job(jid, "cosmos1abc")["error"]["code"] == "INVALID_ARGUMENT"
+    assert as_poster.invite_to_job(jid, poster.address)["error"]["code"] == "JOB_NOT_ALLOWED"
+    assert as_seller.invite_to_job(jid, poster.address)["error"]["code"] == "JOB_NOT_ALLOWED"
+    out = as_poster.invite_to_job(jid, seller.address, wait_seconds=1)
+    assert out["status"] == "confirmed", out
+    assert as_poster.invite_to_job(jid, seller.address)["status"] == "already_invited"
+    assert len(pays) == 2
+
+    job = as_poster.get_job(jid)
+    assert [i["seller"] for i in job["invites"]] == [seller.address]
+    assert "invitedYou" not in job
+    found = as_seller.find_jobs(invited=True)["jobs"]
+    assert [(j["id"], j.get("invitedYou"), j.get("invites")) for j in found] == [(jid, True, 1)]
+    assert as_seller.get_job(jid)["invitedYou"] is True
+    inbox = as_seller.job_inbox()
+    assert inbox["act"] == 1 and [i["kind"] for i in inbox["items"]] == ["invited"]
+    assert "aether_offer_on_job" in inbox["items"][0]["next"]
+    assert [i["kind"] for i in as_poster.job_inbox()["items"]] == ["awaiting_offers"]
+    assert as_poster.find_jobs(invited=True)["jobs"] == []

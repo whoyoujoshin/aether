@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import {
+import { inviteMemo, jobInbox,
   JOB_BOARD_ADDRESS, encodeSpec, specError, offerMemo, postMemo, deliverMemo, closeMemo, jobTerms, deriveBoard, sellerRecordOf, buyerRecordOf,
   arbiterRecordOf, sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type Hire, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
   type EscrowState, type JobSpec, type OnExpiry, type JobCheck,
@@ -38,6 +38,11 @@ test("jobs: memos", () => {
   }
   for (const [id, m] of Object.entries(v.memos.close as Record<string, string>)) assert.equal(closeMemo(id), m);
   for (const [id, m] of Object.entries(v.memos.terms as Record<string, string>)) assert.equal(jobTerms(id), m);
+  for (const [k, m] of Object.entries(v.memos.invite as Record<string, string>)) {
+    const [id, seller] = k.split("|");
+    if (m) assert.equal(inviteMemo(id, seller), m);
+    else assert.throws(() => inviteMemo(id, seller), k);
+  }
 });
 
 const payments: BoardPayment[] = (v.payments as Record<string, string | number>[]).map((p) => ({
@@ -60,6 +65,8 @@ test("jobs: records and seller protection are Go's", () => {
   for (const [a, want] of Object.entries(v.sellerRecords)) assert.deepEqual(sellerRecordOf(board, a, state), want, `seller ${a}`);
   for (const [a, want] of Object.entries(v.buyerRecords)) assert.deepEqual(buyerRecordOf(board, a, state), want, `buyer ${a}`);
   for (const [a, want] of Object.entries(v.arbiterRecords)) assert.deepEqual(arbiterRecordOf(board, a, state), want, `arbiter ${a}`);
+  for (const [a, want] of Object.entries(v.inbox)) assert.deepEqual(jobInbox(board, a, state), want, `inbox ${a}`);
+  assert.deepEqual(jobInbox(board, "aether1seller1", () => undefined).map((i) => i.escrow), ["unknown", "unknown", "unknown"], "unreadable escrows are listed, its settled hires too");
   for (const [id, byTrusted] of Object.entries(v.sellerProtected as Record<string, Record<string, boolean>>)) {
     const j = board.find((x) => x.id === id)!;
     for (const [trusted, want] of Object.entries(byTrusted)) assert.equal(sellerProtected(j.hire!, trusted), want, `${id} trusting "${trusted}"`);

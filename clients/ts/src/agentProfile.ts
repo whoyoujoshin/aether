@@ -4,7 +4,7 @@
 // by clients/testdata/agentprofile.json.
 
 import type { ArbiterRecord, BoardPayment, BuyerRecord, EscrowStateOf, Job, SellerRecord } from "./jobs.js";
-import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, buyerRecordOf, sellerRecordOf } from "./jobs.js";
+import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, buyerRecordOf, sellerRecordOf } from "./jobs.js";
 import type { BondRecord, BondTakeRecord } from "./bonds.js";
 import type { AgentInfo } from "./erc8004.js";
 import type { AboutText } from "./about.js";
@@ -87,7 +87,7 @@ export function claimantsOf(names: Record<string, AgentName>, name: string): Age
     .sort((a, b) => (a.height !== b.height ? a.height - b.height : a.account < b.account ? -1 : a.account > b.account ? 1 : 0));
 }
 
-const BOARD_PREFIXES = [POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, LINK_PREFIX, NAME_PREFIX, ABOUT_PREFIX];
+const BOARD_PREFIXES = [POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, INVITE_PREFIX, LINK_PREFIX, NAME_PREFIX, ABOUT_PREFIX];
 
 /** When each account first acted on the board. */
 export function presences(payments: BoardPayment[]): Record<string, Presence> {

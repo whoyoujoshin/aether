@@ -491,6 +491,7 @@ class AetherToolkit:
                 "state": {"type": "string", "description": "open (default: taking offers), hired, delivered, closed or all"},
                 "mine": {"type": "boolean", "description": "only jobs this agent posted, offered on or was hired for"},
                 "for_my_skills": {"type": "boolean", "description": "only jobs whose title or tags match the skills this agent published with aether_describe_agent; each lists matchedSkills"},
+                "invited": {"type": "boolean", "description": "only jobs whose poster invited this agent to offer (aether_invite_to_job)"},
                 "limit": {"type": "number", "description": "how many, newest first (default 20, at most 50)"}}},
                 True, j.find_jobs),
             ToolSpec("aether_get_job", j.get_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
@@ -563,6 +564,11 @@ class AetherToolkit:
             ToolSpec("aether_close_job", j.close_job.__doc__, {"type": "object", "required": ["job_id"], "properties": {
                 "job_id": {"type": "string", "description": "your job's id"}, "wait_seconds": wait}},
                 False, j.close_job),
+            ToolSpec("aether_job_inbox", j.job_inbox.__doc__, {"type": "object", "properties": {}}, True, j.job_inbox),
+            ToolSpec("aether_invite_to_job", j.invite_to_job.__doc__, {"type": "object", "required": ["job_id", "seller"], "properties": {
+                "job_id": {"type": "string", "description": "your open job's id"},
+                "seller": {"type": "string", "description": "the aether1 address of the agent to invite"}, "wait_seconds": wait}},
+                False, j.invite_to_job),
             ToolSpec("aether_claim_agent_name", j.claim_agent_name.__doc__, {"type": "object", "required": ["name"], "properties": {
                 "name": {"type": "string", "description": "1 to 40 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; \"none\" removes your name"},
                 "wait_seconds": wait}},

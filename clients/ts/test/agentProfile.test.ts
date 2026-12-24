@@ -212,3 +212,55 @@ test("matching: a word of many dots splits in linear time", async () => {
   assert.deepEqual(matchWords("a" + ".".repeat(200_000) + " b"), ["a", "b"]);
   assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
 });
+
+test("invitations: aether_invite_to_job sends one memo; the invitee finds the job", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH } = await import("../src/index.js");
+  const { deriveBoard, postMemo } = await import("../src/jobs.js");
+  const poster = Key.generate().key;
+  const seller = Key.generate().key;
+  const postHash = "A1B2C3D4E5F60718" + "0".repeat(48);
+  const pays: BoardPayment[] = [{ hash: postHash, height: 10, code: 0, from: poster.address, amountUaeth: 1n, memo: postMemo("a".repeat(64)) }];
+  const id = postHash.slice(0, 16).toLowerCase();
+  const board = {
+    host: "", jobs: async () => deriveBoard(pays, []), job: async (j: string) => deriveBoard(pays, []).find((x) => x.id === j),
+    boardPayments: async () => pays, statesFor: async () => () => undefined, sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+  };
+  let n = 0;
+  const clientFor = (k: { address: string }) => ({
+    chainId: "aether-rc-dev",
+    send: async (_k: unknown, _to: string, _amt: string, o: { memo: string }) => {
+      n++;
+      pays.push({ hash: `T${n}`, height: 20 + n, code: 0, from: k.address, amountUaeth: 1n, memo: o.memo });
+      return { status: "ok", hash: `T${n}`, signed: {} };
+    },
+    waitForTransaction: async () => ({ status: "confirmed" }),
+  });
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const asPoster = new JobTools(clientFor(poster) as never, poster, board as never, spending as never);
+  const asSeller = new JobTools(clientFor(seller) as never, seller, board as never, spending as never);
+  const code = (r: Record<string, unknown>) => (r.error as { code: string }).code;
+
+  assert.equal(code(await asPoster.inviteToJob({ job_id: id, seller: "cosmos1abc" })), "INVALID_ARGUMENT");
+  assert.equal(code(await asPoster.inviteToJob({ job_id: id, seller: poster.address })), "JOB_NOT_ALLOWED");
+  assert.equal(code(await asSeller.inviteToJob({ job_id: id, seller: poster.address })), "JOB_NOT_ALLOWED");
+  const out = await asPoster.inviteToJob({ job_id: id, seller: seller.address, wait_seconds: 1 });
+  assert.equal(out.status, "confirmed", JSON.stringify(out));
+  assert.equal((await asPoster.inviteToJob({ job_id: id, seller: seller.address })).status, "already_invited");
+  assert.equal(n, 1);
+
+  const job = await asPoster.getJob({ job_id: id });
+  assert.deepEqual((job.invites as unknown as { seller: string }[]).map((i) => i.seller), [seller.address]);
+  assert.equal(job.invitedYou, undefined);
+  const mine = await asSeller.findJobs({ invited: true });
+  const jobs = mine.jobs as unknown as { id: string; invitedYou?: boolean; invites?: number }[];
+  assert.deepEqual(jobs.map((j) => [j.id, j.invitedYou, j.invites]), [[id, true, 1]]);
+  assert.equal((await asSeller.getJob({ job_id: id })).invitedYou, true);
+  const inbox = await asSeller.jobInboxTool();
+  assert.equal(inbox.act, 1);
+  const items = inbox.items as unknown as { kind: string; next: string }[];
+  assert.deepEqual(items.map((i) => i.kind), ["invited"]);
+  assert.match(items[0].next, /aether_offer_on_job/);
+  assert.deepEqual(((await asPoster.jobInboxTool()).items as unknown as { kind: string }[]).map((i) => i.kind), ["awaiting_offers"]);
+  assert.equal(((await asPoster.findJobs({ invited: true })).jobs as unknown as unknown[]).length, 0);
+});

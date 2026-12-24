@@ -46,6 +46,9 @@ const (
 	OfferPrefix   = "job-offer:"
 	DeliverPrefix = "job-deliver:"
 	ClosePrefix   = "job-close:"
+	// InvitePrefix starts a poster's invitation to a seller to offer:
+	// "job-invite:<job id>:<seller address>".
+	InvitePrefix = "job-invite:"
 	// TermsPrefix starts a hire's escrow terms: "job:<job id>".
 	TermsPrefix = "job:"
 
@@ -65,6 +68,8 @@ const (
 	// MaxDeliveries deliveries.
 	MaxOffers     = 50
 	MaxDeliveries = 20
+	// MaxInvites bounds the sellers one job invites.
+	MaxInvites = 20
 )
 
 // Job states.
@@ -182,7 +187,21 @@ func IDOf(txHash string) string {
 func PostMemo(specHash string) string        { return PostPrefix + specHash }
 func DeliverMemo(id, workHash string) string { return DeliverPrefix + id + ":" + workHash }
 func CloseMemo(id string) string             { return ClosePrefix + id }
-func Terms(id string) string                 { return TermsPrefix + id }
+
+var inviteeRe = regexp.MustCompile(`^aether1[02-9ac-hj-np-z]{38,100}$`)
+
+// InviteMemo is a poster's invitation to seller (an aether1 address) to
+// offer on job id.
+func InviteMemo(id, seller string) (string, error) {
+	if !ValidID(id) {
+		return "", fmt.Errorf("job id %q is %d lowercase hex digits", id, IDLength)
+	}
+	if !inviteeRe.MatchString(seller) {
+		return "", fmt.Errorf("seller %q is a lowercase aether1 address", seller)
+	}
+	return InvitePrefix + id + ":" + seller, nil
+}
+func Terms(id string) string { return TermsPrefix + id }
 
 // OfferMemo is a seller's offer: a price such as "1.5 AETH" and an
 // optional note.
@@ -242,6 +261,14 @@ func (h Hire) SellerProtectedWith(trusted string) bool {
 	return h.OnExpiry == "release"
 }
 
+// Invite is a poster asking a seller to offer on its job. It's only an
+// ask: the seller offers its own price, or doesn't.
+type Invite struct {
+	Seller string `json:"seller"`
+	TxHash string `json:"txHash"`
+	Height int64  `json:"height"`
+}
+
 type Delivery struct {
 	Hash   string `json:"hash"`
 	TxHash string `json:"txHash"`
@@ -261,6 +288,19 @@ type Job struct {
 	Offers       []Offer    `json:"offers"`
 	Hire         *Hire      `json:"hire,omitempty"`
 	Deliveries   []Delivery `json:"deliveries"`
+	// Invites are the sellers the poster asked to offer, while the job
+	// was open (at most MaxInvites, first invitation each).
+	Invites []Invite `json:"invites,omitempty"`
+}
+
+// InvitedSeller reports whether the poster invited seller.
+func (j Job) InvitedSeller(seller string) bool {
+	for _, i := range j.Invites {
+		if i.Seller == seller {
+			return true
+		}
+	}
+	return false
 }
 
 // OfferOf is seller's current offer on the job.
@@ -344,6 +384,17 @@ func Derive(payments []wallet.IncomingPayment, escrows []wallet.EscrowCreated) [
 			} else if len(j.Offers) < MaxOffers {
 				j.Offers = append(j.Offers, o)
 			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(p.Memo, InvitePrefix); ok {
+			id, seller, _ := strings.Cut(rest, ":")
+			j := byID[id]
+			if j == nil || p.From != j.Poster || seller == j.Poster || !inviteeRe.MatchString(seller) || p.Height < j.Height ||
+				(j.Hire != nil && p.Height > j.Hire.Height) || (j.ClosedHeight != 0 && p.Height > j.ClosedHeight) ||
+				j.InvitedSeller(seller) || len(j.Invites) >= MaxInvites {
+				continue
+			}
+			j.Invites = append(j.Invites, Invite{Seller: seller, TxHash: p.Hash, Height: p.Height})
 			continue
 		}
 		if rest, ok := strings.CutPrefix(p.Memo, DeliverPrefix); ok {

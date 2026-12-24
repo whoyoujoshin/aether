@@ -4,8 +4,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
+
+	"github.com/whoyoujoshin/aether/jobs"
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 // claim_agent_name names this account with a board memo, sends nothing
@@ -270,4 +275,97 @@ func TestJobsMatchSkills(t *testing.T) {
 	require.Len(t, mine.Jobs, 1)
 	require.Equal(t, posted.JobID, mine.Jobs[0].ID)
 	require.Equal(t, []string{"translation", "spanish"}, mine.Jobs[0].MatchedSkills)
+}
+
+// A poster invites a seller; the seller sees the job, and only the poster
+// of an open job can invite.
+func TestInviteToJob(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	seller := as(t, dir, "seller")
+	poster := as(t, dir, "poster")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "Translate a README", Description: "d", IdempotencyKey: "j1", WaitSeconds: 1})
+	require.NoError(t, err)
+
+	_, _, err = toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: "cosmos1abc"})
+	requireCode(t, err, codeInvalidArgument)
+	_, _, err = toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: poster})
+	requireCode(t, err, codeJobNotAllowed)
+	_, out, err := toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: seller, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, out.Status, out.Message)
+	_, again, err := toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: seller})
+	require.NoError(t, err)
+	require.Equal(t, "already_invited", again.Status)
+
+	_, job, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Len(t, job.Invites, 1)
+	require.Equal(t, seller, job.Invites[0].Seller)
+	require.False(t, job.InvitedYou, "the poster isn't the invitee")
+	_, inbox, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	require.Len(t, inbox.Items, 1)
+	require.Equal(t, jobs.InboxAwaitingOffers, inbox.Items[0].Kind)
+	require.Equal(t, "Translate a README", inbox.Items[0].Title)
+	require.Zero(t, inbox.Act)
+
+	as(t, dir, "seller")
+	_, _, err = toolInviteToJob(ctx, nil, inviteToJobInput{JobID: posted.JobID, Seller: seller})
+	requireCode(t, err, codeJobNotAllowed) // not the poster
+	_, list, err := toolFindJobs(ctx, nil, findJobsInput{Invited: true})
+	require.NoError(t, err)
+	require.Len(t, list.Jobs, 1)
+	require.True(t, list.Jobs[0].InvitedYou)
+	_, mine, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.True(t, mine.InvitedYou)
+	_, sinbox, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	require.Equal(t, 1, sinbox.Act)
+	require.Equal(t, jobs.InboxInvited, sinbox.Items[0].Kind)
+	require.Contains(t, sinbox.Items[0].Next, "offer_on_job")
+
+	// wait_for_inbox: ready at once; with that item ignored it times out;
+	// and an invitation landing mid-wait ends the wait at the next block.
+	key := posted.JobID + ":" + jobs.InboxInvited
+	_, w, err := toolWaitForInbox(ctx, nil, waitForInboxInput{TimeoutSeconds: 5})
+	require.NoError(t, err)
+	require.Equal(t, "ready", w.Status)
+	require.Equal(t, []string{key}, w.Ready)
+	start := time.Now()
+	_, w, err = toolWaitForInbox(ctx, nil, waitForInboxInput{TimeoutSeconds: 1, Ignore: []string{key}})
+	require.NoError(t, err)
+	require.Equal(t, "timeout", w.Status)
+	require.GreaterOrEqual(t, time.Since(start), time.Second)
+	other := "aether1" + strings.Repeat("z", 58)
+	postHash := "ABCDEF0123456789" + strings.Repeat("0", 48)
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		f.fakeChain.mu.Lock()
+		one := sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1))
+		f.fakeChain.payments = append(f.fakeChain.payments,
+			wallet.IncomingPayment{Hash: postHash, Height: 10_000, From: other, Memo: jobs.PostMemo(strings.Repeat("c", 64)), Amount: one},
+			wallet.IncomingPayment{Hash: "INV2", Height: 10_001, From: other, Memo: jobs.InvitePrefix + "abcdef0123456789:" + seller, Amount: one})
+		f.fakeChain.mu.Unlock()
+		blocks.signal()
+	}()
+	start = time.Now()
+	_, w, err = toolWaitForInbox(ctx, nil, waitForInboxInput{TimeoutSeconds: 10, Ignore: []string{key}})
+	require.NoError(t, err)
+	require.Equal(t, "ready", w.Status)
+	require.Equal(t, []string{"abcdef0123456789:" + jobs.InboxInvited}, w.Ready)
+	require.Less(t, time.Since(start), 5*time.Second, "woken by the block, not the timeout")
+
+	as(t, dir, "third")
+	_, none, err := toolFindJobs(ctx, nil, findJobsInput{Invited: true})
+	require.NoError(t, err)
+	require.Empty(t, none.Jobs)
 }

@@ -6,6 +6,7 @@ import pathlib
 import pytest
 
 from aether_client.escrow import EscrowCreated, create_escrow_msg, refund_escrow_msg, release_escrow_msg
+from aether_client import jobs
 from aether_client.jobs import (JOB_BOARD_ADDRESS, arbiter_record_of, buyer_record_of, close_memo, decode_spec, deliver_memo,
                                 derive_board, encode_spec, job_terms, offer_memo, post_memo, seller_protected,
                                 seller_record_of, spec_error, KNOWN_ARBITERS, default_arbiter, known_arbiter_of,
@@ -46,6 +47,13 @@ def test_memos():
     for i, m in V["memos"]["terms"].items():
         assert job_terms(i) == m
 
+    for k, m in V["memos"]["invite"].items():
+        jid, seller = k.split("|")
+        if m:
+            assert jobs.invite_memo(jid, seller) == m
+        else:
+            with pytest.raises(ValueError):
+                jobs.invite_memo(jid, seller)
 
 def _board():
     pays = [{"hash": p["hash"], "height": p["height"], "code": p.get("code", 0), "from": p["from"],
@@ -67,6 +75,9 @@ def test_records_and_protection_are_gos():
 
     for a, want in V["sellerRecords"].items():
         assert seller_record_of(board, a, state) == want, a
+    for a, want in V["inbox"].items():
+        assert jobs.job_inbox(board, a, state) == want, a
+    assert [i["escrow"] for i in jobs.job_inbox(board, "aether1seller1", lambda h: None)] == ["unknown"] * 3  # its settled hires too
     for a, want in V["buyerRecords"].items():
         assert buyer_record_of(board, a, state) == want, a
     for a, want in V["arbiterRecords"].items():
