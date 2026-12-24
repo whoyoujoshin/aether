@@ -52,8 +52,9 @@ Left out at first:
 - **hello-usdc** and **inference**: they're priced in USDC, and aether-1 has
   no USDC until the Injective path is listed, which the spread lock holds.
 - **the facilitator, the job board, the decoys**: not needed for buying.
-  The paywalls settle x402 payments themselves; the public facilitator is
-  for third-party sellers and can come later.
+  The paywalls settle x402 payments themselves. There is no public
+  facilitator on aether-1; a third-party seller runs `cmd/facilitator`
+  ([FACILITATOR.md](FACILITATOR.md)).
 
 **What a buyer pays:** the price plus the network fee. Wallets pay the
 minimum gas price (0.0001 uaeth per gas) on their 400,000 gas limit, so a

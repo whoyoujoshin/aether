@@ -1,0 +1,50 @@
+# Example systemd unit for a public x402 facilitator (cmd/facilitator).
+# Copy to /etc/systemd/system/aether-facilitator.service, edit the paths
+# and --grpc, then:
+#   sudo useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin aether-facilitator
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now aether-facilitator
+#
+# The process holds no key. It listens on loopback; Caddy (Caddyfile in
+# this directory) terminates HTTPS. --claims-dir is required: without it
+# a restart forgets settlement claims. Point --grpc at a non-validating
+# full node, never a validator.
+#
+# See docs/FACILITATOR.md.
+
+[Unit]
+Description=Aether x402 facilitator for cosmos:aether-1 (holds no key)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aether-facilitator
+Group=aether-facilitator
+StateDirectory=aether-facilitator
+StateDirectoryMode=0700
+ExecStart=/opt/aether/bin/facilitator \
+  --listen 127.0.0.1:8403 \
+  --grpc localhost:9090 \
+  --chain-id aether-1 \
+  --claims-dir /var/lib/aether-facilitator/claims \
+  --require-claims \
+  --rate-per-min 120 \
+  --burst 40 \
+  --max-concurrent 32 \
+  --trusted-proxies 127.0.0.1,::1
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryMax=256M
+ReadWritePaths=/var/lib/aether-facilitator
+
+[Install]
+WantedBy=multi-user.target

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -85,11 +87,31 @@ func TestVerifyAndSettleAnswerWithReasons(t *testing.T) {
 }
 
 func TestHealthzReportsTheNode(t *testing.T) {
-	code, _ := do(t, newHandler(x402.NewFacilitator("aether-testnet-1", downChain{})), "GET", "/healthz", "")
+	code, out := do(t, newHandler(x402.NewFacilitator("aether-testnet-1", downChain{})), "GET", "/healthz", "")
 	require.Equal(t, 200, code)
-	code, out := do(t, newHandler(x402.NewFacilitator("aether-testnet-1", downChain{err: errors.New("down")})), "GET", "/healthz", "")
+	require.Equal(t, true, out["ok"])
+	require.Equal(t, "memory", out["claims"])
+	code, out = do(t, newHandler(x402.NewFacilitator("aether-testnet-1", downChain{err: errors.New("down")})), "GET", "/healthz", "")
 	require.Equal(t, 503, code)
 	require.Equal(t, false, out["ok"])
+}
+
+func TestHealthzFailsClosedWhenClaimsUnwritable(t *testing.T) {
+	dir := t.TempDir()
+	h := newServer(x402.NewFacilitator("aether-1", downChain{}), serverConfig{
+		claimsDir:  dir,
+		claimsMode: "durable",
+	}).handler()
+	code, out := do(t, h, "GET", "/healthz", "")
+	require.Equal(t, 200, code)
+	require.Equal(t, "durable", out["claims"])
+
+	require.NoError(t, os.Chmod(dir, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	code, out = do(t, h, "GET", "/healthz", "")
+	require.Equal(t, 503, code)
+	require.Equal(t, false, out["ok"])
+	require.Equal(t, "claims unwritable", out["error"])
 }
 
 func TestLimitTurnsAwayTheOverflow(t *testing.T) {
@@ -112,4 +134,18 @@ func TestLimitTurnsAwayTheOverflow(t *testing.T) {
 	require.Equal(t, "1", rec.Header().Get("Retry-After"))
 	close(release)
 	<-done
+}
+
+func TestHealthzJSONHasNosniff(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newHandler(x402.NewFacilitator("aether-1", downChain{})).ServeHTTP(rec, httptest.NewRequest("GET", "/healthz", nil))
+	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+}
+
+func TestPrepareClaimsUsedByHealthzDurable(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "claims")
+	store, mode, err := prepareClaims(dir, true)
+	require.NoError(t, err)
+	require.Equal(t, "durable", mode)
+	require.NotNil(t, store)
 }
