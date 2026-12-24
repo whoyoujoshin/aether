@@ -171,6 +171,7 @@ func TestRobotsAndSitemap(t *testing.T) {
 	require.Contains(t, sitemap, "<loc>http://example.com/job-board</loc>")
 	require.Contains(t, sitemap, "<loc>http://example.com/job-board/start</loc>")
 	require.Contains(t, sitemap, "<loc>http://example.com/arena</loc>")
+	require.Contains(t, sitemap, "<loc>http://example.com/about</loc>")
 	require.Contains(t, sitemap, "<loc>http://example.com/llms.txt</loc>")
 	require.NotContains(t, sitemap, "/quest", "retired pages aren't advertised")
 }

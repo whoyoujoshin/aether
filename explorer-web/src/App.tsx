@@ -23,6 +23,7 @@ import Agents from "./pages/Agents";
 import AgentProfilePage, { AgentFind } from "./pages/AgentProfile";
 import Faucet from "./pages/Faucet";
 import Mine from "./pages/Mine";
+import About from "./pages/About";
 import Quest from "./pages/Quest";
 import IBC from "./pages/IBC";
 import Accounts from "./pages/Accounts";
@@ -99,6 +100,7 @@ function Shell() {
         <Route path="/agent/:address" element={<AgentProfilePage />} />
         <Route path="/faucet" element={<Faucet />} />
         <Route path="/mine" element={<Mine />} />
+        <Route path="/about" element={<About />} />
         <Route path="/quest" element={<Quest />} />
         <Route path="/address/:address" element={<Address />} />
         <Route path="/tx/:hash" element={<Transaction />} />
