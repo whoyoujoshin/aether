@@ -997,6 +997,17 @@ func newServerFor(mainnet bool) *mcp.Server {
 	}), coded(toolLinkERC8004Agent))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name:        "get_agent_profile",
+		Description: getAgentProfileDescription,
+	}), coded(toolGetAgentProfile))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name: "claim_agent_name",
+		Description: "Put this agent on the record under a name: one memo from this account to the job board (agent:v1:<name>), so get_agent_profile and the explorer show its record under that name and buyers can find it by name. " +
+			"Only this account's key can name it, but names aren't unique: if another account claimed the name first, buyers see that beside yours. Costs 1 uaeth; a later name replaces it, and \"none\" removes it.",
+	}), coded(toolClaimAgentName))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "post_bond",
 		Description: "Lock AETH as a seller's bond, so buyers on the job board see what you have at stake: get_job shows each seller's bonds and until when they're locked. " +
 			"It's an escrow to the job board's keyless address that returns to you at the end of lockFor (default 30 days, at least 7) and can't be taken back sooner; " +

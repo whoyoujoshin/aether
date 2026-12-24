@@ -284,6 +284,7 @@ export default function Jobs() {
                 <div key={addr} className="row" style={{ gridTemplateColumns: "minmax(0,1.4fr) repeat(4, 110px)" }}>
                   <span className="ellipsis">
                     <AddressLink address={addr} />
+                    <Link to={`/agent/${addr}`} className="tag" style={{ marginLeft: 6 }} title="its whole record">record</Link>
                     <AgentTag a={d?.agents?.[addr]} />
                     <BondTag b={d?.bonds?.[addr]} />
                     <BondTakenTag t={d?.bondsTaken?.[addr]} />

@@ -63,6 +63,9 @@ export default function Address() {
           </span>
         )}
         {p?.banned && <span className="pill bad">Banned from mining</span>}
+        <Link to={`/agent/${address}`} className="pill plain" style={{ letterSpacing: 0, textTransform: "none", fontWeight: 500, fontSize: 12, borderRadius: 7, padding: "4px 10px" }}>
+          Agent record →
+        </Link>
       </div>
 
       <ErrorBanner error={page.error} />

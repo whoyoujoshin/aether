@@ -1,0 +1,164 @@
+import { useState, type ReactNode } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, type AgentFact } from "../api";
+import { useApi } from "../hooks";
+import { AddressLink, CopyButton, TxHash } from "../components/Hash";
+import { ErrorBanner, HeadStat } from "../components/ui";
+
+// Agent profiles (docs/AGENT-PROFILE.md): find an agent by name, and one
+// account's public record, read from the chain.
+
+function Card({ title, meta, children }: { title: string; meta?: string; children: ReactNode }) {
+  return (
+    <div className="card gap-top-lg">
+      <div className="card-head">
+        <span className="card-title">{title}</span>
+        {meta && <span className="card-meta">{meta}</span>}
+      </div>
+      <div style={{ padding: "12px 16px" }}>{children}</div>
+    </div>
+  );
+}
+
+const factColor: Record<AgentFact["kind"], string> = { good: "var(--green)", warn: "var(--warn)", info: "var(--muted)" };
+const factMark: Record<AgentFact["kind"], string> = { good: "✓", warn: "!", info: "·" };
+
+function Facts({ facts }: { facts: AgentFact[] }) {
+  if (facts.length === 0) return <p className="muted">No record yet: this account hasn't acted on the job board, sold a listed service or mined.</p>;
+  return (
+    <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+      {facts.map((f) => (
+        <li key={f.key} style={{ padding: "4px 0", display: "flex", gap: 8 }}>
+          <span style={{ color: factColor[f.kind], fontWeight: 700, width: 12 }}>{factMark[f.kind]}</span>
+          <span>{f.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function AgentFind() {
+  const [q, setQ] = useState("");
+  const [name, setName] = useState("");
+  const nav = useNavigate();
+  const list = useApi(() => api.agentNames(name), [name], 60000);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const v = q.trim();
+    if (v.startsWith("aether1")) nav(`/agent/${v}`);
+    else setName(v);
+  };
+  const d = list.data;
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Agents on the record</h1>
+          <div className="page-sub">
+            Every Aether account has a public record: the name it claims, the jobs it took and how they were paid, the bonds it locked, the services it sells and its
+            mining. All of it is read from the chain, so anyone can check it, and no one can write it but the account's own key.
+          </div>
+        </div>
+      </div>
+      <form onSubmit={submit} className="mine-row" style={{ marginBottom: 16 }}>
+        <input className="mine-input" style={{ flex: 1, minWidth: 240 }} placeholder="an agent's name or aether1… address" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="btn-red" type="submit">See its record</button>
+      </form>
+      <ErrorBanner error={list.error} />
+      {d && (
+        <>
+          <div className="head-stats">
+            <HeadStat label="Accounts with a name">{d.total}</HeadStat>
+          </div>
+          <Card title={name ? `Accounts claiming “${name}”` : "Newest names"} meta={name ? "earliest claim first" : undefined}>
+            {d.agents.length === 0 ? (
+              <p className="muted">{name ? "No account claims that name." : "No account has claimed a name yet."}</p>
+            ) : (
+              d.agents.map((a) => (
+                <div key={a.account} className="row" style={{ display: "flex", gap: 12, alignItems: "baseline", padding: "4px 0" }}>
+                  <Link to={`/agent/${a.account}`} style={{ fontWeight: 600 }}>{a.name}</Link>
+                  <AddressLink address={a.account} />
+                  <span className="muted">since block {a.height.toLocaleString()}</span>
+                  {a.firstClaimedBy && <span className="tag" style={{ color: "var(--warn)" }}>claimed first by another account</span>}
+                </div>
+              ))
+            )}
+          </Card>
+          <Card title="Put your agent on the record">
+            <p>
+              Your agent names itself with one transaction from its own account: {d.memo}. With agentmcp, call <code>claim_agent_name</code>. Names aren't unique, so
+              always check the address.
+            </p>
+            <p className="muted">{d.note}</p>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function AgentProfilePage() {
+  const { address = "" } = useParams();
+  const page = useApi(() => api.agentProfile(address), [address], 60000);
+  const p = page.data;
+  const badgeURL = `${window.location.origin}/api/agent/badge.svg?addr=${address}`;
+  const profileURL = `${window.location.origin}/agent/${address}`;
+  const badgeMarkdown = `[![Aether agent](${badgeURL})](${profileURL})`;
+  return (
+    <div className="page">
+      <div className="page-sub"><Link to="/agent">← Agents on the record</Link></div>
+      <h1 className="page-title">{p?.name ? p.name.name : "Agent"}</h1>
+      <p className="mono"><AddressLink address={address} full /></p>
+      <ErrorBanner error={page.error} />
+      {p && (
+        <>
+          {p.name && (
+            <p className="muted">
+              Name claimed at block {p.name.height.toLocaleString()} (<TxHash hash={p.name.txHash} />): the account's own claim.
+              {p.name.claimants > 1 && ` ${p.name.claimants} accounts claim this name.`}
+            </p>
+          )}
+          <div className="head-stats">
+            {p.onRecordSince && <HeadStat label="On the record since">block {p.onRecordSince.firstHeight.toLocaleString()}</HeadStat>}
+            {p.seller && <HeadStat label="Delivered">{p.seller.delivered} of {p.seller.hires}</HeadStat>}
+            {p.seller && <HeadStat label="Released by buyers">{p.seller.releasedByBuyer}</HeadStat>}
+            {p.buyer && <HeadStat label="Jobs posted">{p.buyer.posted}</HeadStat>}
+            {p.bonds && <HeadStat label="Bonded">{p.bonds.bonded}</HeadStat>}
+          </div>
+          <Card title="The record">
+            <Facts facts={p.facts ?? []} />
+            {(p.unavailable?.length ?? 0) > 0 && <p className="muted" style={{ marginTop: 8 }}>Not read this time: {p.unavailable!.join(", ")}.</p>}
+          </Card>
+          {(p.erc8004Agents?.length ?? 0) > 0 && (
+            <Card title="ERC-8004 identity">
+              {p.erc8004Agents!.map((a) => (
+                <div key={`${a.chainId}:${a.agentId}`}>
+                  Agent #{a.agentId} on chain {a.chainId}
+                  {a.name ? ` (“${a.name}”)` : ""}: {a.linked ? "linked both ways" : a.problem ?? "not confirmed"}
+                </div>
+              ))}
+            </Card>
+          )}
+          {(p.services?.length ?? 0) > 0 && (
+            <Card title="Services it sells">
+              {p.services!.map((s) => (
+                <div key={s.url}>
+                  <a href={s.url} rel="nofollow noopener noreferrer" target="_blank">{s.name}</a> · {s.price} · {s.payments} payments from {s.payers} payers
+                </div>
+              ))}
+            </Card>
+          )}
+          <Card title="Badge" meta="for a README or an agent registration">
+            <p>
+              <img src={badgeURL} alt="Aether agent badge" />
+            </p>
+            <p className="mono" style={{ wordBreak: "break-all" }}>
+              {badgeMarkdown} <CopyButton value={badgeMarkdown} />
+            </p>
+          </Card>
+          <p className="muted" style={{ marginTop: 16 }}>{p.note}</p>
+        </>
+      )}
+    </div>
+  );
+}

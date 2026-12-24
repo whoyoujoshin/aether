@@ -39,6 +39,8 @@ type Board struct {
 	at      time.Time
 	cached  []Job
 	links   map[string][]Link
+	names   map[string]Name
+	present map[string]Presence
 	refresh sync.Mutex
 	history History
 }
@@ -152,8 +154,9 @@ func (b *Board) within(ctx context.Context, maxAge time.Duration) ([]Job, error)
 	}
 	jobs := Derive(payments, escrows)
 	links := Links(payments)
+	names, present := Names(payments), Presences(payments)
 	b.mu.Lock()
-	b.cached, b.links, b.at = jobs, links, time.Now()
+	b.cached, b.links, b.names, b.present, b.at = jobs, links, names, present, time.Now()
 	b.mu.Unlock()
 	return jobs, nil
 }
@@ -167,6 +170,18 @@ func (b *Board) Links(ctx context.Context, maxAge time.Duration) (map[string][]L
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.links, nil
+}
+
+// Names are the board's name memos (names.go) and Presences when each
+// account first acted on the board, as of the same read as the jobs, no
+// older than maxAge.
+func (b *Board) Names(ctx context.Context, maxAge time.Duration) (map[string]Name, map[string]Presence, error) {
+	if _, err := b.within(ctx, maxAge); err != nil {
+		return nil, nil, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.names, b.present, nil
 }
 
 func (b *Board) cachedWithin(maxAge time.Duration) ([]Job, bool) {

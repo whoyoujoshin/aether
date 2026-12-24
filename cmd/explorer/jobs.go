@@ -150,29 +150,11 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 		return jobsResponse{}, err
 	}
 	defer client.Close()
-	state := func(h jobs.Hire) (jobs.EscrowState, error) {
-		if v, ok := jobEscrows.Load(h.EscrowID); ok {
-			return v.(jobs.EscrowState), nil
-		}
-		st, err := jobs.EscrowStatus(ctx, client, h.EscrowID)
-		if err == nil && (st.Status == jobs.EscrowReleased || st.Status == jobs.EscrowRefunded) {
-			jobEscrows.Store(h.EscrowID, st)
-		}
-		return st, err
-	}
+	state := jobEscrowState(ctx, client)
 
 	bondEscrows, bondErr := client.EscrowsCreatedWithTerms(ctx, jobs.BondTermsPrefix, 1, jobs.ScanLimit)
 	bondTakes, bondTakeErr := client.BondTakes(ctx, 1, jobs.ScanLimit)
-	bondOpen := func(id uint64) (sdk.Coins, bool, error) {
-		e, err := client.Escrow(ctx, id)
-		if errors.Is(err, wallet.ErrEscrowNotFound) {
-			return nil, false, nil
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		return e.Amount, true, nil
-	}
+	bondOpen := bondHeld(ctx, client)
 
 	sorted := append([]jobs.Job(nil), board...)
 	sort.SliceStable(sorted, func(a, b int) bool { return sorted[a].Height > sorted[b].Height })
@@ -245,6 +227,35 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 		out.Jobs = append(out.Jobs, row)
 	}
 	return out, nil
+}
+
+// jobEscrowState reads a hire's escrow, keeping settled ones (they never
+// change again).
+func jobEscrowState(ctx context.Context, client *wallet.Client) jobs.EscrowStateFunc {
+	return func(h jobs.Hire) (jobs.EscrowState, error) {
+		if v, ok := jobEscrows.Load(h.EscrowID); ok {
+			return v.(jobs.EscrowState), nil
+		}
+		st, err := jobs.EscrowStatus(ctx, client, h.EscrowID)
+		if err == nil && (st.Status == jobs.EscrowReleased || st.Status == jobs.EscrowRefunded) {
+			jobEscrows.Store(h.EscrowID, st)
+		}
+		return st, err
+	}
+}
+
+// bondHeld reads what a bond escrow holds now (open false once it's gone).
+func bondHeld(ctx context.Context, client *wallet.Client) jobs.BondHeld {
+	return func(id uint64) (sdk.Coins, bool, error) {
+		e, err := client.Escrow(ctx, id)
+		if errors.Is(err, wallet.ErrEscrowNotFound) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		return e.Amount, true, nil
+	}
 }
 
 // jobSpecFor is a job's spec from the host, checked against its hash, or

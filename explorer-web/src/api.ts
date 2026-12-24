@@ -934,6 +934,35 @@ export async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// /api/agent (cmd/explorer/agentprofile.go, package agentprofile).
+export interface AgentName {
+  account: string;
+  name: string; // the account's own claim: untrusted
+  txHash: string;
+  height: number;
+  firstClaimedBy?: string;
+  firstClaimedAt?: number;
+  claimants: number;
+}
+export interface AgentFact { key: string; kind: "good" | "warn" | "info"; text: string }
+export interface AgentProfile {
+  account: string;
+  name?: AgentName;
+  onRecordSince?: { firstHeight: number; firstTx: string; memos: number };
+  seller?: { hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number };
+  buyer?: { posted: number; hires: number; released: number; leftToDeadline: number; refundedByDeadline: number; arbitrated: number; open: number };
+  arbiter?: { named: number; posters: number; topPosterHires: number; sellers: number; sellersPaid: number; ownHires: number; ruled: number; releasedToSeller: number; refundedToBuyer: number; open: number };
+  bonds?: { bonded: string; lockedThrough: number };
+  bondsTaken?: { times: number; taken: string; buyers: number };
+  services?: { name: string; url: string; price: string; payments: number; payers: number }[];
+  miner?: { registeredConsensusKey: boolean; eligible: boolean; workThisEpoch: number; seatWork?: string; workShare?: string; onTrack: boolean };
+  erc8004Agents?: { chainId: number; agentId: string; linked: boolean; name?: string; problem?: string }[];
+  facts: AgentFact[] | null;
+  unavailable?: string[];
+  note: string;
+}
+export interface AgentNames { agents: AgentName[]; total: number; memo: string; note: string }
+
 export const api = {
   stats: () => getJSON<Stats>("/api/stats"),
   validators: () => getJSON<ValidatorInfo[]>("/api/validators"),
@@ -973,6 +1002,8 @@ export const api = {
   arenaMatch: (id: string) => getJSON<ArenaMatch>(`/api/arena/match?id=${encodeURIComponent(id)}`),
   arenaLeaderboard: () => getJSON<ArenaLeaderboard>("/api/arena/leaderboard"),
   arenaAgent: (addr: string) => getJSON<{ agent: ArenaAgent; matches: ArenaMatch[] }>(`/api/arena/agent?addr=${encodeURIComponent(addr)}`),
+  agentProfile: (addr: string) => getJSON<AgentProfile>(`/api/agent?addr=${encodeURIComponent(addr)}`),
+  agentNames: (name = "") => getJSON<AgentNames>(`/api/agent/names${name ? `?name=${encodeURIComponent(name)}` : ""}`),
   arenaConfig: () => getJSON<ArenaConfig>("/api/arena/config"),
   arenaCompose: (body: unknown) => postJSON<ArenaCompose>("/api/arena/compose", body),
   faucetStats: () => getJSON<FaucetStats>("/api/faucet/stats"),
