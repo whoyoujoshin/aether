@@ -9,7 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -98,20 +101,70 @@ func TestHealthzReportsTheNode(t *testing.T) {
 
 func TestHealthzFailsClosedWhenClaimsUnwritable(t *testing.T) {
 	dir := t.TempDir()
-	h := newServer(x402.NewFacilitator("aether-1", downChain{}), serverConfig{
+	s := newServer(x402.NewFacilitator("aether-1", downChain{}), serverConfig{
 		claimsDir:  dir,
 		claimsMode: "durable",
-	}).handler()
+	})
+	h := s.handler()
 	code, out := do(t, h, "GET", "/healthz", "")
 	require.Equal(t, 200, code)
 	require.Equal(t, "durable", out["claims"])
 
 	require.NoError(t, os.Chmod(dir, 0o555))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	s.healthMu.Lock()
+	s.health.body = nil
+	s.healthMu.Unlock()
 	code, out = do(t, h, "GET", "/healthz", "")
 	require.Equal(t, 503, code)
 	require.Equal(t, false, out["ok"])
 	require.Equal(t, "claims unwritable", out["error"])
+}
+
+func TestHealthzBurstRunsTheProbeOnce(t *testing.T) {
+	dir := t.TempDir()
+	var probes atomic.Int32
+	s := newServer(x402.NewFacilitator("aether-1", downChain{}), serverConfig{
+		claimsDir:  dir,
+		claimsMode: "durable",
+	})
+	s.probe = func(string) error {
+		probes.Add(1)
+		return nil
+	}
+	h := s.handler()
+	var wg sync.WaitGroup
+	codes := make(chan int, 20)
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest("GET", "/healthz", nil))
+			codes <- rec.Code
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	for code := range codes {
+		require.Equal(t, 200, code)
+	}
+	require.Equal(t, int32(1), probes.Load(), "a burst of /healthz calls runs the probe once")
+
+	s.healthMu.Lock()
+	s.health.at = s.health.at.Add(-healthCacheTTL)
+	s.healthMu.Unlock()
+	code, _ := do(t, h, "GET", "/healthz", "")
+	require.Equal(t, 200, code)
+	require.Equal(t, int32(2), probes.Load(), "after the cache expires the probe runs again")
+}
+
+func TestSettleWaitCapsAtTheSchemeWindow(t *testing.T) {
+	require.Equal(t, 80*time.Second, settleWait(80*time.Second, 60))
+	require.Equal(t, 120*time.Second, settleWait(80*time.Second, 120))
+	require.Equal(t, 600*time.Second, settleWait(80*time.Second, 600))
+	require.Equal(t, 600*time.Second, settleWait(80*time.Second, 10_000), "a huge maxTimeoutSeconds cannot outrun the write deadline")
+	require.Equal(t, 630*time.Second, settleWriteTimeout(80*time.Second))
 }
 
 func TestLimitTurnsAwayTheOverflow(t *testing.T) {

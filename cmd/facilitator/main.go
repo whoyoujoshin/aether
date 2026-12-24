@@ -16,6 +16,7 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/whoyoujoshin/aether/app"
@@ -26,6 +27,15 @@ import (
 // maxBody bounds a /verify or /settle body: the transaction is at most
 // 16 KB, about 22 KB in base64, and it appears once.
 const maxBody = 64 << 10
+
+// healthCacheTTL is how long /healthz reuses the last probe and node
+// query. A flood of health checks then costs one disk write and one
+// LatestHeight per interval, however many callers ask.
+const healthCacheTTL = 5 * time.Second
+
+// settleWriteMargin is how much longer the HTTP write deadline and the
+// reverse-proxy timeouts are than the longest /settle wait.
+const settleWriteMargin = 30 * time.Second
 
 func main() {
 	app.SetAddressPrefixes()
@@ -63,6 +73,7 @@ func main() {
 		claimsDir:     *claimsDir,
 		claimsMode:    claimsMode,
 		verifyTimeout: *verifyTimeout,
+		settleTimeout: *settleTimeout,
 	}).handler()
 	h = limit(h, *maxConcurrent)
 	h = limitRate(h, newRateLimiter(*ratePerMin, *burst, parseTrusted(*trustedProxies)))
@@ -72,8 +83,8 @@ func main() {
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		// /settle waits for a block.
-		WriteTimeout:   *settleTimeout + 30*time.Second,
+		// /settle waits for a block, up to the scheme's 600s window.
+		WriteTimeout:   settleWriteTimeout(*settleTimeout),
 		IdleTimeout:    60 * time.Second,
 		MaxHeaderBytes: 16 << 10,
 	}
@@ -85,11 +96,23 @@ type serverConfig struct {
 	claimsDir     string
 	claimsMode    string
 	verifyTimeout time.Duration
+	settleTimeout time.Duration
+	healthTTL     time.Duration
+}
+
+type healthSnapshot struct {
+	code int
+	body map[string]any
+	at   time.Time
 }
 
 type server struct {
-	f   *x402.Facilitator
-	cfg serverConfig
+	f        *x402.Facilitator
+	cfg      serverConfig
+	now      func() time.Time
+	probe    func(string) error
+	healthMu sync.Mutex
+	health   healthSnapshot
 }
 
 func newServer(f *x402.Facilitator, cfg serverConfig) *server {
@@ -99,7 +122,13 @@ func newServer(f *x402.Facilitator, cfg serverConfig) *server {
 	if cfg.verifyTimeout <= 0 {
 		cfg.verifyTimeout = 20 * time.Second
 	}
-	return &server{f: f, cfg: cfg}
+	if cfg.settleTimeout <= 0 {
+		cfg.settleTimeout = 80 * time.Second
+	}
+	if cfg.healthTTL == 0 {
+		cfg.healthTTL = healthCacheTTL
+	}
+	return &server{f: f, cfg: cfg, now: time.Now, probe: probeClaimsDir}
 }
 
 func newHandler(f *x402.Facilitator) http.Handler {
@@ -118,22 +147,79 @@ func (s *server) handler() http.Handler {
 }
 
 func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
+	code, body := s.healthResult(r)
+	writeJSON(w, code, body)
+}
+
+func (s *server) healthResult(_ *http.Request) (int, map[string]any) {
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	now := s.now()
+	if s.cfg.healthTTL > 0 && s.health.body != nil && now.Sub(s.health.at) < s.cfg.healthTTL {
+		return s.health.code, cloneMap(s.health.body)
+	}
 	out := map[string]any{"ok": true, "network": x402.Network(s.f.ChainID), "claims": s.cfg.claimsMode}
-	if _, err := s.f.Chain.LatestHeight(r.Context()); err != nil {
+	code := http.StatusOK
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := s.f.Chain.LatestHeight(ctx); err != nil {
 		out["ok"] = false
 		out["error"] = "node unreachable"
-		writeJSON(w, http.StatusServiceUnavailable, out)
-		return
-	}
-	if s.cfg.claimsMode == "durable" {
-		if err := probeClaimsDir(s.cfg.claimsDir); err != nil {
+		code = http.StatusServiceUnavailable
+	} else if s.cfg.claimsMode == "durable" {
+		probe := s.probe
+		if probe == nil {
+			probe = probeClaimsDir
+		}
+		if err := probe(s.cfg.claimsDir); err != nil {
 			out["ok"] = false
 			out["error"] = "claims unwritable"
-			writeJSON(w, http.StatusServiceUnavailable, out)
-			return
+			code = http.StatusServiceUnavailable
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	s.health = healthSnapshot{code: code, body: out, at: now}
+	return code, cloneMap(out)
+}
+
+func cloneMap(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// maxSettleWait is the longest /settle waits: --settle-timeout, or the
+// payment's maxTimeoutSeconds when that is larger, capped at the exact
+// scheme's 600s window. A larger maxTimeoutSeconds cannot hold the
+// handler past the HTTP write deadline.
+func maxSettleWait(settleTimeout time.Duration) time.Duration {
+	if settleTimeout <= 0 {
+		settleTimeout = 80 * time.Second
+	}
+	schemeMax := time.Duration(x402.ExactMaxTimeoutSeconds) * time.Second
+	if schemeMax > settleTimeout {
+		return schemeMax
+	}
+	return settleTimeout
+}
+
+func settleWriteTimeout(settleTimeout time.Duration) time.Duration {
+	return maxSettleWait(settleTimeout) + settleWriteMargin
+}
+
+func settleWait(settleTimeout time.Duration, maxTimeoutSeconds int) time.Duration {
+	wait := settleTimeout
+	if wait <= 0 {
+		wait = 80 * time.Second
+	}
+	if t := time.Duration(maxTimeoutSeconds) * time.Second; t > wait {
+		wait = t
+	}
+	if cap := maxSettleWait(settleTimeout); wait > cap {
+		wait = cap
+	}
+	return wait
 }
 
 func (s *server) verify(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +239,15 @@ func (s *server) settle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, x402.SettleResponse{ErrorReason: x402.ReasonPayload, Network: x402.Network(s.f.ChainID)})
 		return
 	}
-	resp := s.f.Settle(r.Context(), req.PaymentPayload, req.PaymentRequirements)
+	wait := settleWait(s.cfg.settleTimeout, req.PaymentRequirements.MaxTimeoutSeconds)
+	ctx, cancel := context.WithTimeout(r.Context(), wait)
+	defer cancel()
+	resp := s.f.Settle(ctx, req.PaymentPayload, req.PaymentRequirements)
+	if ctx.Err() != nil && !resp.Success && resp.Transaction != "" && resp.ErrorReason == x402.ReasonUnexpectedSettle {
+		// The wait hit this process's cap. The claim stays pending; a
+		// retry of the same settlement reconciles it.
+		resp.ErrorReason = x402.ReasonTransactionState
+	}
 	if resp.Success {
 		// Amount, payer and hash are already on chain. The signed
 		// transaction itself is never logged.

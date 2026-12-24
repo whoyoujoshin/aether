@@ -12,12 +12,14 @@ import (
 // /verify and /settle is work on the node (simulation, and for settle a
 // wait for the block), so one caller must not be able to flood it.
 // /healthz is never limited: monitoring has to reach it under load.
+// Health work itself is cached (see healthCacheTTL).
 
 const (
 	defaultRatePerMin = 120
 	defaultBurst      = 40
 	limiterIdle       = 10 * time.Minute
 	limiterSweep      = time.Minute
+	maxLimiterCallers = 100_000
 )
 
 type bucket struct {
@@ -26,13 +28,14 @@ type bucket struct {
 }
 
 type rateLimiter struct {
-	mu      sync.Mutex
-	now     func() time.Time
-	perMin  float64
-	burst   float64
-	buckets map[string]*bucket
-	swept   time.Time
-	trusted map[string]bool
+	mu         sync.Mutex
+	now        func() time.Time
+	perMin     float64
+	burst      float64
+	buckets    map[string]*bucket
+	swept      time.Time
+	trusted    map[string]bool
+	maxCallers int
 }
 
 func newRateLimiter(perMin, burst int, trusted map[string]bool) *rateLimiter {
@@ -40,11 +43,12 @@ func newRateLimiter(perMin, burst int, trusted map[string]bool) *rateLimiter {
 		trusted = map[string]bool{}
 	}
 	return &rateLimiter{
-		now:     time.Now,
-		perMin:  float64(perMin),
-		burst:   float64(burst),
-		buckets: map[string]*bucket{},
-		trusted: trusted,
+		now:        time.Now,
+		perMin:     float64(perMin),
+		burst:      float64(burst),
+		buckets:    map[string]*bucket{},
+		trusted:    trusted,
+		maxCallers: maxLimiterCallers,
 	}
 }
 
@@ -52,21 +56,23 @@ func (l *rateLimiter) allow(ip string) bool {
 	if l == nil || l.perMin <= 0 {
 		return true
 	}
+	key := rateLimitKey(ip)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
 	if now.Sub(l.swept) > limiterSweep {
-		for k, b := range l.buckets {
-			if now.Sub(b.last) > limiterIdle {
-				delete(l.buckets, k)
-			}
-		}
-		l.swept = now
+		l.sweepLocked(now)
 	}
-	b := l.buckets[ip]
+	b := l.buckets[key]
 	if b == nil {
+		if l.maxCallers > 0 && len(l.buckets) >= l.maxCallers {
+			l.sweepLocked(now)
+		}
+		if l.maxCallers > 0 && len(l.buckets) >= l.maxCallers {
+			return false
+		}
 		b = &bucket{tokens: l.burst, last: now}
-		l.buckets[ip] = b
+		l.buckets[key] = b
 	}
 	b.tokens += now.Sub(b.last).Seconds() * l.perMin / 60
 	if b.tokens > l.burst {
@@ -78,6 +84,29 @@ func (l *rateLimiter) allow(ip string) bool {
 	}
 	b.tokens--
 	return true
+}
+
+func (l *rateLimiter) sweepLocked(now time.Time) {
+	for k, b := range l.buckets {
+		if now.Sub(b.last) > limiterIdle {
+			delete(l.buckets, k)
+		}
+	}
+	l.swept = now
+}
+
+// rateLimitKey is the bucket a caller draws from. IPv4 is the address.
+// IPv6 is the /64, so rotating addresses inside one allocation still
+// shares a limit.
+func rateLimitKey(ip string) string {
+	parsed := net.ParseIP(strings.TrimSpace(ip))
+	if parsed == nil {
+		return ip
+	}
+	if v4 := parsed.To4(); v4 != nil {
+		return v4.String()
+	}
+	return parsed.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 // clientIP is who's asking: the connection's address, or, when that's a

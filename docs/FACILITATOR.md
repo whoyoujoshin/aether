@@ -20,7 +20,7 @@ here is deployed by merging the examples.
 | `GET /supported` | kinds for `exact` on `cosmos:<chain-id>` |
 | `POST /verify` | check a payment without broadcasting |
 | `POST /settle` | claim, broadcast, wait for the block |
-| `GET /healthz` | 200 when the node answers and the claims directory is writable |
+| `GET /healthz` | 200 when the node answers and the claims directory is writable. The probe and the node query run at most once per 5 seconds; later callers in that window get the cached answer |
 
 Anyone may call it. There is no API key.
 
@@ -73,6 +73,12 @@ protocol is the one in [x402/scheme_exact_cosmos.md](x402/scheme_exact_cosmos.md
 `--trusted-proxies` address. A caller who reaches the port directly
 cannot pick a fresh rate-limit bucket by sending the header.
 
+The limit is per calling IP (IPv6 callers share a bucket per /64). A
+facilitator's callers are sellers' servers, so one seller's IP shares
+the limit across all of that seller's buyers. The process tracks at
+most 100,000 callers; a new caller is answered 429 once that table is
+full.
+
 Logs name a settled payment by amount, asset, payer and transaction
 hash, which are already on chain. The signed transaction is never
 logged. A refused settle logs the spec's reason, not the request body.
@@ -112,8 +118,13 @@ site whose unmatched routes serve an HTML app: that is why
 explorer page.
 
 Caddy's `request_body max_size 64KB` matches the process body cap.
-Proxy read and write timeouts are 120s, longer than `--settle-timeout`,
-because `/settle` waits for a block.
+`/settle` waits up to the larger of `--settle-timeout` and the
+payment's `maxTimeoutSeconds`, capped at the exact scheme's 600s
+window. The HTTP write deadline is that wait plus 30s (630s with the
+default flags). The example Caddyfile uses 660s so the proxy does not
+cut the answer off first. A wait that hits the cap reports
+`invalid_transaction_state` with the hash; the claim stays pending and
+a retry of the same settlement reconciles it.
 
 The process stays on loopback. Open 80 and 443 for Caddy; do not open
 8403.
@@ -126,7 +137,9 @@ curl -fsS https://facilitator.example/healthz
 ```
 
 Alert when `/healthz` is not 200. The JSON `error` is `node unreachable`
-or `claims unwritable`. `GET /healthz` is not rate-limited.
+or `claims unwritable`. `GET /healthz` is not rate-limited. Its result
+is cached for 5 seconds, so a flood of checks cannot hammer the claims
+directory or the node.
 
 Also watch:
 

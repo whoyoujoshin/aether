@@ -5,8 +5,9 @@
 #
 # The facilitator listens on 127.0.0.1:8403 (see aether-facilitator.service).
 # Caddy obtains a Let's Encrypt certificate for the hostname. /settle waits
-# for a block (up to --settle-timeout, 80s by default), so the proxy
-# timeouts are longer than that.
+# up to max(--settle-timeout, maxTimeoutSeconds), capped at the scheme's
+# 600s window. The process write deadline is that plus 30s (630s by
+# default), so these proxy timeouts are 660s.
 #
 # Do not publish this under a path on a site whose catch-all serves an
 # HTML app: unmatched paths there answer 200 text/html, which is not a
@@ -20,8 +21,8 @@ facilitator.example {
 	}
 	reverse_proxy 127.0.0.1:8403 {
 		transport http {
-			read_timeout 120s
-			write_timeout 120s
+			read_timeout 660s
+			write_timeout 660s
 		}
 	}
 }

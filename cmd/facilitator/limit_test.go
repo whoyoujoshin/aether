@@ -76,6 +76,29 @@ func TestRateLimitHandler(t *testing.T) {
 	require.Equal(t, 429, code)
 }
 
+func TestRateLimitKey_IPv6Slash64(t *testing.T) {
+	require.Equal(t, rateLimitKey("2001:db8:1:2::1"), rateLimitKey("2001:db8:1:2:ffff::9"))
+	require.NotEqual(t, rateLimitKey("2001:db8:1:2::1"), rateLimitKey("2001:db8:1:3::1"))
+	require.Equal(t, "1.2.3.4", rateLimitKey("1.2.3.4"))
+
+	l := newRateLimiter(60, 1, nil)
+	require.True(t, l.allow("2001:db8:1:2::1"))
+	require.False(t, l.allow("2001:db8:1:2::abcd"), "another address in the same /64 shares the bucket")
+	require.True(t, l.allow("2001:db8:1:3::1"), "a different /64 has its own bucket")
+	require.True(t, l.allow("9.9.9.9"))
+	require.False(t, l.allow("9.9.9.9"))
+	require.True(t, l.allow("8.8.8.8"), "IPv4 stays per address")
+}
+
+func TestRateLimiterCapsTrackedCallers(t *testing.T) {
+	l := newRateLimiter(60, 1, nil)
+	l.maxCallers = 2
+	require.True(t, l.allow("1.1.1.1"))
+	require.True(t, l.allow("2.2.2.2"))
+	require.False(t, l.allow("3.3.3.3"), "a new caller is refused once the table is full")
+	require.False(t, l.allow("1.1.1.1"), "an existing caller still hits its own limit")
+}
+
 func TestClientIP_TrustsForwardedOnlyFromTrustedProxy(t *testing.T) {
 	trusted := parseTrusted("127.0.0.1,::1")
 	r := httptest.NewRequest("POST", "/verify", nil)
