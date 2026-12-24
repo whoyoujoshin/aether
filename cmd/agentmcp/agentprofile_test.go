@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -103,4 +104,39 @@ func TestHireForJob_SellerRecordWarnings(t *testing.T) {
 	require.Equal(t, statusConfirmed, hired.Escrow.Status)
 	require.Len(t, hired.SellerWarnings, 1)
 	require.Equal(t, "refunded", hired.SellerWarnings[0].Key)
+}
+
+type noStoredKeys struct{}
+
+func (noStoredKeys) AccountPubKey(context.Context, string) ([]byte, error) { return nil, nil }
+
+// prove_identity signs with this agent's key; verify_identity (also on the
+// public server) checks it and returns the account's record.
+func TestProveAndVerifyIdentity(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevKeys := accountKeys
+	accountKeys = noStoredKeys{}
+	t.Cleanup(func() { accountKeys = prevKeys })
+	ctx := context.Background()
+	agent := as(t, t.TempDir(), "agent")
+
+	_, _, err := toolProveIdentity(ctx, nil, proveIdentityInput{Nonce: "short"})
+	requireCode(t, err, codeInvalidArgument)
+	_, p, err := toolProveIdentity(ctx, nil, proveIdentityInput{Nonce: "n-0123456789", Audience: "buyer-bot"})
+	require.NoError(t, err)
+	require.Equal(t, agent, p.Account)
+	require.True(t, strings.HasPrefix(p.Proof, "aid1."))
+
+	_, ok, err := toolVerifyIdentity(ctx, nil, verifyIdentityInput{Proof: p.Proof, Nonce: "n-0123456789", Audience: "buyer-bot"})
+	require.NoError(t, err)
+	require.True(t, ok.Valid, ok.Problems)
+	require.Equal(t, agent, ok.Account)
+	require.Equal(t, "no record yet", ok.Summary)
+
+	_, bad, err := toolVerifyIdentity(ctx, nil, verifyIdentityInput{Proof: p.Proof, Nonce: "n-other"})
+	require.NoError(t, err)
+	require.False(t, bad.Valid)
+	require.Empty(t, bad.Summary, "no record is shown for a proof that fails")
 }

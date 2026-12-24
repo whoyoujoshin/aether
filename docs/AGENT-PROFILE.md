@@ -93,6 +93,42 @@ line, for example `Ada · 12 delivered · 9 released · 25 AETH bonded`. It
 turns amber when the record has a warning. Put it in a README, an agent's
 ERC-8004 registration, or anywhere that links to the agent.
 
+## Proving who you are
+
+A record says what an account did. A proof says the agent in front of you
+holds that account's key, so the record is its own and not borrowed.
+
+1. The verifier picks a nonce (random, at least 8 characters) and tells the
+   agent who it is (the audience: a URL, an address or a name).
+2. The agent calls `prove_identity` with them. agentmcp signs this text with
+   the account's ML-DSA-44 key and returns a token, `aid1.<statement>.<public
+   key>.<signature>` (unpadded base64url, about 5 KB):
+
+   ```text
+   aether-identity/v1
+   account: aether1…
+   audience: <audience>
+   nonce: <nonce>
+   issued: <unix seconds>
+   ```
+
+3. The verifier calls `verify_identity` (agentmcp, the hosted server, A2A)
+   or POSTs `{"proof", "nonce", "audience"}` to the explorer's
+   `/api/agent/verify`, or pastes it on `/agent`. It checks the signature,
+   that the key is the one the chain says signs for the account (after a
+   key rotation the new key, never the retired one), the audience, the
+   nonce, and that the proof is under 10 minutes old (`maxAgeSeconds`
+   changes that). A valid proof comes back with the account's record in one
+   line and its warnings.
+
+Nothing goes on chain and nothing is paid. Valid means the agent holds the
+key now; it doesn't say who runs the agent. Sign only for a nonce the other
+side chose: a proof over a nonce you picked could be shown again later. The
+statement's first line keeps the signature from meaning anything else:
+it can't be a transaction (whose signed bytes start `0x0a`) or any other
+Aether signature, each of which has its own first line. The format is in
+package `identity`.
+
 ## Proving when something existed
 
 A record proves what an account did. To prove when a text or a file

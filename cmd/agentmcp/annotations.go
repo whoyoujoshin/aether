@@ -57,6 +57,8 @@ var toolLabels = map[string]toolLabel{
 	"find_jobs":                  {title: "Find jobs", effect: readOnly},
 	"get_job":                    {title: "Get job", effect: readOnly},
 	"get_agent_profile":          {title: "Get agent profile", effect: readOnly},
+	"prove_identity":             {title: "Prove identity", effect: readOnly},
+	"verify_identity":            {title: "Verify identity", effect: readOnly},
 	"run_job_check":              {title: "Run job check", effect: readOnly},
 	"get_mining_status":          {title: "Get mining status", effect: readOnly},
 

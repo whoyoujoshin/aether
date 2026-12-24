@@ -117,6 +117,12 @@ var Skills = []AgentSkill{
 		Examples:    []string{"record of aether1...", `{"skill":"get_agent_profile","input":{"address":"aether1..."}}`},
 	},
 	{
+		ID: "verify_identity", Name: "Verify an agent's identity",
+		Description: `Checks a proof token (aid1...) that an agent controls an Aether account: the ML-DSA-44 signature, that the key is the one the chain says signs for the account, that it was made for your audience and nonce, and that it is fresh. Valid means the agent holds that account's key now, not who runs it. Returns the account's record in one line with its warnings. Input: {"proof": "aid1...", "nonce": "<the nonce you gave>", "audience": "<optional>"}.`,
+		Tags:        []string{"agents", "identity", "signature", "read-only"},
+		Examples:    []string{"verify proof aid1...", `{"skill":"verify_identity","input":{"proof":"aid1...","nonce":"..."}}`},
+	},
+	{
 		ID: "verify_notarization", Name: "Verify a notary receipt",
 		Description: `Checks a receipt from Aether's notary against the chain: the Merkle path from the hash to the root, the root in the memo of the notary's own transaction at that height, and the notary account. Valid means the hash existed by that block, not that the data is true or who made it. Input: {"receipt": {...}, "hash": "<64 hex, optional>"}.`,
 		Tags:        []string{"notary", "timestamp", "merkle", "read-only"},

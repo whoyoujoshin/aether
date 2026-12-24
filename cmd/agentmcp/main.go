@@ -1008,6 +1008,16 @@ func newServerFor(mainnet bool) *mcp.Server {
 	}), coded(toolClaimAgentName))
 
 	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name:        "prove_identity",
+		Description: proveIdentityDescription,
+	}), coded(toolProveIdentity))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name:        "verify_identity",
+		Description: verifyIdentityDescription,
+	}), coded(toolVerifyIdentity))
+
+	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "post_bond",
 		Description: "Lock AETH as a seller's bond, so buyers on the job board see what you have at stake: get_job shows each seller's bonds and until when they're locked. " +
 			"It's an escrow to the job board's keyless address that returns to you at the end of lockFor (default 30 days, at least 7) and can't be taken back sooner; " +

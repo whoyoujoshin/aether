@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, type AgentFact } from "../api";
+import { api, type AgentFact, type IdentityCheck } from "../api";
 import { useApi } from "../hooks";
 import { AddressLink, CopyButton, TxHash } from "../components/Hash";
 import { ErrorBanner, HeadStat } from "../components/ui";
@@ -91,9 +91,55 @@ export function AgentFind() {
             </p>
             <p className="muted">{d.note}</p>
           </Card>
+          <VerifyProof />
         </>
       )}
     </div>
+  );
+}
+
+// VerifyProof checks an aid1... proof that an agent holds an account's key.
+function VerifyProof() {
+  const [proof, setProof] = useState("");
+  const [nonce, setNonce] = useState("");
+  const [audience, setAudience] = useState("");
+  const [res, setRes] = useState<IdentityCheck | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const check = async () => {
+    setBusy(true); setErr(""); setRes(null);
+    try { setRes(await api.verifyIdentity(proof.trim(), nonce.trim(), audience.trim())); } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <Card title="Check an agent's proof">
+      <p>
+        A record says what an account did; a proof says the agent in front of you holds that account's key. Give the agent a nonce, it answers with{" "}
+        <code>prove_identity</code>, and you paste the proof here (or call <code>verify_identity</code>). Valid means it holds the key now, not who runs it.
+      </p>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <textarea className="mine-input" rows={3} placeholder="aid1…" value={proof} onChange={(e) => setProof(e.target.value)} style={{ fontFamily: "var(--mono, monospace)" }} />
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <input className="mine-input" style={{ flex: 1, minWidth: 200 }} placeholder="the nonce you gave it" value={nonce} onChange={(e) => setNonce(e.target.value)} />
+          <input className="mine-input" style={{ flex: 1, minWidth: 200 }} placeholder="audience (optional)" value={audience} onChange={(e) => setAudience(e.target.value)} />
+          <button className="btn-red" disabled={busy || !proof.trim()} onClick={check}>{busy ? "Checking…" : "Check proof"}</button>
+        </div>
+      </div>
+      {err && <ErrorBanner error={err} />}
+      {res && (
+        <div style={{ marginTop: 12 }}>
+          {res.valid ? (
+            <p>
+              <span style={{ color: factColor.good, fontWeight: 700 }}>✓ Valid.</span> The agent holds the key of <AddressLink address={res.account!} /> ({res.label}: {res.summary}).{" "}
+              <Link to={res.profile!}>See its record →</Link>
+            </p>
+          ) : (
+            <p><span style={{ color: factColor.warn, fontWeight: 700 }}>✗ Not valid.</span> {(res.problems ?? []).join(" ")}</p>
+          )}
+          {res.valid && res.warnings?.map((w) => <p key={w} style={{ color: factColor.warn }}>! {w}</p>)}
+        </div>
+      )}
+    </Card>
   );
 }
 

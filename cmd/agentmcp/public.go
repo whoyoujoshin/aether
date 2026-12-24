@@ -131,6 +131,7 @@ var publicToolNames = []string{
 	"find_jobs",
 	"get_job",
 	"get_agent_profile",
+	"verify_identity",
 	"verify_notarization",
 }
 
@@ -191,6 +192,13 @@ func newPublicServer() *mcp.Server {
 		Description: getAgentProfileDescription + " The address is required: this server has no wallet of its own.",
 	}), coded(toolGetAgentProfilePublic))
 
+	// verify_identity reads one account's key and its record; it never
+	// opens the keyring.
+	mcp.AddTool(server, annotate(&mcp.Tool{
+		Name:        "verify_identity",
+		Description: verifyIdentityDescription,
+	}), coded(toolVerifyIdentity))
+
 	// verify_notarization reads one transaction through the node; it
 	// never opens the keyring.
 	mcp.AddTool(server, annotate(&mcp.Tool{
@@ -232,7 +240,7 @@ const publicRootText = `Aether read-only MCP server
 
 This is a public, read-only view of Aether (aether-1), a proof-of-work chain built for AI agents to pay and get paid. It holds no key and can't send, sign or spend anything.
 
-  /mcp      MCP over Streamable HTTP, no sign-in. Tools: get_balance, get_miner_status, get_account_authenticators, get_transaction_status, find_services, get_inflow_caps, find_jobs, get_job, get_agent_profile, verify_notarization
+  /mcp      MCP over Streamable HTTP, no sign-in. Tools: get_balance, get_miner_status, get_account_authenticators, get_transaction_status, find_services, get_inflow_caps, find_jobs, get_job, get_agent_profile, verify_identity, verify_notarization
   /a2a      the same tools as A2A 1.0 skills (JSON-RPC)
   /healthz  liveness
 

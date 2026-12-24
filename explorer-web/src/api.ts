@@ -962,6 +962,10 @@ export interface AgentProfile {
   note: string;
 }
 export interface AgentNames { agents: AgentName[]; total: number; memo: string; note: string }
+export interface IdentityCheck {
+  valid: boolean; account?: string; audience: string; nonce?: string; issued?: string; problems?: string[];
+  label?: string; summary?: string; warnings?: string[]; profile?: string;
+}
 
 export const api = {
   stats: () => getJSON<Stats>("/api/stats"),
@@ -1003,6 +1007,7 @@ export const api = {
   arenaLeaderboard: () => getJSON<ArenaLeaderboard>("/api/arena/leaderboard"),
   arenaAgent: (addr: string) => getJSON<{ agent: ArenaAgent; matches: ArenaMatch[] }>(`/api/arena/agent?addr=${encodeURIComponent(addr)}`),
   agentProfile: (addr: string) => getJSON<AgentProfile>(`/api/agent?addr=${encodeURIComponent(addr)}`),
+  verifyIdentity: (proof: string, nonce: string, audience: string) => postJSON<IdentityCheck>("/api/agent/verify", { proof, nonce, audience }),
   agentNames: (name = "") => getJSON<AgentNames>(`/api/agent/names${name ? `?name=${encodeURIComponent(name)}` : ""}`),
   arenaConfig: () => getJSON<ArenaConfig>("/api/arena/config"),
   arenaCompose: (body: unknown) => postJSON<ArenaCompose>("/api/arena/compose", body),

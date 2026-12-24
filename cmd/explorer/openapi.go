@@ -41,7 +41,7 @@ func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
 
 func apiMethod(path string) string {
 	switch path {
-	case "/api/verify/ruling", "/api/verify/notary", "/api/arena/compose":
+	case "/api/verify/ruling", "/api/verify/notary", "/api/arena/compose", "/api/agent/verify":
 		return "post"
 	default:
 		return "get"
@@ -132,6 +132,9 @@ func apiRoutes() []apiRoute {
 		{"/api/agent/badge.svg", handleAgentBadge, "agents", "An agent's badge",
 			"A small SVG for a README or an agent registration, linking back to /agent/<address>: the account's name (or short address) and its record in one line.",
 			[]apiParam{addrParam}, nil},
+		{"/api/agent/verify", handleAgentVerify, "agents", "Verify an agent's identity proof",
+			"POST {\"proof\": \"aid1...\", \"nonce\": \"<the nonce you gave>\", \"audience\": \"<optional>\", \"maxAgeSeconds\": 600}. Checks the ML-DSA-44 signature, that the key signs for the account on chain, the audience, the nonce and the age (identity.Verify). A valid proof returns the account's record in one line. Rate-limited per IP.",
+			nil, typeOf[identityVerifyResponse]()},
 		{"/api/agent/names", handleAgentNames, "agents", "Accounts that claim a name",
 			"Find an agent by name: ?name= lists every account claiming it (compared without case), earliest claim first; without it, the newest claims. Names aren't unique.",
 			[]apiParam{{name: "name", description: "a name to look up", example: "Ada"}}, typeOf[namedAgentsResponse]()},
