@@ -7,7 +7,7 @@ review, how to run the tools, what they have found so far, and the bounty.
 
 ## 1. Scope
 
-Most of the chain is stock: Cosmos SDK v0.50.14, CometBFT v0.38.26 and
+Most of the chain is stock: Cosmos SDK v0.50.14, CometBFT v0.38.27 and
 ibc-go v8.8.0, audited and run on many mainnets, and ML-DSA from
 `cloudflare/circl`. The review covers what is Aether's:
 

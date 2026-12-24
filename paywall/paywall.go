@@ -269,12 +269,19 @@ func (p *Paywall) Middleware(next http.Handler) http.Handler {
 		if p.cfg.Receipts != nil {
 			bought.body = readForReceipt(r)
 		}
-		if status := p.serveReceipted(w, r, next, bought); status >= 500 {
-			// The server failed, not the client: let the same payment
-			// be used again.
+		if status := p.serveReceipted(w, r, next, bought); paymentUnserved(status) {
+			// The server failed, or a mandate refused the payer after
+			// the payment was checked: let the same payment be used again.
 			p.store.Release(invoiceID)
 		}
 	})
+}
+
+// paymentUnserved reports a paid response the buyer did not get: the
+// upstream failed (5xx), or a mandate refused the payer after the
+// payment was checked (403). The payment may be presented again.
+func paymentUnserved(status int) bool {
+	return status >= 500 || status == http.StatusForbidden
 }
 
 // Payer returns the address that paid for this request, as recorded

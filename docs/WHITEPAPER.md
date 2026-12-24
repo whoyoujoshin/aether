@@ -312,7 +312,7 @@ We also measured how well language-model agents pay safely, with a benchmark of 
 
 ### 11.1 Implementation
 
-Aether is written in Go on Cosmos SDK v0.50.14, CometBFT v0.38.26 and ibc-go v8.8.0, under the MIT licence. Its own modules are `x/pow` (proof of work, rewards, seats, liveness, escrow), `x/accountauth` (rotation, recovery, authenticators, session keys), `x/governance`, `x/treasury`, `x/inflowcap` and `x/escrow`. Every consensus change after genesis is gated by height, so a node replaying history applies each rule from the block where it took effect. Release binaries are reproducible: the build pins the Go toolchain from `go.mod` and strips paths, build identifiers and version-control stamps, so independent builds of a tag produce byte-identical Linux and Windows binaries, which operators compare by SHA-256 before installing.
+Aether is written in Go on Cosmos SDK v0.50.14, CometBFT v0.38.27 and ibc-go v8.8.0, under the MIT licence. Its own modules are `x/pow` (proof of work, rewards, seats, liveness, escrow), `x/accountauth` (rotation, recovery, authenticators, session keys), `x/governance`, `x/treasury`, `x/inflowcap` and `x/escrow`. Every consensus change after genesis is gated by height, so a node replaying history applies each rule from the block where it took effect. Release binaries are reproducible: the build pins the Go toolchain from `go.mod` and strips paths, build identifiers and version-control stamps, so independent builds of a tag produce byte-identical Linux and Windows binaries, which operators compare by SHA-256 before installing.
 
 ### 11.2 The public testnet
 
