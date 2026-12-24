@@ -75,6 +75,7 @@ type jobRowDTO struct {
 	// description is the spec's, for the feed (not served in /api/jobs).
 	description string
 	tags        []string
+	offerers    []string // sellers with an offer standing, and invited sellers
 }
 
 type jobsResponse struct {
@@ -188,6 +189,12 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 			row.Title, row.Budget, row.Check = s.Title, s.Budget, s.Check
 			row.description, row.tags = s.Description, s.Tags
 			row.OpenUntil, row.Expired = jobs.OpenUntil(j, s), jobs.Expired(j, s, time.Now())
+		}
+		for _, o := range j.Offers {
+			row.offerers = append(row.offerers, o.Seller)
+		}
+		for _, inv := range j.Invites {
+			row.offerers = append(row.offerers, inv.Seller)
 		}
 		if h := j.Hire; h != nil {
 			row.Seller, row.Amount, row.Arbiter, row.OnExpiry, row.EscrowID = h.Seller, h.Amount, h.Arbiter, h.OnExpiry, h.EscrowID
