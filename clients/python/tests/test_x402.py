@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from aether_client import AetherClient, Key, build_send
 from aether_client.proto import first
-from aether_client.x402 import ExactAetherScheme, exact_timeout_height, x402_network
+from aether_client.x402 import ExactAetherScheme, UptoAetherScheme, exact_timeout_height, upto_signing_message, x402_network
 
 with open(os.path.join(os.path.dirname(__file__), "..", "..", "testdata", "vectors.json")) as f:
     V = json.load(f)
@@ -122,3 +122,36 @@ class ExactTimeoutHeightTest(unittest.TestCase):
         want = build_send(KEY, chain_id="aether-testnet-1", account_number=7, sequence=3, to=PAY_TO, amount_uaeth=1500000,
                           timeout_height=240931, fee=(40, "uaeth"))
         self.assertEqual(first(tx, 2), want.auth_info_bytes)
+
+
+UPTO_REQ = {"scheme": "upto", "network": "cosmos:aether-testnet-1", "asset": "uaeth", "amount": "10000",
+            "payTo": PAY_TO, "maxTimeoutSeconds": 60, "extra": {"maxAmount": "100000", "grantee": PAY_TO}}
+
+
+class UptoAetherSchemeTest(unittest.TestCase):
+    def test_consecutive_vouchers_increment_nonce(self):
+        scheme = UptoAetherScheme(client(), KEY)
+        scheme.bind("api.example", "GET", "/meter")
+        a = scheme.create_payment_payload(UPTO_REQ)
+        b = scheme.create_payment_payload(UPTO_REQ)
+        self.assertEqual(a["nonce"], 1)
+        self.assertEqual(b["nonce"], 2)
+        self.assertEqual(a["amount"], "10000")
+        self.assertEqual(a["maxAmount"], "100000")
+        msg = upto_signing_message(
+            network=UPTO_REQ["network"], pay_to=PAY_TO, asset="uaeth", amount="10000", max_amount="100000",
+            nonce=1, valid_after=a["validAfter"], deadline=a["deadline"], request_id=a["requestId"],
+            host="api.example", method="GET", path="/meter",
+        )
+        self.assertTrue(KEY.verify(KEY.public_key, msg, base64.b64decode(a["signature"])))
+
+    def test_refuses_exact_and_missing_cap(self):
+        scheme = UptoAetherScheme(client(), KEY)
+        with self.assertRaises(ValueError):
+            scheme.create_payment_payload(REQ)
+        with self.assertRaises(ValueError):
+            scheme.create_payment_payload({**UPTO_REQ, "extra": {}})
+
+    def test_exact_still_refuses_upto(self):
+        with self.assertRaises(ValueError):
+            ExactAetherScheme(client(), KEY).create_payment_payload(UPTO_REQ)

@@ -25,6 +25,8 @@ type PayConfig struct {
 	EVM         paywall.EVMFacilitator
 	BaseNetwork string
 	Now         func() time.Time
+	// Upto, if set, also offers the opt-in x402 v2 upto scheme.
+	Upto *paywall.UptoConfig
 }
 
 type paywallCache struct {
@@ -86,6 +88,10 @@ func (s *Server) buildPaywall(ep Endpoint) (*paywall.Paywall, error) {
 	}
 	if settler != nil {
 		cfg.Exact = &paywall.ExactConfig{Settler: settler, Service: ep.Slug, Redeemed: s.store}
+	}
+	if s.pay.Upto != nil {
+		cfg.Upto = s.pay.Upto
+		cfg.AccountKeys = s.cfg.AccountKeys
 	}
 	if ep.PriceUSDC > 0 && ep.PayToBase != "" {
 		fac := s.pay.EVM

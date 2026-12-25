@@ -311,4 +311,4 @@ to payers. Verification never accepts a granter the offer did not name.
 
 The `x/authz` `SendAuthorization` (a capped, expiring allowance that
 another account can draw on, limited to an allow list of recipients) maps
-naturally onto `upto`. It is a separate spec.
+naturally onto `upto`. See [scheme_upto_cosmos.md](scheme_upto_cosmos.md).

@@ -16,6 +16,7 @@ camelCase. Same rules as the TypeScript ExactAetherScheme.
 """
 
 import base64
+import hashlib
 import json
 import re
 import time
@@ -29,7 +30,7 @@ from .keys import Key, is_address
 from .paywall import HttpResponse, PaymentError
 from .receipt import check_receipt, inspect_receipt, receipt_header
 from .safe_http import PrivateAddressError, build_opener
-from .tx import DEFAULT_GAS_LIMIT, build_send
+from .tx import DEFAULT_GAS_LIMIT, build_send, grant_send_msg
 
 _AMOUNT = re.compile(r"[1-9][0-9]*")
 _DENOM = re.compile(r"[a-zA-Z][a-zA-Z0-9/:._-]{2,127}")
@@ -181,6 +182,119 @@ class ExactAetherScheme:
         return {"transaction": base64.b64encode(signed.tx_bytes).decode()}
 
 
+UPTO_SIGNING_DOMAIN = "aether-x402-upto/v1\n"
+
+
+def upto_signing_message(*, network, pay_to, asset, amount, max_amount, nonce, valid_after, deadline,
+                         request_id, host, method, path, body: bytes = b"") -> bytes:
+    """The bytes an upto voucher signs. Same as Go x402.UptoSigningMessage."""
+    lines = [network, pay_to, asset, str(amount), str(max_amount), str(nonce), str(valid_after), str(deadline),
+             request_id, host, method, path, hashlib.sha256(body).hexdigest()]
+    return (UPTO_SIGNING_DOMAIN + "".join(line + "\n" for line in lines)).encode()
+
+
+class UptoAetherScheme:
+    """The x402 "upto" scheme on Aether: after one on-chain grant, each call is a signed voucher.
+    Consecutive calls under one maxAmount do not wait for a block."""
+
+    scheme = "upto"
+
+    def __init__(self, client: AetherClient, key: Key, max_amount: Optional[Dict[str, int]] = None,
+                 grant_seconds: int = 7 * 24 * 3600):
+        self.client = client
+        self.key = key
+        self.max_amount = dict(max_amount or {})
+        self.grant_seconds = grant_seconds
+        self._nonce = 0
+        self._bind = {"host": "", "method": "GET", "path": "/", "body": b""}
+
+    def bind(self, host: str, method: str, path: str, body: bytes = b"") -> None:
+        """Bind the next voucher to this HTTP request."""
+        self._bind = {"host": host, "method": method, "path": path, "body": body}
+
+    def find_default_asset(self, asset: str, network: str) -> Optional[Dict[str, Any]]:
+        if network != x402_network(self.client.chain_id):
+            return None
+        a = self.client.assets.by_denom(asset)
+        if a is None or a.symbol != "USDC":
+            return None
+        return {"asset": a.denom, "decimals": a.decimals, "symbol": a.symbol}
+
+    def ensure_grant(self, requirements: Any) -> Optional[str]:
+        extra = _field(requirements, "extra") or {}
+        if not isinstance(extra, Mapping):
+            extra = {}
+        grantee = str(extra.get("grantee") or "")
+        max_amount = str(extra.get("maxAmount") or extra.get("max_amount") or "")
+        pay_to = str(_field(requirements, "pay_to", "payTo"))
+        asset = str(_field(requirements, "asset"))
+        if not is_address(grantee) or not _AMOUNT.fullmatch(max_amount):
+            raise ValueError("upto offer needs extra.grantee and extra.maxAmount")
+        existing = self.client.send_grant(self.key.address, grantee, asset)
+        if existing is not None and (existing.unlimited or existing.spend_limit >= int(max_amount)):
+            return None
+        expiration = int(time.time()) + self.grant_seconds
+        sent = self.client.sign_and_broadcast(self.key, [grant_send_msg(self.key.address, grantee, int(max_amount), [pay_to], expiration, asset)])
+        return sent.hash
+
+    def create_payment_payload(self, requirements: Any, context: Any = None) -> Dict[str, Any]:
+        scheme = _field(requirements, "scheme")
+        if scheme != self.scheme:
+            raise ValueError(f'scheme "{scheme}" isn\'t upto')
+        network = str(_field(requirements, "network"))
+        want = x402_network(self.client.chain_id)
+        if network != want:
+            raise ValueError(f'network "{network}": this client pays on {want}')
+        amount_s = str(_field(requirements, "amount"))
+        if not _AMOUNT.fullmatch(amount_s):
+            raise ValueError(f'amount "{amount_s}" isn\'t a positive integer in base units')
+        pay_to = str(_field(requirements, "pay_to", "payTo"))
+        if not is_address(pay_to):
+            raise ValueError(f'payTo "{pay_to}" isn\'t an Aether address')
+        extra = _field(requirements, "extra") or {}
+        if not isinstance(extra, Mapping):
+            extra = {}
+        max_amount = str(extra.get("maxAmount") or extra.get("max_amount") or "")
+        if not _AMOUNT.fullmatch(max_amount):
+            raise ValueError("upto offer needs extra.maxAmount")
+        amount = int(amount_s)
+        if amount > int(max_amount):
+            raise ValueError(f"{amount} is over the session cap {max_amount}")
+        asset = str(_field(requirements, "asset"))
+        cap = self.max_amount.get(asset)
+        if cap is not None and int(max_amount) > cap:
+            raise ValueError(f"session cap {max_amount}{asset} is over this client's limit of {cap}{asset}")
+        spend_cap = _field(context, "max_amount_per_payment", "maxAmountPerPayment") if context is not None else None
+        if spend_cap is not None and amount > int(spend_cap):
+            raise ValueError(f"{amount}{asset} is over the spend limit of {spend_cap}")
+        self._nonce += 1
+        now = int(time.time())
+        timeout = _field(requirements, "max_timeout_seconds", "maxTimeoutSeconds") or 60
+        try:
+            timeout = max(1, int(timeout))
+        except (TypeError, ValueError):
+            timeout = 60
+        valid_after, deadline = now - 1, now + timeout
+        request_id = hashlib.sha256(f"{self.key.address}:{self._nonce}:{now}:{time.time_ns()}".encode()).hexdigest()[:32]
+        msg = upto_signing_message(
+            network=network, pay_to=pay_to, asset=asset, amount=amount_s, max_amount=max_amount,
+            nonce=self._nonce, valid_after=valid_after, deadline=deadline, request_id=request_id,
+            host=self._bind["host"], method=self._bind["method"], path=self._bind["path"], body=self._bind["body"],
+        )
+        sig = self.key.sign(msg)
+        return {
+            "account": self.key.address,
+            "pubKey": base64.b64encode(self.key.public_key).decode(),
+            "amount": amount_s,
+            "maxAmount": max_amount,
+            "nonce": self._nonce,
+            "validAfter": valid_after,
+            "deadline": deadline,
+            "requestId": request_id,
+            "signature": base64.b64encode(sig).decode(),
+        }
+
+
 HEADER_PAYMENT_REQUIRED = "PAYMENT-REQUIRED"
 HEADER_PAYMENT_SIGNATURE = "PAYMENT-SIGNATURE"
 HEADER_PAYMENT_RESPONSE = "PAYMENT-RESPONSE"
@@ -319,3 +433,4 @@ def fetch_exact(client: AetherClient, key: Key, url: str, *, max_amount: str, me
         receipt = inspected
     return {"status": "paid", "response": paid, "scheme": "exact", "tx_hash": tx_hash, "amount": price,
             "receipt": receipt, "settlement": settlement}
+

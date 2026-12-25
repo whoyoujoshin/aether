@@ -123,6 +123,10 @@ func main() {
 	offerReceiptKey := flag.String("offer-receipt-key", "", "ML-DSA-65 key file from `paywall offer-receipt-keygen`; turns on standard x402 offer-receipts (JWS) on 402s and successful paid responses. Off by default. Independent of --receipt-key")
 	offerReceiptKid := flag.String("offer-receipt-kid", "", "kid for offer-receipt JWS (default: the key's did:jwk identifier)")
 	exact := flag.Bool("exact", true, "also accept the standard x402 v2 exact scheme (network cosmos:<chain-id>), from any x402 v2 client, settled through this node")
+	uptoKey := flag.String("upto-key", "", "keyring account agents grant upto allowances to; setting it also offers the standard x402 v2 upto scheme (opt-in batched pull vouchers). Off by default. Needs --keyring-dir and --upto-ledger")
+	uptoLedger := flag.String("upto-ledger", "", "file recording accepted upto vouchers (required with --upto-key)")
+	uptoMax := flag.String("upto-max-amount", "", `session cap advertised as extra.maxAmount, e.g. "1 AETH" (default: 100 requests)`)
+	uptoEvery := flag.Duration("upto-settle-every", time.Minute, "how often accrued upto vouchers are collected on chain")
 	feeGranter := flag.String("fee-granter", "", "sponsor exact-scheme fees from this account's x/feegrant allowances (empty: the payer pays). The offer then names extra.feeGranter; grant each payer an allowance separately")
 	feeSponsorMaxFee := flag.Int64("fee-sponsor-max-fee", 0, "largest sponsored fee in uaeth (default 1000 when --fee-granter is set)")
 	feeSponsorMaxGas := flag.Uint64("fee-sponsor-max-gas", 0, "largest sponsored gas limit (default 400000 when --fee-granter is set)")
@@ -325,6 +329,30 @@ func main() {
 		}
 		log.Printf("paywall: aether-pull allowances are granted to %s (%s) and collected every %s", *pullKey, acc.Address, *pullEvery)
 	}
+	if *uptoKey != "" {
+		if *uptoLedger == "" {
+			log.Fatal("--upto-key needs --upto-ledger to record accepted vouchers")
+		}
+		store, err := x402.OpenFileUptoStore(*uptoLedger)
+		if err != nil {
+			log.Fatal(err)
+		}
+		w := openKeyring(*keyringDir, *keyringBackend, "--upto-key")
+		acc, err := w.GetAccount(*uptoKey)
+		if err != nil {
+			log.Fatalf("--upto-key %q: %v", *uptoKey, err)
+		}
+		maxAmt := amount.MulRaw(100)
+		if *uptoMax != "" {
+			maxAmt = parseSame("--upto-max-amount", *uptoMax)
+		}
+		collector := paywall.UptoCollector{Inner: &paywall.ChainCollector{ChainPayout: paywall.ChainPayout{Wallet: w, KeyName: *uptoKey, Address: acc.Address, Chain: client, ChainID: *chainID, Denom: asset.Denom, Fees: *payFees}, PayTo: *payTo}}
+		eng := paywall.NewUptoEngine(*chainID, *payTo, asset.Denom, acc.Address, amount, maxAmt, store, client.GetSendGrant, cfg.AccountKeys, collector, time.Now, *uptoEvery)
+		cfg.Upto = &paywall.UptoConfig{Engine: eng}
+		log.Printf("paywall: x402 upto allowances are granted to %s (%s), cap %s, collected every %s", *uptoKey, acc.Address, maxAmt, *uptoEvery)
+	} else if *uptoLedger != "" || *uptoMax != "" {
+		log.Fatal("--upto-ledger and --upto-max-amount need --upto-key")
+	}
 	if *receiptKey != "" {
 		w := openKeyring(*keyringDir, *keyringBackend, "--receipt-key")
 		acc, err := w.GetAccount(*receiptKey)
@@ -461,6 +489,9 @@ func main() {
 	}
 	if cfg.Pull != nil {
 		go pw.RunCollector(context.Background())
+	}
+	if cfg.Upto != nil {
+		go cfg.Upto.Engine.RunUptoSettler(context.Background())
 	}
 	srv := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())

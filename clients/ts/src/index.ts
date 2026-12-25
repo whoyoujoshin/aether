@@ -40,8 +40,8 @@ export { decodeInflowCaps, inflowRoom, INFLOW_CAPS_PATH, type InflowCap, type In
 export { SwapQuoter, TESTNET_OSMOSIS_POOL, TESTNET_OSMOSIS_REST, AETH_ON_OSMOSIS, OSMO_ON_AETHER } from "./swapQuote.js";
 export type { AetherToolkitOptions, ToolSpec, ToolResult } from "./agentTools.js";
 export { serveMcp, handleMcpMessage, mcpTools, MCP_PROTOCOL_VERSIONS } from "./mcpServer.js";
-export { ExactAetherScheme, x402Network, exactTimeoutHeight, extraFeeGranter, EXACT_MIN_TIMEOUT_SECONDS, EXACT_MAX_TIMEOUT_SECONDS, EXACT_TIMEOUT_MARGIN_BLOCKS } from "./x402.js";
-export type { ExactAetherOptions, ExactAetherPayload, X402PaymentRequirements } from "./x402.js";
+export { ExactAetherScheme, UptoAetherScheme, x402Network, exactTimeoutHeight, extraFeeGranter, uptoSigningMessage, UPTO_SIGNING_DOMAIN, EXACT_MIN_TIMEOUT_SECONDS, EXACT_MAX_TIMEOUT_SECONDS, EXACT_TIMEOUT_MARGIN_BLOCKS } from "./x402.js";
+export type { ExactAetherOptions, ExactAetherPayload, UptoAetherPayload, UptoRequestBind, X402PaymentRequirements } from "./x402.js";
 export { fetchExact, parsePaymentRequired, HEADER_PAYMENT_REQUIRED, HEADER_PAYMENT_SIGNATURE, HEADER_PAYMENT_RESPONSE } from "./exactFetch.js";
 export type { FetchExactOptions, FetchExactResult, PaymentRequiredV2, SettleResponseV2 } from "./exactFetch.js";
 export { discoverResources, discoverSearch, exactAccept, DISCOVERY_HOST } from "./discovery.js";

@@ -32,7 +32,8 @@ from .receipt import (RECEIPT_HEADER, ReceiptCheck, check_receipt, create_receip
                       receipt_signing_message, sign_receipt, verify_receipt)
 from .discovery import (DISCOVERY_HOST, discover_resources, discover_search, exact_accept)
 from .x402 import (HEADER_PAYMENT_REQUIRED, HEADER_PAYMENT_RESPONSE, HEADER_PAYMENT_SIGNATURE, ExactAetherScheme,
-                   exact_timeout_height, fetch_exact, parse_payment_required, x402_network)
+                   UptoAetherScheme, exact_timeout_height, fetch_exact, parse_payment_required, upto_signing_message,
+                   x402_network)
 from .x402_extensions import (ExtensionError, check_policy, mandate_to_policy, offer_to_escrows, parse_escrowed,
                               parse_spending, parse_work, run_vector as run_x402_extension_vector, work_to_board,
                               work_to_hire, work_to_ruling)
