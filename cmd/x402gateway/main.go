@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -19,8 +20,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cosmos/cosmos-sdk/codec"
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
+
 	"github.com/whoyoujoshin/aether/app"
+	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/internal/x402gateway"
+	"github.com/whoyoujoshin/aether/paywall"
+	"github.com/whoyoujoshin/aether/paywall/refunds"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x402"
 )
@@ -37,7 +44,7 @@ func main() {
 	grpcEndpoint := flag.String("grpc", "localhost:9090", "node gRPC endpoint used to verify AETH payments")
 	chainID := flag.String("chain-id", "aether-1", "chain ID AETH payments must be on")
 	dryRun := flag.Bool("dry-run", false, "sandbox payment verifier: accept dry-run PAYMENT-SIGNATURE payloads, no chain")
-	allowPrivate := flag.Bool("allow-private", false, "allow upstreams on loopback/private addresses (local dev and tests)")
+	allowPrivate := flag.Bool("allow-private", false, "allow upstreams on loopback/private addresses (local dev and tests; without --dry-run only on a loopback --listen)")
 	adminKeyFile := flag.String("admin-key-file", "", "file holding the operator bearer token; CREDENTIALS_DIRECTORY/admin-key is used when this is empty")
 	gatewayHost := flag.String("gateway-host", "", "Host header for /g/; pair with --console-host so seller responses cannot reach the console origin")
 	consoleHost := flag.String("console-host", "", "Host header for the developer console and management API")
@@ -47,6 +54,19 @@ func main() {
 	baseFacilitator := flag.String("base-facilitator", "", "facilitator for Base USDC (default: Coinbase's on base, x402.org on base-sepolia)")
 	cdpKeyFile := flag.String("cdp-key-file", "", "Coinbase Developer Platform API key file for this gateway only; do not reuse another service's CDP key")
 	seedDemo := flag.Bool("seed-demo", false, "register a demo echo endpoint (needs --dry-run and --allow-private)")
+	receiptKey := flag.String("receipt-key", "", "keyring account that signs receipts for --receipt-pay-to (off unless set)")
+	receiptPayTo := flag.String("receipt-pay-to", "", "payee address --receipt-key signs for")
+	receiptDelegation := flag.String("receipt-delegation", "", "file from `paywall delegate-receipts`")
+	keyringDir := flag.String("keyring-dir", "", "keyring directory holding --receipt-key and --refund-payout-key")
+	keyringBackend := flag.String("keyring-backend", "file", "keyring backend holding --receipt-key and --refund-payout-key")
+	refundsOn := flag.Bool("refunds", false, "offer POST /x402/refund for --refund-pay-to (off by default)")
+	refundPayTo := flag.String("refund-pay-to", "", "payee whose receipts this gateway refunds (required with --refunds)")
+	refundLedger := flag.String("refund-ledger", "", "refund ledger file (default: <data>/refunds.json)")
+	refundMax := flag.String("refund-max", "", `most one refund may pay, e.g. "0.05 AETH" (required with --refunds)`)
+	refundBudget := flag.String("refund-budget", "", `rolling refund budget, e.g. "1 AETH" (required with --refunds)`)
+	refundMode := flag.String("refund-mode", "dry-run", `"dry-run", "manual" or "auto"`)
+	refundPayoutKey := flag.String("refund-payout-key", "", "keyring account that pays refunds (auto or approve)")
+	refundAdminToken := flag.String("refund-admin-token", "", "bearer token for POST /x402/refund/approve (default: the admin key)")
 	flag.Parse()
 
 	if *webDir == "" {
@@ -55,7 +75,7 @@ func main() {
 	if *dryRun && !*allowPrivate && !listenLoopback(*listen) {
 		log.Fatal("--dry-run requires a loopback --listen or --allow-private")
 	}
-	if err := checkPublicFlags(*dryRun, *allowPrivate, *publicURL, *gatewayHost, *consoleHost); err != nil {
+	if err := checkPublicFlags(*dryRun, *allowPrivate, *publicURL, *gatewayHost, *consoleHost, *listen); err != nil {
 		log.Fatal(err)
 	}
 	adminKey, err := loadAdminKey(*adminKeyFile)
@@ -131,21 +151,114 @@ func main() {
 		pay.EVM = fac
 	}
 
+	var receipts *paywall.ReceiptConfig
+	if *receiptKey != "" {
+		if *receiptPayTo == "" {
+			log.Fatal("--receipt-key needs --receipt-pay-to")
+		}
+		w := openKeyring(*keyringDir, *keyringBackend, "--receipt-key")
+		acc, err := w.GetAccount(*receiptKey)
+		if err != nil {
+			log.Fatalf("--receipt-key %q: %v", *receiptKey, err)
+		}
+		receipts = &paywall.ReceiptConfig{Sign: func(msg []byte) ([]byte, []byte, error) { return w.SignBytes(*receiptKey, msg) }}
+		if *receiptDelegation != "" {
+			bz, err := os.ReadFile(*receiptDelegation)
+			if err != nil {
+				log.Fatal(err)
+			}
+			receipts.Delegation = &paywall.ReceiptDelegation{}
+			if err := json.Unmarshal(bz, receipts.Delegation); err != nil {
+				log.Fatalf("--receipt-delegation: %v", err)
+			}
+		} else if acc.Address != *receiptPayTo {
+			log.Fatalf("--receipt-key %s isn't --receipt-pay-to: pass --receipt-delegation", acc.Address)
+		}
+		log.Printf("x402gateway: receipts signed by %s for %s", *receiptKey, *receiptPayTo)
+	}
+
+	var refundEngine *refunds.Engine
+	if *refundsOn {
+		if *refundPayTo == "" || *refundMax == "" || *refundBudget == "" {
+			log.Fatal("--refunds needs --refund-pay-to, --refund-max and --refund-budget")
+		}
+		if pay.Lookup == nil {
+			log.Fatal("--refunds needs a node (--grpc); sandbox dry-run has no payments to check")
+		}
+		if *refundLedger == "" {
+			*refundLedger = filepath.Join(*dataDir, "refunds.json")
+		}
+		maxAmt, err := wallet.ParseAmount(*refundMax)
+		if err != nil {
+			log.Fatalf("--refund-max: %v", err)
+		}
+		budgetAmt, err := wallet.ParseAmount(*refundBudget)
+		if err != nil {
+			log.Fatalf("--refund-budget: %v", err)
+		}
+		led, err := refunds.OpenLedger(*refundLedger)
+		if err != nil {
+			log.Fatal(err)
+		}
+		rcfg := refunds.Config{
+			Enabled: true, PayTo: *refundPayTo, Network: *chainID,
+			MaxAmount: maxAmt, Budget: budgetAmt, RateLimit: 10,
+			Mode: *refundMode, Ledger: led, Lookup: pay.Lookup, Keys: accountKeys,
+		}
+		if claimsDir != "" {
+			if claims, err := x402.OpenFileClaims(claimsDir); err != nil {
+				log.Fatal(err)
+			} else {
+				rcfg.Claims = claimLookup{claims}
+			}
+		}
+		if *refundMode == refunds.ModeAuto || *refundPayoutKey != "" {
+			if *refundPayoutKey == "" {
+				log.Fatal("--refund-mode auto needs --refund-payout-key")
+			}
+			w := openKeyring(*keyringDir, *keyringBackend, "--refund-payout-key")
+			acc, err := w.GetAccount(*refundPayoutKey)
+			if err != nil {
+				log.Fatalf("--refund-payout-key %q: %v", *refundPayoutKey, err)
+			}
+			if acc.Address != *refundPayTo {
+				log.Fatalf("--refund-payout-key %s is not --refund-pay-to %s", acc.Address, *refundPayTo)
+			}
+			client, err := wallet.NewClient(*grpcEndpoint)
+			if err != nil {
+				log.Fatal(err)
+			}
+			rcfg.Sender = &refunds.ChainSender{Payout: &paywall.ChainPayout{Wallet: w, KeyName: *refundPayoutKey, Address: acc.Address, Chain: client, ChainID: *chainID, Denom: "uaeth"}}
+		}
+		if *refundMode == refunds.ModeManual && *refundAdminToken == "" && adminKey == "" {
+			log.Fatal("--refund-mode manual needs --refund-admin-token or an admin key")
+		}
+		refundEngine, err = refunds.New(rcfg)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("x402gateway: receipt refunds on (%s) for %s, ledger %s", *refundMode, *refundPayTo, *refundLedger)
+	}
+
 	gw := x402gateway.NewServer(x402gateway.Config{
-		Listen:        *listen,
-		DataDir:       *dataDir,
-		PublicURL:     *publicURL,
-		WebDir:        *webDir,
-		AllowPrivate:  *allowPrivate,
-		MaxBody:       *maxBody,
-		AdminKey:      adminKey,
-		GatewayHost:   *gatewayHost,
-		ConsoleHost:   *consoleHost,
-		AccountKeys:   accountKeys,
-		Pay:           pay,
-		ClaimsDir:     claimsDir,
-		MaxConcurrent: *maxConcurrent,
-		NodePing:      nodePing,
+		Listen:           *listen,
+		DataDir:          *dataDir,
+		PublicURL:        *publicURL,
+		WebDir:           *webDir,
+		AllowPrivate:     *allowPrivate,
+		MaxBody:          *maxBody,
+		AdminKey:         adminKey,
+		GatewayHost:      *gatewayHost,
+		ConsoleHost:      *consoleHost,
+		AccountKeys:      accountKeys,
+		Pay:              pay,
+		ClaimsDir:        claimsDir,
+		MaxConcurrent:    *maxConcurrent,
+		NodePing:         nodePing,
+		Refunds:          refundEngine,
+		RefundAdminToken: *refundAdminToken,
+		Receipts:         receipts,
+		ReceiptPayTo:     *receiptPayTo,
 	}, store)
 	gw.StartJanitor(context.Background())
 
@@ -197,12 +310,12 @@ func listenLoopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func checkPublicFlags(dryRun, allowPrivate bool, publicURL, gatewayHost, consoleHost string) error {
+func checkPublicFlags(dryRun, allowPrivate bool, publicURL, gatewayHost, consoleHost, listen string) error {
 	if dryRun {
 		return nil
 	}
-	if allowPrivate {
-		return fmt.Errorf("--allow-private is only for --dry-run")
+	if allowPrivate && !listenLoopback(listen) {
+		return fmt.Errorf("--allow-private without --dry-run requires a loopback --listen (local development only)")
 	}
 	if strings.TrimSpace(publicURL) == "" {
 		return fmt.Errorf("--public-url is required unless --dry-run")
@@ -240,4 +353,27 @@ func loadAdminKey(path string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(b)), nil
+}
+
+func openKeyring(dir, backend, flagName string) *wallet.Wallet {
+	if dir == "" {
+		log.Fatalf("%s needs --keyring-dir", flagName)
+	}
+	registry := codectypes.NewInterfaceRegistry()
+	mldsa.RegisterInterfaces(registry)
+	w, err := wallet.NewWallet("aetherd", backend, dir, codec.NewProtoCodec(registry))
+	if err != nil {
+		log.Fatalf("opening the keyring: %v", err)
+	}
+	return w
+}
+
+type claimLookup struct{ store x402.ClaimStore }
+
+func (c claimLookup) Get(ctx context.Context, network, hash string) (string, string, bool, bool, error) {
+	cl, found, err := c.store.Get(ctx, network, hash)
+	if err != nil || !found {
+		return "", "", false, found, err
+	}
+	return cl.Network, cl.Payer, cl.State == x402.ClaimSettled, true, nil
 }
