@@ -172,9 +172,10 @@ sudo systemctl enable --now aether-x402gateway
 
 The unit runs as its own user, with `ProtectSystem=strict`, a memory cap,
 and writes only under `/var/lib/x402gateway`. Build the binary and the
-web console on a workstation (`scripts/prebuild.sh` and
-`cd x402gateway-web && npm ci && npm run build`); do not compile on the
-host that will serve them.
+web console on a workstation with `scripts/prebuild.sh` (it writes
+`x402gateway` and `x402gateway-web-dist/` into the prebuild folder;
+`NO_WEB=1` skips the frontend). Do not compile on the host that will
+serve them.
 
 ## HTTPS (Caddy)
 

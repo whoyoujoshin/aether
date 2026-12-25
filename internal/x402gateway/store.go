@@ -415,7 +415,9 @@ func windowStart(window string, now time.Time) time.Time {
 	case Window30d:
 		return now.Add(-30 * 24 * time.Hour)
 	case WindowAll:
-		return time.Unix(0, 0)
+		// Stats replaces this with the endpoint's creation time, or
+		// returns an empty series when the endpoint has no calls.
+		return now
 	default:
 		return now.Add(-24 * time.Hour)
 	}
@@ -423,7 +425,17 @@ func windowStart(window string, now time.Time) time.Time {
 
 func (s *Store) Stats(endpointID, window string, now time.Time) (Stats, error) {
 	start := windowStart(window, now)
-	st := Stats{Window: window, Revenue: map[string]int64{}}
+	st := Stats{Window: window, Revenue: map[string]int64{}, Series: []StatsBucket{}}
+	if window == WindowAll {
+		allStart, empty, err := s.allWindowStart(endpointID, now)
+		if err != nil {
+			return st, err
+		}
+		if empty {
+			return st, nil
+		}
+		start = allStart
+	}
 	err := s.db.QueryRow(`
 SELECT COUNT(*),
        COALESCE(SUM(CASE WHEN status = 402 THEN 1 ELSE 0 END), 0),
@@ -455,7 +467,33 @@ FROM calls WHERE endpoint_id = ? AND at >= ?`, endpointID, start.Unix()).
 		return st, err
 	}
 	st.Series, err = s.series(endpointID, window, start, now)
+	if st.Series == nil {
+		st.Series = []StatsBucket{}
+	}
 	return st, err
+}
+
+// allWindowStart is the first instant window=all covers: the endpoint's
+// creation time, or the first recorded call if that is earlier. empty is
+// true when the endpoint has no calls, so the series stays empty instead
+// of filling daily buckets from the Unix epoch.
+func (s *Store) allWindowStart(endpointID string, now time.Time) (start time.Time, empty bool, err error) {
+	var first sql.NullInt64
+	if err := s.db.QueryRow(`SELECT MIN(at) FROM calls WHERE endpoint_id = ?`, endpointID).Scan(&first); err != nil {
+		return time.Time{}, false, err
+	}
+	if !first.Valid {
+		return now, true, nil
+	}
+	start = time.Unix(first.Int64, 0).UTC()
+	ep, err := s.EndpointByID(endpointID)
+	if err != nil {
+		return start, false, nil
+	}
+	if !ep.CreatedAt.IsZero() && ep.CreatedAt.Before(start) {
+		start = ep.CreatedAt.UTC()
+	}
+	return start, false, nil
 }
 
 func (s *Store) series(endpointID, window string, start, now time.Time) ([]StatsBucket, error) {
@@ -541,12 +579,25 @@ func (s *Store) CountSince(endpointID string, since time.Time) (calls, paid int6
 }
 
 func (s *Store) LastCall(endpointID string) (Call, error) {
+	return s.scanLastCall(`
+SELECT id, endpoint_id, slug, at, method, path, status, latency_ms, paid, rail, payer, tx_hash, amount, error
+FROM calls WHERE endpoint_id = ? ORDER BY id DESC LIMIT 1`, endpointID)
+}
+
+// LastUpstreamCall is the most recent call that reached payment or the
+// upstream. Unpaid 402 challenges are ignored so a probe cannot hide a
+// degraded upstream.
+func (s *Store) LastUpstreamCall(endpointID string) (Call, error) {
+	return s.scanLastCall(`
+SELECT id, endpoint_id, slug, at, method, path, status, latency_ms, paid, rail, payer, tx_hash, amount, error
+FROM calls WHERE endpoint_id = ? AND status != 402 ORDER BY id DESC LIMIT 1`, endpointID)
+}
+
+func (s *Store) scanLastCall(query, endpointID string) (Call, error) {
 	var c Call
 	var at int64
 	var paid int
-	err := s.db.QueryRow(`
-SELECT id, endpoint_id, slug, at, method, path, status, latency_ms, paid, rail, payer, tx_hash, amount, error
-FROM calls WHERE endpoint_id = ? ORDER BY id DESC LIMIT 1`, endpointID).
+	err := s.db.QueryRow(query, endpointID).
 		Scan(&c.ID, &c.EndpointID, &c.Slug, &at, &c.Method, &c.Path, &c.Status, &c.LatencyMS, &paid, &c.Rail, &c.Payer, &c.TxHash, &c.Amount, &c.Error)
 	if err != nil {
 		return Call{}, err

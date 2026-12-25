@@ -1020,7 +1020,10 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 		if rec.status >= 500 {
 			s.metrics.upstream.Add(1)
 		}
-		if rec.status == http.StatusPaymentRequired || rec.status == http.StatusTooManyRequests {
+		// 429s stay out of the call log so a rate-limit flood cannot fill
+		// the 30-day table. Unpaid 402 challenges are recorded: /stats
+		// counts them from status = 402.
+		if rec.status == http.StatusTooManyRequests {
 			return
 		}
 		path := "/" + pathRest
