@@ -1,0 +1,41 @@
+# Hardened template for cmd/x402gateway. Metrics stay on loopback.
+# The gateway already served /metrics on --metrics-listen; this template
+# uses --metrics-addr, which overrides that flag when set.
+
+[Unit]
+Description=Aether x402 Gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aether-gw
+Group=aether-gw
+StateDirectory=x402gateway
+StateDirectoryMode=0700
+LoadCredential=admin-key:/etc/credstore/x402gateway-admin
+ExecStart=/opt/aether/bin/x402gateway \
+  --listen 127.0.0.1:8408 \
+  --public-url https://pay.example \
+  --grpc grpc.aethchain.org:443 \
+  --chain-id aether-1 \
+  --data /var/lib/x402gateway \
+  --gateway-host pay.example \
+  --console-host console.example \
+  --metrics-addr 127.0.0.1:9108 \
+  --max-concurrent 64
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryMax=512M
+ReadWritePaths=/var/lib/x402gateway
+
+[Install]
+WantedBy=multi-user.target

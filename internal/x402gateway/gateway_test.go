@@ -31,6 +31,7 @@ func testPayTo() string { return sdk.AccAddress("gateway_test_payto____").String
 type harness struct {
 	t      *testing.T
 	store  *Store
+	gw     *Server
 	srv    *httptest.Server
 	apiKey string
 	payTo  string
@@ -67,7 +68,7 @@ func newHarness(t *testing.T) *harness {
 	srv := httptest.NewServer(gw.Handler())
 	t.Cleanup(srv.Close)
 
-	h := &harness{t: t, store: store, srv: srv, up: up}
+	h := &harness{t: t, store: store, gw: gw, srv: srv, up: up}
 	h.apiKey, h.payTo = h.signIn()
 	return h
 }

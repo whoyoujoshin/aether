@@ -85,6 +85,7 @@ import (
 	"github.com/whoyoujoshin/aether/crypto/mldsa65"
 	"github.com/whoyoujoshin/aether/directory"
 	"github.com/whoyoujoshin/aether/erc8004"
+	"github.com/whoyoujoshin/aether/internal/metrics"
 	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/paywall/refunds"
 	"github.com/whoyoujoshin/aether/wallet"
@@ -149,6 +150,7 @@ func main() {
 	refundMode := flag.String("refund-mode", "dry-run", `"dry-run" (record only), "manual" (queue for --refund-admin-token), or "auto" (pay from --refund-payout-key)`)
 	refundPayoutKey := flag.String("refund-payout-key", "", "keyring account that pays automatic or approved refunds (needs --refunds and --keyring-dir)")
 	refundAdminToken := flag.String("refund-admin-token", "", "bearer token for POST /x402/refund/approve (manual mode)")
+	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
 	if len(os.Args) > 1 && os.Args[1] == "list" {
 		listService(os.Args[2:])
 		return
@@ -443,6 +445,14 @@ func main() {
 		refundApprove = refunds.ApproveHandler(refundEngine, *refundAdminToken)
 	}
 	handler := newHandler(proxy, paid, freePrefixes, pw.ManifestHandler(*name, *description), pw.WithdrawHandler(), refundHTTP, refundApprove)
+	if *metricsAddr != "" {
+		pm := newPaywallMetrics()
+		handler = pm.wrap(handler)
+		if _, err := metrics.Start(*metricsAddr, pm.reg.Handler()); err != nil {
+			log.Fatalf("--metrics-addr: %v", err)
+		}
+		log.Printf("paywall metrics on %s", *metricsAddr)
+	}
 
 	log.Printf("paywall: %s AETH per request to %s, proxying %s on %s", wallet.FormatAeth(amount), *payTo, target, *listen)
 	if u := listedURL; u != "" {

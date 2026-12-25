@@ -310,6 +310,30 @@ func TestMetricsLoopbackOnly(t *testing.T) {
 	ok.Body.Close()
 	require.Equal(t, http.StatusOK, ok.StatusCode)
 	require.Contains(t, string(body), "x402gateway_requests_total")
+	require.Contains(t, string(body), "x402gateway_proxied_requests_total")
+}
+
+func TestRoutePaymentMetrics(t *testing.T) {
+	h := newHarness(t)
+	h.register("echo")
+	req, _ := http.NewRequest(http.MethodGet, h.srv.URL+"/g/echo/hello", nil)
+	sig, err := SandboxHeader("pay-metrics", h.payTo, RailAETH, x402.PaymentRequirements{Scheme: "exact"})
+	require.NoError(t, err)
+	req.Header.Set(paywall.HeaderPaymentSignature, sig)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	metrics := httptest.NewServer(h.gw.MetricsHandler())
+	defer metrics.Close()
+	ok, err := http.Get(metrics.URL + "/metrics")
+	require.NoError(t, err)
+	body, _ := io.ReadAll(ok.Body)
+	ok.Body.Close()
+	require.Contains(t, string(body), "x402gateway_proxied_requests_total")
+	require.Contains(t, string(body), `x402gateway_route_payments_total{route="echo"} 1`)
+	require.Contains(t, string(body), "x402gateway_upstream_errors_total")
 }
 
 func TestPayToMustMatchAccount(t *testing.T) {

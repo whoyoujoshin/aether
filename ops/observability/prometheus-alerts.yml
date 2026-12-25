@@ -1,0 +1,117 @@
+# Prometheus alert rules for Aether's off-chain services.
+# Import into Prometheus:
+#   rule_files:
+#     - /etc/prometheus/aether-offchain-alerts.yml
+#
+# These rules assume each service was started with --metrics-addr on
+# loopback and scraped by Prometheus. They do not change chain code.
+groups:
+  - name: aether-offchain
+    interval: 30s
+    rules:
+      - alert: FacilitatorSettleErrors
+        expr: |
+          (
+            sum(rate(aether_facilitator_settle_total{result!="ok"}[5m]))
+            /
+            clamp_min(sum(rate(aether_facilitator_settle_total[5m])), 1e-9)
+          ) > 0.2
+          and
+          sum(rate(aether_facilitator_settle_total[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          service: facilitator
+        annotations:
+          summary: Facilitator settle error rate is high
+          description: More than 20% of /settle calls have failed for 10 minutes.
+
+      - alert: FacilitatorClaimStoreFailures
+        expr: increase(aether_facilitator_claim_store_errors_total[10m]) > 0
+        for: 2m
+        labels:
+          severity: critical
+          service: facilitator
+        annotations:
+          summary: Facilitator claim store is failing
+          description: Settlement claims could not be read or written. A public facilitator must keep claims durable.
+
+      - alert: FacilitatorRateLimited
+        expr: increase(aether_facilitator_rate_limit_hits_total[5m]) > 50
+        for: 5m
+        labels:
+          severity: warning
+          service: facilitator
+        annotations:
+          summary: Facilitator is rate-limiting callers
+          description: More than 50 rate-limit hits in 5 minutes.
+
+      - alert: Paywall5xxSpike
+        expr: |
+          sum(rate(aether_paywall_upstream_5xx_total[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          service: paywall
+        annotations:
+          summary: Paywall upstream 5xx rate is high
+          description: The upstream behind a paywall has been returning 5xx responses.
+
+      - alert: PaywallReplaySpike
+        expr: increase(aether_paywall_replay_rejections_total[10m]) > 20
+        for: 5m
+        labels:
+          severity: warning
+          service: paywall
+        annotations:
+          summary: Paywall is rejecting replayed payments
+          description: Repeated invoice_already_redeemed answers. Check for a client retry loop or a stolen payment proof.
+
+      - alert: GatewayUpstreamErrors
+        expr: increase(x402gateway_upstream_errors_total[10m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: x402gateway
+        annotations:
+          summary: x402 gateway upstream errors
+          description: The gateway recorded more than 10 upstream 5xx responses in 10 minutes.
+
+      - alert: JobcheckdTimeouts
+        expr: increase(aether_jobcheckd_runs_total{result="timeout"}[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          service: jobcheckd
+        annotations:
+          summary: A job check timed out
+          description: jobcheckd reported at least one timed-out sandboxed check.
+
+      - alert: JobcheckdErrors
+        expr: increase(aether_jobcheckd_runs_total{result="error"}[10m]) > 3
+        for: 5m
+        labels:
+          severity: warning
+          service: jobcheckd
+        annotations:
+          summary: jobcheckd run errors
+          description: The isolated runner failed to execute or sign more than 3 checks in 10 minutes.
+
+      - alert: ArbiterCheckTimeouts
+        expr: increase(aether_arbiter_check_runs_total{result="timeout"}[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          service: arbiter
+        annotations:
+          summary: Arbiter job check timed out
+          description: The Arbiter saw a timed-out check from jobcheckd or a local runner.
+
+      - alert: AetherOffchainServiceDown
+        expr: up{job=~"aether-(facilitator|paywall|x402gateway|jobcheckd|arbiter)"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: An Aether off-chain service is down
+          description: Prometheus cannot scrape {{ $labels.job }} ({{ $labels.instance }}).

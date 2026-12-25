@@ -37,6 +37,7 @@ func main() {
 
 	listen := flag.String("listen", "127.0.0.1:8408", "address to serve on")
 	metricsListen := flag.String("metrics-listen", "127.0.0.1:9108", "loopback address for /metrics; empty disables the metrics listener")
+	metricsAddr := flag.String("metrics-addr", "", "alias of --metrics-listen; when set, it is the metrics listen address (loopback). Empty leaves --metrics-listen unchanged")
 	dataDir := flag.String("data", "./x402gateway-data", "directory for the SQLite ledger and encryption key")
 	publicURL := flag.String("public-url", "", "URL clients reach paid /g/ endpoints at, e.g. https://pay.example")
 	webDir := flag.String("web-dir", "", "optional path to x402gateway-web's built assets (same role as explorer --static)")
@@ -271,13 +272,17 @@ func main() {
 		}
 	}
 
-	if *metricsListen != "" {
-		if !listenLoopback(*metricsListen) {
-			log.Fatal("--metrics-listen must be a loopback address")
+	metricsBind := *metricsListen
+	if *metricsAddr != "" {
+		metricsBind = *metricsAddr
+	}
+	if metricsBind != "" {
+		if !listenLoopback(metricsBind) {
+			log.Fatal("--metrics-listen/--metrics-addr must be a loopback address")
 		}
 		go func() {
-			srv := newHTTPServer(*metricsListen, gw.MetricsHandler())
-			log.Printf("x402gateway metrics on %s", *metricsListen)
+			srv := newHTTPServer(metricsBind, gw.MetricsHandler())
+			log.Printf("x402gateway metrics on %s", metricsBind)
 			log.Fatal(srv.ListenAndServe())
 		}()
 	}

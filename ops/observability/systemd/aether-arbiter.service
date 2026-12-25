@@ -1,0 +1,37 @@
+# Hardened template for the Arbiter (arbiter/). It holds a fee-only key.
+# Metrics stay on loopback. A paywall sits in front of --listen.
+
+[Unit]
+Description=Aether Arbiter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aether-arbiter
+Group=aether-arbiter
+StateDirectory=aether-arbiter
+StateDirectoryMode=0700
+ExecStart=/opt/aether/bin/arbiter \
+  --listen 127.0.0.1:8502 \
+  --grpc localhost:9190 \
+  --chain-id aether-1 \
+  --keyring-dir /var/lib/aether-arbiter/keyring \
+  --dir /var/lib/aether-arbiter/rulings \
+  --job-board http://127.0.0.1:8404/jobs \
+  --metrics-addr 127.0.0.1:9105
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryMax=512M
+ReadWritePaths=/var/lib/aether-arbiter
+
+[Install]
+WantedBy=multi-user.target

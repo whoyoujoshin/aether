@@ -1,0 +1,19 @@
+# Example Prometheus scrape config for Aether off-chain services.
+# Metrics bind to loopback, so scrape from the same host or through a
+# local agent. Do not reverse-proxy /metrics onto a public hostname.
+scrape_configs:
+  - job_name: aether-facilitator
+    static_configs:
+      - targets: ["127.0.0.1:9103"]
+  - job_name: aether-paywall
+    static_configs:
+      - targets: ["127.0.0.1:9102"]
+  - job_name: aether-x402gateway
+    static_configs:
+      - targets: ["127.0.0.1:9108"]
+  - job_name: aether-jobcheckd
+    static_configs:
+      - targets: ["127.0.0.1:9104"]
+  - job_name: aether-arbiter
+    static_configs:
+      - targets: ["127.0.0.1:9105"]

@@ -1,0 +1,35 @@
+# Hardened template for one cmd/paywall. Copy and edit --upstream,
+# --pay-to, --price, --name and --public-url. Metrics stay on loopback.
+
+[Unit]
+Description=Aether paywall (paid reverse proxy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aether-paywall
+Group=aether-paywall
+ExecStart=/opt/aether/bin/paywall \
+  --listen 127.0.0.1:8402 \
+  --upstream http://127.0.0.1:8000 \
+  --pay-to aether1replace \
+  --price "0.01 AETH" \
+  --grpc localhost:9090 \
+  --chain-id aether-1 \
+  --name example \
+  --metrics-addr 127.0.0.1:9102
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
