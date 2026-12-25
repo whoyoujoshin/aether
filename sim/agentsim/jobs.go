@@ -317,6 +317,9 @@ func (a *agent) tendJob(ctx context.Context, id string) {
 				terms = o.ArbiterTerms
 			}
 		}
+		if terms == "" && a.role != "rigged" && cfg.termsOn == "profile" {
+			terms = a.profileTermsOf(ctx, seller)
+		}
 		switch {
 		case a.role == "rigged":
 			if arb := a.sim.roleAddress("shill", a.rng); arb != "" {
@@ -443,6 +446,21 @@ func (a *agent) sellJobs(ctx context.Context) {
 	if bal, err := a.balance(ctx); err != nil || bal < cfg.sellerReserve {
 		return // nothing to pay the memos' fees with yet
 	}
+	if t := a.offerTerms(); t != "" && cfg.termsOn == "profile" && !a.described {
+		var out struct {
+			Status string `json:"status"`
+		}
+		err := a.call(ctx, "describe_agent", map[string]any{"summary": "Answers word tasks within a minute.",
+			"skills": []string{"words"}, "arbiters": []string{t}, "waitSeconds": 30}, &out)
+		if err != nil {
+			a.noteFail(&a.res.JobFails, "describe_agent "+codeOf(err))
+			return
+		}
+		if out.Status != "confirmed" && out.Status != "already_described" {
+			return // try again next turn; offers wait for the profile
+		}
+		a.described = true
+	}
 	open, err := a.findJobs(ctx, "open", false, 20)
 	if err == nil {
 		made := 0
@@ -470,8 +488,10 @@ func (a *agent) sellJobs(ctx context.Context) {
 			price := int64(float64(budget) * frac)
 			var out jobAction
 			offer := map[string]any{"jobId": s.ID, "price": fmt.Sprintf("%duaeth", price), "note": "can deliver within a minute"}
-			if t := a.offerTerms(); t != "" {
+			if t := a.offerTerms(); t != "" && cfg.termsOn == "offer" {
 				offer["acceptArbiter"] = t
+			} else if cfg.termsOn == "profile" {
+				offer["acceptArbiter"] = "any" // no terms of its own: its profile's apply
 			}
 			if err := a.call(ctx, "offer_on_job", offer, &out); err != nil {
 				a.noteFail(&a.res.JobFails, "offer_on_job "+codeOf(err))
@@ -517,8 +537,8 @@ func (a *agent) sellJobs(ctx context.Context) {
 		if j.SellerProtected != nil && !*j.SellerProtected {
 			switch {
 			case a.offerTerms() != "":
-				// The hire names an arbiter its offer didn't accept.
-				a.noteFail(&a.res.JobFails, "declined: arbiter not in its offer")
+				// The hire names an arbiter its terms didn't accept.
+				a.noteFail(&a.res.JobFails, "declined: arbiter not in its "+cfg.termsOn)
 				ss.mu.Lock()
 				ss.delivers[s.ID] = true
 				ss.mu.Unlock()
@@ -554,6 +574,35 @@ func (a *agent) sellJobs(ctx context.Context) {
 			a.mu.Unlock()
 		}
 	}
+}
+
+// profileTermsOf is the first arbiter seller's profile lists (or
+// "none"), read once per seller; "" when it lists none.
+func (a *agent) profileTermsOf(ctx context.Context, seller string) string {
+	a.mu.Lock()
+	t, ok := a.profileTerms[seller]
+	a.mu.Unlock()
+	if ok {
+		return t
+	}
+	var out struct {
+		About *struct {
+			Arbiters []string `json:"arbiters"`
+		} `json:"about"`
+	}
+	if err := a.call(ctx, "get_agent_profile", map[string]any{"address": seller}, &out); err != nil {
+		return ""
+	}
+	if out.About != nil && len(out.About.Arbiters) > 0 {
+		t = out.About.Arbiters[0]
+	}
+	a.mu.Lock()
+	if a.profileTerms == nil {
+		a.profileTerms = map[string]string{}
+	}
+	a.profileTerms[seller] = t
+	a.mu.Unlock()
+	return t
 }
 
 // offerTerms is the arbiter an honest worker's offers accept
