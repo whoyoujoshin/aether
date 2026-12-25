@@ -1,6 +1,7 @@
 # Post-quantum checkpoints (design)
 
-**Status:** design only, refreshed 2026-12-25 against `main` and `aether-1`.
+**Status:** design only, refreshed 2026-12-25 against `main` and `aether-1`,
+then revised the same day for the release-desk review of `#431`.
 Nothing here is built. It changes consensus state, so it ships behind an
 activation height agreed with every validator operator. No consensus code
 until Joshua approves this design.
@@ -122,21 +123,44 @@ committee are still checked against the key that committee recorded.
 ### Checkpoint heights and records
 
 A checkpoint is taken at every height `C` where `(C + 1) % N == 0`. `N`
-must divide the epoch length (1,440). The proposed `N` is 240: six
-checkpoints an epoch, about one every 24 minutes at about 6 s a block.
-The last block of each epoch, `n×1440−1`, is always a checkpoint height.
-That is the height whose EndBlock recomputes the validator set
-(`ComputeValidatorUpdates` in `x/pow/module.go`), so every set change at
-an epoch boundary is captured.
+must divide the live epoch length (`GetEpochLength`; genesis default
+1,440). The proposed `N` is 240: six checkpoints an epoch while the
+epoch length stays 1,440, about one every 24 minutes at about 6 s a
+block. The last block of each epoch, `n×epoch_length−1`, is then always
+a checkpoint height. That is the height whose EndBlock recomputes the
+validator set (`ComputeValidatorUpdates` in `x/pow/module.go`), so every
+set change at an epoch boundary is captured.
+
+`epoch_length` is a governance parameter. `MsgUpdateParams` is reachable
+only through `x/governance`'s param-change path; `UpdateParams` in
+`x/pow/msg_server.go` writes the new length with `SetEpochLength`. From
+checkpoint activation, `UpdateParams` refuses an `epoch_length` that `N`
+does not divide, so every epoch boundary stays on a checkpoint height
+and every set change is captured. The alternative, if Joshua prefers it,
+is to derive checkpoint heights from the live epoch length so the last
+block of each epoch stays a checkpoint after any accepted length change.
+The default in this design is the refusal.
 
 The record is built over two blocks, because a block's app hash is only
 known in the next block's header:
 
 - **EndBlock of `C`:** store `block_hash(C)` (from the FinalizeBlock
-  request) and `next_committee`. This is the active validator set as of
-  the end of `C`, each member with its checkpoint key or none, **and
-  that member's voting power at `C`** (`GetValidatorPower`; the seat
-  rule's power, not the old equal `ValidatorVotingPower` of 1,000,000).
+  request) and `next_committee`. At an epoch boundary this snapshot is
+  taken **after** `ComputeValidatorUpdates` in `x/pow`'s `EndBlock`
+  (`x/pow/module.go`, the call on the last block of the epoch). That
+  call writes the new active set and each member's seat-rule power
+  (`SetActiveValidator`, `setValidatorPower`) in the same EndBlock.
+  Reading before it would freeze the previous set. `next_committee` is
+  that active validator set as of the end of `C`, each member with its
+  checkpoint key or none, **and that member's voting power at `C`**
+  (`GetValidatorPower`; the seat rule's power. Seats from before
+  `SeatRuleActivationHeight` hold the equal `ValidatorVotingPower` of
+  1,000,000). A member with no checkpoint key is still listed, with an
+  empty pubkey and its real power. CometBFT applies the validator
+  updates `ComputeValidatorUpdates` returns two blocks later
+  (`docs/WHITEPAPER.md` §5): blocks `C+1` and `C+2` are still signed by
+  the previous CometBFT set. The checkpoint committee follows the
+  `x/pow` set written in EndBlock of `C`.
 - **BeginBlock of `C+1`:** store `app_hash` from header `C+1` (the state
   after `C`) and open the record for signatures.
 
@@ -154,29 +178,35 @@ Checkpoint {
 
 Member encoding, concatenated in miner-address order:
   miner address bytes || uint16be(len(pubkey)) || pubkey || int64be(power)
-  (empty pubkey and power 0 if the member has no checkpoint key)
+  (empty pubkey if the member has no checkpoint key; power is always
+  the member's real snapshotted voting power)
 
 signBytes = "AETHER-PQ-CHECKPOINT-V1\x00" || chain_id || "\x00"
             || uint64be(height) || block_hash || app_hash || next_committee_hash
 ```
 
 `next_committee_hash` commits each member's checkpoint key **and**
-snapshotted voting power. Sign bytes are fixed-layout binary rather than
-JSON or amino, so the Go and TypeScript verifiers can't disagree about
-encoding.
+snapshotted voting power. A keyless member keeps its real power in that
+encoding. Zeroing the power would shrink the quorum denominator to the
+members who registered a key: in phase 1, one key holder could then
+finalize checkpoints alone. Sign bytes are fixed-layout binary rather
+than JSON or amino, so the Go and TypeScript verifiers can't disagree
+about encoding.
 
 #### Activation boundary and pending-window order
 
 Activation height `H` is an `aether-1` height chosen later; rehearsal
 chains (`aether-rc-*`) turn the same rules on from block 1
-(`gates.AfterLaunch`). Prefer `H` at an epoch start (`H % 1440 == 0`), so
-the set written in block `H` is the set `ComputeValidatorUpdates`
-produced at the previous epoch's last block.
+(`gates.AfterLaunch`). Prefer `H` at an epoch start
+(`H % epoch_length == 0`), so the set written in block `H` is the set
+`ComputeValidatorUpdates` produced at the previous epoch's last block.
 
 - **Block `H` writes the first committee, and does not open a signed
   checkpoint.** There is no previous committee to sign one. EndBlock of
   `H` stores the first committee (active set, checkpoint keys, voting
-  power). Verifiers trust that record out of band.
+  power). If `H` is an epoch last block, that write is after
+  `ComputeValidatorUpdates`, same as any other checkpoint height.
+  Verifiers trust that record out of band.
 - The first checkpoint height is the first `C > H` with `(C + 1) % N == 0`.
   Its `committee_ref` is `H`.
 - If a later upgrade ever placed `H` on a checkpoint height, the same
@@ -208,15 +238,18 @@ never the live set.
   never strands a verifier. The next checkpoint is signed by the same
   committee as the expired one.
 - Each member's weight is the voting power snapshotted in that
-  committee record. A member with no checkpoint key counts as not
-  signing; its power still sits in the denominator.
+  committee record, including a member whose frozen pubkey is empty.
+  A member with no checkpoint key counts as not signing; its real
+  power still sits in the denominator. The encoding above keeps that
+  power, so a verifier hashing the members sees the same denominator.
 - A signature is verified against the **checkpoint key frozen in that
   committee record**, not against the miner's current checkpoint key.
 
 A checkpoint becomes **FINAL** once valid signatures recorded for it
 carry strictly more than two thirds of the committee's snapshotted
-voting power. Head count is not the rule: on `aether-1` the six seats
-hold unequal power (about 100,000,000 total, `SeatPowerScale`).
+voting power, counting every member's real power, including members
+with an empty frozen pubkey. On `aether-1` the six seats hold unequal
+power (about 100,000,000 total, `SeatPowerScale`).
 
 `committee_ref` on a checkpoint must be the height of the immediately
 preceding FINAL checkpoint in the chain being verified, or `H` for the
@@ -227,10 +260,12 @@ record or at a height with no record.
 ### Bootstrap: the first committee
 
 The first committee is the active validator set at activation height
-`H`: each member's miner address, checkpoint key (or none), and voting
-power, written in block `H`. Verifiers trust it out of band, like a
-light client's first header. The first FINAL checkpoint after `H` is
-then a second trust root that can be published with a release.
+`H`: each member's miner address, checkpoint key (or none), and real
+voting power, written in block `H` with the same member encoding as
+every later `next_committee`. A keyless member keeps its power here
+too. Verifiers trust it out of band, like a light client's first
+header. The first FINAL checkpoint after `H` is then a second trust
+root that can be published with a release.
 
 Pending checkpoints that do not finalize simply lapse (`EXPIRED`). The
 frozen committee stays unchanged. An expired checkpoint does not rotate
@@ -247,6 +282,15 @@ MsgSubmitCheckpointSignature {
 }
 ```
 
+The checkpoint signature is verified in an ante decorator, before the
+handler runs. The decorator sits after `NewDeductFeeDecorator` in
+`newAnteChain` (`app/rotation_ante.go`). `CheckTx` runs the ante chain
+and not the message (`app/mining_fee.go` records the same split for
+mining submissions), so an invalid checkpoint signature never enters a
+node's mempool. A block that still carries one fails the transaction
+with the fee paid. The handler then records a signature the ante has
+already accepted.
+
 The handler accepts a signature only if all of these hold:
 
 - the record exists and is PENDING;
@@ -254,6 +298,11 @@ The handler accepts a signature only if all of these hold:
   them;
 - no signature for that miner is recorded yet;
 - the signature verifies against **that frozen key**.
+
+The ante decorator applies the same signature check, against the frozen
+key, so `CheckTx` can drop a bad submission. The handler still re-checks
+the record: between `CheckTx` and inclusion the record may have become
+FINAL or EXPIRED, or a signature for that miner may already be stored.
 
 The checkpoint signature is its own authentication, so any account may
 submit it. A small sidecar can relay signatures from a fee account, and
@@ -264,25 +313,34 @@ after FINAL are refused, which keeps the record small.
 
 - the ante handler charges 2,000 gas for the submitter's transaction
   signature (`app/app.go` `SigGasConsumer`, `"ante verify: mldsa44"`);
-- the handler charges another 2,000 for the checkpoint signature, the
-  same price `x/accountauth` uses (`SignatureVerifyGas`).
+- the checkpoint-signature ante decorator charges another 2,000 for the
+  checkpoint signature, the same price `x/accountauth` uses
+  (`SignatureVerifyGas`).
 
 Registration charges the ante 2,000 plus 2,000 for the proof of
 possession. Equivocation evidence charges the ante 2,000 plus 2,000 for
 the conflicting checkpoint signature. Transaction-size gas
 (`tx_size_cost_per_byte`) applies on top, as for every transaction.
 
-**Spam while fees are zero.** `aether-1` today asks
+**Spam.** `aether-1` today asks
 `minimum-gas-prices = "0.0001uaeth"` (`docs/OPERATOR.md`); a lone native
 `MsgSubmitPoW` with valid proof-of-work is the only fee-free exception
-(`app/mining_fee.go`). Checkpoint submissions are not that exception. If
-a node, a rehearsal chain, or a later parameter sets fees to zero,
-anyone could flood failed `MsgSubmitCheckpointSignature` transactions.
-While fees are zero, each checkpoint record accepts at most a small
-fixed number of failed submissions (proposed: twice the committee
-size). Further failures for that record are refused in CheckTx as well
-as in the handler. Successful signatures, and signatures after FINAL,
-do not count toward the cap.
+(`app/mining_fee.go`). Checkpoint submissions are not that exception.
+
+A failed-submission cap in the message handler cannot work. `CheckTx`
+does not run the handler. A handler that returns an error has its state
+writes discarded, so it cannot count its own failures.
+`minimum-gas-prices` is node-local `app.toml` config (`miningFeeChecker`
+checks the fee against `ctx.MinGasPrices()` only in `CheckTx`; in a
+block, fees are never checked against that price). Consensus cannot see
+it, so a handler cannot even know whether fees are zero.
+
+Invalid checkpoint signatures are refused in the ante decorator:
+`CheckTx` drops them, and a block carrying one fails with the fee paid.
+This design drops the handler-based failed-submission cap. If a later
+design ever counted failures, that count would have to be written from
+the ante step, which is the only place `CheckTx` and inclusion both run
+the check.
 
 A record still PENDING after `W` blocks (proposed `W = N`) becomes
 **EXPIRED**, and an event is emitted. Expiry does not stop the chain.
@@ -443,9 +501,11 @@ Figures below use ~6 s blocks, the live `aether-1` pace (about 5.96 s
 in epoch 227 on 2026-12-25).
 
 - **Per checkpoint:** `n` × 2,420 bytes of signatures, plus the
-  committee (`n` × (miner address + 1,312-byte key + 8-byte power),
-  stored on every record so a verifier need not reconstruct it). With 6
-  validators that is about 23 KB every 240 blocks; with 21, about 80 KB.
+  committee (`n` × (miner address + key bytes + 8-byte power); a
+  keyless member still carries its real 8-byte power and an empty
+  pubkey), stored on every record so a verifier need not reconstruct
+  it. With 6 validators that is about 23 KB every 240 blocks; with 21,
+  about 80 KB.
 - **A month of chain:** 30 × 24 × 3600 / 6 = 432,000 blocks, 1,800
   checkpoints at `N = 240`. Signatures alone are about 26 MB at 6
   validators and about 18 MB at 4; with committee snapshots, on the
@@ -476,7 +536,12 @@ The work runs in this order:
      refusal; signatures checked against the frozen key after a later
      checkpoint-key rotation; phase-1 equivocation recorded and **not**
      banned; evidence rejected when it matches the record or names a
-     height with no record; failed-submission cap;
+     height with no record; a keyless member encoded with its real
+     power and counted in the quorum denominator; an invalid checkpoint
+     signature refused in the ante decorator (`CheckTx` drops it; a
+     block carrying one fails with the fee paid); `UpdateParams`
+     refusing an `epoch_length` that `N` does not divide; `next_committee`
+     at an epoch boundary read after `ComputeValidatorUpdates`;
    - a restart test proving a node replaying from genesis builds
      identical records (the gating discipline every `x/pow` activation
      follows);
@@ -526,5 +591,6 @@ The work runs in this order:
 - **Required keys:** should registering a checkpoint key be part of
   validator registration for new miners from phase 1, so phase 2 needs
   no migration?
-- **Failed-submission cap:** twice the committee size is a starting
-  point, used while fees are zero.
+- **`N` and a later `epoch_length` change:** this design refuses a
+  governance `epoch_length` that `N` does not divide. The alternative
+  is to derive checkpoint heights from the live epoch length.

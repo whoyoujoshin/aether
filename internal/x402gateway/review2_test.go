@@ -64,7 +64,7 @@ func TestAdminCannotPatchUpstreamURL(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
 
-func TestCallsSkip402AndTruncatePath(t *testing.T) {
+func TestCallsRecord402AndTruncatePath(t *testing.T) {
 	h := newHarness(t)
 	h.register("echo")
 	resp, err := http.Get(h.srv.URL + "/g/echo/" + strings.Repeat("a", 400))
@@ -75,7 +75,12 @@ func TestCallsSkip402AndTruncatePath(t *testing.T) {
 	require.NoError(t, err)
 	calls, _, err := h.store.CountSince(ep.ID, time.Unix(0, 0))
 	require.NoError(t, err)
-	require.Equal(t, int64(0), calls)
+	require.Equal(t, int64(1), calls)
+	recent, err := h.store.RecentCalls(ep.ID, 5)
+	require.NoError(t, err)
+	require.NotEmpty(t, recent)
+	require.Equal(t, http.StatusPaymentRequired, recent[0].Status)
+	require.LessOrEqual(t, len(recent[0].Path), callPathMax)
 
 	sig, err := SandboxHeader("path-1", h.payTo, RailAETH, x402.PaymentRequirements{Scheme: "exact"})
 	require.NoError(t, err)
@@ -84,7 +89,7 @@ func TestCallsSkip402AndTruncatePath(t *testing.T) {
 	paid, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	paid.Body.Close()
-	recent, err := h.store.RecentCalls(ep.ID, 5)
+	recent, err = h.store.RecentCalls(ep.ID, 5)
 	require.NoError(t, err)
 	require.NotEmpty(t, recent)
 	require.LessOrEqual(t, len(recent[0].Path), callPathMax)

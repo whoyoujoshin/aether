@@ -47,7 +47,7 @@ func (s *Server) publicView(ep Endpoint) PublicEndpoint {
 }
 
 func (s *Server) healthOf(ep Endpoint) string {
-	last, err := s.store.LastCall(ep.ID)
+	last, err := s.store.LastUpstreamCall(ep.ID)
 	if err != nil {
 		return "unknown"
 	}
