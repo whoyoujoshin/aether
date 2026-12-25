@@ -54,6 +54,13 @@ jobs:
           go vet ./history/ ./cmd/historyd/
           go test ./history/ -count=1 -timeout 10m -v
           go test ./wallet/ -count=1 -timeout 10m -run 'History|RecentTxs|WalkRecent|PoWSubmissions'
+      - name: Test the analytics indexer
+        env:
+          GOTOOLCHAIN: go1.26.10
+        run: |
+          test -z "$(gofmt -l indexer cmd/indexer)"
+          go vet ./indexer/... ./cmd/indexer/
+          go test -race ./indexer/... ./cmd/indexer/... -count=1 -timeout 5m
       - name: Test the agent simulator (its own module, sim/)
         env:
           GOTOOLCHAIN: go1.26.10
