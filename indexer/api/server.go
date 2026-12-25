@@ -254,16 +254,21 @@ func queryInt(r *http.Request, key string) int64 {
 }
 
 // queryBoundedInt parses key as a non-negative int no larger than max.
-// Values above max are capped so a 64-bit query cannot overflow int.
+// strconv.Atoi rejects values that do not fit in int; larger valid ints
+// are capped at max.
 func queryBoundedInt(r *http.Request, key string, max int) int {
-	n := queryInt(r, key)
-	if n <= 0 {
+	v := r.URL.Query().Get(key)
+	if v == "" {
 		return 0
 	}
-	if n > int64(max) {
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	if n > max {
 		return max
 	}
-	return int(n)
+	return n
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
