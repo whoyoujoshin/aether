@@ -128,14 +128,17 @@ class AetherClient:
     def __init__(self, rpc: Optional[str] = None, chain_id: Optional[str] = None, usdc_channel: Optional[str] = None,
                  usdc_path: Optional[str] = None, usdc_base_denom: Optional[str] = None,
                  usdc_issuer: Optional[str] = None, gas_price: str = "auto", tip: float = 1,
-                 network: Optional[str] = None):
+                 network: Optional[str] = None, light_client=None):
         """usdc_channel: Aether's end of its direct channel to Noble (e.g. "channel-3"); or usdc_path and
         usdc_base_denom for USDC that arrives another way (see usdc_for). With one, amounts may be in
         USDC ("5 USDC"); without, USDC is an unknown unit, never guessed at.
 
         network ("mainnet") fills in what isn't given: the chain ID, the public RPC, and the USDC
         (networks.py). With neither network nor chain_id, the client is on aether-1 (DEFAULT_NETWORK),
-        through its public RPC unless rpc is given; a chain_id of a devnet needs its rpc."""
+        through its public RPC unless rpc is given; a chain_id of a devnet needs its rpc.
+
+        light_client (a LightClient, docs/LIGHT-CLIENT.md): balance, account_pub_key, signs_for and
+        key_for then return only what is proven against the chain's signatures, not the node's word."""
         usdc = {k: v for k, v in (("usdc_channel", usdc_channel), ("usdc_path", usdc_path),
                                   ("usdc_base_denom", usdc_base_denom), ("usdc_issuer", usdc_issuer)) if v}
         if network:
@@ -157,6 +160,9 @@ class AetherClient:
                              "rpc is required for a chain with no public network")
         self.rpc = Rpc(rpc)
         self.chain_id = chain_id or DEFAULT_NETWORK.chain_id
+        if light_client is not None and light_client.chain_id != self.chain_id:
+            raise ValueError(f"the light client follows chain {light_client.chain_id}, this client is on {self.chain_id}")
+        self.light_client = light_client
         # gas_price: "auto" pays the node's own minimum, or a price such as "0.0001uaeth"; tip
         # multiplies it (at least 1): 2 pays twice the minimum, ahead of those paying the minimum
         # when blocks are full.
@@ -196,6 +202,8 @@ class AetherClient:
     def balance(self, address: str, asset: Union[Asset, str] = AETH) -> int:
         """Balance in the base units of asset (an Asset or a denom): uaeth by default."""
         denom = asset if isinstance(asset, str) else asset.denom
+        if self.light_client is not None:
+            return self.light_client.verify_balance(address, denom)
         resp = self.rpc.abci_query("/cosmos.bank.v1beta1.Query/Balance", Writer().string(1, address).string(2, denom).finish())
         coin = first(resp, 1, b"")
         return int(first(coin, 2, b"0").decode() or "0") if coin else 0
@@ -218,6 +226,8 @@ class AetherClient:
         """The ML-DSA-44 key stored on the account: what signs for it after a rotation.
         None if the account doesn't exist or has signed nothing yet. A node that
         can't answer raises (fail closed)."""
+        if self.light_client is not None:
+            return self.light_client.verify_account_key(address)
         try:
             resp = self.rpc.abci_query("/cosmos.auth.v1beta1.Query/AccountInfo", Writer().string(1, address).finish())
         except RpcError as e:

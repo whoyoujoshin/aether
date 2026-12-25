@@ -41,3 +41,10 @@ from .pow import (MERKLE_ROOT, MSG_SUBMIT_POW_TYPE_URL, MiningHeader, Work, head
                   msg_submit_pow, nonce_offset, pow_hash, target, target_hex)
 from .opener import OpenerRefused, OpenerReply, ask_opener, solve_challenge, zero_bits
 from .miner import Miner, Submission, read_work, refusal_reason
+from .tendermint import (LightBlock, LightClientError, header_hash, parse_light_block, validators_hash,  # noqa: F401
+                         verify_light_block)
+from .ics23 import StoreProof, parse_store_proof, verify_store_proof  # noqa: F401
+from .light_client import (DEFAULT_MAX_CLOCK_DRIFT_SECONDS, DEFAULT_TRUSTING_PERIOD_SECONDS, LightClient,  # noqa: F401
+                           RpcLightProvider, TrustedHeader, VerifiedAccount, VerifiedRotation, account_store_key,
+                           balance_store_key, decode_stored_account, decode_stored_balance, decode_stored_rotation,
+                           rotation_store_key)
