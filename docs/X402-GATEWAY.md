@@ -26,6 +26,7 @@ developer console on **separate hosts**.
 | `GET /discovery/search?query=` | substring search over those resources |
 | `GET /healthz` | 200 when the SQLite ledger answers, settlement claims are writable, and (outside `--dry-run`) the node answers. The probe is cached for 5 seconds |
 | `GET /metrics` | Prometheus text, **only** on `--metrics-listen` (loopback) |
+| `POST /x402/refund` | opt-in receipt refund (`--refunds`); off by default ([REFUNDS.md](REFUNDS.md)) |
 
 The explorer's `GET /discovery/resources` lists the **on-chain** service
 directory. It does not read this gateway. Standard x402 clients that know

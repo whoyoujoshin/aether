@@ -86,6 +86,10 @@ type Config struct {
 	// (the bazaar extension), so a facilitator that catalogs, such as
 	// Coinbase's, can list it.
 	Bazaar *x402.BazaarSpec
+	// Refunded, if set, reports whether this payment already has a
+	// refund claim. A refunded memo or exact payment is not served
+	// again. Nil (the default) leaves retries after a 5xx unchanged.
+	Refunded func(scheme, payment string) bool
 }
 
 // RedeemedStore remembers which invoices have been used.
@@ -282,6 +286,10 @@ func (p *Paywall) Middleware(next http.Handler) http.Handler {
 		paid, payer := p.received(detail)
 		if paid.LT(math.NewIntFromUint64(inv.price)) {
 			p.paymentRequired(w, r, ErrInsufficient, fmt.Sprintf("paid %s to %s; the invoice is for %s", p.both(paid), p.cfg.PayTo, p.both(math.NewIntFromUint64(inv.price))), "")
+			return
+		}
+		if p.cfg.Refunded != nil && p.cfg.Refunded(Scheme, txHash) {
+			p.paymentRequired(w, r, ErrAlreadyRedeemed, "this payment has already been refunded", "")
 			return
 		}
 		if !p.store.Redeem(invoiceID, inv.expiry) {

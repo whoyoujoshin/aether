@@ -243,6 +243,10 @@ func (p *Paywall) serveExactPaid(w http.ResponseWriter, r *http.Request, next ht
 	if p.cfg.Exact.Redeemed != nil {
 		store = p.cfg.Exact.Redeemed
 	}
+	if p.cfg.Refunded != nil && p.cfg.Refunded(x402.SchemeExact, hash) {
+		p.paymentRequired(w, r, ErrAlreadyRedeemed, "this payment has already been refunded", "")
+		return
+	}
 	if !store.Redeem(key, p.cfg.Now().Add(p.cfg.InvoiceTTL)) {
 		p.paymentRequired(w, r, ErrAlreadyRedeemed, "this payment has already been used for a response", "")
 		return

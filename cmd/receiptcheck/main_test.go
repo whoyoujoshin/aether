@@ -108,6 +108,33 @@ func TestReceiptcheck_HeaderFromStdin(t *testing.T) {
 	require.Contains(t, stdout.String(), "failedPaidCall: true")
 }
 
+func TestReceiptcheck_DisputeBundleRoundtrip(t *testing.T) {
+	failed := signedReceipt(t, http.StatusBadGateway)
+	ok := signedReceipt(t, http.StatusOK)
+	dir := t.TempDir()
+	failedPath := filepath.Join(dir, "failed.json")
+	okPath := filepath.Join(dir, "ok.json")
+	denialPath := filepath.Join(dir, "denial.json")
+	writeJSON(t, failedPath, failed)
+	writeJSON(t, okPath, ok)
+	require.NoError(t, os.WriteFile(denialPath, []byte(`{"ok":false,"code":"budget_exhausted","message":"exhausted"}`), 0o644))
+
+	var stdout, stderr bytes.Buffer
+	require.Equal(t, 0, run([]string{"dispute-bundle", "--denial", denialPath, failedPath}, nil, &stdout, &stderr), stderr.String())
+	bundlePath := filepath.Join(dir, "bundle.json")
+	require.NoError(t, os.WriteFile(bundlePath, stdout.Bytes(), 0o644))
+
+	stdout.Reset()
+	stderr.Reset()
+	require.Equal(t, 0, run([]string{"verify-bundle", bundlePath}, nil, &stdout, &stderr), stderr.String())
+	require.Contains(t, stdout.String(), "aether-x402-dispute/v1")
+	require.Contains(t, stdout.String(), "budget_exhausted")
+
+	stdout.Reset()
+	stderr.Reset()
+	require.Equal(t, 1, run([]string{"dispute-bundle", okPath}, nil, &stdout, &stderr))
+}
+
 func signedReceipt(t *testing.T, status int) *paywall.Receipt {
 	t.Helper()
 	sk, err := mldsa.GenPrivKey()

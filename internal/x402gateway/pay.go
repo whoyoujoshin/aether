@@ -68,6 +68,13 @@ func (s *Server) buildPaywall(ep Endpoint) (*paywall.Paywall, error) {
 		Store:       s.store,
 		Secret:      ep.InvoiceKey,
 		Now:         s.pay.Now,
+		AccountKeys: s.cfg.AccountKeys,
+	}
+	if s.cfg.Receipts != nil && ep.PayToAETH == s.cfg.ReceiptPayTo {
+		cfg.Receipts = s.cfg.Receipts
+	}
+	if s.cfg.Refunds != nil {
+		cfg.Refunded = s.cfg.Refunds.PaymentRefunded
 	}
 	if cfg.PayTo == "" {
 		// Base-only endpoints still construct a paywall for the 402

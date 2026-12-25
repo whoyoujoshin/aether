@@ -6,6 +6,8 @@
 //	receiptcheck --json receipt.b64
 //	receiptcheck --grpc grpc.aethchain.org:443 receipt.json
 //	receiptcheck --pubkey mldsa65.pub offer-receipt.json
+//	receiptcheck dispute-bundle [--denial refund.json] receipt.json
+//	receiptcheck verify-bundle bundle.json
 //
 // The input may be Aether receipt JSON, the X-PAYMENT-RECEIPT header,
 // an x402 offer-receipt artifact, a compact JWS, a settlement header,
@@ -31,6 +33,7 @@ import (
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa65"
 	"github.com/whoyoujoshin/aether/paywall"
+	"github.com/whoyoujoshin/aether/paywall/refunds"
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
@@ -41,6 +44,14 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "dispute-bundle":
+			return runDisputeBundle(args[1:], stdin, stdout, stderr)
+		case "verify-bundle":
+			return runVerifyBundle(args[1:], stdin, stdout, stderr)
+		}
+	}
 	fs := flag.NewFlagSet("receiptcheck", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	grpcEndpoint := fs.String("grpc", "", "node gRPC endpoint; if set, the payee's stored key is read from the chain")
@@ -50,6 +61,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	payTo := fs.String("pay-to", "", "expected payee address when checking --authorization")
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, "usage: receiptcheck [--json] [--grpc host:port] [--pubkey key] [--authorization file] [--pay-to addr] [receipt|-]\n")
+		fmt.Fprintf(stderr, "       receiptcheck dispute-bundle [--grpc host:port] [--denial refund.json] [receipt.json|-]\n")
+		fmt.Fprintf(stderr, "       receiptcheck verify-bundle [--grpc host:port] [bundle.json|-]\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -96,6 +109,74 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func runDisputeBundle(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("receiptcheck dispute-bundle", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	grpcEndpoint := fs.String("grpc", "", "node gRPC endpoint; if set, the payee's stored key is read from the chain")
+	denialPath := fs.String("denial", "", "optional refund-denial JSON from POST /x402/refund")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	raw, err := readReceipt(fs.Args(), stdin)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	var denial []byte
+	if *denialPath != "" {
+		denial, err = os.ReadFile(*denialPath)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+	}
+	b, err := refunds.MakeBundle(context.Background(), dialKeys(*grpcEndpoint), raw, denial)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(b); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	return 0
+}
+
+func runVerifyBundle(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("receiptcheck verify-bundle", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	grpcEndpoint := fs.String("grpc", "", "node gRPC endpoint; if set, the payee's stored key is read from the chain")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	raw, err := readReceipt(fs.Args(), stdin)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	b, err := refunds.VerifyBundle(context.Background(), dialKeys(*grpcEndpoint), raw)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(b); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	return 0
+}
+
+func dialKeys(grpcEndpoint string) wallet.AccountKeys {
+	if grpcEndpoint == "" {
+		return nil
+	}
+	return wallet.DialAccountKeys{Endpoint: grpcEndpoint}
 }
 
 func readReceipt(args []string, stdin io.Reader) ([]byte, error) {
