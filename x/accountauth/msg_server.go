@@ -292,9 +292,26 @@ func (k msgServer) acceptSessionKey(ctx sdk.Context, account, signer sdk.AccAddr
 // from distinct registered guardians over the exec's canonical signing
 // bytes (see GuardianExecSigningBytes), then advances next_sequence so
 // the same signatures can never be replayed.
+//
+// Before GuardianExecGasHeight every registered signature is verified,
+// duplicates included, with no gas charged and no stop at the
+// threshold. From the height each verify is charged SignatureVerifyGas,
+// a guardian already counted is skipped, and none is checked once the
+// threshold is met (guardian_exec_gas.go).
 func (k msgServer) acceptGuardianThreshold(ctx sdk.Context, account sdk.AccAddress, a *Authenticator, gt *GuardianThreshold, msg *MsgExecAuthenticated) error {
 	signingBytes := GuardianExecSigningBytes(ctx.ChainID(), msg.Account, msg.AuthenticatorId, gt.NextSequence, msg.Msgs)
 
+	if GuardianExecGasOn(ctx) {
+		return k.acceptGuardianThresholdMetered(ctx, account, a, gt, msg, signingBytes)
+	}
+	return k.acceptGuardianThresholdUnmetered(ctx, account, a, gt, msg, signingBytes)
+}
+
+// acceptGuardianThresholdUnmetered is the pre-height path: every
+// registered signature is verified, including duplicates, with no gas
+// and no stop at the threshold. Kept byte-for-byte so blocks below
+// GuardianExecGasHeight match the chain.
+func (k msgServer) acceptGuardianThresholdUnmetered(ctx sdk.Context, account sdk.AccAddress, a *Authenticator, gt *GuardianThreshold, msg *MsgExecAuthenticated, signingBytes []byte) error {
 	registered := make(map[string]bool, len(gt.GuardianPubkeys))
 	for _, pk := range gt.GuardianPubkeys {
 		registered[string(pk)] = true
@@ -314,6 +331,37 @@ func (k msgServer) acceptGuardianThreshold(ctx sdk.Context, account sdk.AccAddre
 	}
 	if uint32(len(validDistinct)) < gt.Threshold {
 		return sdkerrors.Wrapf(ErrThresholdNotMet, "need %d valid guardian signatures, got %d", gt.Threshold, len(validDistinct))
+	}
+
+	k.Keeper.saveGuardianSequence(ctx, account, *a, gt, gt.NextSequence+1)
+	return nil
+}
+
+// acceptGuardianThresholdMetered is the path from GuardianExecGasHeight:
+// the same rule recoveryApproves uses. Each ML-DSA-44 verify is charged
+// before it runs, so a failed verify still pays. A nil entry, a key
+// that isn't a guardian, and a guardian already counted are not
+// verified, and none is once the threshold is met.
+func (k msgServer) acceptGuardianThresholdMetered(ctx sdk.Context, account sdk.AccAddress, a *Authenticator, gt *GuardianThreshold, msg *MsgExecAuthenticated, signingBytes []byte) error {
+	registered := make(map[string]bool, len(gt.GuardianPubkeys))
+	for _, pk := range gt.GuardianPubkeys {
+		registered[string(pk)] = true
+	}
+
+	valid := make(map[string]bool, gt.Threshold)
+	for _, sig := range msg.GuardianSignatures {
+		if uint32(len(valid)) >= gt.Threshold {
+			break
+		}
+		if sig == nil || !registered[string(sig.Pubkey)] || valid[string(sig.Pubkey)] {
+			continue
+		}
+		if verifyCharged(ctx, sig.Pubkey, signingBytes, sig.Signature, "exec guardian") {
+			valid[string(sig.Pubkey)] = true
+		}
+	}
+	if uint32(len(valid)) < gt.Threshold {
+		return sdkerrors.Wrapf(ErrThresholdNotMet, "need %d valid guardian signatures, got %d", gt.Threshold, len(valid))
 	}
 
 	k.Keeper.saveGuardianSequence(ctx, account, *a, gt, gt.NextSequence+1)

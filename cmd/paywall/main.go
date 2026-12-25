@@ -20,6 +20,11 @@
 // creates its account on chain. What buyers owe is kept in
 // --pull-ledger (default: the --prepaid-ledger file).
 //
+// With --offer-receipt-key every 402 carries signed x402 offers and
+// every successful paid response a signed x402 receipt (JWS, ML-DSA-65).
+// Make the key with `paywall offer-receipt-keygen`. Off by default.
+// Existing --receipt-key ML-DSA-44 receipts are unchanged.
+//
 // With --receipt-key every paid response carries a signed receipt. The
 // key must be --pay-to's, or one --pay-to delegated receipts to:
 //
@@ -72,6 +77,7 @@ import (
 
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
+	"github.com/whoyoujoshin/aether/crypto/mldsa65"
 	"github.com/whoyoujoshin/aether/directory"
 	"github.com/whoyoujoshin/aether/erc8004"
 	"github.com/whoyoujoshin/aether/paywall"
@@ -107,6 +113,8 @@ func main() {
 	mandateOwners := flag.String("mandate-owners", "", "with --mandates: accept mandates only from these owners (comma-separated addresses)")
 	receiptKey := flag.String("receipt-key", "", "keyring account that signs a receipt for every paid response: --pay-to's own key, or one it delegated receipts to (--receipt-delegation)")
 	receiptDelegation := flag.String("receipt-delegation", "", "file from `paywall delegate-receipts`, letting --receipt-key sign for --pay-to so its key can stay offline")
+	offerReceiptKey := flag.String("offer-receipt-key", "", "ML-DSA-65 key file from `paywall offer-receipt-keygen`; turns on standard x402 offer-receipts (JWS) on 402s and successful paid responses. Off by default. Independent of --receipt-key")
+	offerReceiptKid := flag.String("offer-receipt-kid", "", "kid for offer-receipt JWS (default: the key's did:jwk identifier)")
 	exact := flag.Bool("exact", true, "also accept the standard x402 v2 exact scheme (network cosmos:<chain-id>), from any x402 v2 client, settled through this node")
 	feeGranter := flag.String("fee-granter", "", "sponsor exact-scheme fees from this account's x/feegrant allowances (empty: the payer pays). The offer then names extra.feeGranter; grant each payer an allowance separately")
 	feeSponsorMaxFee := flag.Int64("fee-sponsor-max-fee", 0, "largest sponsored fee in uaeth (default 1000 when --fee-granter is set)")
@@ -134,6 +142,10 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "delegate-receipts" {
 		delegateReceipts(os.Args[2:])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "offer-receipt-keygen" {
+		offerReceiptKeygen(os.Args[2:])
 		return
 	}
 	flag.Parse()
@@ -315,6 +327,20 @@ func main() {
 		}
 		log.Printf("paywall: paid responses carry receipts signed by %s (%s)", *receiptKey, acc.Address)
 	}
+	if *offerReceiptKey != "" {
+		k, kid, err := mldsa65.LoadKeyFile(*offerReceiptKey, os.ReadFile)
+		if err != nil {
+			log.Fatalf("--offer-receipt-key: %v", err)
+		}
+		if *offerReceiptKid != "" {
+			kid = *offerReceiptKid
+		}
+		cfg.OfferReceipts = &paywall.OfferReceiptConfig{Key: k, Kid: kid}
+		if cfg.Receipts != nil {
+			cfg.OfferReceipts.Authorize = cfg.Receipts.Sign
+		}
+		log.Printf("paywall: 402s and successful paid responses carry ML-DSA-65 offer-receipts (kid %s)", kid)
+	}
 	switch *mandates {
 	case "":
 		if *mandateOwners != "" {
@@ -407,6 +433,24 @@ func delegateReceipts(args []string) {
 	}
 	fmt.Printf("%s may sign receipts for %s until %s. Wrote %s: pass it to the paywall as --receipt-delegation.\n",
 		*signer, acc.Address, time.Unix(d.Expires, 0).UTC().Format(time.RFC3339), *out)
+}
+
+func offerReceiptKeygen(args []string) {
+	fs := flag.NewFlagSet("offer-receipt-keygen", flag.ExitOnError)
+	out := fs.String("out", "offer-receipt.key", "file to write (mode 0600)")
+	_ = fs.Parse(args)
+	k, err := mldsa65.Generate()
+	if err != nil {
+		log.Fatal(err)
+	}
+	bz, err := mldsa65.MarshalKeyFile(k)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.WriteFile(*out, bz, 0o600); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("wrote %s (ML-DSA-65). Pass it to the paywall as --offer-receipt-key. The public kid is %s.\n", *out, k.Public().DIDKey())
 }
 
 const (

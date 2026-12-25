@@ -302,6 +302,7 @@ func checkReceiptConfig(c *ReceiptConfig, payTo string, now int64, keys wallet.A
 // paidRequest is what a receipt says about the request and payment.
 type paidRequest struct {
 	scheme, payer, payment string
+	network                string // CAIP-2 when the payment isn't on the paywall's Aether network
 	body                   []byte // nil: too big to hash
 }
 
@@ -330,6 +331,7 @@ func readForReceipt(r *http.Request) []byte {
 type receiptWriter struct {
 	w         http.ResponseWriter
 	receipt   func(status int, body []byte, hashed bool) string
+	after     func(status int)
 	status    int
 	buf       bytes.Buffer
 	streaming bool
@@ -380,6 +382,9 @@ func (rw *receiptWriter) stream() {
 	if h := rw.receipt(rw.status, nil, false); h != "" {
 		rw.w.Header().Set(HeaderReceipt, h)
 	}
+	if rw.after != nil {
+		rw.after(rw.status)
+	}
 	rw.w.WriteHeader(rw.status)
 	_, _ = rw.w.Write(rw.buf.Bytes())
 	rw.buf.Reset()
@@ -395,6 +400,9 @@ func (rw *receiptWriter) finish() {
 	}
 	if h := rw.receipt(rw.status, rw.buf.Bytes(), true); h != "" {
 		rw.w.Header().Set(HeaderReceipt, h)
+	}
+	if rw.after != nil {
+		rw.after(rw.status)
 	}
 	rw.w.WriteHeader(rw.status)
 	_, _ = rw.w.Write(rw.buf.Bytes())
@@ -432,13 +440,18 @@ func (p *Paywall) signReceipt(r *http.Request, paid paidRequest, status int, bod
 // serveReceipted serves next, adding a receipt when receipts are on,
 // and returns the response status.
 func (p *Paywall) serveReceipted(w http.ResponseWriter, r *http.Request, next http.Handler, paid paidRequest) int {
-	if p.cfg.Receipts == nil {
+	if p.cfg.Receipts == nil && !p.offerReceiptOn() {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		return rec.status
 	}
 	rw := &receiptWriter{w: w, receipt: func(status int, body []byte, hashed bool) string {
+		if p.cfg.Receipts == nil {
+			return ""
+		}
 		return p.signReceipt(r, paid, status, body, hashed)
+	}, after: func(status int) {
+		p.attachOfferReceipt(w.Header(), r, paid, status)
 	}}
 	next.ServeHTTP(rw, r)
 	rw.finish()

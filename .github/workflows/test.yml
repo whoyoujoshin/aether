@@ -25,7 +25,7 @@ jobs:
       - name: Test paywall receipts and the receipt checker
         env:
           GOTOOLCHAIN: go1.26.10
-        run: go test ./paywall/ ./cmd/receiptcheck/ -count=1 -timeout 10m
+        run: go test ./crypto/mldsa65/ ./paywall/ ./cmd/receiptcheck/ ./cmd/paywall/ -count=1 -timeout 10m
       - name: Test x402 exact payments, including sponsored fees
         env:
           GOTOOLCHAIN: go1.26.10
