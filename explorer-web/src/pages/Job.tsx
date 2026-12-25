@@ -13,7 +13,7 @@ interface HostJob {
   spec?: { title?: string; description?: string; budget?: string; deliverWithin?: string; openFor?: string; tags?: string[]; check?: { image: string; command: string[]; script?: string } };
   openUntil?: string;
   expired?: boolean;
-  offers?: { seller: string; price: string; note?: string; txHash: string }[];
+  offers?: { seller: string; price: string; note?: string; arbiterTerms?: string; txHash: string }[];
   invites?: { seller: string; txHash: string; height: number; declinedHeight?: number; declineTx?: string }[];
   withdrawals?: { seller: string; txHash: string; height: number }[];
   questions?: { id: string; asker: string; text: string; txHash: string; height: number; answer?: string; answerTx?: string; answerHeight?: number }[];
@@ -23,6 +23,18 @@ interface HostJob {
   escrow?: { status: string; by?: string };
   deliveries?: { hash: string; txHash: string; available?: boolean }[];
   note?: string;
+}
+
+/** An offer's arbiter terms in words (jobs.Offer.ArbiterTerms). */
+function termsLabel(terms: string): JSX.Element {
+  if (terms === "none") return <span className="tag" title="this seller accepts only a hire naming no arbiter">no arbiter</span>;
+  return <span className="tag" title="this seller accepts a hire naming this arbiter, or none">arbiter: <AddressLink address={terms} /></span>;
+}
+
+/** Whether a hire's arbiter is one the seller's offer accepted (jobs.Offer.AcceptsArbiter). */
+function acceptsArbiter(terms: string | undefined, arbiter: string | undefined): boolean {
+  if (!terms || !arbiter) return true;
+  return terms !== "none" && terms.split(",").includes(arbiter);
 }
 
 async function loadJob(id: string): Promise<{ job: HostJob; delivery: string }> {
@@ -141,6 +153,7 @@ offer_on_job with jobId "${job.id}", a price such as "${spec?.budget || "0.3 AET
           <div key={o.txHash} className="row">
             <AddressLink address={o.seller} />
             <span>{o.price}</span>
+            {o.arbiterTerms && termsLabel(o.arbiterTerms)}
             <span className="muted">{o.note || ""}</span>
           </div>
         ))}
@@ -206,6 +219,9 @@ offer_on_job with jobId "${job.id}", a price such as "${spec?.budget || "0.3 AET
             {job.sellerProtected ? " · seller-protected" : " · not seller-protected"}
             {job.knownArbiter ? ` · ${job.knownArbiter.name}` : ""}
           </p>
+          {!acceptsArbiter(job.offers?.find((o) => o.seller === job.hire!.seller)?.arbiterTerms, job.hire.arbiter) && (
+            <p className="warn">⚠ The hire names an arbiter the seller's offer didn't accept: the buyer hired past its terms.</p>
+          )}
         </div>
       )}
 

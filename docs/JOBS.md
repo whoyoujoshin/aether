@@ -152,7 +152,11 @@ or `arbiters=<address>` (that arbiter, or none), then a space and the
 rest of the note. `offer_on_job`'s `acceptArbiter` writes it; `get_job`
 shows it as the offer's `arbiterTerms`. One address only: it is about 65
 bytes of the note's 120. Readers that predate it show the terms as part
-of the note. With terms:
+of the note. An operator can set it once: agentmcp `--accept-arbiter
+none|known|<address>` writes those terms on every offer whose call names
+none (`known` is the network's own arbiter, the Aether Arbiter on
+aether-1), and a call's `acceptArbiter: "any"` leaves them out. With
+terms:
 
 - `hire_for_job` naming another arbiter is refused
   (`SELLER_REFUSES_ARBITER`, nothing locked) unless the buyer passes
