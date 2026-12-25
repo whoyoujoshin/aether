@@ -108,6 +108,11 @@ func main() {
 	receiptKey := flag.String("receipt-key", "", "keyring account that signs a receipt for every paid response: --pay-to's own key, or one it delegated receipts to (--receipt-delegation)")
 	receiptDelegation := flag.String("receipt-delegation", "", "file from `paywall delegate-receipts`, letting --receipt-key sign for --pay-to so its key can stay offline")
 	exact := flag.Bool("exact", true, "also accept the standard x402 v2 exact scheme (network cosmos:<chain-id>), from any x402 v2 client, settled through this node")
+	feeGranter := flag.String("fee-granter", "", "sponsor exact-scheme fees from this account's x/feegrant allowances (empty: the payer pays). The offer then names extra.feeGranter; grant each payer an allowance separately")
+	feeSponsorMaxFee := flag.Int64("fee-sponsor-max-fee", 0, "largest sponsored fee in uaeth (default 1000 when --fee-granter is set)")
+	feeSponsorMaxGas := flag.Uint64("fee-sponsor-max-gas", 0, "largest sponsored gas limit (default 400000 when --fee-granter is set)")
+	feeSponsorPerPayer := flag.Int("fee-sponsor-per-payer", 0, "sponsored payments one payer may make a minute (default 10; -1 turns the per-payer limit off)")
+	feeSponsorBurst := flag.Int("fee-sponsor-burst", 0, "sponsored payments a payer may make at once before --fee-sponsor-per-payer applies (default 5)")
 	settlementClaims := flag.String("settlement-claims", "", "directory of exact settlement claims (docs/x402/scheme_exact_cosmos.md, Settlement), shared by every paywall on this host paid to the same address: a payment settles for one of them only, and a retry after a restart reconciles instead of re-broadcasting. Empty keeps claims in memory, which is safe only for a lone paywall")
 	baseUSDCPrice := flag.String("base-usdc-price", "", `also accept USDC on Base at this price per request, e.g. "0.001" (x402 v2 exact scheme, EIP-3009, settled by --base-facilitator; buyers need no AETH). Needs --base-pay-to`)
 	basePayTo := flag.String("base-pay-to", "", "0x address that receives the USDC on Base (with --base-usdc-price)")
@@ -194,7 +199,12 @@ func main() {
 		}
 	}
 	if *exact {
+		sponsor, err := x402.ParseFeeSponsorship(*feeGranter, *feeSponsorMaxFee, *feeSponsorMaxGas, *feeSponsorPerPayer, *feeSponsorBurst)
+		if err != nil {
+			log.Fatal(err)
+		}
 		fac := x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})
+		fac.Sponsor = sponsor
 		if *settlementClaims != "" {
 			claims, err := x402.OpenFileClaims(*settlementClaims)
 			if err != nil {
@@ -211,7 +221,7 @@ func main() {
 		if service == "" {
 			service = *upstream
 		}
-		cfg.Exact = &paywall.ExactConfig{Settler: fac, Service: service, Redeemed: redeemed}
+		cfg.Exact = &paywall.ExactConfig{Settler: fac, Service: service, Redeemed: redeemed, Sponsor: sponsor}
 	}
 	if *bazaarFile != "" {
 		if cfg.Bazaar, err = x402.LoadBazaarSpec(*bazaarFile); err != nil {

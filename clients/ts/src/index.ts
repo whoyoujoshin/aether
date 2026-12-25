@@ -40,7 +40,7 @@ export { decodeInflowCaps, inflowRoom, INFLOW_CAPS_PATH, type InflowCap, type In
 export { SwapQuoter, TESTNET_OSMOSIS_POOL, TESTNET_OSMOSIS_REST, AETH_ON_OSMOSIS, OSMO_ON_AETHER } from "./swapQuote.js";
 export type { AetherToolkitOptions, ToolSpec, ToolResult } from "./agentTools.js";
 export { serveMcp, handleMcpMessage, mcpTools, MCP_PROTOCOL_VERSIONS } from "./mcpServer.js";
-export { ExactAetherScheme, x402Network, exactTimeoutHeight, EXACT_MIN_TIMEOUT_SECONDS, EXACT_MAX_TIMEOUT_SECONDS, EXACT_TIMEOUT_MARGIN_BLOCKS } from "./x402.js";
+export { ExactAetherScheme, x402Network, exactTimeoutHeight, extraFeeGranter, EXACT_MIN_TIMEOUT_SECONDS, EXACT_MAX_TIMEOUT_SECONDS, EXACT_TIMEOUT_MARGIN_BLOCKS } from "./x402.js";
 export type { ExactAetherOptions, ExactAetherPayload, X402PaymentRequirements } from "./x402.js";
 export { NETWORKS, MAINNET, DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, networkByName, networkForChain, usdcWith, type Network } from "./networks.js";
 export { LOCATION_DOMAIN, locationMessage, type LocationClaim } from "./location.js";

@@ -57,6 +57,22 @@ export function exactTimeoutHeight(latest: number | bigint, maxTimeoutSeconds: n
   return (l > 0n ? l : 0n) + BigInt(s) + BigInt(EXACT_TIMEOUT_MARGIN_BLOCKS);
 }
 
+/** extra.feeGranter when the offer sponsors fees (x/feegrant); otherwise undefined. */
+export function extraFeeGranter(extra: Record<string, unknown> | undefined): string | undefined {
+  const g = extra?.feeGranter;
+  if (g === undefined || g === null || g === "") return undefined;
+  if (typeof g !== "string" || !isAddress(g)) throw new Error(`feeGranter "${String(g)}" isn't an Aether address`);
+  return g;
+}
+
+function extraUint(extra: Record<string, unknown> | undefined, key: string): bigint | undefined {
+  const v = extra?.[key];
+  if (v === undefined || v === null || v === "") return undefined;
+  if (typeof v === "number" && Number.isInteger(v) && v >= 0) return BigInt(v);
+  if (typeof v === "string" && /^[0-9]+$/.test(v)) return BigInt(v);
+  throw new Error(`${key} "${String(v)}" isn't a non-negative integer`);
+}
+
 /** The exact scheme's payload on Aether: the signed transaction (protobuf TxRaw), base64. */
 export interface ExactAetherPayload {
   transaction: string;
@@ -121,9 +137,16 @@ export class ExactAetherScheme {
 
     const info = await this.client.accountInfo(this.key.address);
     if (!info) throw new Error(`account ${this.key.address} doesn't exist on chain yet: fund it first`);
-    const gasLimit = this.opts.gasLimit ?? DEFAULT_GAS_LIMIT;
+    let gasLimit = BigInt(this.opts.gasLimit ?? DEFAULT_GAS_LIMIT);
+    const advertisedGas = extraUint(req.extra, "maxGas");
+    if (advertisedGas !== undefined && advertisedGas < gasLimit) gasLimit = advertisedGas;
     // The exact scheme's fee is in uaeth (the facilitator's feeDenom).
     const fee = this.opts.fee !== undefined ? (this.opts.fee ?? undefined) : await this.client.fee(gasLimit, "uaeth");
+    const advertisedFee = extraUint(req.extra, "maxFee");
+    if (fee && advertisedFee !== undefined && fee.amount > advertisedFee) {
+      throw new Error(`fee ${fee.amount}${fee.denom} is over the offer's sponsored-fee cap of ${advertisedFee}uaeth`);
+    }
+    const feeGranter = extraFeeGranter(req.extra);
     const timeoutHeight = exactTimeoutHeight(await this.client.latestHeight(), req.maxTimeoutSeconds);
     const signed = buildSend(this.key, {
       chainId: this.client.chainId,
@@ -135,6 +158,7 @@ export class ExactAetherScheme {
       gasLimit,
       fee,
       timeoutHeight,
+      feeGranter,
     });
     const payload: ExactAetherPayload = { transaction: base64.encode(signed.txBytes) };
     return { x402Version, payload: { ...payload } };

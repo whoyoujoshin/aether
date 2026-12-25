@@ -62,6 +62,29 @@ def exact_timeout_height(latest: int, max_timeout_seconds: Optional[int]) -> int
     return max(int(latest), 0) + s + EXACT_TIMEOUT_MARGIN_BLOCKS
 
 
+def extra_fee_granter(extra: Mapping[str, Any]) -> str:
+    """extra.feeGranter when the offer sponsors fees (x/feegrant); otherwise ""."""
+    g = extra.get("feeGranter")
+    if g is None or g == "":
+        return ""
+    if not isinstance(g, str) or not is_address(g):
+        raise ValueError(f'feeGranter "{g}" isn\'t an Aether address')
+    return g
+
+
+def _extra_uint(extra: Mapping[str, Any], key: str) -> Optional[int]:
+    v = extra.get(key)
+    if v is None or v == "":
+        return None
+    if isinstance(v, bool):
+        raise ValueError(f'{key} "{v}" isn\'t a non-negative integer')
+    if isinstance(v, int) and v >= 0:
+        return v
+    if isinstance(v, str) and v.isdigit():
+        return int(v)
+    raise ValueError(f'{key} "{v}" isn\'t a non-negative integer')
+
+
 _UNSET: Any = object()
 
 
@@ -128,11 +151,22 @@ class ExactAetherScheme:
         if info is None:
             raise ValueError(f"account {self.key.address} doesn't exist on chain yet: fund it first")
         account_number, sequence = info
+        extra = _field(requirements, "extra") or {}
+        if not isinstance(extra, Mapping):
+            extra = {}
+        gas_limit = self.gas_limit
+        advertised_gas = _extra_uint(extra, "maxGas")
+        if advertised_gas is not None and advertised_gas < gas_limit:
+            gas_limit = advertised_gas
         # The exact scheme's fee is in uaeth (the facilitator's feeDenom).
-        fee = self.client.fee(self.gas_limit, "uaeth") if self.fee is _UNSET else self.fee
+        fee = self.client.fee(gas_limit, "uaeth") if self.fee is _UNSET else self.fee
+        advertised_fee = _extra_uint(extra, "maxFee")
+        if fee and advertised_fee is not None and fee[0] > advertised_fee:
+            raise ValueError(f"fee {fee[0]}{fee[1]} is over the offer's sponsored-fee cap of {advertised_fee}uaeth")
+        fee_granter = extra_fee_granter(extra)
         timeout = exact_timeout_height(self.client.latest_height(),
                                        _field(requirements, "max_timeout_seconds", "maxTimeoutSeconds"))
         signed = build_send(self.key, chain_id=self.client.chain_id, account_number=account_number, sequence=sequence,
-                            to=pay_to, amount_uaeth=amount, denom=asset, gas_limit=self.gas_limit,
-                            fee=fee, timeout_height=timeout)
+                            to=pay_to, amount_uaeth=amount, denom=asset, gas_limit=gas_limit,
+                            fee=fee, timeout_height=timeout, fee_granter=fee_granter)
         return {"transaction": base64.b64encode(signed.tx_bytes).decode()}

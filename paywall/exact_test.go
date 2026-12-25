@@ -117,6 +117,7 @@ func TestExactIsOfferedInAV2Header(t *testing.T) {
 	got := pr.Accepts[0]
 	got.Extra = nil
 	require.Equal(t, want, got)
+	require.Nil(t, pr.Accepts[0].Extra[x402.FeeGranterKey], "sponsorship is off unless configured")
 
 	// Without Exact, no header, and a PAYMENT-SIGNATURE is no payment.
 	plain := newExactHarness(t, false)
@@ -125,6 +126,28 @@ func TestExactIsOfferedInAV2Header(t *testing.T) {
 	sig, _ := exactPayment("tx")
 	require.Equal(t, 402, plain.get(t, sig).StatusCode)
 	require.Zero(t, plain.settler.calls)
+}
+
+func TestExactAdvertisesFeeSponsorship(t *testing.T) {
+	h := newExactHarness(t, true)
+	// Rebuild with sponsorship on: the 402 names the granter and the caps.
+	granter := seller()
+	cfg := Config{
+		PayTo: seller(), Price: math.NewInt(10_000), Network: "aether-testnet-1",
+		Description: "weather", Lookup: h.ledger.lookup, Now: func() time.Time { return h.now },
+		Exact: &ExactConfig{Settler: h.settler, Service: "weather", Sponsor: x402.FeeSponsorship{Granter: granter}},
+	}
+	p, err := New(cfg)
+	require.NoError(t, err)
+	srv := httptest.NewServer(p.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})))
+	t.Cleanup(srv.Close)
+	resp, err := http.Get(srv.URL + "/weather")
+	require.NoError(t, err)
+	resp.Body.Close()
+	pr := paymentRequiredV2(t, resp)
+	require.Equal(t, granter, pr.Accepts[0].Extra[x402.FeeGranterKey])
+	require.Equal(t, "1000", pr.Accepts[0].Extra[x402.MaxFeeKey])
+	require.Equal(t, "400000", pr.Accepts[0].Extra[x402.MaxGasKey])
 }
 
 func TestExactSettlesThenServes(t *testing.T) {
