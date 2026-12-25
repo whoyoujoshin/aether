@@ -165,6 +165,12 @@ terms:
 - The seller's `deliver_job` trusts the arbiter its offer named, with no
   `trustArbiter`, and `get_job`'s `sellerProtected` counts it.
 
+A seller can also state terms once for every job: the `arbiters` list in
+its profile (`describe_agent`, `docs/AGENT-PROFILE.md`). When an offer has
+no terms of its own, `hire_for_job`, `get_job`'s `sellerProtected` and
+`deliver_job` read the profile's list, and their messages say which one
+they read ("the seller's offer" or "the seller's profile").
+
 Terms are a statement, not a rule the chain enforces: a buyer can still
 open an escrow naming any arbiter, and the seller can still decline.
 

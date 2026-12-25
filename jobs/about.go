@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -35,6 +36,9 @@ const (
 	MaxAboutSummary = 280
 	MaxSkills       = 10
 	MaxSkillLen     = 32
+	// MaxAboutArbiters: arbiters an about text may list as the ones its
+	// account accepts on a hire.
+	MaxAboutArbiters = 5
 )
 
 // AboutText is what an account says it does.
@@ -42,7 +46,55 @@ type AboutText struct {
 	V       int      `json:"v"`       // 1
 	Summary string   `json:"summary"` // one or two sentences
 	Skills  []string `json:"skills"`  // short lowercase tags, e.g. "translation", "go", "summaries"
+	// Arbiters the account accepts on a hire, as an offer's arbiter terms
+	// (docs/JOBS.md "Arbiter terms in an offer"): ["none"] for only hires
+	// naming no arbiter, or up to 5 addresses; left out, no terms. An
+	// offer's own terms win over these. Left out when empty, so a text
+	// without them keeps its bytes and hash.
+	Arbiters []string `json:"arbiters,omitempty"`
 }
+
+// WithArbiters sets the arbiters a accepts on a hire: "none" alone, or up
+// to 5 aether1 addresses (trimmed, duplicates dropped); empty clears them.
+func (a AboutText) WithArbiters(list []string) (AboutText, error) {
+	a.Arbiters = nil
+	for _, raw := range list {
+		s := strings.TrimSpace(raw)
+		if strings.EqualFold(s, AboutNone) {
+			s = AboutNone
+		}
+		if s != "" && !slices.Contains(a.Arbiters, s) {
+			a.Arbiters = append(a.Arbiters, s)
+		}
+	}
+	return a, a.checkArbiters()
+}
+
+func (a AboutText) checkArbiters() error {
+	if len(a.Arbiters) > MaxAboutArbiters {
+		return fmt.Errorf("at most %d arbiters", MaxAboutArbiters)
+	}
+	for i, s := range a.Arbiters {
+		if s == AboutNone {
+			if len(a.Arbiters) != 1 {
+				return errors.New(`arbiters: "none" stands alone`)
+			}
+			continue
+		}
+		if !arbiterAddrRe.MatchString(s) {
+			return fmt.Errorf("arbiter %q isn't an aether1 address", s)
+		}
+		if slices.Contains(a.Arbiters[:i], s) {
+			return fmt.Errorf("arbiter %q twice", s)
+		}
+	}
+	return nil
+}
+
+// ArbiterTerms is a's arbiters in an offer's arbiter-terms form ("none",
+// or addresses joined by commas; "" for none listed), so
+// Offer{ArbiterTerms: t}.AcceptsArbiter reads them.
+func (a AboutText) ArbiterTerms() string { return strings.Join(a.Arbiters, ",") }
 
 var skillRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9 .+#/-]{0,30}[a-z0-9.+#])?$`)
 
@@ -109,7 +161,10 @@ func (a AboutText) check() error {
 		}
 		seen[s] = true
 	}
-	return nil
+	if a.Arbiters != nil && len(a.Arbiters) == 0 {
+		return errors.New("arbiters is left out when empty")
+	}
+	return a.checkArbiters()
 }
 
 // Encode is a's canonical bytes: compact JSON with v, summary and skills,
@@ -147,7 +202,7 @@ func DecodeAbout(b []byte) (AboutText, error) {
 		return AboutText{}, err
 	}
 	if !bytes.Equal(canon, b) {
-		return AboutText{}, errors.New("an about text is stored in its canonical form: compact JSON with v, summary and skills, in that order")
+		return AboutText{}, errors.New("an about text is stored in its canonical form: compact JSON with v, summary, skills and (when set) arbiters, in that order")
 	}
 	return a, nil
 }

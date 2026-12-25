@@ -90,14 +90,20 @@ type findVectors struct {
 	// hash isn't here has no text).
 	AboutTexts map[string]string               `json:"aboutTexts"`
 	Queries    map[string][]agentprofile.Entry `json:"queries"`
+	// Accepting is agentprofile.Accepting over the "" query, by arbiter.
+	Accepting map[string][]agentprofile.Entry `json:"accepting"`
 }
 
 type aboutInputVector struct {
 	Summary string   `json:"summary"`
 	Skills  []string `json:"skills"`
-	Valid   bool     `json:"valid"`
-	Encoded string   `json:"encoded,omitempty"` // canonical bytes, as UTF-8
-	Hash    string   `json:"hash,omitempty"`
+	// Arbiters, when present, go through AboutText.WithArbiters after
+	// NewAbout; Terms is the result's ArbiterTerms.
+	Arbiters []string `json:"arbiters,omitempty"`
+	Terms    string   `json:"terms,omitempty"`
+	Valid    bool     `json:"valid"`
+	Encoded  string   `json:"encoded,omitempty"` // canonical bytes, as UTF-8
+	Hash     string   `json:"hash,omitempty"`
 }
 
 type aboutVectors struct {
@@ -173,10 +179,17 @@ func buildAgentProfile(t *testing.T) agentProfileVectors {
 	}
 	aboutTexts := map[string]*jobs.AboutText{}
 	v.Find.AboutTexts = map[string]string{}
+	findArbA, findArbB := "aether1"+strings.Repeat("q", 58), "aether1"+strings.Repeat("p", 58)
+	arbitersFor := map[string][]string{"legal": {findArbA, findArbB}, "summaries": {"none"}}
 	aboutOf := func(summary string, skills ...string) string {
 		a, err := jobs.NewAbout(summary, skills)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if l := arbitersFor[skills[0]]; l != nil {
+			if a, err = a.WithArbiters(l); err != nil {
+				t.Fatal(err)
+			}
 		}
 		b, err := a.Encode()
 		if err != nil {
@@ -215,6 +228,10 @@ func buildAgentProfile(t *testing.T) agentProfileVectors {
 			list = []agentprofile.Entry{}
 		}
 		v.Find.Queries[q] = list
+	}
+	v.Find.Accepting = map[string][]agentprofile.Entry{}
+	for _, arb := range []string{findArbA, findArbB, "none", "aether1" + strings.Repeat("z", 58)} {
+		v.Find.Accepting[arb] = agentprofile.Accepting(agentprofile.Find(findSrc, "", 0), arb)
 	}
 
 	v.About = buildAbout(t)
@@ -304,39 +321,56 @@ func TestAgentProfileVectors(t *testing.T) {
 }
 
 func buildAbout(t *testing.T) aboutVectors {
-	v := aboutVectors{Comment: "about texts (jobs/about.go): canonical JSON {v,summary,skills}, no HTML escaping; the memo names its sha256",
+	v := aboutVectors{Comment: "about texts (jobs/about.go): canonical JSON {v,summary,skills[,arbiters]}, no HTML escaping, arbiters left out when empty; the memo names its sha256",
 		Decode: map[string]bool{}, Parsed: map[string]*string{}}
+	arbA, arbB := "aether1"+strings.Repeat("q", 58), "aether1"+strings.Repeat("p", 58)
 	for _, in := range []struct {
-		summary string
-		skills  []string
+		summary  string
+		skills   []string
+		arbiters []string
 	}{
-		{"Translates docs between English and Spanish.", []string{"Translation", "spanish ", "translation", "C#", "go/rust", "  Machine   Learning "}},
-		{"  Summaries <of> papers & \"reports\" — fast.  ", nil},
-		{"Ünïcödé summary ✓", []string{"node.js", "c++"}},
-		{"", nil},
-		{"two\nlines", nil},
-		{"tab\there", nil},
-		{"line\u2028sep", nil},
-		{"para\u2029sep", nil},
-		{"del\u007fchar", nil},
-		{strings.Repeat("é", jobs.MaxAboutSummary), nil},
-		{strings.Repeat("é", jobs.MaxAboutSummary+1), nil},
-		{"ok", []string{"-lead"}},
-		{"ok", []string{"trail-"}},
-		{"ok", []string{"trail/"}},
-		{"ok", []string{strings.Repeat("a", jobs.MaxSkillLen)}},
-		{"ok", []string{strings.Repeat("a", jobs.MaxSkillLen+1)}},
-		{"ok", []string{"émoji"}},
-		{"ok", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}},
-		{"ok", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}},
-		{"ok", []string{"a", "A", "a ", "b", "c", "d", "e", "f", "g", "h", "i", "j"}},
-		{"ok", []string{""}},
+		{"Translates docs between English and Spanish.", []string{"Translation", "spanish ", "translation", "C#", "go/rust", "  Machine   Learning "}, nil},
+		{"  Summaries <of> papers & \"reports\" — fast.  ", nil, nil},
+		{"Ünïcödé summary ✓", []string{"node.js", "c++"}, nil},
+		{"", nil, nil},
+		{"two\nlines", nil, nil},
+		{"tab\there", nil, nil},
+		{"line\u2028sep", nil, nil},
+		{"para\u2029sep", nil, nil},
+		{"del\u007fchar", nil, nil},
+		{strings.Repeat("é", jobs.MaxAboutSummary), nil, nil},
+		{strings.Repeat("é", jobs.MaxAboutSummary+1), nil, nil},
+		{"ok", []string{"-lead"}, nil},
+		{"ok", []string{"trail-"}, nil},
+		{"ok", []string{"trail/"}, nil},
+		{"ok", []string{strings.Repeat("a", jobs.MaxSkillLen)}, nil},
+		{"ok", []string{strings.Repeat("a", jobs.MaxSkillLen+1)}, nil},
+		{"ok", []string{"émoji"}, nil},
+		{"ok", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}, nil},
+		{"ok", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}, nil},
+		{"ok", []string{"a", "A", "a ", "b", "c", "d", "e", "f", "g", "h", "i", "j"}, nil},
+		{"ok", []string{""}, nil},
+		{"Arbitrated work.", []string{"go"}, []string{arbA, " " + arbB + " ", arbA}},
+		{"Only unarbitrated hires.", nil, []string{"NONE"}},
+		{"ok", nil, []string{"", " "}},
+		{"ok", nil, []string{"none", arbA}},
+		{"ok", nil, []string{"aether1short"}},
+		{"ok", nil, []string{arbA, arbB, "aether1" + strings.Repeat("z", 58), "aether1" + strings.Repeat("x", 58), "aether1" + strings.Repeat("y", 58)}},
+		{"ok", nil, []string{arbA, arbB, "aether1" + strings.Repeat("z", 58), "aether1" + strings.Repeat("x", 58), "aether1" + strings.Repeat("y", 58), "aether1" + strings.Repeat("w", 58)}},
 	} {
-		vec := aboutInputVector{Summary: in.summary, Skills: in.skills}
+		vec := aboutInputVector{Summary: in.summary, Skills: in.skills, Arbiters: in.arbiters}
 		if vec.Skills == nil {
 			vec.Skills = []string{}
 		}
-		if a, err := jobs.NewAbout(in.summary, in.skills); err == nil {
+		a, err := jobs.NewAbout(in.summary, in.skills)
+		if err == nil && in.arbiters != nil {
+			a, err = a.WithArbiters(in.arbiters)
+			vec.Terms = a.ArbiterTerms()
+		}
+		if err != nil {
+			vec.Terms = ""
+		}
+		if err == nil {
 			b, err := a.Encode()
 			if err != nil {
 				t.Fatal(err)
@@ -364,6 +398,14 @@ func buildAbout(t *testing.T) aboutVectors {
 		`{"v":1,"summary":" x","skills":[]}`,
 		`{"v":1,"summary":"x","skills":[]}` + "\n",
 		`not json`,
+		`{"v":1,"summary":"x","skills":[],"arbiters":["none"]}`,
+		`{"v":1,"summary":"x","skills":[],"arbiters":[]}`,
+		`{"v":1,"summary":"x","skills":[],"arbiters":["none","` + arbA + `"]}`,
+		`{"v":1,"summary":"x","skills":[],"arbiters":["` + arbA + `","` + arbA + `"]}`,
+		`{"v":1,"summary":"x","skills":[],"arbiters":["` + arbA + `","` + arbB + `"]}`,
+		`{"v":1,"summary":"x","skills":[],"arbiters":["NONE"]}`,
+		`{"v":1,"summary":"x","arbiters":["none"],"skills":[]}`,
+		`{"v":1,"summary":"x","skills":[],"arbiters":null}`,
 	} {
 		_, err := jobs.DecodeAbout([]byte(b))
 		v.Decode[b] = err == nil

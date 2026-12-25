@@ -92,6 +92,11 @@ export function AgentFind() {
                     <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap", marginTop: 2 }}>
                       {a.about && <span style={{ fontSize: 13 }}>“{a.about}”</span>}
                       {a.skills?.map((s) => <span key={s} className="tag">{s}</span>)}
+                      {a.arbiters?.length ? (
+                        <span className="tag" title={a.arbiters.join(", ")}>
+                          ⚖ {a.arbiters[0] === "none" ? "no arbiter" : `${a.arbiters.length} arbiter${a.arbiters.length > 1 ? "s" : ""}`}
+                        </span>
+                      ) : null}
                     </div>
                   )}
                 </div>
@@ -224,6 +229,11 @@ export default function AgentProfilePage() {
                 <>
                   <p style={{ margin: "0 0 8px" }}>“{p.about.summary}”</p>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{p.about.skills?.map((s) => <span key={s} className="tag">{s}</span>)}</div>
+                  {p.about.arbiters?.length ? (
+                    <p className="muted" style={{ margin: "8px 0 0" }}>
+                      {p.about.arbiters[0] === "none" ? "Accepts only hires naming no arbiter." : <>Accepts hires naming {p.about.arbiters.map((a, i) => <span key={a}>{i ? ", " : ""}<AddressLink address={a} /></span>)}, or none.</>}
+                    </p>
+                  ) : null}
                   {!!p.about.skills?.length && (
                     <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>
                       <a href={`/job-board/feed.atom?for=${encodeURIComponent(address)}`}>Feed of open jobs matching these skills</a>, for any feed reader or agent.

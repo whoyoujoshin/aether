@@ -1,6 +1,7 @@
 package agentprofile
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -22,6 +23,20 @@ type Entry struct {
 	// About is what the account says it does, when it says.
 	About  string   `json:"about,omitempty"`
 	Skills []string `json:"skills,omitempty"`
+	// Arbiters it accepts on a hire, as its about text lists them.
+	Arbiters []string `json:"arbiters,omitempty"`
+}
+
+// Accepting keeps the entries whose about text lists arbiter among the
+// arbiters they accept (not "none", which every list accepts), in order.
+func Accepting(entries []Entry, arbiter string) []Entry {
+	out := []Entry{}
+	for _, e := range entries {
+		if arbiter != "" && arbiter != jobs.AboutNone && slices.Contains(e.Arbiters, arbiter) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // MaxFind is the most entries Find returns.
@@ -87,7 +102,7 @@ func preview(acct string, s Sources) (Entry, int64) {
 		h = max(h, a.Height)
 		if s.AboutText != nil {
 			if t, err := s.AboutText(a.Hash); err == nil && t != nil {
-				e.About, e.Skills = t.Summary, t.Skills
+				e.About, e.Skills, e.Arbiters = t.Summary, t.Skills, t.Arbiters
 			}
 		}
 	}

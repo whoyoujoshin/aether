@@ -959,7 +959,7 @@ export interface AgentFact { key: string; kind: "good" | "warn" | "info"; text: 
 export interface AgentProfile {
   account: string;
   name?: AgentName;
-  about?: { hash: string; txHash: string; height: number; summary?: string; skills?: string[]; missing?: boolean }; // the account's own: untrusted
+  about?: { hash: string; txHash: string; height: number; summary?: string; skills?: string[]; arbiters?: string[]; missing?: boolean }; // the account's own: untrusted
   onRecordSince?: { firstHeight: number; firstTx: string; memos: number };
   seller?: { hires: number; delivered: number; releasedByBuyer: number; releasedByArbiter: number; paidByDeadline: number; paidUndelivered: number; refunded: number; open: number; medianDeliveryBlocks?: number; slowestDeliveryBlocks?: number };
   buyer?: { posted: number; hires: number; released: number; leftToDeadline: number; refundedByDeadline: number; arbitrated: number; open: number };
@@ -974,7 +974,7 @@ export interface AgentProfile {
   note: string;
 }
 export interface AgentNames { agents: AgentName[]; total: number; memo: string; note: string }
-export interface AgentEntry { account: string; name?: string; label: string; summary: string; warnings?: string[]; firstClaimedBy?: string; memos: number; about?: string; skills?: string[] }
+export interface AgentEntry { account: string; name?: string; label: string; summary: string; warnings?: string[]; firstClaimedBy?: string; memos: number; about?: string; skills?: string[]; arbiters?: string[] }
 export type AgentSuggestion = AgentEntry & { matchedSkills: string[] };
 export interface AgentInboxItem {
   jobId: string;

@@ -129,7 +129,7 @@ export interface Offer { seller: string; price: string; note?: string; arbiterTe
 export const ARBITERS_PREFIX = "arbiters=";
 /** How many arbiters an offer's terms list: one, since an address is about 65 bytes and a note at most MAX_NOTE. */
 export const MAX_OFFER_ARBITERS = 1;
-const ARBITER_ADDR_RE = /^aether1[02-9ac-hj-np-z]{38,90}$/;
+export const ARBITER_ADDR_RE = /^aether1[02-9ac-hj-np-z]{38,90}$/;
 
 /** An offer note's arbiter terms off its front, and the rest; a front that isn't well-formed terms leaves the note whole. */
 export function splitArbiterTerms(note: string): [terms: string, rest: string] {

@@ -5,7 +5,7 @@
 // jobs/about.go, held to them by clients/testdata/agentprofile.json.
 
 import type { BoardPayment } from "./jobs.js";
-import { ACTION_AMOUNT, GO_SPACE, goTrimSpace, jobHash, validHash } from "./jobs.js";
+import { ACTION_AMOUNT, ARBITER_ADDR_RE, GO_SPACE, goTrimSpace, jobHash, validHash } from "./jobs.js";
 
 export const ABOUT_PREFIX = "about:v1:";
 /** As the hash, removes an account's about text. */
@@ -14,9 +14,11 @@ export const MAX_ABOUT_BYTES = 2 << 10;
 export const MAX_ABOUT_SUMMARY = 280;
 export const MAX_SKILLS = 10;
 export const MAX_SKILL_LEN = 32;
+/** Arbiters an about text may list as the ones its account accepts on a hire. */
+export const MAX_ABOUT_ARBITERS = 5;
 
-/** What an account says it does. */
-export interface AboutText { v: 1; summary: string; skills: string[] }
+/** What an account says it does. arbiters: the ones it accepts on a hire (["none"], or up to 5 addresses), left out when none. */
+export interface AboutText { v: 1; summary: string; skills: string[]; arbiters?: string[] }
 
 const SKILL_RE = /^[a-z0-9](?:[a-z0-9 .+#/-]{0,30}[a-z0-9.+#])?$/;
 const FIELDS = new RegExp(`[${GO_SPACE}]+`, "u");
@@ -43,7 +45,44 @@ function aboutError(a: AboutText): string | undefined {
     if (seen.has(s)) return `skill ${JSON.stringify(s)} twice`;
     seen.add(s);
   }
+  if (a.arbiters !== undefined) {
+    if (!Array.isArray(a.arbiters) || a.arbiters.length === 0) return "arbiters is left out when empty";
+    return arbitersError(a.arbiters);
+  }
   return undefined;
+}
+
+function arbitersError(list: string[]): string | undefined {
+  if (list.length > MAX_ABOUT_ARBITERS) return `at most ${MAX_ABOUT_ARBITERS} arbiters`;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (s === ABOUT_NONE) {
+      if (list.length !== 1) return 'arbiters: "none" stands alone';
+      continue;
+    }
+    if (typeof s !== "string" || !ARBITER_ADDR_RE.test(s)) return `arbiter ${JSON.stringify(s)} isn't an aether1 address`;
+    if (list.slice(0, i).includes(s)) return `arbiter ${JSON.stringify(s)} twice`;
+  }
+  return undefined;
+}
+
+/** a with the arbiters it accepts on a hire, as Go's AboutText.WithArbiters: "none" alone or up to 5 addresses (trimmed, duplicates dropped); empty clears them. Throws with the reason. */
+export function withArbiters(a: AboutText, list: string[]): AboutText {
+  const out: string[] = [];
+  for (const raw of list) {
+    let s = goTrimSpace(raw);
+    if (s.toLowerCase() === ABOUT_NONE) s = ABOUT_NONE;
+    if (s && !out.includes(s)) out.push(s);
+  }
+  const err = arbitersError(out);
+  if (err) throw new Error(err);
+  const { arbiters: _drop, ...rest } = a;
+  return out.length ? { ...rest, arbiters: out } : rest;
+}
+
+/** a's arbiters in an offer's arbiter-terms form ("none", or addresses joined by commas; "" for none listed). */
+export function aboutArbiterTerms(a: AboutText | undefined): string {
+  return a?.arbiters?.join(",") ?? "";
 }
 
 /** Checks and normalizes an about text, as Go's jobs.NewAbout: throws with the reason when it can't be one. */
@@ -63,7 +102,7 @@ export function newAbout(summary: string, skills: string[] = []): AboutText {
 export function encodeAbout(a: AboutText): { bytes: Uint8Array; hash: string } {
   const err = aboutError(a);
   if (err) throw new Error(err);
-  const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, summary: a.summary, skills: a.skills }));
+  const bytes = new TextEncoder().encode(JSON.stringify(a.arbiters ? { v: 1, summary: a.summary, skills: a.skills, arbiters: a.arbiters } : { v: 1, summary: a.summary, skills: a.skills }));
   return { bytes, hash: jobHash(bytes) };
 }
 
@@ -79,10 +118,11 @@ export function decodeAbout(b: Uint8Array): AboutText {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not an about text");
   const o = raw as Record<string, unknown>;
   const a = { v: o.v, summary: o.summary, skills: o.skills } as AboutText;
+  if (o.arbiters !== undefined && o.arbiters !== null) a.arbiters = o.arbiters as string[];
   if (typeof a.summary !== "string") throw new Error("not an about text");
   const canon = encodeAbout(a).bytes;
   if (canon.length !== b.length || canon.some((x, i) => x !== b[i])) {
-    throw new Error("an about text is stored in its canonical form: compact JSON with v, summary and skills, in that order");
+    throw new Error("an about text is stored in its canonical form: compact JSON with v, summary, skills and (when set) arbiters, in that order");
   }
   return a;
 }

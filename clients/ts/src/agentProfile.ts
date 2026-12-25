@@ -109,7 +109,7 @@ export interface ProfileMiner { registeredConsensusKey: boolean; eligible: boole
 export interface AgentFact { key: string; kind: "good" | "warn" | "info"; text: string }
 
 /** An account's about memo and, when the host has it, its text (Go's agentprofile.About). */
-export interface ProfileAbout { hash: string; txHash: string; height: number; summary?: string; skills?: string[]; missing?: boolean }
+export interface ProfileAbout { hash: string; txHash: string; height: number; summary?: string; skills?: string[]; arbiters?: string[]; missing?: boolean }
 
 export interface AgentProfile {
   account: string;
@@ -224,9 +224,15 @@ export interface AgentEntry {
   memos: number;
   about?: string;
   skills?: string[];
+  arbiters?: string[];
 }
 
 export const MAX_FIND = 100;
+
+/** The entries whose about text lists arbiter among the arbiters they accept (Go's agentprofile.Accepting), in order. */
+export function acceptingArbiter(entries: AgentEntry[], arbiter: string): AgentEntry[] {
+  return entries.filter((e) => arbiter !== "" && arbiter !== "none" && (e.arbiters ?? []).includes(arbiter));
+}
 
 /** Reads an about text by hash: undefined when the host doesn't have it. */
 export type AboutTextOf = (hash: string) => AboutText | undefined;
@@ -259,12 +265,12 @@ function preview(acct: string, s: FindSources): { e: AgentEntry; claimed: number
     const ab = s.abs[acct];
     p.about = { hash: ab.hash, txHash: ab.txHash, height: ab.height, missing: true };
     const t = s.aboutText?.(ab.hash);
-    if (t) { p.about.summary = t.summary; p.about.skills = t.skills; delete p.about.missing; }
+    if (t) { p.about.summary = t.summary; p.about.skills = t.skills; if (t.arbiters?.length) p.about.arbiters = t.arbiters; delete p.about.missing; }
     claimed = Math.max(claimed, ab.height);
   }
   const e: AgentEntry = { account: acct, label: "", summary: "", memos: 0 };
   if (p.name) e.name = p.name.name;
-  if (p.about?.summary) { e.about = p.about.summary; e.skills = p.about.skills; }
+  if (p.about?.summary) { e.about = p.about.summary; e.skills = p.about.skills; if (p.about.arbiters) e.arbiters = p.about.arbiters; }
   return { e, claimed, p };
 }
 
@@ -289,6 +295,7 @@ function complete(x: { e: AgentEntry; p: Omit<AgentProfile, "facts" | "note"> },
   if (p.name?.firstClaimedBy) out.firstClaimedBy = p.name.firstClaimedBy;
   out.memos = has(s.pres, acct) ? s.pres[acct].memos : 0;
   if (e.about) { out.about = e.about; out.skills = e.skills; }
+  if (e.arbiters) out.arbiters = e.arbiters;
   return out;
 }
 

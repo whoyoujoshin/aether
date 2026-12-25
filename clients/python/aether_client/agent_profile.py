@@ -242,6 +242,8 @@ def _preview(acct: str, s: _FindSources):
         t = s.about_text(ab["hash"]) if s.about_text else None
         if t:
             p["about"].update(summary=t["summary"], skills=t["skills"])
+            if t.get("arbiters"):
+                p["about"]["arbiters"] = t["arbiters"]
             del p["about"]["missing"]
         claimed = max(claimed, ab["height"])
     e = {"account": acct}
@@ -250,6 +252,8 @@ def _preview(acct: str, s: _FindSources):
     about = p.get("about", {}).get("summary")
     if about:
         e["about"], e["skills"] = about, p["about"]["skills"]
+        if p["about"].get("arbiters"):
+            e["arbiters"] = p["about"]["arbiters"]
     return e, claimed, p
 
 
@@ -286,7 +290,15 @@ def _complete(e: dict, p: dict, s: _FindSources) -> dict:
     out["memos"] = s.pres.get(acct, {}).get("memos", 0)
     if "about" in e:
         out["about"], out["skills"] = e["about"], e["skills"]
+    if "arbiters" in e:
+        out["arbiters"] = e["arbiters"]
     return out
+
+
+def accepting_arbiter(entries: List[dict], arbiter: str) -> List[dict]:
+    """The entries whose about text lists arbiter among the arbiters they accept (Go's agentprofile.Accepting), in
+    order."""
+    return [e for e in entries if arbiter and arbiter != "none" and arbiter in (e.get("arbiters") or [])]
 
 
 def _better_key(e: dict, claimed: int):
