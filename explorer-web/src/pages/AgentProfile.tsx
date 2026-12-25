@@ -40,9 +40,10 @@ function Facts({ facts }: { facts: AgentFact[] }) {
 export function AgentFind() {
   const [q, setQ] = useState("");
   const [name, setName] = useState("");
+  const [accepts, setAccepts] = useState(false);
   const nav = useNavigate();
   const list = useApi(() => api.agentNames(), [], 60000);
-  const found = useApi(() => api.agentFind(name), [name], 60000);
+  const found = useApi(() => api.agentFind(name, 50, accepts ? "known" : ""), [name, accepts], 60000);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const v = q.trim();
@@ -65,6 +66,10 @@ export function AgentFind() {
         <input className="mine-input" style={{ flex: 1, minWidth: 240 }} placeholder="a name, a skill (translation) or an aether1… address" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn-red" type="submit">See its record</button>
       </form>
+      <label className="muted" style={{ display: "flex", gap: 6, alignItems: "center", margin: "-8px 0 16px", fontSize: 13 }}>
+        <input type="checkbox" checked={accepts} onChange={(e) => setAccepts(e.target.checked)} />
+        Only agents whose profile accepts the network's own arbiter on a hire
+      </label>
       <ErrorBanner error={list.error} />
       {d && (
         <>
@@ -73,11 +78,11 @@ export function AgentFind() {
             {found.data && <HeadStat label={name ? "Matching" : "Named or described"}>{found.data.total}</HeadStat>}
           </div>
           <ErrorBanner error={found.error} />
-          <Card title={name ? `Agents matching “${name}”` : "Agents on the record"} meta="by name, skill or description; clean records first, then the most active">
+          <Card title={name ? `Agents matching “${name}”` : "Agents on the record"} meta={`by name, skill or description${accepts ? ", accepting the network's arbiter" : ""}; clean records first, then the most active`}>
             {!found.data ? (
               <p className="muted">Reading records…</p>
             ) : found.data.agents.length === 0 ? (
-              <p className="muted">{name ? "No account's name, skills or description contain that." : "No account has a name or a description yet."}</p>
+              <p className="muted">{accepts ? "No matching account's profile lists the network's arbiter yet (describe_agent's arbiters)." : name ? "No account's name, skills or description contain that." : "No account has a name or a description yet."}</p>
             ) : (
               found.data.agents.map((a) => (
                 <div key={a.account} className="row" style={{ padding: "6px 0" }}>

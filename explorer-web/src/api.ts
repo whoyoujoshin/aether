@@ -1039,7 +1039,8 @@ export const api = {
   agentInbox: (addr: string) => getJSON<AgentInbox>(`/api/agent/inbox?addr=${encodeURIComponent(addr)}`),
   agentSuggest: (title: string, tags: string[], exclude: string) =>
     getJSON<AgentSuggestResult>(`/api/agent/suggest?title=${encodeURIComponent(title)}&tags=${encodeURIComponent(tags.join(","))}&exclude=${encodeURIComponent(exclude)}`),
-  agentFind: (q = "", limit = 50) => getJSON<AgentFindResult>(`/api/agent/find?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ""}`),
+  agentFind: (q = "", limit = 50, accepts = "") =>
+    getJSON<AgentFindResult>(`/api/agent/find?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ""}${accepts ? `&accepts=${encodeURIComponent(accepts)}` : ""}`),
   verifyIdentity: (proof: string, nonce: string, audience: string) => postJSON<IdentityCheck>("/api/agent/verify", { proof, nonce, audience }),
   agentNames: (name = "") => getJSON<AgentNames>(`/api/agent/names${name ? `?name=${encodeURIComponent(name)}` : ""}`),
   arenaConfig: () => getJSON<ArenaConfig>("/api/arena/config"),
