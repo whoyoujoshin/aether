@@ -31,6 +31,7 @@ import (
 //
 //   quote_aeth_usdc   what a buy or sell would get, and what it costs
 //   get_osmosis_account the account's address and balances
+//   swap              one call: AETH <-> USDC, with a slippage limit and a size cap
 //   buy_aeth          spend USDC there for AETH, and send the AETH home
 //   sell_aeth         send AETH there and sell it for USDC (which stays there)
 //
@@ -62,6 +63,13 @@ const (
 	poolDefaultMaxCost = 5.0
 
 	poolTransferWindow = 30 * time.Minute
+
+	// Conservative defaults for pool 3737, which is thin: 100 bps (1%)
+	// max slippage, 1 USDC and 1 AETH per trade. The owner raises them
+	// with --swap-max-slippage-bps, --swap-max-usdc and --swap-max-aeth.
+	defaultSwapMaxSlippageBps = 100
+	defaultSwapMaxUSDC        = 1_000_000
+	defaultSwapMaxAETH        = 1_000_000
 )
 
 func init() { retryableCodes[codePoolUnavailable] = true }
@@ -75,6 +83,10 @@ var (
 	// osmoUSDCPerTx and osmoUSDCDaily cap buy_aeth's USDC, in millionths;
 	// 0 leaves buy_aeth off.
 	osmoUSDCPerTx, osmoUSDCDaily int64
+	// swapMaxSlippageBps is the most slippage a pool trade may ask for.
+	// swapMaxUSDC and swapMaxAETH cap one trade's size, in millionths.
+	swapMaxSlippageBps       = defaultSwapMaxSlippageBps
+	swapMaxUSDC, swapMaxAETH = int64(defaultSwapMaxUSDC), int64(defaultSwapMaxAETH)
 	// poolPollInterval is how often a trade's progress is read.
 	poolPollInterval = 5 * time.Second
 	// newOsmoClient and openOsmoKeyring are replaced in tests.
@@ -413,7 +425,10 @@ func poolTradeTool(ctx context.Context, kind string, in poolTradeInput) (poolTra
 	}
 	slip, maxCost := in.SlippagePercent, in.MaxCostPercent
 	if slip == 0 {
-		slip = 1
+		slip = defaultTradeSlippagePercent()
+	}
+	if err := checkSlippageLimit(slip); err != nil {
+		return out, err
 	}
 	if maxCost == 0 {
 		maxCost = poolDefaultMaxCost
@@ -429,6 +444,9 @@ func poolTradeTool(ctx context.Context, kind string, in poolTradeInput) (poolTra
 		}
 	}
 	if err != nil {
+		return out, err
+	}
+	if err := checkSwapSizeCap(kind, amount); err != nil {
 		return out, err
 	}
 	if kind == "buy" {
@@ -658,6 +676,17 @@ func poolSwap(ctx context.Context, c *osmo.Client, kr keyring.Keyring, t *poolTr
 		t.Before = held.AmountOf(inDenom).String()
 		save(false)
 	}
+	if err := refreshSwapFloor(ctx, c, t); err != nil {
+		msg := tradeErrorText(err)
+		if t.Kind == "sell" {
+			t.Status, t.Error = poolStatusHeld, msg
+		} else {
+			t.Status, t.Error = poolStatusFailed, msg
+		}
+		save(t.Kind == "buy")
+		return
+	}
+	minOut, _ = math.NewIntFromString(t.MinOut)
 	c.Broadcast = func(hash string) {
 		t.SwapTx = hash
 		save(false)
@@ -841,6 +870,107 @@ func poolReadyToSell(ctx context.Context, c *osmo.Client, t *poolTrade, save fun
 	}
 	t.MinOut, t.Status, t.Error, t.Before = q.MinOutput.Base, poolStatusSwapping, "", held.AmountOf(usdcPool.AETHDenom()).String()
 	save(false)
+}
+
+// refreshSwapFloor takes a fresh quote immediately before signing and
+// refuses if that quote's output is below the trade's minOutput, or if
+// fees and impact now exceed maxCostPercent. A better fresh minOutput
+// raises the floor the swap is signed with.
+func refreshSwapFloor(ctx context.Context, c *osmo.Client, t *poolTrade) error {
+	unit := "uusdc"
+	if t.Kind == "sell" {
+		unit = "uaeth"
+	}
+	q, err := quotePool(ctx, c, quoteAethUSDCInput{Side: t.Kind, Amount: t.Amount + unit, SlippagePercent: t.Slippage})
+	if err != nil {
+		return err
+	}
+	freshOut, ok := math.NewIntFromString(q.Out.Base)
+	if !ok {
+		return newError(codePoolUnavailable, "Osmosis: the fresh quote had no output")
+	}
+	minOut, ok := math.NewIntFromString(t.MinOut)
+	if !ok || minOut.IsNil() {
+		minOut = math.ZeroInt()
+	}
+	if freshOut.LT(minOut) {
+		return newError(codeSlippageExceeded, fmt.Sprintf("a fresh quote would pay %s, below minOutput %s: the price moved past the slippage limit, so nothing was signed", q.Out.Amount, t.MinOut))
+	}
+	if q.CostPercent > t.MaxCost {
+		return newError(codePoolCost, fmt.Sprintf("a fresh quote's fees and price impact would take %.2f%%, over maxCostPercent %.2f%%: nothing was signed", q.CostPercent, t.MaxCost))
+	}
+	if freshMin, ok := math.NewIntFromString(q.MinOutput.Base); ok && freshMin.GT(minOut) {
+		t.MinOut = freshMin.String()
+	}
+	return nil
+}
+
+func tradeErrorText(err error) string {
+	var ae *agentError
+	if errors.As(err, &ae) {
+		return ae.Message
+	}
+	return err.Error()
+}
+
+func defaultTradeSlippagePercent() float64 {
+	bps := defaultSwapMaxSlippageBps
+	if swapMaxSlippageBps < bps {
+		bps = swapMaxSlippageBps
+	}
+	return float64(bps) / 100
+}
+
+func slippageBps(percent float64) int {
+	return int(percent*100 + 0.5)
+}
+
+func checkSlippageLimit(percent float64) error {
+	if slippageBps(percent) > swapMaxSlippageBps {
+		return newError(codeSlippageAboveMax, fmt.Sprintf("slippage %.2f%% is over this server's max of %d bps (%.2f%%); lower slippagePercent, or the owner raises --swap-max-slippage-bps",
+			percent, swapMaxSlippageBps, float64(swapMaxSlippageBps)/100))
+	}
+	return nil
+}
+
+func checkSwapSizeCap(kind string, amount math.Int) error {
+	cap, unit, flag := int64(swapMaxAETH), "AETH", "--swap-max-aeth"
+	if kind == "buy" {
+		cap, unit, flag = swapMaxUSDC, "USDC", "--swap-max-usdc"
+	}
+	if amount.GT(math.NewInt(cap)) {
+		return newError(codeSwapSizeCap, fmt.Sprintf("%s %s exceeds the swap size cap of %s %s (the owner raises %s)",
+			formatMicro(amount.BigInt()), unit, formatMicro(big.NewInt(cap)), unit, flag))
+	}
+	return nil
+}
+
+// configureSwapCaps sets the pool trade size and slippage caps from flags.
+// Empty size flags keep the conservative defaults.
+func configureSwapCaps(maxSlippageBps int, maxUSDC, maxAETH string) error {
+	if maxSlippageBps <= 0 || maxSlippageBps > 5000 {
+		return fmt.Errorf("--swap-max-slippage-bps: 1 to 5000, not %d", maxSlippageBps)
+	}
+	swapMaxSlippageBps = maxSlippageBps
+	if strings.TrimSpace(maxUSDC) != "" {
+		n, err := parseUSDC(maxUSDC)
+		if err != nil {
+			return fmt.Errorf("--swap-max-usdc: %v", err)
+		}
+		swapMaxUSDC = n.Int64()
+	} else {
+		swapMaxUSDC = defaultSwapMaxUSDC
+	}
+	if strings.TrimSpace(maxAETH) != "" {
+		n, err := wallet.ParseAmount(maxAETH)
+		if err != nil || !n.IsPositive() {
+			return fmt.Errorf("--swap-max-aeth: an amount of AETH WITH its unit, e.g. \"1 AETH\"")
+		}
+		swapMaxAETH = n.Int64()
+	} else {
+		swapMaxAETH = defaultSwapMaxAETH
+	}
+	return nil
 }
 
 func tradeOutput(t *poolTrade, out poolTradeOutput) poolTradeOutput {

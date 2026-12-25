@@ -731,3 +731,44 @@ test("a seller's profile lists the arbiters it accepts; aether_hire_for_job read
   assert.equal((refused.error as { code: string }).code, "SELLER_REFUSES_ARBITER", JSON.stringify(refused));
   assert.match((refused.error as { message: string }).message, new RegExp(`the seller's profile accepts arbiter ${fair} or none`));
 });
+
+test("a job's spec can state its arbiter: the hire names it by default, suggestions skip sellers whose terms refuse it (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH, newAbout, encodeAbout, withArbiters, aboutMemo, suggestAgents, decodeAbout } = await import("../src/index.js");
+  const { deriveBoard, postMemo, offerMemo, inviteMemo } = await import("../src/jobs.js");
+  const poster = Key.generate().key;
+  const strict = Key.generate().key; // accepts only hires naming no arbiter
+  const open = Key.generate().key; // no terms
+  const fair = Key.generate().key.address;
+  const strictAbout = encodeAbout(withArbiters(newAbout("Logos.", ["logos"]), ["none"]));
+  const openAbout = encodeAbout(newAbout("Logos too.", ["logos"]));
+  const postHash = "B1B2C3D4E5F60719" + "0".repeat(48);
+  const id = postHash.slice(0, 16).toLowerCase();
+  const pays: BoardPayment[] = [
+    { hash: postHash, height: 10, code: 0, from: poster.address, amountUaeth: 1n, memo: postMemo("a".repeat(64)) },
+    { hash: "B".repeat(64), height: 11, code: 0, from: strict.address, amountUaeth: 1n, memo: aboutMemo(strictAbout.hash) },
+    { hash: "D".repeat(64), height: 12, code: 0, from: open.address, amountUaeth: 1n, memo: aboutMemo(openAbout.hash) },
+    { hash: "C".repeat(64), height: 13, code: 0, from: strict.address, amountUaeth: 1n, memo: offerMemo(id, "0.5 AETH", "") },
+    { hash: "E".repeat(64), height: 14, code: 0, from: poster.address, amountUaeth: 1n, memo: inviteMemo(id, strict.address) },
+  ];
+  const texts: Record<string, Uint8Array> = { [strictAbout.hash]: strictAbout.bytes, [openAbout.hash]: openAbout.bytes };
+  const spec = { title: "Logos", description: "SVG.", tags: ["logos"], arbiter: fair };
+  const board = {
+    host: "https://host.example/jobs", up: async () => {}, jobs: async () => deriveBoard(pays, []), job: async (j: string) => deriveBoard(pays, []).find((x) => x.id === j),
+    boardPayments: async () => pays, statesFor: async () => () => undefined, sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+    text: async (h: string) => texts[h], spec: async () => spec,
+  };
+  const client = { chainId: "aether-rc-dev" };
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const refused = await new JobTools(client as never, poster, board as never, spending as never).hireForJob({ job_id: id, seller: strict.address, expires_in: "48h", idempotency_key: "h" });
+  assert.equal((refused.error as { code: string }).code, "SELLER_REFUSES_ARBITER", JSON.stringify(refused));
+  assert.match((refused.error as { message: string }).message, /the seller's profile accepts only a hire naming no arbiter/);
+  const invited = await new JobTools(client as never, poster, board as never, spending as never).inviteToJob({ job_id: id, seller: strict.address });
+  assert.equal(invited.status, "already_invited", JSON.stringify(invited));
+  assert.match(String(invited.sellerTermsNote), /your job's spec states arbiter/);
+  const aboutText = (h: string) => (texts[h] ? decodeAbout(texts[h]) : undefined);
+  const all = suggestAgents(deriveBoard(pays, []), pays, () => undefined, "Logos", ["logos"], poster.address, 5, {}, {}, aboutText);
+  const under = suggestAgents(deriveBoard(pays, []), pays, () => undefined, "Logos", ["logos"], poster.address, 5, {}, {}, aboutText, fair);
+  assert.equal(all.length, 2);
+  assert.deepEqual(under.map((s) => s.account), [open.address]);
+});

@@ -148,9 +148,25 @@ type jobDropExpiredVector struct {
 // jobMatchingVector is jobs.Matching over the board for self's skills, with
 // the jobs' texts (a job missing from texts can't be read), and merged:
 // jobs.Inbox and the matches, ordered by jobs.SortInbox.
+// specArbA and specArbB are arbiter addresses for spec and matching vectors.
+var specArbA, specArbB = "aether1" + strings.Repeat("q", 58), "aether1" + strings.Repeat("p", 58)
+
+// arbiterTexts is texts with job id's text stating arbiter.
+func arbiterTexts(texts map[string]jobs.JobText, id, arbiter string) map[string]jobs.JobText {
+	out := map[string]jobs.JobText{}
+	for k, t := range texts {
+		out[k] = t
+	}
+	t := out[id]
+	t.Arbiter = arbiter
+	out[id] = t
+	return out
+}
+
 type jobMatchingVector struct {
 	Self   string                  `json:"self"`
 	Skills []string                `json:"skills"`
+	Terms  string                  `json:"terms,omitempty"` // the seller's arbiter terms (MatchingFor)
 	Limit  int                     `json:"limit"`
 	Texts  map[string]jobs.JobText `json:"texts"`
 	Want   []jobs.InboxItem        `json:"want"`
@@ -187,6 +203,8 @@ func buildJobs(t *testing.T) jobsVectors {
 		{"open for 72h", jobs.Spec{Title: "Proofread the guide", Description: "Typos only.", DeliverWithin: "24h", OpenFor: "72h", Tags: []string{"docs"}}},
 		{"open for 14d", jobs.Spec{Title: "t", Description: "d", OpenFor: "14d"}},
 		{"checked, minimal", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "ghcr.io/a/b-c_d.e:1@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}}}},
+		{"states its arbiter", jobs.Spec{Title: "Logos", Description: "SVG.", Tags: []string{"logos"}, Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}}, Arbiter: specArbA}},
+		{"states no arbiter", jobs.Spec{Title: "t", Description: "d", Arbiter: "none"}},
 	}
 	for _, s := range specs {
 		b, h, err := s.spec.Encode()
@@ -216,6 +234,8 @@ func buildJobs(t *testing.T) jobsVectors {
 		{"check timeout too long", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}, TimeoutSeconds: 601}}},
 		{"check script too long", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}, Script: strings.Repeat("s", jobs.MaxCheckScript+1)}}},
 		{"check reference not a hash", jobs.Spec{Title: "t", Description: "d", Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}, ReferenceHash: "nope"}}},
+		{"arbiter not an address", jobs.Spec{Title: "t", Description: "d", Arbiter: "aether1nope"}},
+		{"arbiter none in capitals", jobs.Spec{Title: "t", Description: "d", Arbiter: "None"}},
 		{"spec over 16 KiB encoded", jobs.Spec{Title: "t", Description: strings.Repeat("é", jobs.MaxDescription), Check: &jobs.Check{Image: "alpine@sha256:" + strings.Repeat("f", 64), Command: []string{"true"}, Script: strings.Repeat("s", jobs.MaxCheckScript)}}},
 	}
 	for _, s := range bad {
@@ -505,9 +525,15 @@ func buildJobs(t *testing.T) jobsVectors {
 		{Self: s1, Skills: []string{"rust"}, Texts: both},
 		{Self: s1, Skills: nil, Texts: both},
 		{Self: "", Skills: []string{"spanish"}, Texts: both},
+		// The job at 80 states an arbiter: terms refusing it leave it out.
+		{Self: s1, Skills: []string{"Spanish", "poetry"}, Terms: "none", Texts: arbiterTexts(both, open80, specArbA)},
+		{Self: s1, Skills: []string{"Spanish", "poetry"}, Terms: specArbB, Texts: arbiterTexts(both, open80, specArbA)},
+		{Self: s1, Skills: []string{"Spanish", "poetry"}, Terms: specArbA, Texts: arbiterTexts(both, open80, specArbA)},
+		{Self: s1, Skills: []string{"Spanish", "poetry"}, Terms: specArbA, Texts: arbiterTexts(both, open80, "none")},
+		{Self: s1, Skills: []string{"Spanish", "poetry"}, Terms: "none", Texts: arbiterTexts(both, open80, "none")},
 	} {
 		text := func(j jobs.Job) (jobs.JobText, bool) { t, ok := c.Texts[j.ID]; return t, ok }
-		c.Want = jobs.Matching(v.Board, c.Self, c.Skills, text, c.Limit)
+		c.Want = jobs.MatchingFor(v.Board, c.Self, c.Skills, c.Terms, text, c.Limit)
 		c.Merged = append(jobs.Inbox(v.Board, c.Self, state), c.Want...)
 		jobs.SortInbox(c.Merged)
 		v.Matching = append(v.Matching, c)

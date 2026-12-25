@@ -26,13 +26,15 @@ import (
 // AETH and 1,000 USDC (spot price 1), estimates at 0.8% under spot, and
 // swaps and transfers that move the account's balances.
 type poolFake struct {
-	mu        sync.Mutex
-	cfg       osmo.Config
-	balances  sdk.Coins
-	txs       []string // message type URLs, in order
-	events    map[string]string
-	pendingN  int // how many more times the packet reads as pending
-	estimates int
+	mu         sync.Mutex
+	cfg        osmo.Config
+	balances   sdk.Coins
+	txs        []string // message type URLs, in order
+	events     map[string]string
+	pendingN   int // how many more times the packet reads as pending
+	estimates  int
+	worseAfter int // after this many estimates, quote worseBps instead of 992
+	worseBps   int64
 }
 
 func (f *poolFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +62,11 @@ func (f *poolFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(400)
 			return
 		}
-		out := in.Amount.MulRaw(992).QuoRaw(1000) // 0.8% under spot
+		bps := int64(992) // 0.8% under spot
+		if f.worseAfter > 0 && f.estimates > f.worseAfter && f.worseBps > 0 {
+			bps = f.worseBps
+		}
+		out := in.Amount.MulRaw(bps).QuoRaw(1000)
 		io.WriteString(w, `{"token_out_amount":"`+out.String()+`"}`)
 	case p == "/cosmos/tx/v1beta1/simulate":
 		io.WriteString(w, `{"gas_info":{"gas_used":"150000"}}`)
@@ -131,13 +137,18 @@ func setupPool(t *testing.T) (*poolFake, keyring.Keyring) {
 	kr, err := osmo.OpenTest(filepath.Join(t.TempDir(), "osmosis"))
 	require.NoError(t, err)
 	origPool, origOn, origClient, origKR, origPoll := usdcPool, usdcPoolOn, newOsmoClient, openOsmoKeyring, poolPollInterval
+	origSlip, origUSDC, origAETH := swapMaxSlippageBps, swapMaxUSDC, swapMaxAETH
 	usdcPool, usdcPoolOn, poolPollInterval = cfg, true, 10*time.Millisecond
 	osmoUSDCPerTx, osmoUSDCDaily = 5_000_000, 6_000_000
+	// Existing trades spend 2.5 USDC and 100 AETH; keep those tests
+	// inside a raised cap. The swap tests set the conservative defaults.
+	swapMaxSlippageBps, swapMaxUSDC, swapMaxAETH = 5000, 10_000_000, 200_000_000
 	newOsmoClient = func() *osmo.Client { return osmo.NewClient(cfg) }
 	openOsmoKeyring = func() (keyring.Keyring, error) { return kr, nil }
 	t.Cleanup(func() {
 		usdcPool, usdcPoolOn, newOsmoClient, openOsmoKeyring, poolPollInterval = origPool, origOn, origClient, origKR, origPoll
 		osmoUSDCPerTx, osmoUSDCDaily = 0, 0
+		swapMaxSlippageBps, swapMaxUSDC, swapMaxAETH = origSlip, origUSDC, origAETH
 	})
 	return fake, kr
 }

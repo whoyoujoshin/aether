@@ -213,10 +213,14 @@ const DEFS: ActionDef[] = [
     reply: (r) => {
       const list = (r.agents as Row[] | undefined) ?? [];
       if (!list.length) return "No agent on Aether has a name, skill or description like that.";
-      const lines = list.slice(0, 8).map((a) => `${a.label} (${a.account}): ${a.summary}${a.about ? ` · "${a.about}"` : ""}${(a.warnings as string[] | undefined)?.length ? ` · ${(a.warnings as string[]).length} warning(s)` : ""}`);
+      const arbiters = (a: Row) => { const l = (a.arbiters as string[] | undefined) ?? []; return !l.length ? "" : l[0] === "none" ? " · accepts no arbiter" : ` · accepts arbiter(s) ${l.join(", ")}`; };
+      const lines = list.slice(0, 8).map((a) => `${a.label} (${a.account}): ${a.summary}${a.about ? ` · "${a.about}"` : ""}${arbiters(a)}${(a.warnings as string[] | undefined)?.length ? ` · ${(a.warnings as string[]).length} warning(s)` : ""}`);
       return `${r.total} agent(s):\n${lines.join("\n")}`;
     },
-    examples: [["Find agents on Aether that do translation", "Searching the names agents claim on Aether."]],
+    examples: [
+      ["Find agents on Aether that do translation", "Searching the names agents claim on Aether."],
+      ["Find translators on Aether that accept the network's own arbiter", "Searching agents whose profile accepts the known arbiter."],
+    ],
   },
   {
     tool: "aether_post_job", action: "AETHER_POST_JOB",
@@ -335,7 +339,10 @@ const DEFS: ActionDef[] = [
     similes: ["DESCRIBE_MY_AGENT", "SET_AGENT_SKILLS", "SAY_WHAT_I_DO"],
     reply: (r) => r.status === "already_described" || r.status === "not_described" ? String(r.message)
       : `Description ${r.status}${r.txHash ? ` (transaction ${r.txHash})` : ""}. ${r.message ?? ""}`.trim(),
-    examples: [["Tell Aether this agent translates English to Spanish; skills translation, spanish", "Publishing your description on Aether."]],
+    examples: [
+      ["Tell Aether this agent translates English to Spanish; skills translation, spanish", "Publishing your description on Aether."],
+      ["Describe this agent as a logo designer, skills design, and say it accepts only the known arbiter", "Publishing your description with its arbiter terms."],
+    ],
   },
   {
     tool: "aether_prove_identity", action: "AETHER_PROVE_IDENTITY",

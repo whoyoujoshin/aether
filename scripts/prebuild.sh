@@ -2,7 +2,8 @@
 # Builds what the seed runs, on a workstation: never on a validator
 # (CLAUDE.md, "Never build on a validator": compiling on sync3 halted the
 # chain for 27 minutes on 2026-10-17). Static linux/amd64 binaries, the
-# explorer's frontend, the commit and a SHA256SUMS file, in one folder:
+# explorer and x402 gateway frontends, the commit and a SHA256SUMS file,
+# in one folder:
 #
 #   bash scripts/prebuild.sh                 # from a clean checkout of what you deploy
 #   scp -r dist/prebuilt-<commit> root@<seed>:/root/
@@ -14,7 +15,8 @@
 #   PREBUILT=/root/prebuilt-<commit> bash scripts/deploy-explorer.sh
 #
 # Each checks SHA256SUMS before installing anything. NO_WEB=1 skips the
-# frontend (it needs npm); deploy-explorer.sh then refuses the folder.
+# explorer and x402 gateway frontends (they need npm); deploy-explorer.sh
+# then refuses the folder.
 #
 # The Go binaries are reproducible, as scripts/rc/build-aetherd.sh's are:
 # Go is the version go.mod names, fetched by Go itself (GOTOOLCHAIN)
@@ -30,7 +32,7 @@ export GOTOOLCHAIN="go${GO_VERSION}" CGO_ENABLED=0 GOFLAGS=-mod=readonly
 OUT=${1:-dist/prebuilt-$COMMIT}
 mkdir -p "$OUT"
 echo "== Building $(git log -1 --format='%h %s') into $OUT with $(go version)"
-for c in agentmcp agentservices paywall facilitator jobboard explorer aetherd chainwatch wallet faucet powminer outbound inbound relayer ibcwatch erc8004attest notary historyd jobcheckd; do
+for c in agentmcp agentservices paywall facilitator jobboard explorer aetherd chainwatch wallet faucet powminer outbound inbound relayer ibcwatch erc8004attest notary historyd jobcheckd x402gateway; do
   GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-buildid= -X main.buildCommit=$COMMIT" -o "$OUT/$c" "./cmd/$c"
   echo "   $c"
 done
@@ -44,6 +46,10 @@ if [ -z "${NO_WEB:-}" ]; then
   (cd explorer-web && npm ci --no-audit --no-fund && npm run build -- --outDir "$web" --emptyOutDir)
   [ -f "$web/index.html" ] || { echo "frontend build produced no index.html" >&2; exit 1; }
   echo "   explorer-web-dist"
+  gwweb=$(cd "$OUT" && pwd)/x402gateway-web-dist
+  (cd x402gateway-web && npm ci --no-audit --no-fund && npm run build -- --outDir "$gwweb" --emptyOutDir)
+  [ -f "$gwweb/index.html" ] || { echo "x402gateway frontend build produced no index.html" >&2; exit 1; }
+  echo "   x402gateway-web-dist"
 fi
 git rev-parse HEAD > "$OUT/COMMIT"
 (cd "$OUT" && rm -f SHA256SUMS && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)

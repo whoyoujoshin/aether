@@ -1093,3 +1093,75 @@ def test_profile_lists_the_arbiters_a_seller_accepts():
     refused = as_poster.hire_for_job(jid, seller.address, "48h", "h", arbiter=other)
     assert refused["error"]["code"] == "SELLER_REFUSES_ARBITER", refused
     assert f"the seller's profile accepts arbiter {fair} or none" in refused["error"]["message"]
+
+
+def test_job_spec_states_its_arbiter():
+    """As Go's agentmcp: the hire names the spec's arbiter by default; suggestions skip sellers whose terms refuse it."""
+    from aether_client.about import about_memo, decode_about, encode_about, new_about, with_arbiters
+    from aether_client.agent_profile import suggest_agents
+    from aether_client.job_tools import JobTools
+    from aether_client.jobs import derive_board, invite_memo, job_hash, offer_memo, post_memo
+    from aether_client.keys import Key
+
+    poster, strict, open_ = Key.random(), Key.random(), Key.random()
+    fair = Key.random().address
+    strict_text = encode_about(with_arbiters(new_about("Logos.", ["logos"]), ["none"]))
+    open_text = encode_about(new_about("Logos too.", ["logos"]))
+    texts = {job_hash(strict_text): strict_text, job_hash(open_text): open_text}
+    post_hash = "B1B2C3D4E5F60719" + "0" * 48
+    jid = post_hash[:16].lower()
+    pays = [
+        {"hash": post_hash, "height": 10, "code": 0, "from": poster.address, "amountUaeth": 1, "memo": post_memo("a" * 64)},
+        {"hash": "B" * 64, "height": 11, "code": 0, "from": strict.address, "amountUaeth": 1, "memo": about_memo(job_hash(strict_text))},
+        {"hash": "D" * 64, "height": 12, "code": 0, "from": open_.address, "amountUaeth": 1, "memo": about_memo(job_hash(open_text))},
+        {"hash": "C" * 64, "height": 13, "code": 0, "from": strict.address, "amountUaeth": 1, "memo": offer_memo(jid, "0.5 AETH", "")},
+        {"hash": "E" * 64, "height": 14, "code": 0, "from": poster.address, "amountUaeth": 1, "memo": invite_memo(jid, strict.address)},
+    ]
+    spec = {"title": "Logos", "description": "SVG.", "tags": ["logos"], "arbiter": fair}
+
+    class Asset:
+        denom = "uaeth"
+
+    class Client:
+        chain_id = "aether-rc-dev"
+
+    class Board:
+        host = "https://host.example/jobs"
+
+        def up(self):
+            pass
+
+        def jobs(self, max_age=None):
+            return derive_board(pays, [])
+
+        def job(self, want):
+            return next((j for j in derive_board(pays, []) if j["id"] == want), None)
+
+        def board_payments(self, max_age=None):
+            return pays
+
+        def states_for(self, board, keep):
+            return lambda h: None
+
+        def text(self, h, limit):
+            return texts.get(h)
+
+        def spec(self, h):
+            return spec
+
+    tools = JobTools(Client(), poster, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    refused = tools.hire_for_job(jid, strict.address, "48h", "h")
+    assert refused["error"]["code"] == "SELLER_REFUSES_ARBITER", refused
+    assert "the seller's profile accepts only a hire naming no arbiter" in refused["error"]["message"]
+    invited = tools.invite_to_job(jid, strict.address)
+    assert invited["status"] == "already_invited", invited
+    assert "your job's spec states arbiter" in invited["sellerTermsNote"]
+
+    def about_text(h):
+        t = texts.get(h)
+        return decode_about(t) if t else None
+
+    board = derive_board(pays, [])
+    assert len(suggest_agents(board, pays, lambda h: None, "Logos", ["logos"], poster.address, 5, None, None, about_text)) == 2
+    under = suggest_agents(board, pays, lambda h: None, "Logos", ["logos"], poster.address, 5, None, None, about_text, fair)
+    assert [s["account"] for s in under] == [open_.address]

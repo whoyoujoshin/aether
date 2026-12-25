@@ -63,6 +63,8 @@ type InboxItem struct {
 type JobText struct {
 	Title string   `json:"title"`
 	Tags  []string `json:"tags,omitempty"`
+	// Arbiter is the spec's arbiter, which terms may refuse (MatchingFor).
+	Arbiter string `json:"arbiter,omitempty"`
 }
 
 // Matching lists the open jobs whose title or tags match skills (SkillsFor),
@@ -71,6 +73,13 @@ type JobText struct {
 // offered on or was invited to (Inbox lists those), and jobs whose text
 // can't be read (text's ok false).
 func Matching(board []Job, self string, skills []string, text func(Job) (JobText, bool), limit int) []InboxItem {
+	return MatchingFor(board, self, skills, "", text, limit)
+}
+
+// MatchingFor is Matching without the jobs whose spec names an arbiter
+// self's arbiter terms refuse (TermsRefuse): work it has said it won't
+// take under that arbiter.
+func MatchingFor(board []Job, self string, skills []string, terms string, text func(Job) (JobText, bool), limit int) []InboxItem {
 	out := []InboxItem{}
 	if self == "" || len(skills) == 0 {
 		return out
@@ -95,7 +104,7 @@ func Matching(board []Job, self string, skills []string, text func(Job) (JobText
 			break
 		}
 		t, ok := text(j)
-		if !ok {
+		if !ok || TermsRefuse(terms, t.Arbiter) {
 			continue
 		}
 		if m := SkillsFor(t.Title, t.Tags, skills); len(m) > 0 {

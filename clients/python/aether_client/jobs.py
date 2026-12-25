@@ -161,9 +161,20 @@ def spec_error(spec: dict) -> Optional[str]:
     for v in [title, desc, budget, spec.get("deliverWithin") or ""] + list(tags):
         if not _utf8_ok(v):
             return "a job's text must be valid UTF-8"
+    arb = spec.get("arbiter") or ""
+    if arb and arb != "none" and not _ARBITER_ADDR_RE.match(arb):
+        return f'arbiter "{arb}" must be none or an aether1 address'
     if spec.get("check") is not None:
         return check_error(spec["check"])
     return None
+
+
+def terms_refuse(terms: str, arbiter: str) -> bool:
+    """Whether arbiter terms (an offer's or a profile's, comma-joined; "" for none) refuse a hire naming arbiter
+    (Go's jobs.TermsRefuse)."""
+    if not terms or not arbiter or arbiter == "none":
+        return False
+    return not offer_accepts_arbiter({"arbiterTerms": terms}, arbiter)
 
 
 def go_json_string(s: str) -> str:
@@ -198,6 +209,8 @@ def encode_spec(spec: dict):
         if c.get("referenceHash"):
             cp.append(f'"referenceHash":{go_json_string(c["referenceHash"])}')
         parts.append('"check":{' + ",".join(cp) + "}")
+    if spec.get("arbiter"):
+        parts.append(f'"arbiter":{go_json_string(spec["arbiter"])}')
     b = ("{" + ",".join(parts) + "}").encode()
     if len(b) > MAX_SPEC_BYTES:
         raise ValueError(f"the spec is {len(b)} bytes encoded; at most {MAX_SPEC_BYTES} (a host refuses more)")
@@ -229,6 +242,8 @@ def decode_spec(b: bytes) -> dict:
         if c.get("timeoutSeconds"):
             check["timeoutSeconds"] = int(c["timeoutSeconds"])
         spec["check"] = check
+    if v.get("arbiter"):
+        spec["arbiter"] = str(v["arbiter"])
     err = spec_error(spec)
     if err:
         raise ValueError(err)
@@ -989,7 +1004,7 @@ def sort_inbox(items: List[dict]) -> List[dict]:
 
 
 def matching_jobs(board: List[dict], self_addr: str, skills: Optional[List[str]], text: Callable[[dict], Optional[dict]],
-                  limit: int = 0) -> List[dict]:
+                  limit: int = 0, terms: str = "") -> List[dict]:
     """The open jobs whose title or tags match skills, newest first, at most limit (MAX_MATCHING when limit <= 0),
     leaving out self's own jobs and the ones it offered on or was invited to, and jobs whose text is None
     ({"title", "tags"}), as Go's jobs.Matching."""
@@ -1005,7 +1020,7 @@ def matching_jobs(board: List[dict], self_addr: str, skills: Optional[List[str]]
         if len(out) >= limit:
             break
         t = text(j)
-        if t is None:
+        if t is None or terms_refuse(terms, t.get("arbiter") or ""):
             continue
         m = skills_for(t.get("title", ""), t.get("tags") or [], skills)
         if m:

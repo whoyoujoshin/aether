@@ -524,6 +524,7 @@ class AetherToolkit:
                     "deliver_within": {"type": "string", "description": "how soon after the hire you want it, e.g. \"24h\" (optional)"},
                     "open_for": {"type": "string", "description": "how long sellers may offer, in whole hours or days, e.g. \"72h\" or \"14d\" (1h to 90d; optional). After it the job leaves listings and inboxes and takes no offers; you can still hire an offer you have"},
                     "tags": {"type": "string", "description": "up to 8 short tags, comma-separated, e.g. \"translation, spanish\" (optional)"},
+                    "arbiter": {"type": "string", "description": "the arbiter you mean to name on the hire, stated up front: none, known (the network's own arbiter) or an aether1 address (optional). Sellers see it before offering, those whose terms refuse it aren't suggested, and your aether_hire_for_job names it unless you pass another. Binds nothing: the escrow at hire does"},
                     "check_image": {"type": "string", "description": "optional, for work a program can judge (code, data, formats): an image pinned by digest, name@sha256:<64 hex>, that runs the job's check (docs/VERIFIED-WORK.md). The delivery is at /aether/delivery; passing is exit 0"},
                     "check_script": {"type": "string", "description": "with check_image: the check's script, mounted at /aether/check (up to 8 KiB)"},
                     "check_command": {"type": "string", "description": "with check_image: the command as a JSON array (default [\"sh\", \"/aether/check\"])"},

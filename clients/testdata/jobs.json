@@ -121,6 +121,35 @@
       "hash": "7a2369cadcba992a39a3933f2c326f4f1c1b1dadced24f1e88cf40ef5d250ca8"
     },
     {
+      "name": "states its arbiter",
+      "spec": {
+        "title": "Logos",
+        "description": "SVG.",
+        "tags": [
+          "logos"
+        ],
+        "check": {
+          "image": "alpine@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "command": [
+            "true"
+          ]
+        },
+        "arbiter": "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+      },
+      "bytes": "{\"title\":\"Logos\",\"description\":\"SVG.\",\"tags\":[\"logos\"],\"check\":{\"image\":\"alpine@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"command\":[\"true\"]},\"arbiter\":\"aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\"}",
+      "hash": "4ea11fc361f304651d54937cefaeeba44611f84631d3959beb34039118d8e925"
+    },
+    {
+      "name": "states no arbiter",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "arbiter": "none"
+      },
+      "bytes": "{\"title\":\"t\",\"description\":\"d\",\"arbiter\":\"none\"}",
+      "hash": "bad8d2764f72da5ff5db059f6dc07e496a895f6d17856f097323577331609bf2"
+    },
+    {
       "name": "no title",
       "spec": {
         "title": "  ",
@@ -313,6 +342,24 @@
           ],
           "referenceHash": "nope"
         }
+      },
+      "error": true
+    },
+    {
+      "name": "arbiter not an address",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "arbiter": "aether1nope"
+      },
+      "error": true
+    },
+    {
+      "name": "arbiter none in capitals",
+      "spec": {
+        "title": "t",
+        "description": "d",
+        "arbiter": "None"
       },
       "error": true
     },
@@ -3928,6 +3975,381 @@
       },
       "want": [],
       "merged": []
+    },
+    {
+      "self": "aether1seller1",
+      "skills": [
+        "Spanish",
+        "poetry"
+      ],
+      "terms": "none",
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ],
+          "arbiter": "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+        }
+      },
+      "want": [
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ],
+      "merged": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ]
+    },
+    {
+      "self": "aether1seller1",
+      "skills": [
+        "Spanish",
+        "poetry"
+      ],
+      "terms": "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ],
+          "arbiter": "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+        }
+      },
+      "want": [
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ],
+      "merged": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ]
+    },
+    {
+      "self": "aether1seller1",
+      "skills": [
+        "Spanish",
+        "poetry"
+      ],
+      "terms": "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ],
+          "arbiter": "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+        }
+      },
+      "want": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ],
+      "merged": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ]
+    },
+    {
+      "self": "aether1seller1",
+      "skills": [
+        "Spanish",
+        "poetry"
+      ],
+      "terms": "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ],
+          "arbiter": "none"
+        }
+      },
+      "want": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ],
+      "merged": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ]
+    },
+    {
+      "self": "aether1seller1",
+      "skills": [
+        "Spanish",
+        "poetry"
+      ],
+      "terms": "none",
+      "limit": 0,
+      "texts": {
+        "000000bed1e4f80a": {
+          "title": "Write a haiku",
+          "tags": [
+            "Poetry"
+          ]
+        },
+        "000001698db1d5f8": {
+          "title": "Translate a README into Spanish",
+          "tags": [
+            "docs"
+          ],
+          "arbiter": "none"
+        }
+      },
+      "want": [
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ],
+      "merged": [
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "deliver",
+          "act": true,
+          "height": 95,
+          "escrowId": 17,
+          "expiresAt": "2027-01-15T08:00:00Z",
+          "escrow": "unknown"
+        },
+        {
+          "jobId": "000001a5cffa244c",
+          "kind": "answered",
+          "act": true,
+          "height": 95,
+          "answers": 1,
+          "answerTx": "000002AAEF3377B8000000000000000000000000000000000000000000000000"
+        },
+        {
+          "jobId": "000001698db1d5f8",
+          "kind": "matching",
+          "act": true,
+          "height": 80,
+          "offers": 2,
+          "matchedSkills": [
+            "Spanish"
+          ]
+        },
+        {
+          "jobId": "000000bed1e4f80a",
+          "kind": "matching",
+          "act": true,
+          "height": 30,
+          "matchedSkills": [
+            "poetry"
+          ]
+        }
+      ]
     }
   ],
   "dockerArgs": [

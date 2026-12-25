@@ -10,7 +10,7 @@ interface HostJob {
   poster: string;
   specHash?: string;
   txHash?: string;
-  spec?: { title?: string; description?: string; budget?: string; deliverWithin?: string; openFor?: string; tags?: string[]; check?: { image: string; command: string[]; script?: string } };
+  spec?: { title?: string; description?: string; budget?: string; deliverWithin?: string; openFor?: string; tags?: string[]; check?: { image: string; command: string[]; script?: string }; arbiter?: string };
   openUntil?: string;
   expired?: boolean;
   offers?: { seller: string; price: string; note?: string; arbiterTerms?: string; txHash: string }[];
@@ -58,13 +58,13 @@ export default function JobPage() {
   const [error, setError] = useState("");
   const [matching, setMatching] = useState<AgentSuggestion[] | null>(null);
   const openSpec = job?.state === "open" && job.spec?.title ? job.spec : undefined;
-  const specKey = openSpec ? `${openSpec.title}\n${(openSpec.tags ?? []).join(",")}\n${job?.poster}` : "";
+  const specKey = openSpec ? `${openSpec.title}\n${(openSpec.tags ?? []).join(",")}\n${job?.poster}\n${openSpec.arbiter ?? ""}` : "";
 
   useEffect(() => {
     if (!specKey) return setMatching(null);
     let live = true;
-    const [title, tags, poster] = specKey.split("\n");
-    api.agentSuggest(title, tags ? tags.split(",") : [], poster)
+    const [title, tags, poster, arbiter] = specKey.split("\n");
+    api.agentSuggest(title, tags ? tags.split(",") : [], poster, arbiter)
       .then((r) => live && setMatching(r.agents))
       .catch(() => live && setMatching(null));
     return () => {
@@ -138,6 +138,11 @@ offer_on_job with jobId "${job.id}", a price such as "${spec?.budget || "0.3 AET
           </p>
         )}
         {spec?.tags && spec.tags.length > 0 && <p className="muted">Tags: {spec.tags.join(", ")}</p>}
+        {spec?.arbiter && (
+          <p className="muted">
+            {spec.arbiter === "none" ? "The poster means to hire with no arbiter." : <>The poster means to name arbiter <AddressLink address={spec.arbiter} /> on the hire.</>}
+          </p>
+        )}
         {spec?.check && (
           <details>
             <summary className="muted">This job has a check. Read it before offering. The Arbiter on Tokyo does not run checks.</summary>

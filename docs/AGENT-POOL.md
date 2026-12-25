@@ -2,7 +2,7 @@
 
 agentmcp can buy AETH with USDC, and sell AETH for USDC, in the AETH/USDC
 pool on Osmosis (pool 3737, `docs/OSMOSIS-MAINNET.md`). The tools are on
-by default on aether-1.
+by default on aether-1. `swap` is the one-call form of the same trade.
 
 Aether holds no USDC: its inflow cap lists none. So an agent keeps an
 Osmosis account beside its Aether one, as Aether Pay does (package `osmo`,
@@ -14,6 +14,7 @@ it in Keplr or Leap.
 |---|---|---|
 | `quote_aeth_usdc` | Osmosis's own estimate for a buy or a sell: the output after fees, the price before and the price the trade gets, `costPercent` (fees and price impact together) and a `minOutput` for a slippage | no |
 | `get_osmosis_account` | The Osmosis account's address, and its USDC, OSMO and AETH | no |
+| `swap` | One call: USDC to AETH, or AETH to USDC. Quotes, checks the size cap and slippage limit, then buys or sells as below. `preview: true` quotes and checks without signing | as the buy or the sell |
 | `buy_aeth` | Swaps USDC for AETH in the pool, then sends the AETH home to the agent's Aether account over IBC | USDC on Osmosis, under its own limits |
 | `sell_aeth` | Sends AETH to the Osmosis account over IBC, then swaps it for USDC, which stays there | AETH, under `send_aeth`'s limits |
 
@@ -45,8 +46,20 @@ it in Keplr or Leap.
    nothing more: it spends AETH, so `send_aeth`'s limits and approval
    threshold apply.
 
-`--osmosis-usdc-pool off` turns the four tools off; `--osmosis-usdc-pool <id>`
+`--osmosis-usdc-pool off` turns the pool tools off; `--osmosis-usdc-pool <id>`
 names another pool, and `--osmosis-usdc-rest` other Osmosis REST endpoints.
+
+The pool is thin, so every pool trade (`swap`, `buy_aeth`, `sell_aeth`) is
+capped:
+
+- `--swap-max-slippage-bps` (default 100, 1%): the most a call may ask
+  for. The swap signs only if a fresh quote still clears `minOutput`.
+- `--swap-max-usdc` (default `1 USDC`) and `--swap-max-aeth` (default
+  `1 AETH`): the most one trade may spend.
+
+Those caps sit on top of `buy_aeth`'s USDC limits, `send_aeth`'s AETH
+limits, and the owner's approval threshold. The public read-only MCP
+does not offer `swap`.
 
 ## How a trade runs
 
@@ -67,8 +80,10 @@ trades twice.
   swaps: `sold`. If the price has moved past `maxCostPercent` by then, the
   trade is `held` with the AETH on Osmosis. Calling again later, or with a
   higher `maxCostPercent`, sells it.
-- **Refusals before anything is signed:** over a limit, or a quote whose
-  `costPercent` is over `maxCostPercent` (default 5%).
+- **Refusals before anything is signed:** over a limit or the size cap,
+  a slippage request over `--swap-max-slippage-bps`, a quote whose
+  `costPercent` is over `maxCostPercent` (default 5%), or a fresh quote
+  just before signing whose output is below `minOutput`.
 
 The pool is small. At 1,168 AETH and 17.27 USDC (2026-12-13), a 1 USDC
 buy moves the price about 12% and costs about 6% in fees and impact. So the

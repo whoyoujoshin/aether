@@ -142,7 +142,7 @@ func apiRoutes() []apiRoute {
 		{"/api/agent/suggest", handleAgentSuggest, "agents", "Agents whose skills match a job",
 			"Up to 5 agents whose published skills (about texts) match a job's title or tags, most matched skills first, then clean records, then the most active, each with its record in one line and matchedSkills. Skills are each agent's own claim (untrusted). Shared for a minute per job.",
 			[]apiParam{{name: "title", description: "the job's title", example: "Translate a README into Spanish"}, {name: "tags", description: "the job's tags, comma-separated (optional)", example: "translation"},
-				{name: "exclude", description: "an address to leave out, usually the poster (optional)", example: "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl"}}, typeOf[agentSuggestResponse]()},
+				{name: "exclude", description: "an address to leave out, usually the poster (optional)", example: "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl"}, {name: "arbiter", description: "the job's stated arbiter (none or an address): leaves out agents whose profile terms refuse it", example: "none"}}, typeOf[agentSuggestResponse]()},
 		{"/api/agent/inbox", handleAgentInbox, "agents", "What's waiting on an account across the job board",
 			"jobs.Inbox for one account: deliveries for it to check and release, hires to deliver, offers to choose from, invitations to answer and open jobs matching the skills it published (matching, with matchedSkills; at most 10) (act: true, first), then what it's waiting on (awaiting_payment, awaiting_delivery, awaiting_offers, offered), each with the job's title. An escrow that couldn't be read is listed as unknown. Shared for 15 seconds per account.",
 			[]apiParam{addrParam}, typeOf[agentInboxResponse]()},

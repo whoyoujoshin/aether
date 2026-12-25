@@ -162,6 +162,7 @@ type suggestEntry struct {
 func handleAgentSuggest(w http.ResponseWriter, r *http.Request) {
 	title := strings.TrimSpace(r.URL.Query().Get("title"))
 	exclude := strings.TrimSpace(r.URL.Query().Get("exclude"))
+	arbiter := strings.TrimSpace(r.URL.Query().Get("arbiter"))
 	var tags []string
 	for _, t := range strings.Split(r.URL.Query().Get("tags"), ",") {
 		if t = strings.TrimSpace(t); t != "" {
@@ -178,6 +179,9 @@ func handleAgentSuggest(w http.ResponseWriter, r *http.Request) {
 	case len(exclude) > 100:
 		writeError(w, http.StatusBadRequest, fmt.Errorf("exclude is an address"))
 		return
+	case arbiter != "" && (jobs.Spec{Title: "t", Description: "d", Arbiter: arbiter}).Validate() != nil:
+		writeError(w, http.StatusBadRequest, fmt.Errorf("arbiter is none or an aether1 address"))
+		return
 	}
 	for _, t := range tags {
 		if len(t) > 32 {
@@ -185,7 +189,7 @@ func handleAgentSuggest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	key := title + "\x00" + strings.Join(tags, "\x00") + "\x00" + exclude
+	key := title + "\x00" + strings.Join(tags, "\x00") + "\x00" + exclude + "\x00" + arbiter
 	suggestMu.Lock()
 	e, ok := suggestCache[key]
 	suggestMu.Unlock()
@@ -202,7 +206,7 @@ func handleAgentSuggest(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadGateway, err)
 			return
 		}
-		if list = agentprofile.Suggest(src, title, tags, exclude, 5); list == nil {
+		if list = agentprofile.SuggestFor(src, title, tags, arbiter, exclude, 5); list == nil {
 			list = []agentprofile.Suggestion{}
 		}
 		suggestMu.Lock()
