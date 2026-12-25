@@ -143,6 +143,25 @@ export class AetherClient {
     this.assets = new Assets(usdc);
   }
 
+  /**
+   * A client whose chain ID is read from the node's /status. Use this on a
+   * devnet so paying a 402 doesn't fail with a cosmos:aether-1 mismatch.
+   * Other options (usdc, gasPrice, tip, fetch) pass through. A chainId
+   * given here must match the node.
+   */
+  static async fromNode(opts: { rpc: string; chainId?: string; network?: string; fetch?: typeof fetch; gasPrice?: string; tip?: number } & UsdcSetting): Promise<AetherClient> {
+    if (!opts.rpc) throw new Error("fromNode needs rpc");
+    const chainId = await new Rpc(opts.rpc, opts.fetch).chainId();
+    if (opts.chainId && opts.chainId !== chainId) {
+      throw new Error(`the node at ${opts.rpc} is chain ${chainId}, but chainId is ${opts.chainId}`);
+    }
+    if (opts.network) {
+      const n = networkByName(opts.network);
+      if (n.chainId !== chainId) throw new Error(`network ${n.name} is chain ${n.chainId}, but the node at ${opts.rpc} is ${chainId}`);
+    }
+    return new AetherClient({ ...opts, chainId, network: undefined });
+  }
+
   private readonly chainIdResolved: string;
 
   /**

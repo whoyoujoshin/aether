@@ -4,6 +4,9 @@
 pip install aether-chain-client
 ```
 
+Quickstarts (discover, pay, verify a receipt; MCP, OpenAI, ElizaOS, LangChain):
+[`examples/quickstarts`](../../examples/quickstarts).
+
 Python client for the [Aether](https://github.com/whoyoujoshin/aether) chain: ML-DSA-44 keys, sending and receiving AETH, buying from and selling paid APIs (x402 `aether-memo`, `aether-prepaid` and `aether-pull`) and the on-chain service directory. It talks to a node's CometBFT RPC (port 26657) only.
 
 ```python
@@ -53,6 +56,9 @@ ahead of transactions paying the minimum when blocks are full.
 `x402` package's clients (`x402ClientSync`, `x402_requests`); the setup is in
 [docs/X402.md](https://github.com/whoyoujoshin/aether/blob/main/docs/X402.md#paying). It signs a
 send of exactly what the 402 asks, and the server's facilitator broadcasts it.
+`discover_resources`, `fetch_exact` and `inspect_receipt` do the same without the
+`x402` package. On a devnet, `AetherClient.from_node(rpc)` reads the chain ID
+from the node.
 
 ## AI agent frameworks
 

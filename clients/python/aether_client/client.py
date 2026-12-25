@@ -172,6 +172,24 @@ class AetherClient:
         # finds (on their own thread) and payments never take the same sequence.
         self._seq_lock = threading.RLock()
 
+    @classmethod
+    def from_node(cls, rpc: str, chain_id: Optional[str] = None, **kwargs) -> "AetherClient":
+        """A client whose chain ID is read from the node's /status. Use this on a
+        devnet so paying a 402 doesn't fail with a cosmos:aether-1 mismatch.
+        Other keyword arguments pass through to AetherClient. A chain_id given
+        here must match the node."""
+        if not rpc:
+            raise ValueError("from_node needs rpc")
+        found = Rpc(rpc).chain_id()
+        if chain_id and chain_id != found:
+            raise ValueError(f"the node at {rpc} is chain {found}, but chain_id is {chain_id}")
+        network = kwargs.pop("network", None)
+        if network:
+            n = network_by_name(network)
+            if n.chain_id != found:
+                raise ValueError(f"network {n.name} is chain {n.chain_id}, but the node at {rpc} is {found}")
+        return cls(rpc, found, **kwargs)
+
     def latest_height(self) -> int:
         return self.rpc.latest_height()
 
