@@ -124,7 +124,9 @@ export class ExactAetherScheme {
     if (x402Version !== 2) throw new Error(`x402 version ${x402Version}: the exact scheme on Aether is v2`);
     if (req.scheme !== this.scheme) throw new Error(`scheme "${req.scheme}" isn't exact`);
     const network = x402Network(this.client.chainId);
-    if (req.network !== network) throw new Error(`network "${req.network}": this client pays on ${network}`);
+    if (req.network !== network) {
+      throw new Error(`network "${req.network}": this client pays on ${network}. On a devnet pass chainId (new AetherClient({ rpc, chainId })) or AetherClient.fromNode({ rpc }) so the client matches the node's chain`);
+    }
     if (!/^[1-9][0-9]*$/.test(req.amount)) throw new Error(`amount "${req.amount}" isn't a positive integer in base units`);
     if (!/^[a-zA-Z][a-zA-Z0-9/:._-]{2,127}$/.test(req.asset)) throw new Error(`asset "${req.asset}" isn't a denom`);
     if (!isAddress(req.payTo)) throw new Error(`payTo "${req.payTo}" isn't an Aether address`);
@@ -164,3 +166,4 @@ export class ExactAetherScheme {
     return { x402Version, payload: { ...payload } };
   }
 }
+

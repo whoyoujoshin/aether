@@ -54,6 +54,13 @@ class Rpc:
     def latest_height(self) -> int:
         return int(self.call("status")["sync_info"]["latest_block_height"])
 
+    def chain_id(self) -> str:
+        """The node's chain ID (status.node_info.network)."""
+        network = (self.call("status").get("node_info") or {}).get("network")
+        if not network:
+            raise RpcError("status: the node didn't report a chain ID")
+        return network
+
     def abci_query(self, path: str, data: bytes) -> bytes:
         r = self.call("abci_query", {"path": path, "data": data.hex()})["response"]
         if r.get("code", 0):
