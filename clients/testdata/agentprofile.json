@@ -504,14 +504,14 @@
         },
         "facts": [
           {
-            "key": "one-poster-arbiter",
-            "kind": "warn",
-            "text": "Every hire naming it as arbiter came from one poster."
-          },
-          {
             "key": "own-hires",
             "kind": "warn",
             "text": "Was named arbiter on 1 hire where it was also the buyer or seller."
+          },
+          {
+            "key": "one-poster-arbiter",
+            "kind": "warn",
+            "text": "Every hire naming it as arbiter came from one poster."
           },
           {
             "key": "arbiter",
@@ -527,6 +527,82 @@
         "note": "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires."
       },
       "summary": "ruled 2",
+      "label": "aether1profileb"
+    },
+    {
+      "name": "arbiter that never releases",
+      "profile": {
+        "account": "aether1profileb",
+        "arbiter": {
+          "named": 6,
+          "posters": 2,
+          "topPosterHires": 3,
+          "sellers": 0,
+          "sellersPaid": 0,
+          "ownHires": 0,
+          "ruled": 4,
+          "releasedToSeller": 0,
+          "refundedToBuyer": 4,
+          "refundedDelivered": 4,
+          "refundedPaidSellers": 1,
+          "refundedUndelivered": 0,
+          "releasedUndelivered": 0,
+          "settledOtherwise": 0,
+          "open": 0
+        },
+        "facts": [
+          {
+            "key": "arbiter-never-released",
+            "kind": "warn",
+            "text": "As arbiter, refunded the buyer on 4 delivered hires and never released one to a seller."
+          },
+          {
+            "key": "arbiter",
+            "kind": "info",
+            "text": "Named as arbiter on 6 hires by 2 posters; ruled on 4."
+          }
+        ],
+        "note": "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires."
+      },
+      "summary": "ruled 4",
+      "label": "aether1profileb"
+    },
+    {
+      "name": "arbiter that refunds sellers others pay",
+      "profile": {
+        "account": "aether1profileb",
+        "arbiter": {
+          "named": 8,
+          "posters": 2,
+          "topPosterHires": 4,
+          "sellers": 0,
+          "sellersPaid": 0,
+          "ownHires": 0,
+          "ruled": 8,
+          "releasedToSeller": 2,
+          "refundedToBuyer": 6,
+          "refundedDelivered": 6,
+          "refundedPaidSellers": 5,
+          "refundedUndelivered": 0,
+          "releasedUndelivered": 0,
+          "settledOtherwise": 0,
+          "open": 0
+        },
+        "facts": [
+          {
+            "key": "arbiter-refunds-paid-sellers",
+            "kind": "warn",
+            "text": "As arbiter, 5 of its 6 refunds after delivery went to sellers that buyers or other arbiters paid on other hires."
+          },
+          {
+            "key": "arbiter",
+            "kind": "info",
+            "text": "Named as arbiter on 8 hires by 2 posters; ruled on 8."
+          }
+        ],
+        "note": "Read from the chain: the job board's memos and escrows, bonds, the service directory and mining, plus ERC-8004 links checked on Base. The name is the account's own claim and isn't unique. A record shows what the account did with its key, not who is behind it. Records cover each account's newest 50 hires."
+      },
+      "summary": "ruled 8",
       "label": "aether1profileb"
     },
     {

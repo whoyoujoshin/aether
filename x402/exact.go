@@ -83,6 +83,12 @@ type Facilitator struct {
 	// RebroadcastEvery is how often a claimed transaction that isn't in a
 	// block yet, and still can be, is broadcast again (default 10s).
 	RebroadcastEvery time.Duration
+	// Sponsor, when Granter is set, pays exact-scheme fees through
+	// x/feegrant. Off by default: the payer pays, and a granter is refused.
+	Sponsor FeeSponsorship
+
+	sponsorOnce sync.Once
+	sponsorLim  *sponsorLimiter
 }
 
 // NewFacilitator is a Facilitator for chainID, with an in-memory claim
@@ -93,10 +99,14 @@ func NewFacilitator(chainID string, chain Chain) *Facilitator {
 
 // Supported is the facilitator's GET /supported answer.
 func (f *Facilitator) Supported() SupportedResponse {
+	extra := map[string]any{"feeDenom": "uaeth", "feePayer": "payer"}
+	if f.Sponsor.enabled() {
+		extra = f.Sponsor.ApplyExtra(extra)
+	}
 	return SupportedResponse{
 		Kinds: []SupportedKind{{
 			X402Version: Version, Scheme: SchemeExact, Network: Network(f.ChainID),
-			Extra: map[string]any{"feeDenom": "uaeth", "feePayer": "payer"},
+			Extra: extra,
 		}},
 		Extensions: []string{},
 		Signers:    map[string][]string{},
@@ -487,9 +497,10 @@ func (f *Facilitator) check(ctx context.Context, p PaymentPayload, req PaymentRe
 	} else if !ok {
 		return c, ReasonSigner
 	}
-	// The payer pays the fee itself.
-	if auth.Fee == nil || auth.Fee.Granter != "" || (auth.Fee.Payer != "" && auth.Fee.Payer != send.FromAddress) {
-		return c, ReasonFee
+	// The payer pays the fee, unless this facilitator sponsors it
+	// (x/feegrant) and the offer named that granter.
+	if reason := f.checkFee(ctx, auth.Fee, send.FromAddress, req, p.Accepted); reason != "" {
+		return c, reason
 	}
 
 	if body.TimeoutHeight != 0 {
@@ -532,6 +543,11 @@ func (f *Facilitator) check(ctx context.Context, p PaymentPayload, req PaymentRe
 	}
 	if gasUsed > auth.Fee.GasLimit {
 		return c, ReasonGas
+	}
+	// Count a sponsored payment only after every other check passed, so a
+	// refused payload cannot burn the payer's allowance of sponsored fees.
+	if auth.Fee.Granter != "" && !f.sponsorAllow(c.payer, c.hash) {
+		return c, ReasonFee
 	}
 	return c, ""
 }

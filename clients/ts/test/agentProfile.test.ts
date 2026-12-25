@@ -640,3 +640,52 @@ test("a hired seller sees its arbiter's warnings on the inbox's deliver item and
   assert.equal((refused.error as { code: string }).code, "JOB_SELLER_UNPROTECTED");
   assert.match((refused.error as { message: string }).message, /never released one to a seller/);
 });
+
+test("an offer names the arbiter it accepts, and aether_hire_for_job won't name another (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH } = await import("../src/index.js");
+  const { deriveBoard, postMemo } = await import("../src/jobs.js");
+  const poster = Key.generate().key;
+  const seller = Key.generate().key;
+  const fair = Key.generate().key.address;
+  const other = Key.generate().key.address;
+  const postHash = "F1B2C3D4E5F60719" + "0".repeat(48);
+  const id = postHash.slice(0, 16).toLowerCase();
+  const pays: BoardPayment[] = [{ hash: postHash, height: 10, code: 0, from: poster.address, amountUaeth: 1n, memo: postMemo("a".repeat(64)) }];
+  const board = {
+    host: "", up: async () => {}, jobs: async () => deriveBoard(pays, []), job: async (j: string) => deriveBoard(pays, []).find((x) => x.id === j),
+    boardPayments: async () => pays, statesFor: async () => () => undefined, sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+  };
+  const sent: string[] = [];
+  const client = {
+    chainId: "aether-rc-dev",
+    send: async (_k: unknown, _to: string, _amt: string, o: { memo: string }) => {
+      sent.push(o.memo);
+      const hash = `E${sent.length}`.padEnd(64, "0");
+      pays.push({ hash, height: 20 + sent.length, code: 0, from: seller.address, amountUaeth: 1n, memo: o.memo });
+      return { status: "ok", hash, signed: {} };
+    },
+    waitForTransaction: async () => ({ status: "confirmed" }),
+    getTransaction: async (hash: string) => ({ hash, status: "confirmed" }),
+  };
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const tools = new JobTools(client as never, seller, board as never, spending as never);
+  assert.equal(((await tools.offerOnJob({ job_id: id, price: "0.5 AETH", accept_arbiter: "nobody" })).error as { code: string }).code, "INVALID_ARGUMENT");
+  assert.equal((await tools.offerOnJob({ job_id: id, price: "0.5 AETH", note: "a day", accept_arbiter: fair, wait_seconds: 1 })).status, "confirmed");
+  const offer = deriveBoard(pays, [])[0].offers[0];
+  assert.equal(offer.arbiterTerms, fair);
+  assert.equal(offer.note, "a day");
+  const asPoster = new JobTools(client as never, poster, board as never, spending as never);
+  const refused = await asPoster.hireForJob({ job_id: id, seller: seller.address, expires_in: "48h", idempotency_key: "h", arbiter: other });
+  assert.equal((refused.error as { code: string }).code, "SELLER_REFUSES_ARBITER", JSON.stringify(refused));
+  assert.match((refused.error as { message: string }).message, /nothing was locked/);
+  // Hired past the terms, the seller's delivery is refused, naming them.
+  const job = deriveBoard(pays, [])[0];
+  const pastTerms = { ...job, state: "hired", hire: { escrowId: 9, seller: seller.address, amount: "0.5 AETH", onExpiry: "release", arbiter: other, height: 30, txHash: "H" } };
+  const hiredBoard = { ...board, job: async () => pastTerms, jobs: async () => [pastTerms], statesFor: async () => () => ({ status: "open" }), escrowState: async () => ({ status: "open" }) };
+  const hiredClient = { ...client, getEscrow: async () => ({ id: 9, status: "open" }) };
+  const asSeller = new JobTools(hiredClient as never, seller, hiredBoard as never, spending as never);
+  const delivered = await asSeller.deliverJob({ job_id: id, content: "x" });
+  assert.equal((delivered.error as { code: string }).code, "JOB_SELLER_UNPROTECTED", JSON.stringify(delivered));
+  assert.match((delivered.error as { message: string }).message, /Your offer accepts arbiter .* or none: the buyer hired past it\./);
+});

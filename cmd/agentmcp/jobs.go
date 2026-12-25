@@ -39,6 +39,9 @@ const (
 	// the seller's record has warnings.
 	codeSellerRecordWarnings = "SELLER_RECORD_WARNINGS"
 	codeJobUnprotected       = "JOB_SELLER_UNPROTECTED"
+	// codeSellerRefusesArbiter: hire_for_job naming an arbiter the
+	// seller's offer doesn't accept (its arbiter terms).
+	codeSellerRefusesArbiter = "SELLER_REFUSES_ARBITER"
 	// codeJobUnderpaid: deliver_job, and the hire locks less than this
 	// seller's own offer on the job, or another asset.
 	codeJobUnderpaid   = "JOB_UNDERPAID"
@@ -705,7 +708,7 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 		}
 	}
 	if j.Hire != nil {
-		p := j.Hire.SellerProtectedOn(chainID, "")
+		p := j.Hire.SellerProtectedOn(chainID, offerTrust(j, j.Hire.Seller))
 		out.SellerProtected = &p
 		if a, ok := jobs.KnownArbiterOf(chainID, j.Hire.Arbiter); ok {
 			out.KnownArbiter = &a
@@ -896,10 +899,19 @@ type offerOnJobInput struct {
 	JobID string `json:"jobId" jsonschema:"the job's id"`
 	Price string `json:"price" jsonschema:"what you ask, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\". The poster decides what to lock at hire; deliver_job refuses a hire that locks less than this (JOB_UNDERPAID, unless allowUnderpaid)"`
 	Note  string `json:"note,omitempty" jsonschema:"one line for the poster, up to 120 bytes, e.g. how soon you'd deliver"`
+	// AcceptArbiter puts arbiter terms in front of the note.
+	AcceptArbiter string `json:"acceptArbiter,omitempty" jsonschema:"the arbiter you accept on a hire: none (only hires naming no arbiter) or one aether1 address; left out, any. The poster's hire_for_job won't name another, and your deliver_job trusts the one you name. It counts toward the note's 120 bytes (an address is about 65)"`
 }
 
 func toolOfferOnJob(ctx context.Context, _ *mcp.CallToolRequest, in offerOnJobInput) (*mcp.CallToolResult, jobActionOutput, error) {
-	memo, err := jobs.OfferMemo(strings.ToLower(strings.TrimSpace(in.JobID)), strings.TrimSpace(in.Price), in.Note)
+	note := in.Note
+	if a := strings.TrimSpace(in.AcceptArbiter); a != "" {
+		var err error
+		if note, err = jobs.OfferNote([]string{a}, in.Note); err != nil {
+			return nil, jobActionOutput{}, newError(codeInvalidArgument, err.Error())
+		}
+	}
+	memo, err := jobs.OfferMemo(strings.ToLower(strings.TrimSpace(in.JobID)), strings.TrimSpace(in.Price), note)
 	if err != nil {
 		return nil, jobActionOutput{}, newError(codeInvalidArgument, err.Error())
 	}
@@ -990,6 +1002,9 @@ type hireForJobInput struct {
 	// seller's record has warnings.
 	RequireCleanRecord bool `json:"requireCleanRecord,omitempty" jsonschema:"refuse (SELLER_RECORD_WARNINGS, nothing locked) if the seller's record from the chain has warnings: hires refunded, paid only by the deadline, bonds taken by arbiters, or a name another account claimed first"`
 	AllowWithdrawn     bool `json:"allowWithdrawn,omitempty" jsonschema:"hire a seller that took its offer back (withdraw_offer) anyway, e.g. after agreeing elsewhere that it will do the job; otherwise refused (SELLER_WITHDREW, nothing locked)"`
+	// AllowRefusedArbiter names an arbiter the seller's offer doesn't
+	// accept anyway.
+	AllowRefusedArbiter bool `json:"allowRefusedArbiter,omitempty" jsonschema:"name an arbiter the seller's offer doesn't accept anyway (its offer's arbiterTerms); otherwise refused (SELLER_REFUSES_ARBITER, nothing locked), since the seller is unlikely to deliver"`
 }
 
 type hireForJobOutput struct {
@@ -998,8 +1013,11 @@ type hireForJobOutput struct {
 	Amount      string      `json:"amount" jsonschema:"what the hire locks: the amount asked for, or the seller's offer when none was"`
 	// AmountNote compares the amount with the seller's offer when they
 	// differ.
-	AmountNote string         `json:"amountNote,omitempty" jsonschema:"set when the amount isn't the seller's offer: more (check it's not a typo), less (the seller's deliver_job refuses it unless it passes allowUnderpaid), or another asset"`
-	Escrow     escrowTxOutput `json:"escrow"`
+	// ArbiterNote says the hire names no arbiter because the seller's
+	// offer doesn't accept the network's own.
+	ArbiterNote string         `json:"arbiterNote,omitempty" jsonschema:"set when the hire names no arbiter because the seller's offer accepts only a hire without one, or another arbiter"`
+	AmountNote  string         `json:"amountNote,omitempty" jsonschema:"set when the amount isn't the seller's offer: more (check it's not a typo), less (the seller's deliver_job refuses it unless it passes allowUnderpaid), or another asset"`
+	Escrow      escrowTxOutput `json:"escrow"`
 	// SellerWarnings are the warnings in the seller's record
 	// (get_agent_profile's facts of kind warn), read before hiring.
 	SellerWarnings   []agentprofile.Fact `json:"sellerWarnings,omitempty" jsonschema:"warnings in the seller's record from the chain (hires refunded, paid only by the deadline, bonds taken, a name another account claimed first): read before you release anything"`
@@ -1018,6 +1036,7 @@ func toolHireForJob(ctx context.Context, _ *mcp.CallToolRequest, in hireForJobIn
 	if err != nil {
 		return nil, out, err
 	}
+	askedArbiter := strings.TrimSpace(in.Arbiter)
 	in.Arbiter = hireArbiter(in.Arbiter, self, in.Seller)
 	c, err := dialChain()
 	if err != nil {
@@ -1037,6 +1056,14 @@ func toolHireForJob(ctx context.Context, _ *mcp.CallToolRequest, in hireForJobIn
 	}
 	if w := j.WithdrawalOf(in.Seller); w != nil && j.Hire == nil && !in.AllowWithdrawn && !sentUnder(sendKindEscrowCreate, in.IdempotencyKey) {
 		return nil, out, newError(codeSellerWithdrew, fmt.Sprintf("this seller took its offer back at block %d (withdraw_offer): it said it can't do the job, so nothing was locked. Hire another seller, invite_to_job it again, or pass allowWithdrawn if it agreed elsewhere", w.Height))
+	}
+	if o := out.SellerOffer; o != nil && !o.AcceptsArbiter(in.Arbiter) && !sentUnder(sendKindEscrowCreate, in.IdempotencyKey) {
+		if askedArbiter == "" {
+			out.ArbiterNote = "the seller's offer " + termsText(o.ArbiterTerms) + ", not the network's own arbiter, so the hire names none"
+			in.Arbiter = ""
+		} else if !in.AllowRefusedArbiter {
+			return nil, out, newError(codeSellerRefusesArbiter, fmt.Sprintf("nothing was locked: the seller's offer %s, so it's unlikely to deliver under %s. Hire with arbiter none or the one it names, or pass allowRefusedArbiter if it agreed elsewhere", termsText(o.ArbiterTerms), in.Arbiter))
+		}
 	}
 	if strings.TrimSpace(in.Amount) == "" {
 		if out.SellerOffer == nil {
@@ -1098,6 +1125,36 @@ func compareToOffer(amount, price string) string {
 		return fmt.Sprintf("this locks %s, more than the seller's offer of %s: check it isn't a typo", a.Format(got), price)
 	case got.LT(want):
 		return fmt.Sprintf("this locks %s, less than the seller's offer of %s, so its deliver_job refuses it (JOB_UNDERPAID) unless it passes allowUnderpaid", a.Format(got), price)
+	}
+	return ""
+}
+
+// termsText says what an offer's arbiter terms accept.
+func termsText(terms string) string {
+	if terms == "none" {
+		return "accepts only a hire naming no arbiter"
+	}
+	return "accepts arbiter " + terms + " or none"
+}
+
+// offerTermsBroken says, for deliver_job's refusal, when the hire names an
+// arbiter seller's own offer on the job didn't accept.
+func offerTermsBroken(j *jobs.Job, seller string) string {
+	o := j.OfferOf(seller)
+	if o == nil || o.ArbiterTerms == "" || o.AcceptsArbiter(j.Hire.Arbiter) {
+		return ""
+	}
+	return " Your offer " + termsText(o.ArbiterTerms) + ": the buyer hired past it."
+}
+
+// offerTrust is the hire's arbiter when seller's own offer on the job
+// named it in its arbiter terms: the seller said it trusts that arbiter.
+func offerTrust(j *jobs.Job, seller string) string {
+	if j.Hire == nil || j.Hire.Arbiter == "" {
+		return ""
+	}
+	if o := j.OfferOf(seller); o != nil && o.ArbiterTerms != "" && o.ArbiterTerms != "none" && o.AcceptsArbiter(j.Hire.Arbiter) {
+		return j.Hire.Arbiter
 	}
 	return ""
 }
@@ -1182,9 +1239,13 @@ func mayDeliver(ctx context.Context, c chain, in deliverJobInput, self string) (
 	if st.Status != jobs.EscrowOpen {
 		return nil, newError(codeJobNotOpen, fmt.Sprintf("escrow %d is %s: nothing is left to deliver for", j.Hire.EscrowID, st.Status))
 	}
-	if !j.Hire.SellerProtectedOn(chainID, in.TrustArbiter) && !in.AllowUnprotected {
+	trust := in.TrustArbiter
+	if t := offerTrust(j, self); t != "" && trust == "" {
+		trust = t
+	}
+	if !j.Hire.SellerProtectedOn(chainID, trust) && !in.AllowUnprotected {
 		if j.Hire.Arbiter != "" {
-			return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d names arbiter %s, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.%s Pass trustArbiter %s if you trust it, ask the buyer to rehire with onExpiry release and no arbiter, or pass allowUnprotected", j.Hire.EscrowID, j.Hire.Arbiter, arbiterWarningText(c, j.Hire.Arbiter), j.Hire.Arbiter))
+			return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d names arbiter %s, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.%s%s Pass trustArbiter %s if you trust it, ask the buyer to rehire with onExpiry release and no arbiter, or pass allowUnprotected", j.Hire.EscrowID, j.Hire.Arbiter, offerTermsBroken(j, self), arbiterWarningText(c, j.Hire.Arbiter), j.Hire.Arbiter))
 		}
 		return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d refunds the buyer at its deadline and names no arbiter: once delivered, the work can be read and you could go unpaid. Ask the buyer to rehire with onExpiry release, or pass allowUnprotected", j.Hire.EscrowID))
 	}

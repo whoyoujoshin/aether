@@ -4,6 +4,9 @@
 npm install aether-chain-client
 ```
 
+Quickstarts (discover, pay, verify a receipt; MCP, OpenAI, ElizaOS, LangChain):
+[`examples/quickstarts`](../../examples/quickstarts).
+
 TypeScript client for the [Aether](https://github.com/whoyoujoshin/aether) chain: ML-DSA-44 keys, sending and receiving AETH, buying from and selling paid APIs (x402 `aether-memo`, `aether-prepaid` and `aether-pull`) and the on-chain service directory. It talks to a node's CometBFT RPC (port 26657) only.
 
 ```ts
@@ -142,6 +145,9 @@ elsewhere. To spend, use the full wallet (`agentmcp`) or `AetherToolkit` above.
 `cosmos:aether-1`) for Coinbase's `@x402/core` client and `@x402/fetch`:
 a 402 that accepts it is paid with a signed send of exactly the amount, which
 the resource server's facilitator (`cmd/facilitator`) checks and broadcasts.
+`discoverResources`, `fetchExact` and `inspectReceipt` do the same without
+`@x402/*`. On a devnet, `await AetherClient.fromNode({ rpc })` reads the
+chain ID from the node.
 
 ```ts
 import { x402Client } from "@x402/core/client";

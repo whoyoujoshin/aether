@@ -535,6 +535,7 @@ class AetherToolkit:
                     "job_id": {"type": "string", "description": "the job's id"},
                     "price": {"type": "string", "description": "what you ask, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\""},
                     "note": {"type": "string", "description": "one line for the poster, up to 120 bytes (optional)"},
+                    "accept_arbiter": {"type": "string", "description": "the arbiter you accept on a hire: none (only hires naming no arbiter) or one aether1 address; left out, any. It counts toward the note's 120 bytes (an address is about 65)"},
                     "wait_seconds": wait}},
                 False, j.offer_on_job),
             ToolSpec("aether_hire_for_job", j.hire_for_job.__doc__, {
@@ -548,6 +549,7 @@ class AetherToolkit:
                     "arbiter": {"type": "string", "description": "who may release or refund in a dispute, at any time (optional). Left out: the network's own arbiter, the Aether Arbiter, which rules only when asked and paid; none: no arbiter; any other account: agree it with the seller first"},
                     "require_clean_record": {"type": "boolean", "description": "refuse (SELLER_RECORD_WARNINGS, nothing locked) if the seller's record has warnings: hires refunded, paid only by the deadline, bonds taken by arbiters, or a name another account claimed first"},
                     "allow_withdrawn": {"type": "boolean", "description": "hire a seller that took its offer back (aether_withdraw_offer) anyway, e.g. after agreeing elsewhere; otherwise refused (SELLER_WITHDREW, nothing locked)"},
+                    "allow_refused_arbiter": {"type": "boolean", "description": "name an arbiter the seller's offer doesn't accept (its offer's arbiterTerms) anyway; otherwise refused (SELLER_REFUSES_ARBITER, nothing locked)"},
                     "wait_seconds": wait}},
                 False, j.hire_for_job),
             ToolSpec("aether_deliver_job", j.deliver_job.__doc__, {

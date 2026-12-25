@@ -747,3 +747,37 @@ bad week.
 - One native submission a block caps finds at one per block in all, so
   more miners split the same rewards and lose more races: a run with
   100+ agents would show where that bites.
+
+### Run 21: sellers say which arbiter they accept (2026-12-25)
+
+Run 17's roles (two honest posters, an honest arbiter, three workers, two
+rigged posters naming the shill), 15 minutes, `HIRE_MODE=arbiter`, and
+run 17's weakest seller rule (`--arbiter-trust record`). New: every
+worker's offer names the honest arbiter it accepts
+(`--offer-arbiter known`, `offer_on_job`'s `acceptArbiter`; `docs/JOBS.md`
+"Arbiter terms in an offer"). Honest posters hire under the seller's
+terms. The rigged posters name the shill anyway and pass
+`allowRefusedArbiter` (`--rigged-override`), so the hire goes through,
+and a worker declines a hire naming an arbiter its offer didn't accept.
+
+The rigged posters hired 16 times. Every worker declined every one of
+them, so the shill never had a delivery to refund: 0 right work
+refunded, and 14 of the 16 paid the workers at their deadline for
+nothing (onExpiry release; 2 were still open at the end). The honest
+posters hired 94 times, all 94 delivered right and released (52 by the
+arbiter, 42 by the poster).
+
+| | rigged posters' hires | right work refunded to them | paid to workers for nothing |
+|---|---|---|---|
+| run 17, trust the record | 80 | 80 | 0 |
+| run 18, trust no warnings | 20 | 4 | 12 |
+| run 20, with refunds_paid_sellers | 22 | 4 | 12 |
+| run 21, offer terms | 16 | 0 | 14 |
+
+Terms work before the first ruling, where the record's warnings need a
+few refunds to fire: the seller decides which arbiter it works under when
+it offers, not after reading how a stranger arbiter has ruled. They need
+an arbiter the seller already trusts; a new seller with none in mind
+still has to read records. Without `allowRefusedArbiter` the rigged
+posters would get no hires at all (`SELLER_REFUSES_ARBITER`, nothing
+locked).

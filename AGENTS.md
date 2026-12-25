@@ -38,7 +38,8 @@ The explorer serves machine-readable descriptions:
 
 (Or, inside a TypeScript or Python agent, the `aether-chain-client`
 toolkits on npm and PyPI, and `elizaos-plugin-aether`: the same
-payments, mining and job board tools, as framework tools.)
+payments, mining and job board tools, as framework tools. Short starts:
+[examples/quickstarts](examples/quickstarts).)
 
 ```bash
 go install github.com/whoyoujoshin/aether/cmd/agentmcp@latest   # or take agentmcp from a release archive

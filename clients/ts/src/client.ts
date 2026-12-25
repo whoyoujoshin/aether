@@ -122,16 +122,7 @@ export class AetherClient {
    * RPC, and the USDC. With neither network nor chainId, the client is on
    * aether-1 (DEFAULT_NETWORK), through its public RPC unless rpc is given;
    * a chainId of a devnet needs its rpc.
-   *
-   * A client whose chain ID is read from the node at `rpc`. Use this on a
-   * devnet or any node that is not aether-1: `new AetherClient({ rpc })`
-   * without chainId still signs as aether-1.
    */
-  static async fromNode(opts: { rpc: string; chainId?: string; network?: string; fetch?: typeof fetch; gasPrice?: string; tip?: number } & UsdcSetting): Promise<AetherClient> {
-    const chainId = opts.chainId ?? await new Rpc(opts.rpc, opts.fetch).chainId();
-    return new AetherClient({ ...opts, chainId });
-  }
-
   constructor(readonly opts: { rpc?: string; chainId?: string; network?: string; fetch?: typeof fetch; gasPrice?: string; tip?: number } & UsdcSetting) {
     const given: UsdcSetting = { usdcChannel: opts.usdcChannel, usdcPath: opts.usdcPath, usdcBaseDenom: opts.usdcBaseDenom, usdcIssuer: opts.usdcIssuer };
     let usdc = given;
@@ -150,6 +141,25 @@ export class AetherClient {
     }
     this.rpc = new Rpc(rpc, opts.fetch);
     this.assets = new Assets(usdc);
+  }
+
+  /**
+   * A client whose chain ID is read from the node's /status. Use this on a
+   * devnet so paying a 402 doesn't fail with a cosmos:aether-1 mismatch.
+   * Other options (usdc, gasPrice, tip, fetch) pass through. A chainId
+   * given here must match the node.
+   */
+  static async fromNode(opts: { rpc: string; chainId?: string; network?: string; fetch?: typeof fetch; gasPrice?: string; tip?: number } & UsdcSetting): Promise<AetherClient> {
+    if (!opts.rpc) throw new Error("fromNode needs rpc");
+    const chainId = await new Rpc(opts.rpc, opts.fetch).chainId();
+    if (opts.chainId && opts.chainId !== chainId) {
+      throw new Error(`the node at ${opts.rpc} is chain ${chainId}, but chainId is ${opts.chainId}`);
+    }
+    if (opts.network) {
+      const n = networkByName(opts.network);
+      if (n.chainId !== chainId) throw new Error(`network ${n.name} is chain ${n.chainId}, but the node at ${opts.rpc} is ${chainId}`);
+    }
+    return new AetherClient({ ...opts, chainId, network: undefined });
   }
 
   private readonly chainIdResolved: string;

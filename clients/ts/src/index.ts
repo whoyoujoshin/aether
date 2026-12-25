@@ -33,15 +33,19 @@ export { Paywall, KeyPayout, WITHDRAW_PATH } from "./seller.js";
 export type { PaywallConfig, Payment, SellerRequest, Decision, Respond } from "./seller.js";
 export { FileLedger, LedgerError } from "./ledger.js";
 export type { Ledger, Withdrawal } from "./ledger.js";
-export { RECEIPT_HEADER, checkReceipt, createReceiptDelegation, decodeReceipt, delegationSigningMessage, receiptSigningMessage, signReceipt, verifyReceipt } from "./receipt.js";
-export type { Receipt, ReceiptDelegation, ReceiptExpectation } from "./receipt.js";
+export { RECEIPT_HEADER, checkReceipt, createReceiptDelegation, decodeReceipt, delegationSigningMessage, inspectReceipt, parseReceipt, receiptHeader, receiptSigningMessage, signReceipt, verifyReceipt } from "./receipt.js";
+export type { Receipt, ReceiptDelegation, ReceiptExpectation, ReceiptInspection, ReceiptParse } from "./receipt.js";
 export { AetherToolkit, manifestPrice } from "./agentTools.js";
 export { decodeInflowCaps, inflowRoom, INFLOW_CAPS_PATH, type InflowCap, type InflowCaps } from "./inflowCaps.js";
 export { SwapQuoter, TESTNET_OSMOSIS_POOL, TESTNET_OSMOSIS_REST, AETH_ON_OSMOSIS, OSMO_ON_AETHER } from "./swapQuote.js";
 export type { AetherToolkitOptions, ToolSpec, ToolResult } from "./agentTools.js";
 export { serveMcp, handleMcpMessage, mcpTools, MCP_PROTOCOL_VERSIONS } from "./mcpServer.js";
-export { ExactAetherScheme, x402Network, exactTimeoutHeight, EXACT_MIN_TIMEOUT_SECONDS, EXACT_MAX_TIMEOUT_SECONDS, EXACT_TIMEOUT_MARGIN_BLOCKS } from "./x402.js";
+export { ExactAetherScheme, x402Network, exactTimeoutHeight, extraFeeGranter, EXACT_MIN_TIMEOUT_SECONDS, EXACT_MAX_TIMEOUT_SECONDS, EXACT_TIMEOUT_MARGIN_BLOCKS } from "./x402.js";
 export type { ExactAetherOptions, ExactAetherPayload, X402PaymentRequirements } from "./x402.js";
+export { fetchExact, parsePaymentRequired, HEADER_PAYMENT_REQUIRED, HEADER_PAYMENT_SIGNATURE, HEADER_PAYMENT_RESPONSE } from "./exactFetch.js";
+export type { FetchExactOptions, FetchExactResult, PaymentRequiredV2, SettleResponseV2 } from "./exactFetch.js";
+export { discoverResources, discoverSearch, exactAccept, DISCOVERY_HOST } from "./discovery.js";
+export type { DiscoverOptions, DiscoverSearchOptions, DiscoveryItem, DiscoveryList, DiscoverySearch, DiscoveryAccept, DiscoveryPagination } from "./discovery.js";
 export { NETWORKS, MAINNET, DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, networkByName, networkForChain, usdcWith, type Network } from "./networks.js";
 export { LOCATION_DOMAIN, locationMessage, type LocationClaim } from "./location.js";
 export {
@@ -51,7 +55,7 @@ export {
 export type { OnExpiry, CreateEscrowParams, Escrow, EscrowCreated, EscrowOutcome, EscrowState } from "./escrow.js";
 export {
   JOB_BOARD_ADDRESS, POST_PREFIX, OFFER_PREFIX, DELIVER_PREFIX, CLOSE_PREFIX, TERMS_PREFIX, ID_LENGTH, MAX_SPEC_BYTES, MAX_DELIVERY_BYTES, RECORD_WINDOW,
-  specError, encodeSpec, decodeSpec, goJsonString, jobHash, jobIdOf, postMemo, offerMemo, deliverMemo, closeMemo, inviteMemo, jobInbox, matchingJobs, sortInbox, MAX_MATCHING, parseOpenFor, openUntil, jobExpired, dropExpired, MAX_OPEN_FOR_SECONDS, invitedSeller, declinedBy, declinesOf, declineMemo, DECLINE_PREFIX, withdrawMemo, WITHDRAW_PREFIX, jobFeedUrl, arbiterWarnings, ARBITER_WARN_AFTER, arbiterRecordScope, askMemo, answerMemo, unanswered, ASK_PREFIX, ANSWER_PREFIX, MAX_QUESTIONS, MAX_QUESTION_TEXT, INVITE_PREFIX, MAX_INVITES, jobTerms, validHash, validJobId, validPrice,
+  specError, encodeSpec, decodeSpec, goJsonString, jobHash, jobIdOf, postMemo, offerMemo, deliverMemo, closeMemo, inviteMemo, jobInbox, matchingJobs, sortInbox, MAX_MATCHING, parseOpenFor, openUntil, jobExpired, dropExpired, MAX_OPEN_FOR_SECONDS, invitedSeller, declinedBy, declinesOf, declineMemo, DECLINE_PREFIX, withdrawMemo, WITHDRAW_PREFIX, jobFeedUrl, arbiterWarnings, ARBITER_WARN_AFTER, arbiterRecordScope, offerNote, offerAcceptsArbiter, splitArbiterTerms, ARBITERS_PREFIX, MAX_OFFER_ARBITERS, askMemo, answerMemo, unanswered, ASK_PREFIX, ANSWER_PREFIX, MAX_QUESTIONS, MAX_QUESTION_TEXT, INVITE_PREFIX, MAX_INVITES, jobTerms, validHash, validJobId, validPrice,
   sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type KnownArbiter, deriveBoard, sellerRecordOf, buyerRecordOf, arbiterRecordOf, JobBoard, JobBoardError,
   checkError, CHECK_DELIVERY_PATH, CHECK_SCRIPT_PATH, MAX_CHECK_SCRIPT, MAX_CHECK_TIMEOUT,
 } from "./jobs.js";

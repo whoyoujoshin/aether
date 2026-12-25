@@ -51,6 +51,20 @@ func TestSupportedNamesAetherExact(t *testing.T) {
 	require.Equal(t, "exact", k["scheme"])
 	require.Equal(t, "cosmos:aether-testnet-1", k["network"])
 	require.NotNil(t, out["signers"], "signers is required by the spec, even empty")
+	extra := k["extra"].(map[string]any)
+	require.Equal(t, "payer", extra["feePayer"])
+	_, sponsored := extra["feeGranter"]
+	require.False(t, sponsored, "sponsorship is off by default")
+}
+
+func TestSupportedNamesTheFeeGranterWhenSponsoring(t *testing.T) {
+	appSet := x402.NewFacilitator("aether-testnet-1", downChain{})
+	appSet.Sponsor = x402.FeeSponsorship{Granter: "aether1e6r6g8mat6aqax9l29wwmrfhp52hjzrpwevqqq9tcj0lm8egdhjs9q44xl"}
+	_, out := do(t, newHandler(appSet), "GET", "/supported", "")
+	extra := out["kinds"].([]any)[0].(map[string]any)["extra"].(map[string]any)
+	require.Equal(t, "aether1e6r6g8mat6aqax9l29wwmrfhp52hjzrpwevqqq9tcj0lm8egdhjs9q44xl", extra["feeGranter"])
+	require.Equal(t, "1000", extra["maxFee"])
+	require.Equal(t, "400000", extra["maxGas"])
 }
 
 func TestVerifyAndSettleAnswerWithReasons(t *testing.T) {
