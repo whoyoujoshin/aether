@@ -85,6 +85,11 @@ func TestAPIEndpoints(t *testing.T) {
 	require.Len(t, page.Payments, 1)
 	require.Equal(t, int64(900), page.Payments[0].AmountUaeth)
 
+	code, body = get("/v1/payments?limit=9223372036854775807&offset=9223372036854775807")
+	require.Equal(t, 200, code)
+	require.NoError(t, json.Unmarshal(body, &page))
+	require.Equal(t, 100, page.Limit)
+
 	code, body = get("/v1/jobs/0123456789abcdef/history")
 	require.Equal(t, 200, code)
 	require.Contains(t, string(body), `"job_post"`)

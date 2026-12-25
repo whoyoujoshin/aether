@@ -131,8 +131,8 @@ func (s *Server) payments(w http.ResponseWriter, r *http.Request) {
 		Payee:  strings.TrimSpace(r.URL.Query().Get("payee")),
 		Since:  queryInt(r, "since"),
 		Until:  queryInt(r, "until"),
-		Limit:  int(queryInt(r, "limit")),
-		Offset: int(queryInt(r, "offset")),
+		Limit:  queryBoundedInt(r, "limit", 100),
+		Offset: queryBoundedInt(r, "offset", 1_000_000),
 	}
 	ctx, cancel := s.ctx(r)
 	defer cancel()
@@ -182,7 +182,7 @@ func (s *Server) bonds(w http.ResponseWriter, r *http.Request) {
 func (s *Server) rollups(w http.ResponseWriter, r *http.Request) {
 	from := r.URL.Query().Get("from")
 	to := r.URL.Query().Get("to")
-	limit := int(queryInt(r, "limit"))
+	limit := queryBoundedInt(r, "limit", 366)
 	ctx, cancel := s.ctx(r)
 	defer cancel()
 	rows, err := s.Store.DailyRollups(ctx, from, to, limit)
@@ -196,7 +196,7 @@ func (s *Server) rollups(w http.ResponseWriter, r *http.Request) {
 func (s *Server) directory(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.ctx(r)
 	defer cancel()
-	rows, err := s.Store.Directory(ctx, int(queryInt(r, "limit")))
+	rows, err := s.Store.Directory(ctx, queryBoundedInt(r, "limit", 200))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -251,6 +251,19 @@ func queryInt(r *http.Request, key string) int64 {
 	}
 	n, _ := strconv.ParseInt(v, 10, 64)
 	return n
+}
+
+// queryBoundedInt parses key as a non-negative int no larger than max.
+// Values above max are capped so a 64-bit query cannot overflow int.
+func queryBoundedInt(r *http.Request, key string, max int) int {
+	n := queryInt(r, key)
+	if n <= 0 {
+		return 0
+	}
+	if n > int64(max) {
+		return max
+	}
+	return int(n)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
