@@ -1156,6 +1156,14 @@ def test_job_spec_states_its_arbiter():
     invited = tools.invite_to_job(jid, strict.address)
     assert invited["status"] == "already_invited", invited
     assert "your job's spec states arbiter" in invited["sellerTermsNote"]
+    as_strict = JobTools(Client(), strict, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    assert as_strict.find_jobs()["jobs"][0]["arbiter"] == fair, "listings show the stated arbiter"
+    filtered = as_strict.find_jobs(for_my_terms=True)
+    assert filtered["jobs"] == [], filtered
+    assert filtered["yourTerms"] == "your terms: accepts only a hire naming no arbiter"
+    kept = JobTools(Client(), open_, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset()).find_jobs(for_my_terms=True)
+    assert len(kept["jobs"]) == 1
+    assert kept["yourTerms"] == "you have no arbiter terms: every job stays"
 
     def about_text(h):
         t = texts.get(h)

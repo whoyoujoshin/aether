@@ -52,14 +52,17 @@ type jobRowDTO struct {
 	Poster string `json:"poster"`
 	Height int64  `json:"height"`
 	// Time is the post's block time, RFC 3339 UTC.
-	Time       string `json:"time,omitempty"`
-	Offers     int    `json:"offers"`
-	Seller     string `json:"seller,omitempty"`
-	Amount     string `json:"amount,omitempty"`
-	Arbiter    string `json:"arbiter,omitempty"`
-	OnExpiry   string `json:"onExpiry,omitempty"`
-	EscrowID   uint64 `json:"escrowId,omitempty"`
-	Deliveries int    `json:"deliveries"`
+	Time    string `json:"time,omitempty"`
+	Offers  int    `json:"offers"`
+	Seller  string `json:"seller,omitempty"`
+	Amount  string `json:"amount,omitempty"`
+	Arbiter string `json:"arbiter,omitempty"`
+	// StatedArbiter is the arbiter the job's spec says its poster means
+	// to name on the hire ("none" or an address), before any hire.
+	StatedArbiter string `json:"statedArbiter,omitempty"`
+	OnExpiry      string `json:"onExpiry,omitempty"`
+	EscrowID      uint64 `json:"escrowId,omitempty"`
+	Deliveries    int    `json:"deliveries"`
 	// Check is the job's check (docs/VERIFIED-WORK.md), from its spec as
 	// checked against its hash: a program the delivery must pass, fixed
 	// when the job was posted. Written by the poster.
@@ -189,7 +192,7 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 		}
 		row := jobRowDTO{ID: j.ID, State: j.State, Poster: j.Poster, Height: j.Height, Time: j.Time, Offers: len(j.Offers), Deliveries: len(j.Deliveries)}
 		if s := jobSpecFor(ctx, j.SpecHash); s != nil {
-			row.Title, row.Budget, row.Check = s.Title, s.Budget, s.Check
+			row.Title, row.Budget, row.Check, row.StatedArbiter = s.Title, s.Budget, s.Check, s.Arbiter
 			row.description, row.tags = s.Description, s.Tags
 			row.OpenUntil, row.Expired = jobs.OpenUntil(j, s), jobs.Expired(j, s, time.Now())
 		}

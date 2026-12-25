@@ -764,6 +764,8 @@ export interface JobRow {
   seller?: string;
   amount?: string;
   arbiter?: string;
+  /** The arbiter the job's spec says its poster means to name ("none" or an address). */
+  statedArbiter?: string;
   onExpiry?: string;
   escrowId?: number;
   deliveries: number;

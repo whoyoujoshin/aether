@@ -244,6 +244,10 @@ export default function Jobs() {
                       {j.budget ? ` · budget ${aethText(j.budget)}` : ""}
                       {j.amount ? ` · hired for ${aethText(j.amount)}` : ""}
                       {j.arbiter ? " · arbiter named" : ""}
+                      {!j.arbiter && j.statedArbiter === "none" ? " · hire with no arbiter" : ""}
+                      {!j.arbiter && j.statedArbiter && j.statedArbiter !== "none" ? (
+                        <span title={`The poster means to name arbiter ${j.statedArbiter} on the hire`}> · states an arbiter</span>
+                      ) : null}
                     </span>
 
                   </span>

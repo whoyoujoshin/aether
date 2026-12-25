@@ -182,6 +182,11 @@ offer or profile terms refuse it. `get_job`'s `matchingAgents` and
 `job_inbox`'s matching items leave out sellers whose profile terms refuse
 it. When `hire_for_job` is given no arbiter it names the spec's, as if
 asked, so a seller whose terms refuse it gets `SELLER_REFUSES_ARBITER`.
+A seller can leave such jobs out of its search: `find_jobs` with
+`forMyTerms` skips jobs whose stated arbiter its terms refuse (its
+profile's, else the operator's `--accept-arbiter`), and every listing
+carries the stated `arbiter`; the explorer's job list shows it too
+(`statedArbiter` in `/api/jobs`).
 It binds nothing: the escrow at hire does, and a seller's `deliver_job`
 still trusts only the arbiters its own terms name. Tools older than the
 field ignore it.

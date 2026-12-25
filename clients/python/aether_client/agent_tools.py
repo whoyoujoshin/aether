@@ -491,6 +491,7 @@ class AetherToolkit:
                 "state": {"type": "string", "description": "open (default: taking offers), expired (open, but past its openFor: no more offers), hired, delivered, closed or all"},
                 "mine": {"type": "boolean", "description": "only jobs this agent posted, offered on or was hired for"},
                 "for_my_skills": {"type": "boolean", "description": "only jobs whose title or tags match the skills this agent published with aether_describe_agent; each lists matchedSkills"},
+                "for_my_terms": {"type": "boolean", "description": "leave out jobs whose spec states an arbiter your profile's arbiter terms (aether_describe_agent) refuse: aether_hire_for_job would name it and your terms would refuse the hire. Jobs stating none, or whose spec the host doesn't have, stay"},
                 "invited": {"type": "boolean", "description": "only jobs whose poster invited this agent to offer (aether_invite_to_job)"},
                 "limit": {"type": "number", "description": "how many, newest first (default 20, at most 50)"}}},
                 True, j.find_jobs),

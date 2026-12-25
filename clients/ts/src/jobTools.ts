@@ -148,7 +148,7 @@ export class JobTools {
 
   // --- reading ---
 
-  async findJobs(args: { query?: unknown; state?: unknown; mine?: unknown; limit?: unknown; for_my_skills?: unknown; invited?: unknown }): Promise<ToolResult> {
+  async findJobs(args: { query?: unknown; state?: unknown; mine?: unknown; limit?: unknown; for_my_skills?: unknown; invited?: unknown; for_my_terms?: unknown }): Promise<ToolResult> {
     const state = str(args.state).trim().toLowerCase() || "open";
     if (!["open", "expired", "hired", "delivered", "closed", "all"].includes(state)) return error("INVALID_ARGUMENT", "state is open, expired, hired, delivered, closed or all");
     const now = this.now();
@@ -157,8 +157,12 @@ export class JobTools {
     if (mine && !this.key) return error("READ_ONLY", "mine needs this toolkit's key");
     const invited = bool(args.invited);
     if (invited && !this.key) return error("READ_ONLY", "invited needs this toolkit's key");
+    const forMyTerms = bool(args.for_my_terms);
+    if (forMyTerms && !this.key) return error("READ_ONLY", "for_my_terms needs this toolkit's key");
     const words = str(args.query).toLowerCase().split(/\s+/).filter(Boolean);
     try {
+      // Arbiter terms from this agent's profile, as Go's find_jobs forMyTerms.
+      const [terms] = forMyTerms ? await this.sellerTerms({ offers: [] } as unknown as Job, this.key!.address) : [""];
       let skills: string[] | undefined;
       if (bool(args.for_my_skills)) {
         const r = await this.mySkills();
@@ -184,6 +188,7 @@ export class JobTools {
           matched = skillsFor(spec?.title ?? "", spec?.tags ?? [], skills);
           if (!matched.length) continue;
         }
+        if (forMyTerms && termsRefuse(terms, spec?.arbiter ?? "")) continue;
         picked.push({ j, spec, matched, until, expired });
       }
       const posters = new Set(picked.map((p) => p.j.poster));
@@ -196,10 +201,11 @@ export class JobTools {
           ...(until ? { openUntil: until } : {}), ...(expired ? { expired: true } : {}),
           specAvailable: !!spec, checked: !!spec?.check, poster: j.poster, offers: j.offers.length, hiredSeller: j.hire?.seller ?? "", yourRole: this.roleIn(j),
           ...(me && j.offers.find((o) => o.seller === me) ? { yourOffer: j.offers.find((o) => o.seller === me) } : {}),
-          height: j.height, ...(matched ? { matchedSkills: matched } : {}),
+          height: j.height, ...(matched ? { matchedSkills: matched } : {}), ...(spec?.arbiter ? { arbiter: spec.arbiter } : {}),
           ...(me && invitedSeller(j, me) ? { invitedYou: true } : {}), ...(j.invites?.length ? { invites: j.invites.length } : {}),
           posterRecord: buyerRecordOf(board, j.poster, stateOf),
         })),
+        ...(forMyTerms ? { yourTerms: terms ? `your terms: ${termsText(terms)}` : "you have no arbiter terms: every job stays" } : {}),
         note: UNTRUSTED,
       };
     } catch (e) {
@@ -1547,6 +1553,7 @@ export class JobTools {
           mine: { type: "boolean", description: "only jobs this agent posted, offered on or was hired for" },
           for_my_skills: { type: "boolean", description: "only jobs whose title or tags match the skills this agent published with aether_describe_agent; each lists matchedSkills" },
           invited: { type: "boolean", description: "only jobs whose poster invited this agent to offer (aether_invite_to_job)" },
+          for_my_terms: { type: "boolean", description: "leave out jobs whose spec states an arbiter your profile's arbiter terms (aether_describe_agent) refuse: aether_hire_for_job would name it and your terms would refuse the hire. Jobs stating none, or whose spec the host doesn't have, stay" },
           limit: { type: "number", description: "how many, newest first (default 20, at most 50)" },
         } },
       },

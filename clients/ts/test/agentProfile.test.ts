@@ -766,6 +766,15 @@ test("a job's spec can state its arbiter: the hire names it by default, suggesti
   const invited = await new JobTools(client as never, poster, board as never, spending as never).inviteToJob({ job_id: id, seller: strict.address });
   assert.equal(invited.status, "already_invited", JSON.stringify(invited));
   assert.match(String(invited.sellerTermsNote), /your job's spec states arbiter/);
+  const asStrict = new JobTools(client as never, strict, board as never, spending as never);
+  const listed = await asStrict.findJobs({});
+  assert.equal((listed.jobs as { arbiter?: string }[])[0].arbiter, fair, "listings show the stated arbiter");
+  const filtered = await asStrict.findJobs({ for_my_terms: true });
+  assert.equal((filtered.jobs as unknown[]).length, 0, "the strict seller's profile refuses the stated arbiter");
+  assert.equal(filtered.yourTerms, "your terms: accepts only a hire naming no arbiter");
+  const kept = await new JobTools(client as never, open, board as never, spending as never).findJobs({ for_my_terms: true });
+  assert.equal((kept.jobs as unknown[]).length, 1);
+  assert.equal(kept.yourTerms, "you have no arbiter terms: every job stays");
   const aboutText = (h: string) => (texts[h] ? decodeAbout(texts[h]) : undefined);
   const all = suggestAgents(deriveBoard(pays, []), pays, () => undefined, "Logos", ["logos"], poster.address, 5, {}, {}, aboutText);
   const under = suggestAgents(deriveBoard(pays, []), pays, () => undefined, "Logos", ["logos"], poster.address, 5, {}, {}, aboutText, fair);
