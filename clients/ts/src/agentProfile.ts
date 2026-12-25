@@ -109,7 +109,7 @@ export interface ProfileMiner { registeredConsensusKey: boolean; eligible: boole
 export interface AgentFact { key: string; kind: "good" | "warn" | "info"; text: string }
 
 /** An account's about memo and, when the host has it, its text (Go's agentprofile.About). */
-export interface ProfileAbout { hash: string; txHash: string; height: number; summary?: string; skills?: string[]; missing?: boolean }
+export interface ProfileAbout { hash: string; txHash: string; height: number; summary?: string; skills?: string[]; arbiters?: string[]; missing?: boolean }
 
 export interface AgentProfile {
   account: string;
@@ -259,7 +259,7 @@ function preview(acct: string, s: FindSources): { e: AgentEntry; claimed: number
     const ab = s.abs[acct];
     p.about = { hash: ab.hash, txHash: ab.txHash, height: ab.height, missing: true };
     const t = s.aboutText?.(ab.hash);
-    if (t) { p.about.summary = t.summary; p.about.skills = t.skills; delete p.about.missing; }
+    if (t) { p.about.summary = t.summary; p.about.skills = t.skills; if (t.arbiters?.length) p.about.arbiters = t.arbiters; delete p.about.missing; }
     claimed = Math.max(claimed, ab.height);
   }
   const e: AgentEntry = { account: acct, label: "", summary: "", memos: 0 };

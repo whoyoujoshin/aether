@@ -242,6 +242,8 @@ def _preview(acct: str, s: _FindSources):
         t = s.about_text(ab["hash"]) if s.about_text else None
         if t:
             p["about"].update(summary=t["summary"], skills=t["skills"])
+            if t.get("arbiters"):
+                p["about"]["arbiters"] = t["arbiters"]
             del p["about"]["missing"]
         claimed = max(claimed, ab["height"])
     e = {"account": acct}

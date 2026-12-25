@@ -102,3 +102,19 @@ func TestBadgeEscapesTheName(t *testing.T) {
 	require.Contains(t, svg, "a&lt;b&gt;&amp;&#34;c")
 	require.True(t, strings.HasPrefix(svg, "<svg"))
 }
+
+// A profile shows the arbiters its about text lists.
+func TestBuild_AboutArbiters(t *testing.T) {
+	arb := "aether1" + strings.Repeat("q", 58)
+	a, err := jobs.NewAbout("Logos.", []string{"design"})
+	require.NoError(t, err)
+	a, err = a.WithArbiters([]string{arb})
+	require.NoError(t, err)
+	p := Build("aether1me", Sources{
+		Abouts:    map[string]jobs.About{"aether1me": {Account: "aether1me", Hash: "h", TxHash: "T", Height: 3}},
+		AboutText: func(string) (*jobs.AboutText, error) { return &a, nil },
+	})
+	require.NotNil(t, p.About)
+	require.Equal(t, []string{arb}, p.About.Arbiters)
+	require.False(t, p.About.Missing)
+}
