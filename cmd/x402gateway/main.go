@@ -37,7 +37,7 @@ func main() {
 	grpcEndpoint := flag.String("grpc", "localhost:9090", "node gRPC endpoint used to verify AETH payments")
 	chainID := flag.String("chain-id", "aether-1", "chain ID AETH payments must be on")
 	dryRun := flag.Bool("dry-run", false, "sandbox payment verifier: accept dry-run PAYMENT-SIGNATURE payloads, no chain")
-	allowPrivate := flag.Bool("allow-private", false, "allow upstreams on loopback/private addresses (local dev and tests)")
+	allowPrivate := flag.Bool("allow-private", false, "allow upstreams on loopback/private addresses (local dev and tests; without --dry-run only on a loopback --listen)")
 	adminKeyFile := flag.String("admin-key-file", "", "file holding the operator bearer token; CREDENTIALS_DIRECTORY/admin-key is used when this is empty")
 	gatewayHost := flag.String("gateway-host", "", "Host header for /g/; pair with --console-host so seller responses cannot reach the console origin")
 	consoleHost := flag.String("console-host", "", "Host header for the developer console and management API")
@@ -55,7 +55,7 @@ func main() {
 	if *dryRun && !*allowPrivate && !listenLoopback(*listen) {
 		log.Fatal("--dry-run requires a loopback --listen or --allow-private")
 	}
-	if err := checkPublicFlags(*dryRun, *allowPrivate, *publicURL, *gatewayHost, *consoleHost); err != nil {
+	if err := checkPublicFlags(*dryRun, *allowPrivate, *publicURL, *gatewayHost, *consoleHost, *listen); err != nil {
 		log.Fatal(err)
 	}
 	adminKey, err := loadAdminKey(*adminKeyFile)
@@ -197,12 +197,12 @@ func listenLoopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func checkPublicFlags(dryRun, allowPrivate bool, publicURL, gatewayHost, consoleHost string) error {
+func checkPublicFlags(dryRun, allowPrivate bool, publicURL, gatewayHost, consoleHost, listen string) error {
 	if dryRun {
 		return nil
 	}
-	if allowPrivate {
-		return fmt.Errorf("--allow-private is only for --dry-run")
+	if allowPrivate && !listenLoopback(listen) {
+		return fmt.Errorf("--allow-private without --dry-run requires a loopback --listen (local development only)")
 	}
 	if strings.TrimSpace(publicURL) == "" {
 		return fmt.Errorf("--public-url is required unless --dry-run")
