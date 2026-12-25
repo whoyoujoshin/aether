@@ -120,11 +120,16 @@ def test_finding_agents_by_name_is_gos_query_by_query():
 
 
 def test_about_texts_are_gos():
-    from aether_client.about import about_memo, abouts, decode_about, encode_about, job_hash, new_about, parse_about_memo
+    from aether_client.about import (about_arbiter_terms, about_memo, abouts, decode_about, encode_about, job_hash, new_about,
+                                     parse_about_memo, with_arbiters)
 
     for c in V["about"]["inputs"]:
         try:
-            got = encode_about(new_about(c["summary"], c["skills"]))
+            a = new_about(c["summary"], c["skills"])
+            if c.get("arbiters") is not None:
+                a = with_arbiters(a, c["arbiters"])
+                assert about_arbiter_terms(a) == c.get("terms", "")
+            got = encode_about(a)
         except ValueError:
             got = None
         assert (got is not None) == c["valid"], (c["summary"], c["skills"])

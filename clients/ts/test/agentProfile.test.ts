@@ -86,11 +86,16 @@ test("agent profile: finding agents by name is Go's, query by query", async () =
 });
 
 test("about texts: encoding, decoding, memos and current abouts are Go's", async () => {
-  const { newAbout, encodeAbout, decodeAbout, parseAboutMemo, abouts, aboutMemo } = await import("../src/index.js");
+  const { newAbout, encodeAbout, decodeAbout, parseAboutMemo, abouts, aboutMemo, withArbiters, aboutArbiterTerms } = await import("../src/index.js");
   for (const c of v.about.inputs) {
     let got: { bytes: Uint8Array; hash: string } | undefined;
     try {
-      got = encodeAbout(newAbout(c.summary, c.skills));
+      let a = newAbout(c.summary, c.skills);
+      if (c.arbiters) {
+        a = withArbiters(a, c.arbiters);
+        assert.equal(aboutArbiterTerms(a), c.terms ?? "");
+      }
+      got = encodeAbout(a);
     } catch {
       got = undefined;
     }

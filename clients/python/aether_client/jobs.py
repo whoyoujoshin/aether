@@ -391,7 +391,7 @@ def _counts(p: dict) -> bool:
 
 ARBITERS_PREFIX = "arbiters="  # starts an offer note's arbiter terms: "arbiters=none" or "arbiters=<address>" (as Go's)
 MAX_OFFER_ARBITERS = 1  # an address is about 65 bytes and a note at most MAX_NOTE
-_ARBITER_ADDR_RE = re.compile(r"^aether1[02-9ac-hj-np-z]{38,90}$")
+_ARBITER_ADDR_RE = re.compile(r"^aether1[02-9ac-hj-np-z]{38,90}\Z")
 
 
 def split_arbiter_terms(note: str):

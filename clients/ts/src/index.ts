@@ -76,7 +76,7 @@ export {
   statementText, checkIdentityField, parseStatement, proofToken, parseProof, proveIdentity, verifyIdentity,
   type IdentityStatement, type IdentityProof, type IdentityExpect, type IdentityResult,
 } from "./identity.js";
-export { ABOUT_NONE, ABOUT_PREFIX, MAX_ABOUT_BYTES, MAX_ABOUT_SUMMARY, MAX_SKILLS, MAX_SKILL_LEN, aboutMemo, abouts, decodeAbout, encodeAbout, newAbout, normalizeSkill, parseAboutMemo } from "./about.js";
+export { ABOUT_NONE, ABOUT_PREFIX, MAX_ABOUT_ARBITERS, MAX_ABOUT_BYTES, MAX_ABOUT_SUMMARY, MAX_SKILLS, MAX_SKILL_LEN, aboutArbiterTerms, aboutMemo, abouts, decodeAbout, encodeAbout, newAbout, normalizeSkill, parseAboutMemo, withArbiters } from "./about.js";
 export type { About, AboutText } from "./about.js";
 export { matchWords, skillsFor } from "./match.js";
 export {

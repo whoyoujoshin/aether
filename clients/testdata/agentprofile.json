@@ -1014,7 +1014,7 @@
     }
   },
   "about": {
-    "comment": "about texts (jobs/about.go): canonical JSON {v,summary,skills}, no HTML escaping; the memo names its sha256",
+    "comment": "about texts (jobs/about.go): canonical JSON {v,summary,skills[,arbiters]}, no HTML escaping, arbiters left out when empty; the memo names its sha256",
     "inputs": [
       {
         "summary": "Translates docs between English and Spanish.",
@@ -1194,6 +1194,88 @@
           ""
         ],
         "valid": false
+      },
+      {
+        "summary": "Arbitrated work.",
+        "skills": [
+          "go"
+        ],
+        "arbiters": [
+          "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          " aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp ",
+          "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+        ],
+        "terms": "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq,aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"Arbitrated work.\",\"skills\":[\"go\"],\"arbiters\":[\"aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\",\"aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"]}",
+        "hash": "1cec8ef8e6f4989c98a3f03db935a1e88603ebdbb0a60f5c69382a265d2f0ad3"
+      },
+      {
+        "summary": "Only unarbitrated hires.",
+        "skills": [],
+        "arbiters": [
+          "NONE"
+        ],
+        "terms": "none",
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"Only unarbitrated hires.\",\"skills\":[],\"arbiters\":[\"none\"]}",
+        "hash": "0c0f332c144ed8524b9169cae38a0c58e38e174c1e3e40a830ec0ac21036d38f"
+      },
+      {
+        "summary": "ok",
+        "skills": [],
+        "arbiters": [
+          "",
+          " "
+        ],
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"ok\",\"skills\":[]}",
+        "hash": "5ab5b17494e131d75a5546860620587c42f95eac8ffc4f810e8f5349fba2453d"
+      },
+      {
+        "summary": "ok",
+        "skills": [],
+        "arbiters": [
+          "none",
+          "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+        ],
+        "valid": false
+      },
+      {
+        "summary": "ok",
+        "skills": [],
+        "arbiters": [
+          "aether1short"
+        ],
+        "valid": false
+      },
+      {
+        "summary": "ok",
+        "skills": [],
+        "arbiters": [
+          "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+          "aether1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "aether1yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+        ],
+        "terms": "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq,aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp,aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz,aether1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,aether1yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "valid": true,
+        "encoded": "{\"v\":1,\"summary\":\"ok\",\"skills\":[],\"arbiters\":[\"aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\",\"aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\",\"aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\",\"aether1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"aether1yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"]}",
+        "hash": "4aaf58ccaa76ddb534ca8fc2d53b99c2ded39c72248b9b81fd9a79e22114d275"
+      },
+      {
+        "summary": "ok",
+        "skills": [],
+        "arbiters": [
+          "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+          "aether1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "aether1yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+          "aether1wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+        ],
+        "valid": false
       }
     ],
     "decode": {
@@ -1203,9 +1285,17 @@
       "{\"v\":1,\"summary\":\" x\",\"skills\":[]}": false,
       "{\"v\":1,\"summary\":\"\u003cb\u003e\",\"skills\":[]}": true,
       "{\"v\":1,\"summary\":\"\\u003cb\\u003e\",\"skills\":[]}": false,
+      "{\"v\":1,\"summary\":\"x\",\"arbiters\":[\"none\"],\"skills\":[]}": false,
       "{\"v\":1,\"summary\":\"x\",\"skills\":[\"B\"]}": false,
       "{\"v\":1,\"summary\":\"x\",\"skills\":[\"a\",\"a\"]}": false,
       "{\"v\":1,\"summary\":\"x\",\"skills\":[\"a\",\"b\"]}": true,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[],\"arbiters\":[\"NONE\"]}": false,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[],\"arbiters\":[\"aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\",\"aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"]}": true,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[],\"arbiters\":[\"aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\",\"aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\"]}": false,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[],\"arbiters\":[\"none\",\"aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\"]}": false,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[],\"arbiters\":[\"none\"]}": true,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[],\"arbiters\":[]}": false,
+      "{\"v\":1,\"summary\":\"x\",\"skills\":[],\"arbiters\":null}": false,
       "{\"v\":1,\"summary\":\"x\",\"skills\":[],\"extra\":1}": false,
       "{\"v\":1,\"summary\":\"x\",\"skills\":[]}": true,
       "{\"v\":1,\"summary\":\"x\",\"skills\":[]}\n": false,
