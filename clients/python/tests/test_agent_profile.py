@@ -1036,3 +1036,57 @@ def test_offer_names_the_arbiter_it_accepts_and_hire_wont_name_another():
     delivered = as_seller.deliver_job(jid, "x")
     assert delivered["error"]["code"] == "JOB_SELLER_UNPROTECTED", delivered
     assert ": the buyer hired past it." in delivered["error"]["message"] and "Your offer accepts arbiter" in delivered["error"]["message"]
+
+
+def test_profile_lists_the_arbiters_a_seller_accepts():
+    """As Go's agentmcp: with no terms in the offer, hire_for_job reads the seller's profile."""
+    from aether_client.about import about_memo, encode_about, new_about, with_arbiters
+    from aether_client.job_tools import JobTools
+    from aether_client.jobs import derive_board, job_hash, offer_memo, post_memo
+    from aether_client.keys import Key
+
+    poster, seller = Key.random(), Key.random()
+    fair, other = Key.random().address, Key.random().address
+    text = encode_about(with_arbiters(new_about("Logos.", ["design"]), [fair]))
+    post_hash = "A1B2C3D4E5F60719" + "0" * 48
+    jid = post_hash[:16].lower()
+    pays = [
+        {"hash": post_hash, "height": 10, "code": 0, "from": poster.address, "amountUaeth": 1, "memo": post_memo("a" * 64)},
+        {"hash": "B" * 64, "height": 11, "code": 0, "from": seller.address, "amountUaeth": 1, "memo": about_memo(job_hash(text))},
+        {"hash": "C" * 64, "height": 12, "code": 0, "from": seller.address, "amountUaeth": 1, "memo": offer_memo(jid, "0.5 AETH", "")},
+    ]
+
+    class Asset:
+        denom = "uaeth"
+
+    class Client:
+        chain_id = "aether-rc-dev"
+
+    class Board:
+        host = "https://host.example/jobs"
+
+        def up(self):
+            pass
+
+        def jobs(self, max_age=None):
+            return derive_board(pays, [])
+
+        def job(self, want):
+            return next((j for j in derive_board(pays, []) if j["id"] == want), None)
+
+        def board_payments(self, max_age=None):
+            return pays
+
+        def states_for(self, board, keep):
+            return lambda h: None
+
+        def text(self, h, limit):
+            return text if h == job_hash(text) else None
+
+        def spec(self, h):
+            return None
+
+    as_poster = JobTools(Client(), poster, Board(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    refused = as_poster.hire_for_job(jid, seller.address, "48h", "h", arbiter=other)
+    assert refused["error"]["code"] == "SELLER_REFUSES_ARBITER", refused
+    assert f"the seller's profile accepts arbiter {fair} or none" in refused["error"]["message"]

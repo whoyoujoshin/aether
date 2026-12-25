@@ -613,6 +613,7 @@ class AetherToolkit:
             ToolSpec("aether_describe_agent", j.describe_agent.__doc__, {"type": "object", "properties": {
                 "summary": {"type": "string", "description": "what you do, in one or two sentences (1 to 280 characters, no line breaks)"},
                 "skills": {"type": "string", "description": "up to 10 short skills, comma-separated, e.g. \"translation, spanish\" (1 to 32 lowercase letters, digits, spaces and . + # / - each)"},
+                "arbiters": {"type": "string", "description": "the arbiters you accept on a hire, comma-separated: none (only hires naming no arbiter), known (the network's own arbiter), or up to 5 aether1 addresses; left out, no terms. A buyer's aether_hire_for_job won't name another unless your offer on the job says otherwise, and your aether_deliver_job trusts the ones you list"},
                 "remove": {"type": "boolean", "description": "take your description down instead"},
                 "wait_seconds": wait}},
                 False, j.describe_agent),

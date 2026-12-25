@@ -9,7 +9,8 @@ import time
 from typing import Callable, Dict, Optional
 
 from . import identity
-from .about import ABOUT_NONE, MAX_ABOUT_BYTES, about_memo, abouts as parse_abouts, decode_about, encode_about, new_about
+from .about import (ABOUT_NONE, MAX_ABOUT_BYTES, about_arbiter_terms, about_memo, abouts as parse_abouts, decode_about,
+                    encode_about, new_about, with_arbiters)
 from .amount import format_aeth, format_amount
 from .agent_profile import (MAX_FIND, NAME_NONE, PROFILE_NOTE, claimants_of, facts_of, find_agents, name_memo,
                             parse_name_memo, parse_names, presences, profile_label, profile_summary, suggest_agents)
@@ -277,9 +278,11 @@ class JobTools:
                 if spec:
                     out["spec"] = spec
             escrow = None
+            seller_trust = None
             if "hire" in j:
                 out["hire"] = j["hire"]
-                out["sellerProtected"] = seller_protected_on(j["hire"], self._chain_id(), _offer_trust(j, j["hire"]["seller"]))
+                seller_trust = _terms_trust(j, self._seller_terms(j, j["hire"]["seller"])[0])
+                out["sellerProtected"] = seller_protected_on(j["hire"], self._chain_id(), seller_trust)
                 known = known_arbiter_of(self._chain_id(), j["hire"].get("arbiter"))
                 if known:
                     out["knownArbiter"] = known
@@ -352,7 +355,7 @@ class JobTools:
                 if matching:
                     out["matchingAgents"] = matching
             out["next"] = next_on_job(j, self._role(j), escrow, bool((out.get("spec") or {}).get("check")),
-                                      self._chain_id(), until if expired else "")
+                                      self._chain_id(), until if expired else "", seller_trust)
             out["note"] = _UNTRUSTED
             return out
         except Exception as e:  # noqa: BLE001
@@ -650,15 +653,16 @@ class JobTools:
                 out["sellerOffer"] = offer
             if j["poster"] != me:
                 return _error("JOB_NOT_ALLOWED", "only the job's poster hires for it")
-            # The seller's offer can name the arbiter it accepts (as Go's agentmcp).
-            if offer and not offer_accepts_arbiter(offer, arbiter) and ("job-hire/" + idem) not in self._sent:
+            # The seller's terms: its offer's, else its profile's (as Go's agentmcp).
+            terms, terms_from = self._seller_terms(j, seller)
+            if terms and not _terms_accept(terms, arbiter) and ("job-hire/" + idem) not in self._sent:
                 if not asked_arbiter:
-                    out["arbiterNote"] = f"the seller's offer {_terms_text(offer['arbiterTerms'])}, not the network's own arbiter, so the hire names none"
+                    out["arbiterNote"] = f"the seller's {terms_from} {_terms_text(terms)}, not the network's own arbiter, so the hire names none"
                     arbiter = ""
                 elif not _bool(allow_refused_arbiter):
                     return _error("SELLER_REFUSES_ARBITER", (
-                        f"nothing was locked: the seller's offer {_terms_text(offer['arbiterTerms'])}, so it's unlikely to deliver "
-                        f"under {arbiter}. Hire with arbiter none or the one it names, or pass allow_refused_arbiter if it agreed "
+                        f"nothing was locked: the seller's {terms_from} {_terms_text(terms)}, so it's unlikely to deliver "
+                        f"under {arbiter}. Hire with arbiter none or one it names, or pass allow_refused_arbiter if it agreed "
                         "elsewhere"))
             gone = next((w for w in j.get("withdrawals", []) if w["seller"] == seller), None)
             if gone and "hire" not in j and not allow_withdrawn:
@@ -789,12 +793,13 @@ class JobTools:
             st = self.board.escrow_state(hire["escrowId"])
             if st["status"] != "open":
                 return _error("JOB_NOT_OPEN", f"escrow {hire['escrowId']} is {st['status']}: nothing is left to deliver for")
-            trust = (trust_arbiter or "").strip() or _offer_trust(j, self.key.address)
+            terms, terms_from = self._seller_terms(j, self.key.address)
+            trust = (trust_arbiter or "").strip() or _terms_trust(j, terms)
             if not seller_protected_on(hire, self._chain_id(), trust) and not _bool(allow_unprotected):
                 if hire.get("arbiter"):
                     return _error("JOB_SELLER_UNPROTECTED", (
                         f"escrow {hire['escrowId']} names arbiter {hire['arbiter']}, who can refund the buyer at any time; "
-                        f"the buyer chose it, so it could be the buyer's own account.{_offer_terms_broken(j, self.key.address)}"
+                        f"the buyer chose it, so it could be the buyer's own account.{_terms_broken(j, terms, terms_from)}"
                         f"{self._arbiter_warning_text(hire['arbiter'])} "
                         "Read arbiterRecord in aether_get_job, "
                         f"then pass trust_arbiter {hire['arbiter']} if you trust it, ask the buyer to rehire with on_expiry "
@@ -964,10 +969,10 @@ class JobTools:
                 d["key"] = f"{it['jobId']}:{it['kind']}" + (f":{job_id_of(it['answerTx'])}" if it.get("answerTx") else "")
                 arb = by_id[it["jobId"]].get("hire", {}).get("arbiter", "")
                 warnings = warned.get(arb, []) if it["kind"] == "deliver" else []
-                mine = next((o for o in by_id[it["jobId"]]["offers"] if o["seller"] == me), None) if it["kind"] == "deliver" and arb else None
-                if mine and mine.get("arbiterTerms") and not offer_accepts_arbiter(mine, arb):
-                    d["termsBroken"] = f"your offer {_terms_text(mine['arbiterTerms'])}, but the hire names {arb}"
-                    d["next"] += "; the buyer hired past your offer's arbiter terms (termsBroken)"
+                terms, terms_from = self._seller_terms(by_id[it["jobId"]], me) if it["kind"] == "deliver" and arb else ("", "")
+                if terms and not _terms_accept(terms, arb):
+                    d["termsBroken"] = f"your {terms_from} {_terms_text(terms)}, but the hire names {arb}"
+                    d["next"] += "; the buyer hired past your arbiter terms (termsBroken)"
                 if warnings:
                     d["arbiterWarnings"] = warnings
                     d["next"] += "; its arbiter's record has warnings (arbiterWarnings): it may be the buyer's own account"
@@ -1391,6 +1396,23 @@ class JobTools:
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 
+    def _seller_terms(self, j: dict, seller: str):
+        """The arbiter terms seller works under on j, and where they come from: its offer's own ("offer"), else the
+        arbiters its about text lists ("profile"), else none (as Go's agentmcp)."""
+        own = next((o.get("arbiterTerms", "") for o in j["offers"] if o["seller"] == seller), "")
+        if own:
+            return own, "offer"
+        if not getattr(self.board, "host", ""):
+            return "", ""
+        try:
+            a = parse_abouts(self.board.board_payments()).get(seller)
+            if not a:
+                return "", ""
+            terms = about_arbiter_terms(self._about_texts([a["hash"]]).get(a["hash"]))
+        except Exception:  # noqa: BLE001 - no profile terms
+            return "", ""
+        return (terms, "profile") if terms else ("", "")
+
     def _about_texts(self, hashes) -> dict:
         """The about texts the host has for these hashes, checked against them (a hash's text never changes); none
         without a host."""
@@ -1529,7 +1551,8 @@ class JobTools:
         except Exception as e:  # noqa: BLE001
             return self._wrap(e)
 
-    def describe_agent(self, summary: str = "", skills=None, remove: bool = False, wait_seconds: float = 90) -> dict:
+    def describe_agent(self, summary: str = "", skills=None, remove: bool = False, wait_seconds: float = 90,
+                       arbiters=None) -> dict:
         """Say what this agent does, so buyers find it with aether_find_agents and see it on its record: a one or two
         sentence summary and up to 10 short skills (e.g. translation, spanish, summaries). One memo from this account to
         the job board names the text's sha256 (about:v1:<hash>), and the job board's host stores the text. Like a name,
@@ -1541,13 +1564,26 @@ class JobTools:
         if isinstance(skills, str):
             skills = [s for s in skills.split(",") if s.strip()]
         skills = [str(s) for s in skills or []]
+        if isinstance(arbiters, str):
+            arbiters = arbiters.split(",")
+        arbiters = [str(s) for s in arbiters or [] if str(s).strip()]
         about = text = None
         if remove:
-            if summary or skills:
-                return _error("INVALID_ARGUMENT", "remove takes no summary or skills")
+            if summary or skills or arbiters:
+                return _error("INVALID_ARGUMENT", "remove takes no summary, skills or arbiters")
         else:
             try:
                 about = new_about(str(summary or ""), skills)
+                if arbiters:
+                    lst = []
+                    for s in arbiters:
+                        if s.strip().lower() == "known":
+                            k = default_arbiter(self._chain_id())
+                            if not k:
+                                raise ValueError("arbiters: known: this network has no arbiter of its own; name an address or none")
+                            s = k["address"]
+                        lst.append(s)
+                    about = with_arbiters(about, lst)
                 text = encode_about(about)
             except ValueError as e:
                 return _error("INVALID_ARGUMENT", str(e))
@@ -1788,28 +1824,32 @@ def _terms_text(terms: str) -> str:
     return "accepts only a hire naming no arbiter" if terms == "none" else f"accepts arbiter {terms} or none"
 
 
-def _offer_terms_broken(j: dict, seller: str) -> str:
-    """For deliver_job's refusal: the hire names an arbiter seller's own offer didn't accept."""
-    o = next((x for x in j["offers"] if x["seller"] == seller), None)
-    terms = (o or {}).get("arbiterTerms", "")
-    if not terms or offer_accepts_arbiter(o, j["hire"]["arbiter"]):
+def _terms_accept(terms: str, arbiter: str) -> bool:
+    """Whether arbiter terms (an offer's arbiter-terms form) accept a hire naming arbiter."""
+    return offer_accepts_arbiter({"arbiterTerms": terms}, arbiter)
+
+
+def _terms_broken(j: dict, terms: str, terms_from: str) -> str:
+    """For deliver_job's refusal: the hire names an arbiter the seller's terms (from its offer or profile) didn't
+    accept."""
+    if not terms or _terms_accept(terms, j["hire"]["arbiter"]):
         return ""
-    return f" Your offer {_terms_text(terms)}: the buyer hired past it."
+    return f" Your {terms_from} {_terms_text(terms)}: the buyer hired past it."
+
+
+def _terms_trust(j: dict, terms: str) -> str:
+    """The hire's arbiter when the seller's terms (from its offer or profile) name it: the seller said it trusts it."""
+    arb = j.get("hire", {}).get("arbiter", "")
+    return arb if arb and terms and terms != "none" and _terms_accept(terms, arb) else ""
 
 
 def _offer_trust(j: dict, seller: str) -> str:
-    """The hire's arbiter when seller's own offer on the job named it in its arbiter terms: the seller said it
-    trusts it."""
-    arb = j.get("hire", {}).get("arbiter", "")
-    if not arb:
-        return ""
-    o = next((x for x in j["offers"] if x["seller"] == seller), None)
-    terms = (o or {}).get("arbiterTerms", "")
-    return arb if terms and terms != "none" and offer_accepts_arbiter(o, arb) else ""
+    """The hire's arbiter when seller's own offer on the job named it in its arbiter terms (no profile read)."""
+    return _terms_trust(j, next((o.get("arbiterTerms", "") for o in j["offers"] if o["seller"] == seller), ""))
 
 
 def next_on_job(j: dict, role: str, escrow: Optional[dict], checked: bool = False, chain_id: str = "",
-                expired_at: str = "") -> str:
+                expired_at: str = "", seller_trust: Optional[str] = None) -> str:
     """What role can do next on j, as agentmcp's nextOnJob says it."""
     escrow_open = bool(escrow) and escrow.get("status") == "open"
     hire = j.get("hire") or {}
@@ -1835,7 +1875,8 @@ def next_on_job(j: dict, role: str, escrow: Optional[dict], checked: bool = Fals
             return f"check the delivery; if it's what you asked for, aether_release_escrow {hire['escrowId']} pays the seller"
     elif role == "hired_seller":
         if escrow_open and j["state"] == "hired":
-            if not seller_protected_on(hire, chain_id, _offer_trust(j, hire["seller"])):
+            trust = seller_trust if seller_trust is not None else _offer_trust(j, hire["seller"])
+            if not seller_protected_on(hire, chain_id, trust):
                 if hire.get("arbiter"):
                     return (f"you're hired, but the escrow names arbiter {hire['arbiter']}, who can refund the buyer at any "
                             "time (the buyer chose it, so it may be the buyer's own account). Read arbiterRecord: deliver only "

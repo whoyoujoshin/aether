@@ -698,3 +698,32 @@ test("an offer names the arbiter it accepts, and aether_hire_for_job won't name 
   assert.equal((delivered.error as { code: string }).code, "JOB_SELLER_UNPROTECTED", JSON.stringify(delivered));
   assert.match((delivered.error as { message: string }).message, /Your offer accepts arbiter .* or none: the buyer hired past it\./);
 });
+
+test("a seller's profile lists the arbiters it accepts; aether_hire_for_job reads it when the offer has no terms (as Go's agentmcp)", async () => {
+  const { JobTools } = await import("../src/jobTools.js");
+  const { Key, AETH, newAbout, encodeAbout, withArbiters, aboutMemo } = await import("../src/index.js");
+  const { deriveBoard, postMemo, offerMemo } = await import("../src/jobs.js");
+  const poster = Key.generate().key;
+  const seller = Key.generate().key;
+  const fair = Key.generate().key.address;
+  const other = Key.generate().key.address;
+  const enc = encodeAbout(withArbiters(newAbout("Logos.", ["design"]), [fair]));
+  const postHash = "A1B2C3D4E5F60719" + "0".repeat(48);
+  const id = postHash.slice(0, 16).toLowerCase();
+  const pays: BoardPayment[] = [
+    { hash: postHash, height: 10, code: 0, from: poster.address, amountUaeth: 1n, memo: postMemo("a".repeat(64)) },
+    { hash: "B".repeat(64), height: 11, code: 0, from: seller.address, amountUaeth: 1n, memo: aboutMemo(enc.hash) },
+    { hash: "C".repeat(64), height: 12, code: 0, from: seller.address, amountUaeth: 1n, memo: offerMemo(id, "0.5 AETH", "") },
+  ];
+  const board = {
+    host: "https://host.example/jobs", up: async () => {}, jobs: async () => deriveBoard(pays, []), job: async (j: string) => deriveBoard(pays, []).find((x) => x.id === j),
+    boardPayments: async () => pays, statesFor: async () => () => undefined, sellerBonds: async () => ({}), sellerBondsTaken: async () => ({}),
+    text: async (h: string) => (h === enc.hash ? enc.bytes : undefined), spec: async () => undefined,
+  };
+  const client = { chainId: "aether-rc-dev" };
+  const spending = { asset: AETH, reserve: () => ({ entry: { at: 0, amount: 0n } }), settle: () => {} };
+  const asPoster = new JobTools(client as never, poster, board as never, spending as never);
+  const refused = await asPoster.hireForJob({ job_id: id, seller: seller.address, expires_in: "48h", idempotency_key: "h", arbiter: other });
+  assert.equal((refused.error as { code: string }).code, "SELLER_REFUSES_ARBITER", JSON.stringify(refused));
+  assert.match((refused.error as { message: string }).message, new RegExp(`the seller's profile accepts arbiter ${fair} or none`));
+});
