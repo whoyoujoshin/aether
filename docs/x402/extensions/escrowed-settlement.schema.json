@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/whoyoujoshin/aether/docs/x402/extensions/escrowed-settlement.schema.json",
+  "title": "escrowed-settlement info (Aether binding)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["provider", "agreementId", "nonce", "network", "asset", "amount", "payTo"],
+  "properties": {
+    "required": { "type": "boolean" },
+    "provider": { "type": "string", "const": "aether-escrow" },
+    "agreementId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "nonce": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{8,128}$" },
+    "network": { "type": "string", "pattern": "^cosmos:[a-z0-9]+(-[a-z0-9]+)*$" },
+    "asset": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9/:._-]{2,127}$" },
+    "amount": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+    "payTo": { "type": "string", "pattern": "^aether1[02-9ac-hj-np-z]+$" },
+    "escrowContract": { "type": "string", "pattern": "^aether1[02-9ac-hj-np-z]+$" },
+    "expiresAt": { "type": "integer", "minimum": 1 },
+    "verifyUrl": { "type": "string" },
+    "fundingTx": { "type": "string", "maxLength": 128 },
+    "payer": { "type": "string", "pattern": "^aether1[02-9ac-hj-np-z]+$" },
+    "conditions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type"],
+        "properties": {
+          "type": { "type": "string", "enum": ["arbiter", "onExpiry", "job", "milestone", "bond", "optimistic"] },
+          "arbiter": { "type": "string" },
+          "onExpiry": { "type": "string", "enum": ["release", "refund"] },
+          "jobId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+          "index": { "type": "integer", "minimum": 1 },
+          "amount": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+          "terms": { "type": "string", "maxLength": 200 },
+          "seller": { "type": "string" },
+          "arbiters": { "type": "array", "maxItems": 2, "items": { "type": "string" } },
+          "windowSeconds": { "type": "integer", "minimum": 60 }
+        }
+      }
+    }
+  }
+}

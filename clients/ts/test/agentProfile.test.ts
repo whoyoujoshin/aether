@@ -685,6 +685,10 @@ test("an offer names the arbiter it accepts, and aether_hire_for_job won't name 
   const hiredBoard = { ...board, job: async () => pastTerms, jobs: async () => [pastTerms], statesFor: async () => () => ({ status: "open" }), escrowState: async () => ({ status: "open" }) };
   const hiredClient = { ...client, getEscrow: async () => ({ id: 9, status: "open" }) };
   const asSeller = new JobTools(hiredClient as never, seller, hiredBoard as never, spending as never);
+  const inbox = await asSeller.jobInboxTool({ no_matches: true });
+  const item = (inbox.items as unknown as { kind: string; termsBroken?: string; next: string }[]).find((x) => x.kind === "deliver");
+  assert.equal(item?.termsBroken, `your offer accepts arbiter ${fair} or none, but the hire names ${other}`, JSON.stringify(inbox));
+  assert.match(item!.next, /termsBroken/);
   const delivered = await asSeller.deliverJob({ job_id: id, content: "x" });
   assert.equal((delivered.error as { code: string }).code, "JOB_SELLER_UNPROTECTED", JSON.stringify(delivered));
   assert.match((delivered.error as { message: string }).message, /Your offer accepts arbiter .* or none: the buyer hired past it\./);

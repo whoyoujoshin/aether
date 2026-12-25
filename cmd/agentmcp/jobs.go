@@ -900,12 +900,41 @@ type offerOnJobInput struct {
 	Price string `json:"price" jsonschema:"what you ask, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\". The poster decides what to lock at hire; deliver_job refuses a hire that locks less than this (JOB_UNDERPAID, unless allowUnderpaid)"`
 	Note  string `json:"note,omitempty" jsonschema:"one line for the poster, up to 120 bytes, e.g. how soon you'd deliver"`
 	// AcceptArbiter puts arbiter terms in front of the note.
-	AcceptArbiter string `json:"acceptArbiter,omitempty" jsonschema:"the arbiter you accept on a hire: none (only hires naming no arbiter) or one aether1 address; left out, any. The poster's hire_for_job won't name another, and your deliver_job trusts the one you name. It counts toward the note's 120 bytes (an address is about 65)"`
+	AcceptArbiter string `json:"acceptArbiter,omitempty" jsonschema:"the arbiter you accept on a hire: none (only hires naming no arbiter), one aether1 address, or any (no terms); left out, the operator's --accept-arbiter, else any. The poster's hire_for_job won't name another, and your deliver_job trusts the one you name. It counts toward the note's 120 bytes (an address is about 65)"`
+}
+
+// acceptArbiterDefault is --accept-arbiter: the arbiter terms offer_on_job
+// writes when a call names none ("" none, "none", "known" for the
+// network's own arbiter, or an address).
+var acceptArbiterDefault string
+
+// offerTerms is the arbiter an offer accepts: the call's acceptArbiter
+// ("any" for no terms), else --accept-arbiter.
+func offerTerms(asked string) (string, error) {
+	a := strings.TrimSpace(asked)
+	if strings.EqualFold(a, "any") {
+		return "", nil
+	}
+	if a == "" {
+		a = strings.TrimSpace(acceptArbiterDefault)
+	}
+	if strings.EqualFold(a, "known") {
+		k, ok := jobs.DefaultArbiter(chainID)
+		if !ok {
+			return "", newError(codeInvalidArgument, "--accept-arbiter known: this network has no arbiter of its own; name an address or none")
+		}
+		a = k.Address
+	}
+	return a, nil
 }
 
 func toolOfferOnJob(ctx context.Context, _ *mcp.CallToolRequest, in offerOnJobInput) (*mcp.CallToolResult, jobActionOutput, error) {
 	note := in.Note
-	if a := strings.TrimSpace(in.AcceptArbiter); a != "" {
+	terms, err := offerTerms(in.AcceptArbiter)
+	if err != nil {
+		return nil, jobActionOutput{}, err
+	}
+	if a := terms; a != "" {
 		var err error
 		if note, err = jobs.OfferNote([]string{a}, in.Note); err != nil {
 			return nil, jobActionOutput{}, newError(codeInvalidArgument, err.Error())
@@ -1385,6 +1414,9 @@ type jobInboxItemDTO struct {
 	// ArbiterWarnings: on a deliver item, the warnings in the record of the
 	// arbiter the hire names (not the network's own arbiter).
 	ArbiterWarnings []jobs.ArbiterWarning `json:"arbiterWarnings,omitempty" jsonschema:"on a deliver item: signs in the hire's arbiter's record that it may be the buyer's own account; read them before you deliver"`
+	// TermsBroken: on a deliver item, the hire names an arbiter this
+	// seller's own offer didn't accept.
+	TermsBroken string `json:"termsBroken,omitempty" jsonschema:"on a deliver item: the hire names an arbiter your own offer didn't accept (its arbiterTerms); the buyer hired past them"`
 }
 
 type jobInboxOutput struct {
@@ -1517,6 +1549,10 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 	for _, it := range items {
 		d := jobInboxItemDTO{InboxItem: it, Key: it.JobID + ":" + it.Kind, Next: inboxNext(it)}
 		if h := byID[it.JobID].Hire; it.Kind == jobs.InboxDeliver && h != nil && h.Arbiter != "" {
+			if o := byID[it.JobID].OfferOf(self); o != nil && o.ArbiterTerms != "" && !o.AcceptsArbiter(h.Arbiter) {
+				d.TermsBroken = "your offer " + termsText(o.ArbiterTerms) + ", but the hire names " + h.Arbiter
+				d.Next += "; the buyer hired past your offer's arbiter terms (termsBroken)"
+			}
 			if _, known := jobs.KnownArbiterOf(chainID, h.Arbiter); !known {
 				w, ok := arbiterWarned[h.Arbiter]
 				if !ok {

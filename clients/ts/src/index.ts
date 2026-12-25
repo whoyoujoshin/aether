@@ -79,3 +79,12 @@ export {
 export { ABOUT_NONE, ABOUT_PREFIX, MAX_ABOUT_BYTES, MAX_ABOUT_SUMMARY, MAX_SKILLS, MAX_SKILL_LEN, aboutMemo, abouts, decodeAbout, encodeAbout, newAbout, normalizeSkill, parseAboutMemo } from "./about.js";
 export type { About, AboutText } from "./about.js";
 export { matchWords, skillsFor } from "./match.js";
+export {
+  parseEscrowed, validateEscrowed, offerToEscrows, settlementToEscrow,
+  parseSpending, validatePolicy, checkPolicy, mandateToPolicy,
+  parseWork, validateWork, workToBoard, workToHire, workToRuling, runVector as runX402ExtensionVector,
+  validAddress as validX402Address, ExtensionError,
+  NETWORK_MAINNET as X402_NETWORK_MAINNET, ASSET_UAETH, ESCROW_MODULE_ACCOUNT, JOB_BOARD_ADDRESS as X402_JOB_BOARD_ADDRESS,
+  PROVIDER_AETHER_ESCROW, SPENDING_REGISTRY,
+} from "./x402Extensions.js";
+export type { EscrowedInfo, EscrowCondition, Policy as SpendingPolicy, Spend as SpendingSpend, WorkInfo, CreateEscrowParams as X402CreateEscrowParams } from "./x402Extensions.js";

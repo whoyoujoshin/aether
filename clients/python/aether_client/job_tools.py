@@ -964,6 +964,10 @@ class JobTools:
                 d["key"] = f"{it['jobId']}:{it['kind']}" + (f":{job_id_of(it['answerTx'])}" if it.get("answerTx") else "")
                 arb = by_id[it["jobId"]].get("hire", {}).get("arbiter", "")
                 warnings = warned.get(arb, []) if it["kind"] == "deliver" else []
+                mine = next((o for o in by_id[it["jobId"]]["offers"] if o["seller"] == me), None) if it["kind"] == "deliver" and arb else None
+                if mine and mine.get("arbiterTerms") and not offer_accepts_arbiter(mine, arb):
+                    d["termsBroken"] = f"your offer {_terms_text(mine['arbiterTerms'])}, but the hire names {arb}"
+                    d["next"] += "; the buyer hired past your offer's arbiter terms (termsBroken)"
                 if warnings:
                     d["arbiterWarnings"] = warnings
                     d["next"] += "; its arbiter's record has warnings (arbiterWarnings): it may be the buyer's own account"

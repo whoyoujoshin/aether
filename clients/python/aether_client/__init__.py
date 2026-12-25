@@ -34,6 +34,9 @@ from .discovery import (DISCOVERY_HOST, discover_resources, discover_search, exa
 from .x402 import (HEADER_PAYMENT_REQUIRED, HEADER_PAYMENT_RESPONSE, HEADER_PAYMENT_SIGNATURE, ExactAetherScheme,
                    UptoAetherScheme, exact_timeout_height, fetch_exact, parse_payment_required, upto_signing_message,
                    x402_network)
+from .x402_extensions import (ExtensionError, check_policy, mandate_to_policy, offer_to_escrows, parse_escrowed,
+                              parse_spending, parse_work, run_vector as run_x402_extension_vector, work_to_board,
+                              work_to_hire, work_to_ruling)
 from .pow import (MERKLE_ROOT, MSG_SUBMIT_POW_TYPE_URL, MiningHeader, Work, header_bytes, header_for, header_id, meets,
                   msg_submit_pow, nonce_offset, pow_hash, target, target_hex)
 from .opener import OpenerRefused, OpenerReply, ask_opener, solve_challenge, zero_bits

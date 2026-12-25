@@ -1092,8 +1092,11 @@ export class JobTools {
         const key = `${it.jobId}:${it.kind}` + (it.answerTx ? `:${jobIdOf(it.answerTx)}` : "");
         let next = INBOX_NEXT[it.kind](it) + (it.expiresAt ? ` (escrow deadline ${it.expiresAt})` : "");
         const warnings = it.kind === "deliver" && j.hire?.arbiter ? warned.get(j.hire.arbiter) ?? [] : [];
+        const mine = it.kind === "deliver" && j.hire?.arbiter ? j.offers.find((o) => o.seller === me) : undefined;
+        const termsBroken = mine?.arbiterTerms && !offerAcceptsArbiter(mine, j.hire!.arbiter!) ? `your offer ${termsText(mine.arbiterTerms)}, but the hire names ${j.hire!.arbiter}` : "";
+        if (termsBroken) next += "; the buyer hired past your offer's arbiter terms (termsBroken)";
         if (warnings.length) next += "; its arbiter's record has warnings (arbiterWarnings): it may be the buyer's own account";
-        items.push({ ...it, key, ...(spec?.title ? { title: spec.title } : {}), next, ...(warnings.length ? { arbiterWarnings: warnings } : {}) } as unknown as ToolResult);
+        items.push({ ...it, key, ...(spec?.title ? { title: spec.title } : {}), next, ...(warnings.length ? { arbiterWarnings: warnings } : {}), ...(termsBroken ? { termsBroken } : {}) } as unknown as ToolResult);
       }
       return { account: me, act, items: items as unknown as ToolResult[], ...(feed ? { jobFeedUrl: feed } : {}), note: UNTRUSTED };
     } catch (e) {
