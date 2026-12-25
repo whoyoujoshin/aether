@@ -23,6 +23,10 @@ const Version = 2
 // SchemeExact is the scheme identifier.
 const SchemeExact = "exact"
 
+// SchemeUpto is the opt-in usage-based / batched pull scheme
+// (docs/x402/scheme_upto_cosmos.md).
+const SchemeUpto = "upto"
+
 // Network is the CAIP-2 identifier of an Aether chain.
 func Network(chainID string) string { return "cosmos:" + chainID }
 
@@ -145,4 +149,15 @@ const (
 	// Settlement section): it names no transaction, whatever the claim's
 	// state.
 	ReasonSettlementClaimed = "invalid_exact_cosmos_settlement_claimed"
+
+	// upto scheme (docs/x402/scheme_upto_cosmos.md)
+	ReasonUptoAcceptedMismatch = "invalid_upto_cosmos_payload_accepted_mismatch"
+	ReasonUptoSigner           = "invalid_upto_cosmos_payload_signer"
+	ReasonUptoSignature        = "invalid_upto_cosmos_payload_signature"
+	ReasonUptoAmount           = "invalid_upto_cosmos_payload_amount"
+	ReasonUptoExpired          = "invalid_upto_cosmos_payload_expired"
+	ReasonUptoNonce            = "invalid_upto_cosmos_payload_nonce"
+	ReasonUptoReplay           = "invalid_upto_cosmos_payload_replay"
+	ReasonUptoCap              = "invalid_upto_cosmos_payload_cap"
+	ReasonUptoGrant            = "invalid_upto_cosmos_payload_grant"
 )

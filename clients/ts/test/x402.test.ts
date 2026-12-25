@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { base64 } from "@scure/base";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { readFields, first } from "../src/proto.js";
-import { AetherClient, ExactAetherScheme, Key, buildSend, x402Network, exactTimeoutHeight } from "../src/index.js";
+import { AetherClient, ExactAetherScheme, UptoAetherScheme, Key, buildSend, x402Network, exactTimeoutHeight, uptoSigningMessage } from "../src/index.js";
 
 // The exact scheme signs what the Go facilitator accepts: the same bytes
 // as the Go wallet's send (vectors.json), which x402/exact_test.go runs
@@ -81,4 +81,37 @@ test("a fee given in the options is paid as given, without asking the node", asy
   const r = await new ExactAetherScheme(c, key, { fee: { denom: "uaeth", amount: 40n } }).createPaymentPayload(2, req);
   const want = buildSend(key, { chainId: "aether-testnet-1", accountNumber: 7n, sequence: 3n, to: payTo, amountUaeth: 1500000n, timeoutHeight: 240931n, fee: { denom: "uaeth", amount: 40n } });
   assert.equal(bytesToHex(first(readFields(base64.decode(r.payload.transaction as string)), 2)!.bytes!), bytesToHex(want.authInfoBytes));
+});
+
+const uptoReq = {
+  scheme: "upto", network: "cosmos:aether-testnet-1", asset: "uaeth", amount: "10000", payTo,
+  maxTimeoutSeconds: 60, extra: { maxAmount: "100000", grantee: payTo },
+};
+
+test("upto signs consecutive vouchers with a monotonic nonce", async () => {
+  const scheme = new UptoAetherScheme(client({ accountNumber: 7n, sequence: 3n }), key);
+  scheme.bind({ host: "api.example", method: "GET", path: "/meter" });
+  const a = await scheme.createPaymentPayload(2, uptoReq);
+  const b = await scheme.createPaymentPayload(2, uptoReq);
+  assert.equal(a.payload.nonce, 1);
+  assert.equal(b.payload.nonce, 2);
+  assert.equal(a.payload.amount, "10000");
+  assert.equal(a.payload.maxAmount, "100000");
+  const msg = uptoSigningMessage({
+    network: uptoReq.network, payTo, asset: "uaeth", amount: "10000", maxAmount: "100000",
+    nonce: 1, validAfter: a.payload.validAfter as number, deadline: a.payload.deadline as number,
+    requestId: a.payload.requestId as string, host: "api.example", method: "GET", path: "/meter",
+  });
+  assert.ok(Key.verify(key.publicKey, msg, base64.decode(a.payload.signature as string)));
+});
+
+test("upto refuses an exact offer and a missing cap", async () => {
+  const scheme = new UptoAetherScheme(client(), key);
+  await assert.rejects(scheme.createPaymentPayload(2, req), /isn't upto/);
+  await assert.rejects(scheme.createPaymentPayload(2, { ...uptoReq, extra: {} }), /maxAmount/);
+});
+
+test("exact still refuses upto", async () => {
+  const scheme = new ExactAetherScheme(client({ accountNumber: 7n, sequence: 3n }), key);
+  await assert.rejects(scheme.createPaymentPayload(2, uptoReq), /isn't exact/);
 });

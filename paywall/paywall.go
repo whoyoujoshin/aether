@@ -71,6 +71,10 @@ type Config struct {
 	Mandates *MandateConfig
 	// Exact, if set, also offers the standard x402 v2 exact scheme.
 	Exact *ExactConfig
+	// Upto, if set, also offers the standard x402 v2 upto scheme
+	// (batched pull vouchers). Opt-in; nil leaves exact and aether-memo
+	// unchanged.
+	Upto *UptoConfig
 	// EVM, if set, also offers the exact scheme in USDC on an EVM network
 	// (Base), settled through a remote facilitator (evm.go).
 	EVM *EVMConfig
@@ -148,6 +152,14 @@ func New(cfg Config) (*Paywall, error) {
 	if cfg.Exact != nil && cfg.Exact.Settler == nil {
 		return nil, errors.New("exact needs a settler")
 	}
+	if cfg.Upto != nil {
+		if cfg.Upto.Engine == nil || cfg.Upto.Engine.Store == nil {
+			return nil, errors.New("upto needs an engine with a voucher store")
+		}
+		if cfg.Upto.Engine.MaxAmount.IsNil() || cfg.Upto.Engine.MaxAmount.LT(cfg.Price) {
+			return nil, errors.New("upto maxAmount must be at least the price")
+		}
+	}
 	if cfg.EVM != nil {
 		if err := cfg.EVM.check(); err != nil {
 			return nil, err
@@ -185,8 +197,8 @@ func New(cfg Config) (*Paywall, error) {
 // Middleware serves next only to requests that paid.
 func (p *Paywall) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if v2 := r.Header.Get(HeaderPaymentSignature); v2 != "" && (p.cfg.Exact != nil || p.cfg.EVM != nil) {
-			p.serveExact(w, r, v2, next)
+		if v2 := r.Header.Get(HeaderPaymentSignature); v2 != "" && (p.cfg.Exact != nil || p.cfg.EVM != nil || p.cfg.Upto != nil) {
+			p.serveV2(w, r, v2, next)
 			return
 		}
 		header := r.Header.Get(HeaderPayment)
@@ -337,6 +349,9 @@ func (p *Paywall) schemes() []string {
 	if p.cfg.Exact != nil || p.cfg.EVM != nil {
 		out = append(out, x402.SchemeExact)
 	}
+	if p.cfg.Upto != nil {
+		out = append(out, x402.SchemeUpto)
+	}
 	return out
 }
 
@@ -416,7 +431,7 @@ func (p *Paywall) paymentRequiredFor(w http.ResponseWriter, r *http.Request, cod
 		}
 		body.Accepts = append(body.Accepts, pull)
 	}
-	if p.cfg.Exact != nil || p.cfg.EVM != nil {
+	if p.cfg.Exact != nil || p.cfg.EVM != nil || p.cfg.Upto != nil {
 		w.Header().Set(HeaderPaymentRequired, p.exactPaymentRequired(r, code))
 	}
 	w.Header().Set("Content-Type", "application/json")

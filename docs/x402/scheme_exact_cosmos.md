@@ -283,4 +283,4 @@ Verification would then allow that granter. Left for a later version.
 
 The `x/authz` `SendAuthorization` (a capped, expiring allowance that
 another account can draw on, limited to an allow list of recipients) maps
-naturally onto `upto`. It is a separate spec.
+naturally onto `upto`. See [scheme_upto_cosmos.md](scheme_upto_cosmos.md).

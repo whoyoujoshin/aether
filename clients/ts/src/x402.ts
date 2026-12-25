@@ -1,7 +1,9 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { base64 } from "@scure/base";
 import { AetherClient } from "./client.js";
 import { Key, isAddress } from "./keys.js";
-import { buildSend, DEFAULT_GAS_LIMIT } from "./tx.js";
+import { buildSend, DEFAULT_GAS_LIMIT, grantSendMsg } from "./tx.js";
 import type { Fee } from "./fees.js";
 
 // The standard x402 (v2) "exact" scheme on Aether, for @x402/core's
@@ -137,6 +139,129 @@ export class ExactAetherScheme {
       timeoutHeight,
     });
     const payload: ExactAetherPayload = { transaction: base64.encode(signed.txBytes) };
+    return { x402Version, payload: { ...payload } };
+  }
+}
+
+/** Domain of an upto voucher signature (docs/x402/scheme_upto_cosmos.md). */
+export const UPTO_SIGNING_DOMAIN = "aether-x402-upto/v1\n";
+
+export interface UptoRequestBind {
+  host: string;
+  method: string;
+  path: string;
+  body?: Uint8Array;
+}
+
+export interface UptoAetherPayload {
+  account: string;
+  pubKey: string;
+  amount: string;
+  maxAmount: string;
+  nonce: number;
+  validAfter: number;
+  deadline: number;
+  requestId: string;
+  signature: string;
+}
+
+/** The bytes an upto voucher signs. Same as Go x402.UptoSigningMessage. */
+export function uptoSigningMessage(f: {
+  network: string; payTo: string; asset: string; amount: string; maxAmount: string;
+  nonce: number; validAfter: number; deadline: number; requestId: string;
+  host: string; method: string; path: string; body?: Uint8Array;
+}): Uint8Array {
+  const body = f.body ?? new Uint8Array();
+  const hash = bytesToHex(sha256(body));
+  const lines = [f.network, f.payTo, f.asset, f.amount, f.maxAmount, String(f.nonce), String(f.validAfter), String(f.deadline), f.requestId, f.host, f.method, f.path, hash];
+  return new TextEncoder().encode(UPTO_SIGNING_DOMAIN + lines.map((l) => l + "\n").join(""));
+}
+
+/**
+ * The x402 `upto` scheme on Aether: after one on-chain grant, each call
+ * is a signed voucher. Consecutive calls under one maxAmount do not wait
+ * for a block.
+ */
+export class UptoAetherScheme {
+  readonly scheme = "upto";
+  private nonce = 0;
+  private bound: UptoRequestBind = { host: "", method: "GET", path: "/", body: new Uint8Array() };
+
+  constructor(
+    readonly client: AetherClient,
+    readonly key: Key,
+    readonly opts: { maxAmount?: Record<string, bigint>; grantSeconds?: number } = {},
+  ) {}
+
+  /** Bind the next voucher to this HTTP request. */
+  bind(req: UptoRequestBind): void {
+    this.bound = { host: req.host, method: req.method, path: req.path, body: req.body ?? new Uint8Array() };
+  }
+
+  findDefaultAsset = (asset: string, network: string): { asset: string; decimals: number; symbol: string } | undefined => {
+    if (network !== x402Network(this.client.chainId)) return undefined;
+    const a = this.client.assets.byDenom(asset);
+    return a && a.symbol === "USDC" ? { asset: a.denom, decimals: a.decimals, symbol: a.symbol } : undefined;
+  };
+
+  /** Grant extra.grantee a send allowance of extra.maxAmount, payable only to payTo, if none is usable. */
+  async ensureGrant(req: X402PaymentRequirements): Promise<string | undefined> {
+    const extra = req.extra ?? {};
+    const grantee = String(extra.grantee ?? "");
+    const maxAmount = String(extra.maxAmount ?? "");
+    if (!isAddress(grantee) || !/^[1-9][0-9]*$/.test(maxAmount)) throw new Error("upto offer needs extra.grantee and extra.maxAmount");
+    const existing = await this.client.sendGrant(this.key.address, grantee, req.asset);
+    if (existing && (existing.unlimited || existing.spendLimit >= BigInt(maxAmount))) return undefined;
+    const seconds = this.opts.grantSeconds ?? 7 * 24 * 3600;
+    const expiration = Math.floor(Date.now() / 1000) + seconds;
+    const sent = await this.client.signAndBroadcast(this.key, [grantSendMsg(this.key.address, grantee, BigInt(maxAmount), [req.payTo], expiration, req.asset)]);
+    return sent.hash;
+  }
+
+  async createPaymentPayload(
+    x402Version: number,
+    req: X402PaymentRequirements,
+    context?: { maxAmountPerPayment?: string },
+  ): Promise<{ x402Version: number; payload: Record<string, unknown> }> {
+    if (x402Version !== 2) throw new Error(`x402 version ${x402Version}: the upto scheme on Aether is v2`);
+    if (req.scheme !== this.scheme) throw new Error(`scheme "${req.scheme}" isn't upto`);
+    const network = x402Network(this.client.chainId);
+    if (req.network !== network) throw new Error(`network "${req.network}": this client pays on ${network}`);
+    if (!/^[1-9][0-9]*$/.test(req.amount)) throw new Error(`amount "${req.amount}" isn't a positive integer in base units`);
+    if (!isAddress(req.payTo)) throw new Error(`payTo "${req.payTo}" isn't an Aether address`);
+    const extra = req.extra ?? {};
+    const maxAmount = String(extra.maxAmount ?? "");
+    if (!/^[1-9][0-9]*$/.test(maxAmount)) throw new Error("upto offer needs extra.maxAmount");
+    const amount = BigInt(req.amount);
+    if (amount > BigInt(maxAmount)) throw new Error(`${req.amount} is over the session cap ${maxAmount}`);
+    const cap = this.opts.maxAmount?.[req.asset];
+    if (cap !== undefined && BigInt(maxAmount) > cap) throw new Error(`session cap ${maxAmount}${req.asset} is over this client's limit of ${cap}${req.asset}`);
+    if (context?.maxAmountPerPayment !== undefined && amount > BigInt(context.maxAmountPerPayment)) {
+      throw new Error(`${req.amount}${req.asset} is over the spend limit of ${context.maxAmountPerPayment}`);
+    }
+    this.nonce += 1;
+    const now = Math.floor(Date.now() / 1000);
+    const timeout = Number.isFinite(req.maxTimeoutSeconds) ? Math.max(1, Math.floor(req.maxTimeoutSeconds)) : 60;
+    const validAfter = now - 1;
+    const deadline = now + timeout;
+    const requestId = bytesToHex(sha256(new TextEncoder().encode(`${this.key.address}:${this.nonce}:${now}:${Math.random()}`))).slice(0, 32);
+    const msg = uptoSigningMessage({
+      network, payTo: req.payTo, asset: req.asset, amount: req.amount, maxAmount,
+      nonce: this.nonce, validAfter, deadline, requestId,
+      host: this.bound.host, method: this.bound.method, path: this.bound.path, body: this.bound.body,
+    });
+    const sig = this.key.sign(msg);
+    const payload: UptoAetherPayload = {
+      account: this.key.address,
+      pubKey: base64.encode(this.key.publicKey),
+      amount: req.amount,
+      maxAmount,
+      nonce: this.nonce,
+      validAfter,
+      deadline,
+      requestId,
+      signature: base64.encode(sig),
+    };
     return { x402Version, payload: { ...payload } };
   }
 }

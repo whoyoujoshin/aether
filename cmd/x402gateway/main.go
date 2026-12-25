@@ -19,8 +19,14 @@ import (
 	"strings"
 	"time"
 
+	"cosmossdk.io/math"
+	"github.com/cosmos/cosmos-sdk/codec"
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
+
 	"github.com/whoyoujoshin/aether/app"
+	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/internal/x402gateway"
+	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x402"
 )
@@ -47,6 +53,11 @@ func main() {
 	baseFacilitator := flag.String("base-facilitator", "", "facilitator for Base USDC (default: Coinbase's on base, x402.org on base-sepolia)")
 	cdpKeyFile := flag.String("cdp-key-file", "", "Coinbase Developer Platform API key file for this gateway only; do not reuse another service's CDP key")
 	seedDemo := flag.Bool("seed-demo", false, "register a demo echo endpoint (needs --dry-run and --allow-private)")
+	uptoKey := flag.String("upto-key", "", "optional: offer x402 v2 upto (batched pull vouchers). Keyring account grants are made to")
+	uptoLedger := flag.String("upto-ledger", "", "upto voucher ledger file (required with --upto-key)")
+	uptoPayTo := flag.String("upto-pay-to", "", "address upto settlements pay (required with --upto-key)")
+	uptoMax := flag.String("upto-max-amount", "1000000", "upto session cap in uaeth")
+	keyringDir := flag.String("keyring-dir", "", "keyring directory holding --upto-key")
 	flag.Parse()
 
 	if *webDir == "" {
@@ -129,6 +140,41 @@ func main() {
 			log.Printf("x402gateway: Base USDC needs --cdp-key-file for Coinbase's facilitator; Base payments will fail until it is set")
 		}
 		pay.EVM = fac
+	}
+	if *uptoKey != "" {
+		if *dryRun {
+			log.Fatal("--upto-key cannot be used with --dry-run")
+		}
+		if *uptoLedger == "" || *uptoPayTo == "" || *keyringDir == "" {
+			log.Fatal("--upto-key needs --upto-ledger, --upto-pay-to and --keyring-dir")
+		}
+		uptoStore, err := x402.OpenFileUptoStore(*uptoLedger)
+		if err != nil {
+			log.Fatal(err)
+		}
+		registry := codectypes.NewInterfaceRegistry()
+		mldsa.RegisterInterfaces(registry)
+		w, err := wallet.NewWallet("aetherd", "test", *keyringDir, codec.NewProtoCodec(registry))
+		if err != nil {
+			log.Fatalf("opening upto keyring: %v", err)
+		}
+		acc, err := w.GetAccount(*uptoKey)
+		if err != nil {
+			log.Fatalf("--upto-key %q: %v", *uptoKey, err)
+		}
+		maxAmt, ok := math.NewIntFromString(*uptoMax)
+		if !ok || !maxAmt.IsPositive() {
+			log.Fatalf("invalid --upto-max-amount %q", *uptoMax)
+		}
+		client, err := wallet.NewClient(*grpcEndpoint)
+		if err != nil {
+			log.Fatalf("gRPC %s: %v", *grpcEndpoint, err)
+		}
+		collector := paywall.UptoCollector{Inner: &paywall.ChainCollector{ChainPayout: paywall.ChainPayout{Wallet: w, KeyName: *uptoKey, Address: acc.Address, Chain: client, ChainID: *chainID, Denom: "uaeth"}, PayTo: *uptoPayTo}}
+		eng := paywall.NewUptoEngine(*chainID, *uptoPayTo, "uaeth", acc.Address, math.NewInt(1), maxAmt, uptoStore, client.GetSendGrant, accountKeys, collector, time.Now, time.Minute)
+		pay.Upto = &paywall.UptoConfig{Engine: eng}
+		go eng.RunUptoSettler(context.Background())
+		log.Printf("x402gateway: upto offered, grants to %s, cap %s uaeth", acc.Address, maxAmt)
 	}
 
 	gw := x402gateway.NewServer(x402gateway.Config{

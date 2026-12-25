@@ -99,6 +99,9 @@ func (p *Paywall) exactPaymentRequired(r *http.Request, code string) string {
 	if p.cfg.Exact != nil {
 		accepts = append(accepts, p.exactRequirement())
 	}
+	if p.cfg.Upto != nil {
+		accepts = append(accepts, p.uptoRequirement())
+	}
 	h, _ := EncodeHeader(x402.PaymentRequired{
 		X402Version: x402.Version,
 		Error:       code,
@@ -131,12 +134,33 @@ func (p *Paywall) extensions() map[string]any {
 	return map[string]any{x402.BazaarExtension: ext}
 }
 
+func (p *Paywall) serveV2(w http.ResponseWriter, r *http.Request, header string, next http.Handler) {
+	var pay x402.PaymentPayload
+	if err := DecodeHeader(header, &pay); err != nil {
+		p.paymentRequired(w, r, ErrInvalidPayment, "PAYMENT-SIGNATURE must be base64-encoded JSON", "")
+		return
+	}
+	if pay.Accepted.Scheme == x402.SchemeUpto || (pay.Accepted.Scheme == "" && p.cfg.Upto != nil && p.cfg.Exact == nil && p.cfg.EVM == nil) {
+		if p.cfg.Upto == nil {
+			p.paymentRequired(w, r, x402.ReasonScheme, "this server does not offer upto", "")
+			return
+		}
+		p.serveUpto(w, r, pay, next)
+		return
+	}
+	p.serveExactDecoded(w, r, pay, next)
+}
+
 func (p *Paywall) serveExact(w http.ResponseWriter, r *http.Request, header string, next http.Handler) {
 	var pay x402.PaymentPayload
 	if err := DecodeHeader(header, &pay); err != nil {
 		p.paymentRequired(w, r, ErrInvalidPayment, "PAYMENT-SIGNATURE must be base64-encoded JSON", "")
 		return
 	}
+	p.serveExactDecoded(w, r, pay, next)
+}
+
+func (p *Paywall) serveExactDecoded(w http.ResponseWriter, r *http.Request, pay x402.PaymentPayload, next http.Handler) {
 	if x402.IsEVMNetwork(pay.Accepted.Network) {
 		if p.cfg.EVM == nil || pay.Accepted.Network != p.cfg.EVM.Network {
 			p.paymentRequired(w, r, x402.ReasonNetwork, "this server doesn't accept payment on "+pay.Accepted.Network, "")
@@ -146,7 +170,11 @@ func (p *Paywall) serveExact(w http.ResponseWriter, r *http.Request, header stri
 		return
 	}
 	if p.cfg.Exact == nil {
-		p.paymentRequired(w, r, x402.ReasonNetwork, "this server accepts exact payments only on "+p.cfg.EVM.Network, "")
+		msg := "this server does not accept exact payments"
+		if p.cfg.EVM != nil {
+			msg = "this server accepts exact payments only on " + p.cfg.EVM.Network
+		}
+		p.paymentRequired(w, r, x402.ReasonNetwork, msg, "")
 		return
 	}
 	req := p.exactRequirement()
