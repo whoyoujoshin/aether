@@ -39,9 +39,13 @@ jobs:
         env:
           GOTOOLCHAIN: go1.26.10
         run: |
-          test -z "$(gofmt -l x402 cmd/facilitator paywall cmd/paywall)"
-          go vet ./x402/ ./cmd/facilitator/ ./paywall/ ./cmd/paywall/
+          test -z "$(gofmt -l x402 cmd/facilitator paywall cmd/paywall cmd/x402check)"
+          go vet ./x402/ ./cmd/facilitator/ ./paywall/ ./cmd/paywall/ ./cmd/x402check/
           go test ./x402/ ./x402/extensions/ ./cmd/facilitator/ ./paywall/ ./cmd/paywall/ -count=1 -timeout 15m
+      - name: Test the x402 conformance checker
+        env:
+          GOTOOLCHAIN: go1.26.10
+        run: go test -race ./x402/conformance/... ./cmd/x402check/... -count=1 -timeout 10m
       - name: Test the history indexer against PostgreSQL, and the wallet's use of it
         env:
           GOTOOLCHAIN: go1.26.10
