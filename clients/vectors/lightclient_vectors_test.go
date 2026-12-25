@@ -188,23 +188,37 @@ func lcEncode(t *testing.T, lb *types.LightBlock) lcBlock {
 }
 
 func (b lcBlock) light(t *testing.T) *types.LightBlock {
+	lb, err := b.lightErr()
+	require.NoError(t, err)
+	return lb
+}
+
+// lightErr reads a block as CometBFT's RPC client would; an error is a
+// block it refuses before any verification.
+func (b lcBlock) lightErr() (*types.LightBlock, error) {
 	var rc ctypes.ResultCommit
-	require.NoError(t, cmtjson.Unmarshal(b.Commit, &rc))
+	if err := cmtjson.Unmarshal(b.Commit, &rc); err != nil {
+		return nil, err
+	}
 	var rv ctypes.ResultValidators
-	require.NoError(t, cmtjson.Unmarshal(b.Validators, &rv))
+	if err := cmtjson.Unmarshal(b.Validators, &rv); err != nil {
+		return nil, err
+	}
 	// A forged set may name one validator twice. CometBFT's constructor
 	// panics on that (so its RPC provider can't even hand such a set
 	// over); the set is taken as given, to put the verifier itself to it.
 	seen := map[string]bool{}
 	for _, v := range rv.Validators {
 		if seen[string(v.Address)] {
-			return &types.LightBlock{SignedHeader: &rc.SignedHeader, ValidatorSet: &types.ValidatorSet{Validators: rv.Validators}}
+			return &types.LightBlock{SignedHeader: &rc.SignedHeader, ValidatorSet: &types.ValidatorSet{Validators: rv.Validators}}, nil
 		}
 		seen[string(v.Address)] = true
 	}
 	vs, err := types.ValidatorSetFromExistingValidators(rv.Validators)
-	require.NoError(t, err)
-	return &types.LightBlock{SignedHeader: &rc.SignedHeader, ValidatorSet: vs}
+	if err != nil {
+		return nil, err
+	}
+	return &types.LightBlock{SignedHeader: &rc.SignedHeader, ValidatorSet: vs}, nil
 }
 
 func lcHashesOf(lb *types.LightBlock, chainID string, signBytes bool) lcHashes {
@@ -413,12 +427,30 @@ func (s *lcSyn) make(h int64, o lcBlockOpts) *types.LightBlock {
 // A deep copy through the RPC's JSON, to change without touching the original.
 func lcCopy(t *testing.T, lb *types.LightBlock) *types.LightBlock { return lcEncode(t, lb).light(t) }
 
-func buildLCSynthetic(t *testing.T) lcChain {
+const lcSynLast = 40
+
+func newLCSyn(t *testing.T) *lcSyn {
 	s := &lcSyn{t: t, keys: map[int]ed25519.PrivKey{}, base: time.Date(2026, 12, 5, 6, 0, 0, 0, time.UTC), blocks: map[int64]*types.LightBlock{}}
 	for i := 1; i <= 8; i++ {
 		s.key(i)
 	}
-	const last = 40
+	return s
+}
+
+// What the chain itself does at a height, beyond the schedule.
+func lcSynOpts(h int64) lcBlockOpts {
+	switch h {
+	case 7:
+		return lcBlockOpts{flags: map[int]cmtproto.BlockIDFlag{3: cmtproto.BlockIDFlagNil}}
+	case 9:
+		return lcBlockOpts{flags: map[int]cmtproto.BlockIDFlag{3: cmtproto.BlockIDFlagAbsent}}
+	}
+	return lcBlockOpts{}
+}
+
+func buildLCSynthetic(t *testing.T) lcChain {
+	s := newLCSyn(t)
+	const last = lcSynLast
 	chain := lcChain{
 		ChainID: lcSynChainID,
 		Note: "Built by CometBFT's own types from fixed keys. Validators by number and power: heights 1-10 {1:50, 2:30, 3:20}; 11-15 {1:40, 2:30, 3:20, 4:10}; " +
@@ -426,14 +458,7 @@ func buildLCSynthetic(t *testing.T) lcChain {
 			"In the chain itself validator 3 precommits nil at height 7 and is absent at height 9.",
 	}
 	for h := int64(1); h <= last; h++ {
-		o := lcBlockOpts{}
-		switch h {
-		case 7:
-			o.flags = map[int]cmtproto.BlockIDFlag{3: cmtproto.BlockIDFlagNil}
-		case 9:
-			o.flags = map[int]cmtproto.BlockIDFlag{3: cmtproto.BlockIDFlagAbsent}
-		}
-		lb := s.make(h, o)
+		lb := s.make(h, lcSynOpts(h))
 		s.blocks[h] = lb
 		chain.Blocks = append(chain.Blocks, lcEncode(t, lb))
 		chain.Hashes = append(chain.Hashes, lcHashesOf(lb, lcSynChainID, true))

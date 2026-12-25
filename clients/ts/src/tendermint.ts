@@ -264,6 +264,9 @@ function big(v: unknown, what: string): bigint {
   return BigInt(s as string);
 }
 
+/** Any length: the commit's own checks judge it, after the trusting period, as CometBFT's do. */
+const ANY_SIZE = Array.from({ length: 65 }, (_, n) => n);
+
 function hexField(v: unknown, what: string, sizes: number[]): Uint8Array {
   if (typeof v !== "string") fail("malformed", `${what} is not hex`);
   const b = fromHex(v as string);
@@ -344,7 +347,7 @@ function parseCommit(v: unknown): Commit {
     const missing = (v: unknown): boolean => v === undefined || v === null || v === "";
     return {
       flag,
-      validatorAddress: missing(s.validator_address) ? new Uint8Array() : hexField(s.validator_address, `commit.signatures[${i}].validator_address`, [20]),
+      validatorAddress: missing(s.validator_address) ? new Uint8Array() : hexField(s.validator_address, `commit.signatures[${i}].validator_address`, ANY_SIZE),
       timestamp: missing(s.timestamp) ? ZERO_TIME : parseTime(s.timestamp, `commit.signatures[${i}].timestamp`),
       signature: missing(s.signature) ? new Uint8Array() : b64Field(s.signature, `commit.signatures[${i}].signature`),
     };
@@ -446,6 +449,43 @@ export function validateLightBlock(chainId: string, b: LightBlock): void {
 }
 
 /**
+ * CometBFT verifies a commit of two or more entries as a batch: it first
+ * gathers the entries it needs (refusing a signature of the wrong size, a
+ * misplaced or repeated validator), then checks that they hold enough
+ * power, and only then checks the signatures themselves. A commit of one
+ * entry is checked signature first. The order decides which refusal a
+ * block with two faults gets, and so whether a client looks for a block in
+ * between ("insufficient_trust") or stops ("bad_signature").
+ */
+function tally(
+  chainId: string, commit: Commit, needed: bigint, short: string, shortMessage: (tallied: bigint) => string,
+  validatorOf: (i: number, sig: CommitSig) => Validator | undefined,
+): void {
+  const batch = commit.signatures.length >= 2;
+  const badSignature = (i: number, val: Validator): never =>
+    fail("bad_signature", `signature ${i} (${toHex(val.address)}) at height ${commit.height} is not valid`);
+  const gathered: [number, Validator][] = [];
+  let tallied = 0n;
+  for (const [i, sig] of commit.signatures.entries()) {
+    if (sig.flag !== FLAG_COMMIT) continue;
+    const val = validatorOf(i, sig);
+    if (!val) continue;
+    if (batch) {
+      if (sig.signature.length !== 64) badSignature(i, val);
+      gathered.push([i, val]);
+    } else if (!verifySignature(val.pubKey, voteSignBytes(chainId, commit, i), sig.signature)) {
+      badSignature(i, val);
+    }
+    tallied += val.votingPower;
+    if (tallied > needed) break;
+  }
+  if (tallied <= needed) fail(short, shortMessage(tallied));
+  for (const [i, val] of gathered) {
+    if (!verifySignature(val.pubKey, voteSignBytes(chainId, commit, i), commit.signatures[i].signature)) badSignature(i, val);
+  }
+}
+
+/**
  * That more than two thirds of vals' power signed commit for its block,
  * counting only precommits for the block (never nil ones), in the commit's
  * order, stopping once enough is reached: CometBFT's VerifyCommitLight.
@@ -453,16 +493,13 @@ export function validateLightBlock(chainId: string, b: LightBlock): void {
 export function verifyCommitLight(chainId: string, vals: Validator[], commit: Commit): void {
   if (vals.length !== commit.signatures.length) fail("invalid_commit", `${commit.signatures.length} signatures for ${vals.length} validators`);
   const needed = (totalPower(vals) * 2n) / 3n;
-  let tallied = 0n;
-  for (const [i, sig] of commit.signatures.entries()) {
-    if (sig.flag !== FLAG_COMMIT) continue;
-    const val = vals[i];
-    if (!equalBytes(val.address, sig.validatorAddress)) fail("invalid_commit", `signature ${i} is from ${toHex(sig.validatorAddress)}, validator ${i} is ${toHex(val.address)}`);
-    if (!verifySignature(val.pubKey, voteSignBytes(chainId, commit, i), sig.signature)) fail("bad_signature", `signature ${i} (${toHex(val.address)}) at height ${commit.height} is not valid`);
-    tallied += val.votingPower;
-    if (tallied > needed) return;
-  }
-  fail("insufficient_voting_power", `${tallied} of ${totalPower(vals)} voting power committed at height ${commit.height}: more than ${needed} is needed`);
+  tally(chainId, commit, needed, "insufficient_voting_power",
+    (tallied) => `${tallied} of ${totalPower(vals)} voting power committed at height ${commit.height}: more than ${needed} is needed`,
+    (i, sig) => {
+      const val = vals[i];
+      if (!equalBytes(val.address, sig.validatorAddress)) fail("invalid_commit", `signature ${i} is from ${toHex(sig.validatorAddress)}, validator ${i} is ${toHex(val.address)}`);
+      return val;
+    });
 }
 
 /**
@@ -470,25 +507,24 @@ export function verifyCommitLight(chainId: string, vals: Validator[], commit: Co
  * commit for its block, wherever they sit in the new set: CometBFT's
  * VerifyCommitLightTrusting at the default trust level. A third is the
  * most that can sign two blocks at one height without the chain's own
- * safety having failed.
+ * safety having failed. A validator counts once: a second vote from it
+ * refuses the commit.
  */
 export function verifyCommitLightTrusting(chainId: string, trusted: Validator[], commit: Commit): void {
-  const byAddress = new Map(trusted.map((v, i) => [toHex(v.address), i]));
+  // The first of two validators with one address, as CometBFT's lookup.
+  const byAddress = new Map<string, number>();
+  for (const [i, v] of trusted.entries()) if (!byAddress.has(toHex(v.address))) byAddress.set(toHex(v.address), i);
   const needed = totalPower(trusted) / 3n;
   const seen = new Set<number>();
-  let tallied = 0n;
-  for (const [i, sig] of commit.signatures.entries()) {
-    if (sig.flag !== FLAG_COMMIT) continue;
-    const at = byAddress.get(toHex(sig.validatorAddress));
-    if (at === undefined) continue;
-    if (seen.has(at)) fail("invalid_commit", `two votes from ${toHex(sig.validatorAddress)}`);
-    seen.add(at);
-    const val = trusted[at];
-    if (!verifySignature(val.pubKey, voteSignBytes(chainId, commit, i), sig.signature)) fail("bad_signature", `signature ${i} (${toHex(val.address)}) at height ${commit.height} is not valid`);
-    tallied += val.votingPower;
-    if (tallied > needed) return;
-  }
-  fail("insufficient_trust", `validators holding ${tallied} of the trusted ${totalPower(trusted)} voting power signed height ${commit.height}: more than ${needed} is needed`);
+  tally(chainId, commit, needed, "insufficient_trust",
+    (tallied) => `validators holding ${tallied} of the trusted ${totalPower(trusted)} voting power signed height ${commit.height}: more than ${needed} is needed`,
+    (_i, sig) => {
+      const at = byAddress.get(toHex(sig.validatorAddress));
+      if (at === undefined) return undefined;
+      if (seen.has(at)) fail("invalid_commit", `two votes from ${toHex(sig.validatorAddress)}`);
+      seen.add(at);
+      return trusted[at];
+    });
 }
 
 /**

@@ -77,10 +77,10 @@ def read_fields(buf: bytes):
                 raise ValueError("protobuf: truncated field")
             yield field, wire, buf[i:i + n]
             i += n
-        elif wire == 1:
-            i += 8
-        elif wire == 5:
-            i += 4
+        elif wire in (1, 5):
+            i += 8 if wire == 1 else 4
+            if i > len(buf):
+                raise ValueError("protobuf: truncated field")
         else:
             raise ValueError(f"protobuf: unsupported wire type {wire}")
 

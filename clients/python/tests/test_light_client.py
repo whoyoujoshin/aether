@@ -4,6 +4,7 @@ runtime), on a synthetic chain and on a recorded devnet."""
 
 import base64
 import json
+import os
 import pathlib
 import unittest
 
@@ -317,3 +318,25 @@ class Ed25519(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(os.environ.get("LIGHTCLIENT_FUZZ"), "set LIGHTCLIENT_FUZZ to a file written by clients/vectors")
+class Differential(unittest.TestCase):
+    """A differential run against the Go code (clients/vectors/lightclient_fuzz_test.go)."""
+
+    def test_random_forgeries_are_judged_as_the_go_code_judges_them(self):
+        fuzz = json.loads(pathlib.Path(os.environ["LIGHTCLIENT_FUZZ"]).read_text())
+        blocks = {b["height"]: light(b) for b in fuzz["blocks"]}
+        wrong = []
+        for i, c in enumerate(fuzz["cases"]):
+            got = outcome(lambda: verify_light_block(fuzz["chainId"], blocks[c["trusted"]], light(c["block"]),
+                                                     c["trustingPeriodSeconds"], c["now"], c["maxClockDriftSeconds"]))
+            if (got if got in ("ok", "trust_expired", "insufficient_trust") else "refused") != c["class"]:
+                wrong.append(f"block {i} ({c['name']}; {c['how']}): {got}, Go says {c['class']}")
+        for i, p in enumerate(fuzz["proofs"]):
+            got = outcome(lambda: verify_store_proof(bytes.fromhex(p["appHash"]), p["store"], bytes.fromhex(p["key"]),
+                                                     parse_store_proof(p["response"])))
+            if (got == "ok") != p["ok"]:
+                wrong.append(f"proof {i} ({p['how']}): {got}, Go says {'ok' if p['ok'] else 'refused'}")
+        self.assertTrue(fuzz["cases"] and fuzz["proofs"])
+        self.assertEqual(wrong[:40], [], f"{len(wrong)} judged differently")

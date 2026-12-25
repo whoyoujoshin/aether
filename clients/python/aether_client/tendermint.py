@@ -13,7 +13,7 @@ import hashlib
 import re
 import struct
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
 from . import ed25519
 
@@ -299,10 +299,11 @@ def _parse_commit(v) -> Commit:
             _fail("malformed", f"commit.signatures[{i}] has an unknown flag {flag}")
         # Every entry is read whole, whatever its flag: what an absent entry
         # may not carry, and what a vote must, is validate_light_block's to say.
+        # An address of any length is read here: the commit's own checks judge it, after the trusting period.
         address, stamp, signature = s.get("validator_address"), s.get("timestamp"), s.get("signature")
         sigs.append(CommitSig(
             flag,
-            b"" if address in (None, "") else _hex_field(address, f"commit.signatures[{i}].validator_address", (20,)),
+            b"" if address in (None, "") else _hex_field(address, f"commit.signatures[{i}].validator_address", range(65)),
             ZERO_TIME if stamp in (None, "") else parse_time(stamp, f"commit.signatures[{i}].timestamp"),
             b"" if signature in (None, "") else _b64_field(signature, f"commit.signatures[{i}].signature")))
     height, rnd = _int(o.get("height"), "commit.height"), _int(o.get("round"), "commit.round")
@@ -403,6 +404,43 @@ def validate_light_block(chain_id: str, b: LightBlock) -> None:
                                       f"but the header hashes to {to_hex(header_hash(h))}")
 
 
+def _tally(chain_id: str, commit: Commit, needed: int, short: str, short_message, validator_of) -> None:
+    """CometBFT verifies a commit of two or more entries as a batch: it first
+    gathers the entries it needs (refusing a signature of the wrong size, a
+    misplaced or repeated validator), then checks that they hold enough power,
+    and only then checks the signatures themselves. A commit of one entry is
+    checked signature first. The order decides which refusal a block with two
+    faults gets, and so whether a client looks for a block in between
+    ("insufficient_trust") or stops ("bad_signature")."""
+    batch = len(commit.signatures) >= 2
+
+    def bad_signature(i: int, val: Validator):
+        _fail("bad_signature", f"signature {i} ({to_hex(val.address)}) at height {commit.height} is not valid")
+
+    gathered = []
+    tallied = 0
+    for i, sig in enumerate(commit.signatures):
+        if sig.flag != FLAG_COMMIT:
+            continue
+        val = validator_of(i, sig)
+        if val is None:
+            continue
+        if batch:
+            if len(sig.signature) != 64:
+                bad_signature(i, val)
+            gathered.append((i, val))
+        elif not ed25519.verify(val.pub_key, vote_sign_bytes(chain_id, commit, i), sig.signature):
+            bad_signature(i, val)
+        tallied += val.voting_power
+        if tallied > needed:
+            break
+    if tallied <= needed:
+        _fail(short, short_message(tallied))
+    for i, val in gathered:
+        if not ed25519.verify(val.pub_key, vote_sign_bytes(chain_id, commit, i), commit.signatures[i].signature):
+            bad_signature(i, val)
+
+
 def verify_commit_light(chain_id: str, vals: List[Validator], commit: Commit) -> None:
     """That more than two thirds of vals' power signed commit for its block,
     counting only precommits for the block (never nil ones), in the commit's
@@ -410,20 +448,16 @@ def verify_commit_light(chain_id: str, vals: List[Validator], commit: Commit) ->
     if len(vals) != len(commit.signatures):
         _fail("invalid_commit", f"{len(commit.signatures)} signatures for {len(vals)} validators")
     needed = total_power(vals) * 2 // 3
-    tallied = 0
-    for i, sig in enumerate(commit.signatures):
-        if sig.flag != FLAG_COMMIT:
-            continue
+
+    def validator_of(i: int, sig: CommitSig) -> Validator:
         val = vals[i]
         if val.address != sig.validator_address:
             _fail("invalid_commit", f"signature {i} is from {to_hex(sig.validator_address)}, validator {i} is {to_hex(val.address)}")
-        if not ed25519.verify(val.pub_key, vote_sign_bytes(chain_id, commit, i), sig.signature):
-            _fail("bad_signature", f"signature {i} ({to_hex(val.address)}) at height {commit.height} is not valid")
-        tallied += val.voting_power
-        if tallied > needed:
-            return
-    _fail("insufficient_voting_power", f"{tallied} of {total_power(vals)} voting power committed at height {commit.height}: "
-                                       f"more than {needed} is needed")
+        return val
+
+    _tally(chain_id, commit, needed, "insufficient_voting_power",
+           lambda tallied: f"{tallied} of {total_power(vals)} voting power committed at height {commit.height}: "
+                           f"more than {needed} is needed", validator_of)
 
 
 def verify_commit_light_trusting(chain_id: str, trusted: List[Validator], commit: Commit) -> None:
@@ -431,28 +465,26 @@ def verify_commit_light_trusting(chain_id: str, trusted: List[Validator], commit
     for its block, wherever they sit in the new set: CometBFT's
     VerifyCommitLightTrusting at the default trust level. A third is the most
     that can sign two blocks at one height without the chain's own safety
-    having failed."""
-    by_address = {v.address: i for i, v in enumerate(trusted)}
+    having failed. A validator counts once: a second vote from it refuses the
+    commit."""
+    by_address = {}
+    for i, v in enumerate(trusted):
+        by_address.setdefault(v.address, i)  # the first of two validators with one address, as CometBFT's lookup
     needed = total_power(trusted) // 3
     seen = set()
-    tallied = 0
-    for i, sig in enumerate(commit.signatures):
-        if sig.flag != FLAG_COMMIT:
-            continue
+
+    def validator_of(_i: int, sig: CommitSig) -> Optional[Validator]:
         at = by_address.get(sig.validator_address)
         if at is None:
-            continue
+            return None
         if at in seen:
             _fail("invalid_commit", f"two votes from {to_hex(sig.validator_address)}")
         seen.add(at)
-        val = trusted[at]
-        if not ed25519.verify(val.pub_key, vote_sign_bytes(chain_id, commit, i), sig.signature):
-            _fail("bad_signature", f"signature {i} ({to_hex(val.address)}) at height {commit.height} is not valid")
-        tallied += val.voting_power
-        if tallied > needed:
-            return
-    _fail("insufficient_trust", f"validators holding {tallied} of the trusted {total_power(trusted)} voting power signed "
-                                f"height {commit.height}: more than {needed} is needed")
+        return trusted[at]
+
+    _tally(chain_id, commit, needed, "insufficient_trust",
+           lambda tallied: f"validators holding {tallied} of the trusted {total_power(trusted)} voting power signed "
+                           f"height {commit.height}: more than {needed} is needed", validator_of)
 
 
 def verify_light_block(chain_id: str, trusted: LightBlock, untrusted: LightBlock, trusting_period_seconds, now,

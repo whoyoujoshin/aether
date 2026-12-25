@@ -311,3 +311,27 @@ test("times parse to the nanosecond", () => {
   assert.equal(parseTime("0001-01-01T00:00:00Z"), -62135596800n * 1_000_000_000n);
   for (const bad of ["2026-12-05T06:00:06", "2026-12-05T06:00:06+01:00", "2026-13-05T06:00:06Z", "x", 5]) assert.throws(() => parseTime(bad));
 });
+
+// ---- a differential run against the Go code (clients/vectors/lightclient_fuzz_test.go)
+
+const fuzzPath = process.env.LIGHTCLIENT_FUZZ;
+test("differential: random forged blocks and proofs are judged as CometBFT and the SDK store judge them", { skip: !fuzzPath }, async () => {
+  const fuzz = JSON.parse(readFileSync(fuzzPath!, "utf8")) as {
+    chainId: string; blocks: RawBlock[];
+    cases: (Case & { class: string; how: string })[];
+    proofs: { store: string; key: string; appHash: string; response: unknown; ok: boolean; how: string }[];
+  };
+  const blocks = new Map(fuzz.blocks.map((b) => [b.height, light(b)]));
+  const classOf = (code: string): string => (["ok", "trust_expired", "insufficient_trust"].includes(code) ? code : "refused");
+  const wrong: string[] = [];
+  for (const [i, c] of fuzz.cases.entries()) {
+    const got = await outcome(() => verifyLightBlock(fuzz.chainId, blocks.get(c.trusted)!, light(c.block!), c));
+    if (classOf(got) !== c.class) wrong.push(`block ${i} (${c.name}; ${c.how}): ${got}, Go says ${c.class}`);
+  }
+  for (const [i, p] of fuzz.proofs.entries()) {
+    const got = await outcome(() => verifyStoreProof(fromHex(p.appHash), p.store, fromHex(p.key), parseStoreProof(p.response)));
+    if ((got === "ok") !== p.ok) wrong.push(`proof ${i} (${p.how}): ${got}, Go says ${p.ok ? "ok" : "refused"}`);
+  }
+  assert.ok(fuzz.cases.length > 0 && fuzz.proofs.length > 0);
+  assert.deepEqual(wrong.slice(0, 40), [], `${wrong.length} of ${fuzz.cases.length + fuzz.proofs.length} judged differently`);
+});

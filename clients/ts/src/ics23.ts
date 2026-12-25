@@ -7,7 +7,6 @@
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base64 } from "@scure/base";
-import { first, readFields, type Field } from "./proto.js";
 import { LightClientError, compareBytes, concatBytes, equalBytes } from "./tendermint.js";
 
 const invalid = (message: string): never => {
@@ -66,41 +65,98 @@ const IAVL_SPEC: Spec = { iavl: true, minPrefix: 4, maxPrefix: 12, childSize: 33
 const SIMPLE_SPEC: Spec = { iavl: false, minPrefix: 1, maxPrefix: 1, childSize: 32 };
 const MAX_DEPTH = 128;
 
-const bytesOf = (f: Field[], n: number): Uint8Array => first(f, n)?.bytes ?? new Uint8Array();
-const enumOf = (f: Field[], n: number): number => Number(first(f, n)?.varint ?? 0n);
+/** One decoded message: its length-delimited fields and its numbers, by field number. */
+interface Message {
+  bytes: Map<number, Uint8Array[]>;
+  nums: Map<number, number>;
+}
+
+/**
+ * Reads one protobuf message of a proof, strictly: fields maps each known
+ * field to its wire type (0 a number, 2 length-delimited) and repeated
+ * names the one field that may come more than once. Go's decoder refuses
+ * a cut-off message, field number 0 and a known field in another wire
+ * type; this one also refuses a field given twice (Go merges them) and
+ * numbers past 32 bits (Go truncates them), so whatever is read here, Go
+ * reads the same.
+ */
+function readMessage(buf: Uint8Array, fields: Record<number, 0 | 2>, repeated = -1): Message {
+  const out: Message = { bytes: new Map(), nums: new Map() };
+  let i = 0;
+  const varint = (): bigint => {
+    let x = 0n;
+    for (let n = 0; ; n++) {
+      if (i >= buf.length) invalid("the proof is cut short");
+      if (n >= 10) invalid("a number in the proof is too long");
+      const b = buf[i++];
+      x |= BigInt(b & 0x7f) << BigInt(7 * n);
+      if ((b & 0x80) === 0) return BigInt.asUintN(64, x);
+    }
+  };
+  while (i < buf.length) {
+    const key = varint();
+    if (key >= 1n << 32n) invalid("a field number in the proof is too large");
+    const field = Number(key >> 3n);
+    const wire = Number(key & 7n);
+    if (field === 0) invalid("the proof has a field numbered 0");
+    const want = fields[field];
+    if (want !== undefined && want !== wire) invalid(`field ${field} of the proof is of the wrong kind`);
+    if (want !== undefined && field !== repeated && (out.bytes.has(field) || out.nums.has(field))) invalid(`field ${field} of the proof is given twice`);
+    if (wire === 0) {
+      const v = varint();
+      if (want === undefined) continue;
+      if (v >= 1n << 31n) invalid(`field ${field} of the proof is out of range`);
+      out.nums.set(field, Number(v));
+    } else if (wire === 2) {
+      const len = varint();
+      if (len > BigInt(buf.length - i)) invalid("the proof is cut short");
+      const value = buf.subarray(i, i + Number(len));
+      i += Number(len);
+      if (want === undefined) continue;
+      out.bytes.set(field, [...(out.bytes.get(field) ?? []), value]);
+    } else if (wire === 1 || wire === 5) {
+      i += wire === 1 ? 8 : 4;
+      if (i > buf.length) invalid("the proof is cut short");
+    } else {
+      invalid(`the proof has a field of kind ${wire}`);
+    }
+  }
+  return out;
+}
+
+const bytesOf = (m: Message, n: number): Uint8Array => m.bytes.get(n)?.[0] ?? new Uint8Array();
+const enumOf = (m: Message, n: number): number => m.nums.get(n) ?? 0;
 
 function decodeExistence(buf: Uint8Array): ExistenceProof {
-  const f = readFields(buf);
-  const leafBytes = first(f, 3)?.bytes;
+  const f = readMessage(buf, { 1: 2, 2: 2, 3: 2, 4: 2 }, 4);
+  // A field that is there but empty is still there: an empty leaf is a leaf, and refused as one.
+  const leafBytes = f.bytes.get(3)?.[0];
   let leaf: LeafOp | undefined;
   if (leafBytes) {
-    const l = readFields(leafBytes);
+    const l = readMessage(leafBytes, { 1: 0, 2: 0, 3: 0, 4: 0, 5: 2 });
     leaf = { hash: enumOf(l, 1), prehashKey: enumOf(l, 2), prehashValue: enumOf(l, 3), length: enumOf(l, 4), prefix: bytesOf(l, 5) };
   }
-  const path = f.filter((x) => x.field === 4 && x.bytes).map((x): InnerOp => {
-    const i = readFields(x.bytes!);
+  const path = (f.bytes.get(4) ?? []).map((x): InnerOp => {
+    const i = readMessage(x, { 1: 0, 2: 2, 3: 2 });
     return { hash: enumOf(i, 1), prefix: bytesOf(i, 2), suffix: bytesOf(i, 3) };
   });
   return { key: bytesOf(f, 1), value: bytesOf(f, 2), leaf, path };
 }
 
 function decodeProof(buf: Uint8Array): CommitmentProof {
-  let f: Field[];
-  try {
-    f = readFields(buf);
-    const exist = first(f, 1)?.bytes;
-    if (exist) return { exist: decodeExistence(exist) };
-    const non = first(f, 2)?.bytes;
-    if (non) {
-      const n = readFields(non);
-      const left = first(n, 2)?.bytes;
-      const right = first(n, 3)?.bytes;
-      return { nonexist: { key: bytesOf(n, 1), left: left ? decodeExistence(left) : undefined, right: right ? decodeExistence(right) : undefined } };
-    }
-  } catch (e) {
-    return invalid(`the proof doesn't decode: ${(e as Error).message}`);
+  const f = readMessage(buf, { 1: 2, 2: 2, 3: 2, 4: 2 });
+  // Batch and compressed proofs (3 and 4): the SDK's stores don't give them.
+  if (f.bytes.has(3) || f.bytes.has(4)) invalid("a batch or compressed proof: not what a store gives");
+  const exist = f.bytes.get(1)?.[0];
+  const non = f.bytes.get(2)?.[0];
+  if (exist && non) invalid("a proof of both existence and absence");
+  if (exist) return { exist: decodeExistence(exist) };
+  if (non) {
+    const n = readMessage(non, { 1: 2, 2: 2, 3: 2 });
+    const left = n.bytes.get(2)?.[0];
+    const right = n.bytes.get(3)?.[0];
+    return { nonexist: { key: bytesOf(n, 1), left: left ? decodeExistence(left) : undefined, right: right ? decodeExistence(right) : undefined } };
   }
-  // Batch and compressed proofs: the SDK's stores don't give them.
   return invalid("not an existence or non-existence proof");
 }
 

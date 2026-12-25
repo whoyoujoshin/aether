@@ -11,7 +11,6 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from .proto import read_fields
 from .tendermint import LightClientError
 
 
@@ -68,55 +67,103 @@ _SIMPLE = _Spec(False, 1, 1, 32)  # the stores' roots under the app hash: a simp
 _MAX_DEPTH = 128
 
 
-def _fields(buf: bytes) -> list:
-    return list(read_fields(buf))
+def _read_message(buf: bytes, fields: dict, repeated: int = -1):
+    """Reads one protobuf message of a proof, strictly: (bytes by field, numbers
+    by field). fields maps each known field to its wire type (0 a number, 2
+    length-delimited) and repeated names the one field that may come more than
+    once. Go's decoder refuses a cut-off message, field number 0 and a known
+    field in another wire type; this one also refuses a field given twice (Go
+    merges them) and numbers past 32 bits (Go truncates them), so whatever is
+    read here, Go reads the same."""
+    blobs, nums = {}, {}
+    i = 0
+
+    def varint() -> int:
+        nonlocal i
+        x = 0
+        for n in range(11):
+            if i >= len(buf):
+                _invalid("the proof is cut short")
+            if n >= 10:
+                _invalid("a number in the proof is too long")
+            b = buf[i]
+            i += 1
+            x |= (b & 0x7F) << (7 * n)
+            if not b & 0x80:
+                return x & ((1 << 64) - 1)
+
+    while i < len(buf):
+        key = varint()
+        if key >= 1 << 32:
+            _invalid("a field number in the proof is too large")
+        fld, wire = key >> 3, key & 7
+        if fld == 0:
+            _invalid("the proof has a field numbered 0")
+        want = fields.get(fld)
+        if want is not None and want != wire:
+            _invalid(f"field {fld} of the proof is of the wrong kind")
+        if want is not None and fld != repeated and (fld in blobs or fld in nums):
+            _invalid(f"field {fld} of the proof is given twice")
+        if wire == 0:
+            v = varint()
+            if want is None:
+                continue
+            if v >= 1 << 31:
+                _invalid(f"field {fld} of the proof is out of range")
+            nums[fld] = v
+        elif wire == 2:
+            n = varint()
+            if n > len(buf) - i:
+                _invalid("the proof is cut short")
+            value = buf[i:i + n]
+            i += n
+            if want is not None:
+                blobs.setdefault(fld, []).append(value)
+        elif wire in (1, 5):
+            i += 8 if wire == 1 else 4
+            if i > len(buf):
+                _invalid("the proof is cut short")
+        else:
+            _invalid(f"the proof has a field of kind {wire}")
+    return blobs, nums
 
 
-def _bytes(f: list, n: int) -> Optional[bytes]:
-    for fld, wire, v in f:
-        if fld == n and wire == 2:
-            return v
-    return None
-
-
-def _enum(f: list, n: int) -> int:
-    for fld, wire, v in f:
-        if fld == n and wire == 0:
-            return v
-    return 0
+def _one(blobs: dict, n: int) -> Optional[bytes]:
+    """Field n's bytes, or None when the field isn't there (empty is still there)."""
+    got = blobs.get(n)
+    return got[0] if got else None
 
 
 def _decode_existence(buf: bytes) -> _Existence:
-    f = _fields(buf)
+    blobs, _ = _read_message(buf, {1: 2, 2: 2, 3: 2, 4: 2}, 4)
     leaf = None
-    lb = _bytes(f, 3)
-    if lb:
-        lf = _fields(lb)
-        leaf = _Leaf(_enum(lf, 1), _enum(lf, 2), _enum(lf, 3), _enum(lf, 4), _bytes(lf, 5) or b"")
+    lb = _one(blobs, 3)
+    if lb is not None:  # an empty leaf is a leaf, and refused as one
+        lblobs, lnums = _read_message(lb, {1: 0, 2: 0, 3: 0, 4: 0, 5: 2})
+        leaf = _Leaf(lnums.get(1, 0), lnums.get(2, 0), lnums.get(3, 0), lnums.get(4, 0), _one(lblobs, 5) or b"")
     path = []
-    for fld, wire, v in f:
-        if fld == 4 and wire == 2:
-            i = _fields(v)
-            path.append(_Inner(_enum(i, 1), _bytes(i, 2) or b"", _bytes(i, 3) or b""))
-    return _Existence(_bytes(f, 1) or b"", _bytes(f, 2) or b"", leaf, path)
+    for v in blobs.get(4, []):
+        iblobs, inums = _read_message(v, {1: 0, 2: 2, 3: 2})
+        path.append(_Inner(inums.get(1, 0), _one(iblobs, 2) or b"", _one(iblobs, 3) or b""))
+    return _Existence(_one(blobs, 1) or b"", _one(blobs, 2) or b"", leaf, path)
 
 
 def _decode_proof(buf: bytes):
     """(existence, non_existence): one of them set."""
-    try:
-        f = _fields(buf)
-        exist = _bytes(f, 1)
-        if exist:
-            return _decode_existence(exist), None
-        non = _bytes(f, 2)
-        if non:
-            n = _fields(non)
-            left, right = _bytes(n, 2), _bytes(n, 3)
-            return None, _NonExistence(_bytes(n, 1) or b"", _decode_existence(left) if left else None,
-                                       _decode_existence(right) if right else None)
-    except ValueError as e:
-        _invalid(f"the proof doesn't decode: {e}")
-    # Batch and compressed proofs: the SDK's stores don't give them.
+    blobs, _ = _read_message(buf, {1: 2, 2: 2, 3: 2, 4: 2})
+    # Batch and compressed proofs (3 and 4): the SDK's stores don't give them.
+    if 3 in blobs or 4 in blobs:
+        _invalid("a batch or compressed proof: not what a store gives")
+    exist, non = _one(blobs, 1), _one(blobs, 2)
+    if exist is not None and non is not None:
+        _invalid("a proof of both existence and absence")
+    if exist is not None:
+        return _decode_existence(exist), None
+    if non is not None:
+        nblobs, _ = _read_message(non, {1: 2, 2: 2, 3: 2})
+        left, right = _one(nblobs, 2), _one(nblobs, 3)
+        return None, _NonExistence(_one(nblobs, 1) or b"", _decode_existence(left) if left is not None else None,
+                                   _decode_existence(right) if right is not None else None)
     _invalid("not an existence or non-existence proof")
 
 

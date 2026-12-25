@@ -99,6 +99,25 @@ func lcAdversarialCases(t *testing.T, s *lcSyn,
 	add("a signature with the group order added to s (ed25519's malleable twin)", 5, 6, malleable, "bad_signature", nil)
 
 	// Time, at its edges.
+	// Found by the differential run. CometBFT checks a commit of two or
+	// more entries as a batch: who signed and how much power they hold
+	// first, the signatures themselves after. So a block the trusted
+	// validators hold too little of is "look for one in between" whether
+	// or not one of its signatures is also broken; and the trusting period
+	// is judged before anything in the new block.
+	broken := lcCopy(t, s.blocks[31]) // of the validators trusted at 24, only validator 5 (30 of 100) is in 31's set
+	broken.Commit.Signatures[1].Signature[5] ^= 0x01
+	add("skipping to a block the trusted validators hold too little of, one of their signatures also broken", 24, 31, broken, "insufficient_trust", nil)
+	otherRound := lcCopy(t, s.blocks[29])
+	otherRound.Commit.Round = 1
+	add("skipping to a block the trusted validators hold too little of, its round also changed", 18, 29, otherRound, "insufficient_trust", nil)
+	cut := lcCopy(t, s.blocks[33])
+	cut.Commit.Signatures[1].ValidatorAddress = cut.Commit.Signatures[1].ValidatorAddress[:10]
+	add("a commit entry with half an address", 18, 33, cut, "invalid_commit", nil)
+	add("a commit entry with half an address, the trusted header past its period: the period is judged first", 18, 33, cut, "trust_expired", func(c *lcCase) {
+		c.Now = timeOf(18).Add(lcPeriod).Unix()
+	})
+
 	add("the trusting period ends exactly now", 5, 6, nil, "trust_expired", func(c *lcCase) {
 		c.Now = timeOf(5).Add(lcPeriod).Unix()
 	})
@@ -234,7 +253,9 @@ func lcHandProof(t *testing.T, name string, key, value []byte, proof *ics23.Comm
 		simple(up)
 	}
 	appHash, err := up.Calculate()
-	require.NoError(t, err)
+	if err != nil { // a step so broken it has no root: any app hash will do, none can match
+		appHash = edSum256([]byte("no root"))
+	}
 	inStore, err := proof.Marshal()
 	require.NoError(t, err)
 	inApp, err := (&ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Exist{Exist: up}}).Marshal()
@@ -299,6 +320,19 @@ func lcAdversarialProofs(t *testing.T, recorded []lcProof, forge func(name strin
 	})
 	forge("an absence proof with no neighbour at all", between, func(_ *lcProof, r *abci.ResponseQuery) {
 		setProof(r, &ics23.NonExistenceProof{Key: ne.Key})
+	})
+	// Found by the differential run (lightclient_fuzz_test.go): bytes after
+	// a step that start a field and stop. Go's decoder refuses a message
+	// that is cut off; a reader that skips fixed-width fields unchecked
+	// would take it.
+	forge("the app hash step followed by a field that is cut off (4 bytes promised, none there)", held, func(_ *lcProof, r *abci.ResponseQuery) {
+		r.ProofOps.Ops[1].Data = append(append([]byte{}, r.ProofOps.Ops[1].Data...), 0x7d)
+	})
+	forge("the store step followed by a field that is cut off (8 bytes promised, three there)", held, func(_ *lcProof, r *abci.ResponseQuery) {
+		r.ProofOps.Ops[0].Data = append(append([]byte{}, r.ProofOps.Ops[0].Data...), 0x79, 1, 2, 3)
+	})
+	forge("the store step followed by a field numbered 0", held, func(_ *lcProof, r *abci.ResponseQuery) {
+		r.ProofOps.Ops[0].Data = append(append([]byte{}, r.ProofOps.Ops[0].Data...), 0x00, 0x00)
 	})
 	forge("both steps labelled as the app hash step", held, func(_ *lcProof, r *abci.ResponseQuery) { r.ProofOps.Ops[0].Type = "ics23:simple" })
 	forge("both steps labelled as the store step", held, func(_ *lcProof, r *abci.ResponseQuery) { r.ProofOps.Ops[1].Type = "ics23:iavl" })

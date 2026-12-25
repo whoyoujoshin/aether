@@ -140,6 +140,18 @@ newer trusted header.
 - **Signature counting stops early.** As in CometBFT, once more than two
   thirds has been counted the remaining signatures aren't read, so an
   accepted header doesn't mean every signature in its commit is valid.
+- **It follows CometBFT's reading of a commit, quirks included.** An entry
+  it never reads may hold a signature of any length up to 3,309 bytes
+  (CometBFT's limit is that of its largest key type), and a commit of two or
+  more entries is judged in CometBFT's order: who signed and how much power
+  they hold first, the signatures after. An absent entry must be empty.
+- **It is stricter than the chain's Go verifier in three places**, each a
+  refusal of something a node never serves: a proof must be the tree's step
+  and then the app hash's, labelled so (Go also takes the labels the other
+  way round when the proof's shape happens to fit); batch and compressed
+  ICS-23 proofs, and a proof field given twice, are refused; and the
+  validator set is taken in the order the node serves it, which must hash
+  to what the header names (CometBFT's RPC client sorts it first).
 - **Sending isn't covered.** `send` still takes the account's sequence and
   the fee from the node. A lying node can make a send fail; it can't move
   funds or change what you sign.
@@ -165,6 +177,61 @@ proofs.
   accounts with a key, without one and not existing, a module account, a
   rotation record with a key change pending, and the same proofs forged
   (another value, another account's proof, another store, another app hash, a changed step).
+
+- **Forgeries written against the rules** (`lightclient_adversarial_test.go`),
+  each judged by the Go code: absent entries that carry data, relabelled
+  votes, a vote from outside the set, a validator listed twice, signatures
+  of 63, 65 and 3,310 bytes, read and unread, the round and part-set a vote
+  signs, the trusting period and clock drift to the nanosecond, a fork that
+  bisection must stop at; a small IAVL tree built by hand, with absence
+  proofs presented for other keys, neighbours removed or swapped, an inner
+  node passed off as a leaf, node prefixes that break the tree's shape
+  rules, steps relabelled, reordered, emptied or cut off.
+- **221 ed25519 signatures** (`ed25519` in the file), valid or not as
+  CometBFT's verifier says (ZIP-215): `s` at or past the group order, keys
+  and `R` that aren't points or aren't canonical, all 196 pairs of
+  small-order key and `R`, mixed-order keys.
+- **A differential run**, not part of the ordinary suites:
+  `lightclient_fuzz_test.go` makes thousands of random forgeries of blocks
+  and proofs, writes down what CometBFT and the SDK store say of each, and
+  both clients must say the same.
+
+  ```bash
+  export LIGHTCLIENT_FUZZ=/tmp/lcfuzz.json LIGHTCLIENT_FUZZ_N=5000 LIGHTCLIENT_FUZZ_SEED=7
+  go test ./clients/vectors -run TestLightClientDifferential -count=1
+  (cd clients/ts && npm test) && (cd clients/python && python3 -m pytest -q tests/test_light_client.py)
+  ```
+
+### The review (2026-12-25)
+
+An independent pass over every check against CometBFT v0.38.27
+(`light/verifier.go`, `types/validator_set.go`, `types/block.go`) and
+ics23 v0.11.0 with the SDK store's proof runtime. Six seeds of 10,000
+random forgeries each end with both clients agreeing with the Go code on
+every one. What it found, each now a vector that failed before its fix:
+
+| Found | Was | Now |
+| --- | --- | --- |
+| A proof step followed by a protobuf field that is cut off | accepted (the Go decoder refuses it) | refused; proofs are decoded strictly |
+| An absent commit entry carrying an address, signature or time | accepted | `invalid_commit`, as CometBFT |
+| A ten-byte number in an IAVL node's prefix that overflows 64 bits | accepted | refused, as Go's reader |
+| An unread signature over 64 bytes; a vote with no signature | refused as `invalid_commit` / `malformed` | as CometBFT: fine up to 3,309 bytes unread, `invalid_commit` when missing |
+| A block with too little trusted power and a broken signature | `bad_signature` (the client stops) | `insufficient_trust` (it looks in between), CometBFT's order |
+| A commit entry with a cut address, trusted header expired | `malformed` | `trust_expired`: the period is judged first |
+| A trusting period or clock drift given as a fraction of a second | rounded | exact |
+| The vectors' forged proofs used a JSON field name the clients don't read | refused for the wrong reason | the generator writes what a node's RPC writes |
+
+Only the first three accepted something the Go code refuses. None of them
+let a forged balance or key through on its own: the cut-off field is
+outside what is hashed, the overflowing number is hashed like any other
+byte (only the tree-shape check missed it), and an absent entry is never
+counted.
+
+Not done: the check against `aether-1` itself. `rpc.aethchain.org` wasn't
+reachable from where the review ran, so the live half rests on
+`scripts/rc/light-client.sh` and the recorded devnet. A set with a single
+validator (as `aether-1` had at launch) isn't in the vectors; CometBFT
+checks such a commit signature first, and the clients do the same.
 
 ```bash
 go test ./clients/vectors                      # the vectors match the Go code
