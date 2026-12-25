@@ -145,6 +145,9 @@ def _check_iavl_prefix(prefix: bytes, layer: int) -> None:
             n += 1
             x |= (b & 0x7F) << shift
             if not b & 0x80:
+                # Go's binary.ReadVarint: a tenth byte above 1 no longer fits 64 bits.
+                if n == 10 and b > 1:
+                    _invalid("a number in a node's prefix is too large")
                 break
             shift += 7
         v = (x >> 1) ^ -(x & 1)  # zigzag, as Go's binary.ReadVarint

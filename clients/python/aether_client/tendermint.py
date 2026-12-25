@@ -61,13 +61,18 @@ FLAG_ABSENT = 1
 FLAG_COMMIT = 2  # a precommit for the block: the only kind that counts
 FLAG_NIL = 3  # a precommit for nil: signed, and never counted
 
+ZERO_TIME = -62135596800 * 1_000_000_000  # Go's zero time (0001-01-01T00:00:00Z): an absent commit entry's time
+# The largest signature CometBFT v0.38.27 lets a commit entry carry (that of
+# its largest key type); ed25519's are 64 bytes.
+MAX_SIGNATURE_SIZE = 3309
+
 
 @dataclass
 class CommitSig:
     flag: int
-    validator_address: bytes
-    timestamp: int
-    signature: bytes
+    validator_address: bytes  # empty in an absent entry
+    timestamp: int  # ZERO_TIME in an absent entry
+    signature: bytes  # empty in an absent entry
 
 
 @dataclass
@@ -290,14 +295,16 @@ def _parse_commit(v) -> Commit:
     for i, raw in enumerate(o["signatures"]):
         s = _obj(raw, f"commit.signatures[{i}]")
         flag = _int(s.get("block_id_flag"), f"commit.signatures[{i}].block_id_flag")
-        if flag == FLAG_ABSENT:
-            sigs.append(CommitSig(flag, b"", 0, b""))
-            continue
-        if flag not in (FLAG_COMMIT, FLAG_NIL):
+        if flag not in (FLAG_ABSENT, FLAG_COMMIT, FLAG_NIL):
             _fail("malformed", f"commit.signatures[{i}] has an unknown flag {flag}")
-        sigs.append(CommitSig(flag, _hex_field(s.get("validator_address"), f"commit.signatures[{i}].validator_address", (20,)),
-                              parse_time(s.get("timestamp"), f"commit.signatures[{i}].timestamp"),
-                              _b64_field(s.get("signature"), f"commit.signatures[{i}].signature")))
+        # Every entry is read whole, whatever its flag: what an absent entry
+        # may not carry, and what a vote must, is validate_light_block's to say.
+        address, stamp, signature = s.get("validator_address"), s.get("timestamp"), s.get("signature")
+        sigs.append(CommitSig(
+            flag,
+            b"" if address in (None, "") else _hex_field(address, f"commit.signatures[{i}].validator_address", (20,)),
+            ZERO_TIME if stamp in (None, "") else parse_time(stamp, f"commit.signatures[{i}].timestamp"),
+            b"" if signature in (None, "") else _b64_field(signature, f"commit.signatures[{i}].signature")))
     height, rnd = _int(o.get("height"), "commit.height"), _int(o.get("round"), "commit.round")
     if height < 0 or rnd < 0 or rnd > 0x7FFFFFFF:
         _fail("malformed", "commit height or round is out of range")
@@ -347,7 +354,11 @@ def parse_light_block(commit_result, *validators_results) -> LightBlock:
 # ---- verification
 
 def _seconds(n) -> int:
-    return int(n // 1) * 1_000_000_000
+    """Seconds (with a fraction, as a clock gives them) in nanoseconds, rounded down."""
+    if isinstance(n, bool) or not isinstance(n, (int, float)) or n != n or n in (float("inf"), float("-inf")):
+        _fail("malformed", "a time or period is not a number")
+    whole = int(n // 1)
+    return whole * 1_000_000_000 + int((n - whole) * 1_000_000_000)
 
 
 def header_expired(h: Header, trusting_period_seconds, now) -> bool:
@@ -369,9 +380,20 @@ def validate_light_block(chain_id: str, b: LightBlock) -> None:
         _fail("invalid_commit", "the commit has no signatures")
     if len(b.commit.block_id.hash) != 32 or len(b.commit.block_id.parts_hash) != 32:
         _fail("invalid_commit", "the commit names no block")
+    # CometBFT's CommitSig.ValidateBasic, for every entry, read or not: an
+    # absent one is empty; a vote names its 20-byte validator and carries a
+    # signature no longer than the largest CometBFT knows.
     for i, s in enumerate(b.commit.signatures):
-        if s.flag != FLAG_ABSENT and (len(s.signature) == 0 or len(s.signature) > 64):
-            _fail("invalid_commit", f"signature {i} is {len(s.signature)} bytes")
+        if s.flag == FLAG_ABSENT:
+            if s.validator_address or s.signature or s.timestamp != ZERO_TIME:
+                _fail("invalid_commit", f"commit entry {i} is marked absent but is not empty")
+        elif s.flag not in (FLAG_COMMIT, FLAG_NIL):
+            _fail("invalid_commit", f"commit entry {i} has an unknown flag {s.flag}")
+        else:
+            if len(s.validator_address) != 20:
+                _fail("invalid_commit", f"commit entry {i} names no validator")
+            if len(s.signature) == 0 or len(s.signature) > MAX_SIGNATURE_SIZE:
+                _fail("invalid_commit", f"signature {i} is {len(s.signature)} bytes")
     if h.chain_id != chain_id:
         _fail("chain_id_mismatch", f"header is for chain {h.chain_id}, not {chain_id}")
     if b.commit.height != h.height:

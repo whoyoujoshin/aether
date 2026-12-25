@@ -129,7 +129,11 @@ function checkIavlPrefix(prefix: Uint8Array, layer: number): void {
       if (at >= prefix.length || n >= 10) invalid("a node's prefix is cut short");
       const b = prefix[at++];
       x |= BigInt(b & 0x7f) << shift;
-      if ((b & 0x80) === 0) break;
+      if ((b & 0x80) === 0) {
+        // Go's binary.ReadVarint: a tenth byte above 1 no longer fits 64 bits.
+        if (n === 9 && b > 1) invalid("a number in a node's prefix is too large");
+        break;
+      }
       shift += 7n;
     }
     const v = (x >> 1n) ^ -(x & 1n); // zigzag, as Go's binary.ReadVarint

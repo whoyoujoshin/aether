@@ -86,9 +86,11 @@ class Headers(unittest.TestCase):
         for name, chain in CHAINS.items():
             for c in chain["cases"]:
                 with self.subTest(chain=name, case=c["name"]):
-                    untrusted = light(c["block"]) if c.get("block") else BLOCKS[name][c["height"]]
-                    got = outcome(lambda: verify_light_block(chain["chainId"], BLOCKS[name][c["trusted"]], untrusted,
-                                                             c["trustingPeriodSeconds"], c["now"], c["maxClockDriftSeconds"]))
+                    # A forged block may already be refused when it is read.
+                    got = outcome(lambda: verify_light_block(
+                        chain["chainId"], BLOCKS[name][c["trusted"]],
+                        light(c["block"]) if c.get("block") else BLOCKS[name][c["height"]],
+                        c["trustingPeriodSeconds"], c["now"], c["maxClockDriftSeconds"]))
                     self.assertEqual(got, c["expect"])
                     seen.add(got)
         for code in ("ok", "bad_signature", "insufficient_voting_power", "insufficient_trust", "trust_expired",
@@ -99,13 +101,12 @@ class Headers(unittest.TestCase):
         for name, chain in CHAINS.items():
             for s in chain["scenarios"]:
                 with self.subTest(chain=name, scenario=s["name"]):
-                    served = dict(BLOCKS[name])
-                    for h, case_name in (s.get("overrides") or {}).items():
-                        forged = next(c for c in chain["cases"] if c["name"] == case_name)
-                        served[int(h)] = light(forged["block"])
-                    node = VectorNode(served)
+                    node = VectorNode(BLOCKS[name])
 
                     def run():
+                        for h, case_name in (s.get("overrides") or {}).items():
+                            forged = next(c for c in chain["cases"] if c["name"] == case_name)
+                            node.blocks[int(h)] = light(forged["block"])
                         client = LightClient(s["trust"], HASHES[name][s["trust"]]["headerHash"], chain_id=chain["chainId"],
                                              provider=node, trusting_period_seconds=s["trustingPeriodSeconds"],
                                              now=lambda: s["now"])
@@ -179,17 +180,21 @@ class Proofs(unittest.TestCase):
                     proof = parse_store_proof(p["response"])
                     self.assertEqual(proof.height, p["height"])
                     verify_store_proof(bytes.fromhex(p["appHash"]), p["store"], bytes.fromhex(p["key"]), proof)
-                    self.check_result(p, proof.value)
+                    if p.get("result"):
+                        self.check_result(p, proof.value)
                 self.assertEqual(outcome(run), p["expect"])
                 if p.get("recorded"):
                     self.assertEqual(key_for(p).hex(), p["key"], "the store key, as the chain builds it")
 
     def test_the_vectors_hold_every_kind_of_proof(self):
-        ok = [p for p in PROOFS if p["expect"] == "ok"]
+        ok = [p for p in PROOFS if p["expect"] == "ok" and p.get("result")]
         for kind in ("balance", "account", "rotation"):
             self.assertTrue(any(p["kind"] == kind and p["result"]["exists"] for p in ok))
             self.assertTrue(any(p["kind"] == kind and not p["result"]["exists"] for p in ok))
-        self.assertGreaterEqual(len([p for p in PROOFS if p["expect"] == "invalid_proof"]), 10)
+        self.assertGreaterEqual(len([p for p in PROOFS if p["expect"] == "invalid_proof"]), 60)
+        # The hand-built tree: forgeries made from real hashes, and what the chain's verifier lets through.
+        self.assertGreaterEqual(len([p for p in PROOFS if p["kind"] == "raw" and p["expect"] == "ok"]), 10)
+        self.assertGreaterEqual(len([p for p in PROOFS if p["kind"] == "raw" and p["expect"] == "invalid_proof"]), 30)
         self.assertTrue(any(p["expect"] == "unprovable_absence" for p in PROOFS))
 
 
@@ -298,6 +303,16 @@ class Ed25519(unittest.TestCase):
         identity = (1).to_bytes(32, "little")
         self.assertTrue(ed25519.verify(identity, b"any message", identity + bytes(32)))
         self.assertFalse(ed25519.verify(pub[:31], b"\x72", sig))
+
+    def test_every_signature_is_judged_as_cometbft_judges_it(self):
+        from aether_client import ed25519
+        sigs = FILE["ed25519"]
+        self.assertGreaterEqual(len(sigs), 200)
+        self.assertGreaterEqual(len([s for s in sigs if not s["valid"]]), 10)
+        for s in sigs:
+            with self.subTest(signature=s["name"]):
+                got = ed25519.verify(bytes.fromhex(s["pubKey"]), bytes.fromhex(s["message"]), bytes.fromhex(s["signature"]))
+                self.assertEqual(got, s["valid"])
 
 
 if __name__ == "__main__":

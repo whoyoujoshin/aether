@@ -6,7 +6,7 @@ import {
   headerHash, parseLightBlock, parseStoreProof, rotationStoreKey, totalPower, validatorsHash, verifyLightBlock, verifyStoreProof, voteSignBytes,
   type LightBlock, type LightProvider, type StoreProof,
 } from "../src/index.js";
-import { fromHex, parseTime, toHex } from "../src/tendermint.js";
+import { fromHex, parseTime, toHex, verifySignature } from "../src/tendermint.js";
 
 // clients/testdata/lightclient.json: every answer in it is what the chain's
 // own Go code gives (CometBFT's light verifier and client, the SDK store's
@@ -18,7 +18,7 @@ interface Case { name: string; trusted: number; height: number; block?: RawBlock
 interface Scenario { name: string; trust: number; target: number; now: number; trustingPeriodSeconds: number; overrides?: Record<string, string>; expect: string }
 interface Chain { chainId: string; blocks: RawBlock[]; hashes: { height: number; headerHash: string; validatorsHash: string; totalPower: string; signBytes?: string[] }[]; cases: Case[]; scenarios: Scenario[] }
 interface Proof {
-  name: string; recorded?: boolean; kind: "balance" | "account" | "rotation"; address: string; denom?: string; height: number; store: string; key: string; appHash: string;
+  name: string; recorded?: boolean; kind: "balance" | "account" | "rotation" | "raw"; address: string; denom?: string; height: number; store: string; key: string; appHash: string;
   response: unknown; expect: string;
   result?: { exists: boolean; amount?: string; typeUrl?: string; pubKey?: string; accountNumber?: string; sequence?: string; nonce?: string; recoveryNonce?: string; pendingPubKey?: string; pendingHeight?: string };
 }
@@ -97,23 +97,22 @@ for (const [name, chain] of Object.entries(chains)) {
 
   for (const c of chain.cases) {
     test(`${name} case: ${c.name} -> ${c.expect}`, async () => {
-      const untrusted = c.block ? light(c.block) : blocks.get(c.height)!;
-      const got = await outcome(() => verifyLightBlock(chain.chainId, blocks.get(c.trusted)!, untrusted, c));
+      // A forged block may already be refused when it is read.
+      const got = await outcome(() => verifyLightBlock(chain.chainId, blocks.get(c.trusted)!, c.block ? light(c.block) : blocks.get(c.height)!, c));
       assert.equal(got, c.expect);
     });
   }
 
   for (const s of chain.scenarios) {
     test(`${name} client: ${s.name} -> ${s.expect}`, async () => {
-      const served = new Map(blocks);
-      for (const [h, caseName] of Object.entries(s.overrides ?? {})) {
-        const forged = chain.cases.find((c) => c.name === caseName);
-        assert.ok(forged?.block, `no forged case "${caseName}"`);
-        served.set(Number(h), light(forged.block));
-      }
-      const node = new VectorNode(served);
+      const node = new VectorNode(blocks);
       const hash = chain.hashes.find((h) => h.height === s.trust)!.headerHash;
       const got = await outcome(async () => {
+        for (const [h, caseName] of Object.entries(s.overrides ?? {})) {
+          const forged = chain.cases.find((c) => c.name === caseName);
+          assert.ok(forged?.block, `no forged case "${caseName}"`);
+          node.blocks.set(Number(h), light(forged.block));
+        }
         const client = await LightClient.create({ chainId: chain.chainId, provider: node, trust: { height: s.trust, hash }, trustingPeriodSeconds: s.trustingPeriodSeconds, now: () => s.now });
         const header = await client.verifyHeader(s.target);
         assert.equal(header.height, s.target);
@@ -181,7 +180,7 @@ for (const p of proofs) {
       const proof = parseStoreProof(p.response);
       assert.equal(proof.height, p.height);
       verifyStoreProof(fromHex(p.appHash), p.store, fromHex(p.key), proof);
-      checkResult(p, proof.value);
+      if (p.result) checkResult(p, proof.value);
     });
     assert.equal(got, p.expect);
     if (p.recorded) assert.equal(toHex(keyFor(p)).toLowerCase(), p.key, "the store key, as the chain builds it");
@@ -189,14 +188,26 @@ for (const p of proofs) {
 }
 
 test("the vectors hold every kind of proof", () => {
-  const ok = proofs.filter((p) => p.expect === "ok");
+  const ok = proofs.filter((p) => p.expect === "ok" && p.result);
   for (const kind of ["balance", "account", "rotation"]) {
     assert.ok(ok.some((p) => p.kind === kind && p.result!.exists), `${kind} present`);
     assert.ok(ok.some((p) => p.kind === kind && !p.result!.exists), `${kind} absent`);
   }
   assert.ok(ok.some((p) => p.kind === "account" && p.result!.exists && !p.result!.pubKey), "an account with no key stored");
   assert.ok(ok.some((p) => p.kind === "rotation" && p.result!.pendingPubKey), "a pending rotation");
-  assert.ok(proofs.filter((p) => p.expect === "invalid_proof").length >= 10);
+  assert.ok(proofs.filter((p) => p.expect === "invalid_proof").length >= 60);
+  // The hand-built tree: forgeries made from real hashes, and what the chain's verifier lets through.
+  assert.ok(proofs.filter((p) => p.kind === "raw" && p.expect === "ok").length >= 10);
+  assert.ok(proofs.filter((p) => p.kind === "raw" && p.expect === "invalid_proof").length >= 30);
+});
+
+// ---- ed25519, as CometBFT verifies it (ZIP-215)
+
+test("ed25519: every signature is judged as CometBFT judges it", () => {
+  const sigs = file.ed25519 as { name: string; pubKey: string; message: string; signature: string; valid: boolean }[];
+  assert.ok(sigs.length >= 200);
+  assert.ok(sigs.filter((s) => s.valid).length >= 200 && sigs.filter((s) => !s.valid).length >= 10);
+  for (const s of sigs) assert.equal(verifySignature(fromHex(s.pubKey), fromHex(s.message), fromHex(s.signature)), s.valid, s.name);
 });
 
 // ---- the client over the recorded devnet

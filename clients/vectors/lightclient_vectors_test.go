@@ -173,6 +173,7 @@ type lcVectors struct {
 	Synthetic lcChain   `json:"synthetic"`
 	Devnet    lcChain   `json:"devnet"`
 	Proofs    []lcProof `json:"proofs"`
+	Ed25519   []lcSig   `json:"ed25519"`
 }
 
 // ---- blocks to and from the RPC's JSON
@@ -191,6 +192,16 @@ func (b lcBlock) light(t *testing.T) *types.LightBlock {
 	require.NoError(t, cmtjson.Unmarshal(b.Commit, &rc))
 	var rv ctypes.ResultValidators
 	require.NoError(t, cmtjson.Unmarshal(b.Validators, &rv))
+	// A forged set may name one validator twice. CometBFT's constructor
+	// panics on that (so its RPC provider can't even hand such a set
+	// over); the set is taken as given, to put the verifier itself to it.
+	seen := map[string]bool{}
+	for _, v := range rv.Validators {
+		if seen[string(v.Address)] {
+			return &types.LightBlock{SignedHeader: &rc.SignedHeader, ValidatorSet: &types.ValidatorSet{Validators: rv.Validators}}
+		}
+		seen[string(v.Address)] = true
+	}
 	vs, err := types.ValidatorSetFromExistingValidators(rv.Validators)
 	require.NoError(t, err)
 	return &types.LightBlock{SignedHeader: &rc.SignedHeader, ValidatorSet: vs}
@@ -301,6 +312,8 @@ type lcBlockOpts struct {
 	flags    map[int]cmtproto.BlockIDFlag // by validator number; default: commit
 	lastID   types.BlockID                // default: the chain's block at h-1
 	noLastID bool
+	protocol uint64              // the block protocol version; default 11
+	valset   *types.ValidatorSet // the signing set as given (it may name a validator twice); overrides powers
 }
 
 func (s *lcSyn) keyOf(addr []byte) ed25519.PrivKey {
@@ -345,9 +358,15 @@ func (s *lcSyn) make(h int64, o lcBlockOpts) *types.LightBlock {
 		}
 	}
 	vals, next := s.set(o.powers), s.set(o.next)
+	if o.valset != nil {
+		vals, next = o.valset, o.valset
+	}
+	if o.protocol == 0 {
+		o.protocol = 11
+	}
 	sum := func(text string) []byte { x := sha256.Sum256([]byte(fmt.Sprintf("%s %d", text, h))); return x[:] }
 	header := &types.Header{
-		Version:            cmtversion.Consensus{Block: 11},
+		Version:            cmtversion.Consensus{Block: o.protocol},
 		ChainID:            o.chainID,
 		Height:             h,
 		Time:               o.time,
@@ -536,6 +555,7 @@ func buildLCSynthetic(t *testing.T) lcChain {
 		chain.Scenarios = append(chain.Scenarios, lcScenario{Name: name, Trust: trust, Target: target, Now: now, TrustingPeriodSeconds: int64(lcPeriod / time.Second), Overrides: overrides, Expect: expect})
 	}
 	add("an unsigned block at 25 with another app hash", 26, 25, fork25, "height_not_above_trusted", nil)
+	lcAdversarialCases(t, s, add, scenario)
 	scenario("follow the chain from 5 to 40: every first validator is gone, so the client bisects", 5, 40, nil, "ok")
 	scenario("from 1 to 13", 1, 13, nil, "ok")
 	scenario("the next block", 39, 40, nil, "ok")
@@ -637,9 +657,16 @@ func lcResponse(t *testing.T, raw json.RawMessage) abci.ResponseQuery {
 	return r
 }
 
+// lcResponseJSON writes a response as a node's RPC writes it (the
+// pointer's own JSON: proofOps, every field present). Written from the
+// value instead, the proof lands under "proof_ops", where no client
+// looks, and every forgery is refused for having no proof at all.
 func lcResponseJSON(t *testing.T, r abci.ResponseQuery) json.RawMessage {
-	bz, err := cmtjson.Marshal(r)
+	bz, err := json.Marshal(&r)
 	require.NoError(t, err)
+	var keys map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(bz, &keys))
+	require.Contains(t, keys, "proofOps")
 	return bz
 }
 
@@ -831,7 +858,8 @@ func buildLCProofs(t *testing.T, recorded []lcProof, blocks map[int64]*types.Lig
 		r.Value[len(r.Value)-1] ^= 0x01
 	})
 	forge("no proof at all", held, func(_ *lcProof, r *abci.ResponseQuery) { r.ProofOps = nil })
-	return out
+	extra := lcAdversarialProofs(t, out, forge)
+	return append(out, extra...)
 }
 
 func buildLCDevnet(t *testing.T, chainID string, raw []lcBlock) (lcChain, map[int64]*types.LightBlock) {
@@ -975,7 +1003,7 @@ func checkLCChain(t *testing.T, chain lcChain) {
 func buildLightClient(t *testing.T, existing *lcVectors) lcVectors {
 	v := lcVectors{
 		Note: "Light client vectors (docs/LIGHT-CLIENT.md). Blocks are the results of a node's /commit and /validators; proofs are abci_query responses with prove=true. " +
-			"Every 'expect' is what the chain's own Go code answers: CometBFT's light verifier and light client, and the SDK store's ICS-23 proof runtime. " +
+			"Every 'expect' is what the chain's own Go code answers: CometBFT's light verifier and light client, and the SDK store's ICS-23 proof runtime; every 'valid' under ed25519 is what CometBFT's ed25519 verification answers. " +
 			"A proof at height H is checked against the app hash in the header at H+1. Regenerate: go test ./clients/vectors -update-vectors; record the devnet again: RECORD=yes scripts/rc/light-client.sh.",
 		Synthetic: buildLCSynthetic(t),
 	}
@@ -992,6 +1020,7 @@ func buildLightClient(t *testing.T, existing *lcVectors) lcVectors {
 	devnet, blocks := buildLCDevnet(t, chainID, raw)
 	v.Devnet = devnet
 	v.Proofs = buildLCProofs(t, recorded, blocks)
+	v.Ed25519 = buildLCSignatures(t)
 	return v
 }
 

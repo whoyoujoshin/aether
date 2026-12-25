@@ -58,10 +58,18 @@ export const FLAG_COMMIT = 2;
 /** A precommit for nil: signed, and never counted. */
 export const FLAG_NIL = 3;
 
+/** Go's zero time (0001-01-01T00:00:00Z): what an absent commit entry carries as its time. */
+export const ZERO_TIME: Nanos = -62135596800n * 1_000_000_000n;
+/** The largest signature CometBFT v0.38.27 lets a commit entry carry (that of its largest key type); ed25519's are 64 bytes. */
+export const MAX_SIGNATURE_SIZE = 3309;
+
 export interface CommitSig {
   flag: number;
+  /** Empty in an absent entry. */
   validatorAddress: Uint8Array;
+  /** ZERO_TIME in an absent entry. */
   timestamp: Nanos;
+  /** Empty in an absent entry. */
   signature: Uint8Array;
 }
 
@@ -222,7 +230,8 @@ export function voteSignBytes(chainId: string, commit: Commit, idx: number): Uin
   return concatBytes(varint(BigInt(body.length)), body);
 }
 
-function verifySignature(pubKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean {
+/** An ed25519 signature check as CometBFT makes it (ZIP-215): false for anything that isn't a valid signature. */
+export function verifySignature(pubKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean {
   if (signature.length !== 64 || pubKey.length !== 32) return false;
   try {
     // ZIP-215 rules, as CometBFT verifies.
@@ -329,13 +338,15 @@ function parseCommit(v: unknown): Commit {
   const signatures = (o.signatures as unknown[]).map((raw, i): CommitSig => {
     const s = obj(raw, `commit.signatures[${i}]`);
     const flag = int(s.block_id_flag, `commit.signatures[${i}].block_id_flag`);
-    if (flag === FLAG_ABSENT) return { flag, validatorAddress: new Uint8Array(), timestamp: 0n, signature: new Uint8Array() };
-    if (flag !== FLAG_COMMIT && flag !== FLAG_NIL) fail("malformed", `commit.signatures[${i}] has an unknown flag ${flag}`);
+    if (flag !== FLAG_ABSENT && flag !== FLAG_COMMIT && flag !== FLAG_NIL) fail("malformed", `commit.signatures[${i}] has an unknown flag ${flag}`);
+    // Every entry is read whole, whatever its flag: what an absent entry
+    // may not carry, and what a vote must, is validateLightBlock's to say.
+    const missing = (v: unknown): boolean => v === undefined || v === null || v === "";
     return {
       flag,
-      validatorAddress: hexField(s.validator_address, `commit.signatures[${i}].validator_address`, [20]),
-      timestamp: parseTime(s.timestamp, `commit.signatures[${i}].timestamp`),
-      signature: b64Field(s.signature, `commit.signatures[${i}].signature`),
+      validatorAddress: missing(s.validator_address) ? new Uint8Array() : hexField(s.validator_address, `commit.signatures[${i}].validator_address`, [20]),
+      timestamp: missing(s.timestamp) ? ZERO_TIME : parseTime(s.timestamp, `commit.signatures[${i}].timestamp`),
+      signature: missing(s.signature) ? new Uint8Array() : b64Field(s.signature, `commit.signatures[${i}].signature`),
     };
   });
   const height = int(o.height, "commit.height");
@@ -392,7 +403,12 @@ export interface VerifyOptions {
   maxClockDriftSeconds: number;
 }
 
-const seconds = (n: number): Nanos => BigInt(Math.floor(n)) * 1_000_000_000n;
+/** Seconds (with a fraction, as a clock gives them) in nanoseconds, rounded down. */
+function seconds(n: number): Nanos {
+  if (!Number.isFinite(n)) fail("malformed", "a time or period is not a number");
+  const whole = Math.floor(n);
+  return BigInt(whole) * 1_000_000_000n + BigInt(Math.floor((n - whole) * 1e9));
+}
 
 /** Whether a header's trust has run out: its time plus the trusting period isn't after now. */
 export function headerExpired(h: Header, trustingPeriodSeconds: number, now: number): boolean {
@@ -411,8 +427,18 @@ export function validateLightBlock(chainId: string, b: LightBlock): void {
   if (h.height <= 0) fail("malformed", "header height is not positive");
   if (b.commit.signatures.length === 0) fail("invalid_commit", "the commit has no signatures");
   if (b.commit.blockId.hash.length !== 32 || b.commit.blockId.partsHash.length !== 32) fail("invalid_commit", "the commit names no block");
+  // CometBFT's CommitSig.ValidateBasic, for every entry, read or not: an
+  // absent one is empty; a vote names its 20-byte validator and carries a
+  // signature no longer than the largest CometBFT knows.
   for (const [i, s] of b.commit.signatures.entries()) {
-    if (s.flag !== FLAG_ABSENT && (s.signature.length === 0 || s.signature.length > 64)) fail("invalid_commit", `signature ${i} is ${s.signature.length} bytes`);
+    if (s.flag === FLAG_ABSENT) {
+      if (s.validatorAddress.length !== 0 || s.signature.length !== 0 || s.timestamp !== ZERO_TIME) fail("invalid_commit", `commit entry ${i} is marked absent but is not empty`);
+    } else if (s.flag !== FLAG_COMMIT && s.flag !== FLAG_NIL) {
+      fail("invalid_commit", `commit entry ${i} has an unknown flag ${s.flag}`);
+    } else {
+      if (s.validatorAddress.length !== 20) fail("invalid_commit", `commit entry ${i} names no validator`);
+      if (s.signature.length === 0 || s.signature.length > MAX_SIGNATURE_SIZE) fail("invalid_commit", `signature ${i} is ${s.signature.length} bytes`);
+    }
   }
   if (h.chainId !== chainId) fail("chain_id_mismatch", `header is for chain ${h.chainId}, not ${chainId}`);
   if (b.commit.height !== h.height) fail("invalid_commit", `the commit is for height ${b.commit.height}, the header for ${h.height}`);
