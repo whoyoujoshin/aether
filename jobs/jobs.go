@@ -302,12 +302,84 @@ func OfferMemo(id, price, note string) (string, error) {
 	return m, nil
 }
 
+// ArbitersPrefix starts an offer note's arbiter terms: the arbiters the
+// seller accepts on a hire, "arbiters=none" (no arbiter) or
+// "arbiters=<address>", then a space and the rest of the note. Readers
+// that predate it show the terms as part of the note.
+const ArbitersPrefix = "arbiters="
+
+// MaxOfferArbiters is how many arbiters an offer's terms list: one, since
+// an address is about 65 bytes and a note at most MaxNote.
+const MaxOfferArbiters = 1
+
+var arbiterAddrRe = regexp.MustCompile(`^aether1[02-9ac-hj-np-z]{38,90}$`)
+
+// splitArbiterTerms takes an offer note's arbiter terms off its front:
+// "none", or the listed addresses joined by commas. A note whose front
+// isn't well-formed terms has none, and stays whole.
+func splitArbiterTerms(note string) (terms, rest string) {
+	t, ok := strings.CutPrefix(note, ArbitersPrefix)
+	if !ok {
+		return "", note
+	}
+	tok, rest, _ := strings.Cut(t, " ")
+	if tok == "none" {
+		return tok, rest
+	}
+	parts := strings.Split(tok, ",")
+	if len(parts) > MaxOfferArbiters {
+		return "", note
+	}
+	for i, p := range parts {
+		if !arbiterAddrRe.MatchString(p) || slices.Contains(parts[:i], p) {
+			return "", note
+		}
+	}
+	return tok, rest
+}
+
+// OfferNote is an offer's note with arbiter terms in front: arbiters
+// empty for none (any arbiter), or "none" alone, or up to
+// MaxOfferArbiters addresses.
+func OfferNote(arbiters []string, note string) (string, error) {
+	if len(arbiters) == 0 {
+		return note, nil
+	}
+	terms := strings.Join(arbiters, ",")
+	full := ArbitersPrefix + terms
+	if note != "" {
+		full += " " + note
+	}
+	if t, _ := splitArbiterTerms(full); t != terms {
+		return "", fmt.Errorf("arbiters is \"none\" alone or up to %d distinct aether1 addresses", MaxOfferArbiters)
+	}
+	if len(full) > MaxNote {
+		return "", fmt.Errorf("the arbiter terms and note come to %d bytes, over %d: shorten the note", len(full), MaxNote)
+	}
+	return full, nil
+}
+
 type Offer struct {
 	Seller string `json:"seller"`
 	Price  string `json:"price"`
 	Note   string `json:"note,omitempty"` // the seller's; untrusted
-	TxHash string `json:"txHash"`
-	Height int64  `json:"height"`
+	// ArbiterTerms are the arbiters the seller accepts on a hire, from its
+	// note: "none", or addresses joined by commas; empty for any.
+	ArbiterTerms string `json:"arbiterTerms,omitempty"`
+	TxHash       string `json:"txHash"`
+	Height       int64  `json:"height"`
+}
+
+// AcceptsArbiter is whether the offer's terms accept a hire naming
+// arbiter ("" for none, which every offer accepts).
+func (o Offer) AcceptsArbiter(arbiter string) bool {
+	switch {
+	case o.ArbiterTerms == "", arbiter == "":
+		return true
+	case o.ArbiterTerms == "none":
+		return false
+	}
+	return slices.Contains(strings.Split(o.ArbiterTerms, ","), arbiter)
 }
 
 // Hire is the escrow that pays the hired seller.
@@ -531,7 +603,8 @@ func Derive(payments []wallet.IncomingPayment, escrows []wallet.EscrowCreated) [
 				(j.Hire != nil && p.Height > j.Hire.Height) || (j.ClosedHeight != 0 && p.Height > j.ClosedHeight) {
 				continue
 			}
-			o := Offer{Seller: p.From, Price: price, Note: note, TxHash: p.Hash, Height: p.Height}
+			terms, rest := splitArbiterTerms(note)
+			o := Offer{Seller: p.From, Price: price, Note: rest, ArbiterTerms: terms, TxHash: p.Hash, Height: p.Height}
 			j.Withdrawals = slices.DeleteFunc(j.Withdrawals, func(w Withdrawal) bool { return w.Seller == p.From })
 			if prev := j.OfferOf(p.From); prev != nil {
 				*prev = o // a seller's latest offer replaces its earlier one

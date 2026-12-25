@@ -51,6 +51,10 @@ type ExactConfig struct {
 	// durable too (FileRedeemed), or a retry after a restart is served
 	// again.
 	Redeemed RedeemedStore
+	// Sponsor, when Granter is set, advertises fee sponsorship on the
+	// exact offer (extra.feeGranter and the caps). The Settler must be
+	// configured with the same granter, or sponsored payments are refused.
+	Sponsor x402.FeeSponsorship
 }
 
 // ExactSettlementID is the settlement id a paywall settles a payment
@@ -77,11 +81,15 @@ func (p *Paywall) exactRequirement() x402.PaymentRequirements {
 	if timeout <= 0 {
 		timeout = 60
 	}
+	extra := map[string]any{"symbol": p.cfg.Asset.Symbol, "decimals": p.cfg.Asset.Decimals}
+	if p.cfg.Exact.Sponsor.Granter != "" {
+		extra = p.cfg.Exact.Sponsor.ApplyExtra(extra)
+	}
 	return x402.PaymentRequirements{
 		Scheme: x402.SchemeExact, Network: p.exactNetwork(),
 		Amount: p.cfg.Price.String(), Asset: p.cfg.Asset.Denom, PayTo: p.cfg.PayTo,
 		MaxTimeoutSeconds: timeout,
-		Extra:             map[string]any{"symbol": p.cfg.Asset.Symbol, "decimals": p.cfg.Asset.Decimals},
+		Extra:             extra,
 	}
 }
 

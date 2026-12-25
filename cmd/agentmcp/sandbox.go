@@ -891,9 +891,18 @@ func toolBuyService(ctx context.Context, call *mcp.CallToolRequest, in buyServic
 	if err != nil {
 		return nil, buyServiceOutput{}, newError(codeNodeUnreachable, "can't read the chain's height to give the payment an expiry: "+err.Error())
 	}
+	var feeGranter sdk.AccAddress
+	if g := x402.FeeGranterOf(*req); g != "" {
+		addr, err := sdk.AccAddressFromBech32(g)
+		if err != nil {
+			return nil, buyServiceOutput{}, newError(codePaymentUnsupported, "the service's feeGranter isn't an Aether address")
+		}
+		feeGranter = addr
+	}
 	signed, err := w.BuildAndSignMsgTx("w", msg, wallet.TxParams{
 		ChainID: chainID, AccountNumber: number, Sequence: seq, GasLimit: sandboxGas,
 		Fees: fees, TimeoutHeight: x402.ExactTimeoutHeight(tip, req.MaxTimeoutSeconds),
+		FeeGranter: feeGranter,
 	})
 	if err != nil {
 		return nil, buyServiceOutput{}, err

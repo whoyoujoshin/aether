@@ -156,6 +156,11 @@ func New(cfg Config) (*Paywall, error) {
 	if cfg.Exact != nil && cfg.Exact.Settler == nil {
 		return nil, errors.New("exact needs a settler")
 	}
+	if cfg.Exact != nil && cfg.Exact.Sponsor.Granter != "" {
+		if _, err := sdk.AccAddressFromBech32(cfg.Exact.Sponsor.Granter); err != nil {
+			return nil, fmt.Errorf("exact fee granter %q: %w", cfg.Exact.Sponsor.Granter, err)
+		}
+	}
 	if cfg.EVM != nil {
 		if err := cfg.EVM.check(); err != nil {
 			return nil, err

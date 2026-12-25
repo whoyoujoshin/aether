@@ -2,7 +2,11 @@
 
 `cmd/facilitator` verifies and settles standard x402 v2 `exact` payments
 on `cosmos:aether-1`. It holds no key: the payer signs the transaction
-and pays the fee, and the facilitator only checks and broadcasts it.
+and, by default, pays the fee, and the facilitator only checks and
+broadcasts it. With `--fee-granter` it also accepts a payment whose
+`fee.granter` is that address, so a buyer with the price but no AETH for
+gas can still pay; the granter's `x/feegrant` allowances are granted
+separately, and the process still holds no key.
 
 aether-1 has **no public facilitator today**. Paid services on aether-1
 settle `exact` in the paywall itself. `https://explorer.aethchain.org/facilitator`
@@ -68,6 +72,10 @@ protocol is the one in [x402/scheme_exact_cosmos.md](x402/scheme_exact_cosmos.md
 | `--trusted-proxies` | `127.0.0.1,::1` | the reverse proxy on the same host |
 | `--verify-timeout` | 20s | 20s |
 | `--settle-timeout` | 80s | 80s |
+| `--fee-granter` | empty (payer pays) | empty, unless this operator sponsors fees |
+| `--fee-sponsor-max-fee` | 1000 uaeth when sponsoring | 1000 |
+| `--fee-sponsor-max-gas` | 400000 when sponsoring | 400000 |
+| `--fee-sponsor-per-payer` | 10 a minute when sponsoring | 10 |
 
 `X-Forwarded-For` is believed only when the connection comes from a
 `--trusted-proxies` address. A caller who reaches the port directly
@@ -148,7 +156,8 @@ Also watch:
 - 429 and 503 rates, if Caddy access logs are kept
 
 `GET /supported` should name `exact` on `cosmos:aether-1` and an empty
-`signers` object: this facilitator holds no key.
+`signers` object: this facilitator holds no key. With `--fee-granter`,
+the kind's `extra` also names `feeGranter`, `maxFee` and `maxGas`.
 
 ## What to decide before putting one on the public internet
 

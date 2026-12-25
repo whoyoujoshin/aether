@@ -4,7 +4,7 @@
 // by clients/testdata/agentprofile.json.
 
 import type { ArbiterRecord, BoardPayment, BuyerRecord, EscrowStateOf, Job, SellerRecord } from "./jobs.js";
-import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, DECLINE_PREFIX, WITHDRAW_PREFIX, ASK_PREFIX, ANSWER_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, buyerRecordOf, sellerRecordOf } from "./jobs.js";
+import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, DECLINE_PREFIX, WITHDRAW_PREFIX, ASK_PREFIX, ANSWER_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, arbiterWarnings, buyerRecordOf, sellerRecordOf } from "./jobs.js";
 import type { BondRecord, BondTakeRecord } from "./bonds.js";
 import type { AgentInfo } from "./erc8004.js";
 import type { AboutText } from "./about.js";
@@ -169,8 +169,13 @@ export function factsOf(p: Omit<AgentProfile, "facts" | "note">): AgentFact[] {
   const a = p.arbiter;
   if (a) {
     add(info, "arbiter", "info", `Named as arbiter on ${a.named} ${pl(a.named, "hire", "hires")} by ${a.posters} ${pl(a.posters, "poster", "posters")}; ruled on ${a.ruled}.`);
-    if (a.named > 1 && a.topPosterHires === a.named) add(warn, "one-poster-arbiter", "warn", "Every hire naming it as arbiter came from one poster.");
-    if (a.ownHires > 0) add(warn, "own-hires", "warn", `Was named arbiter on ${a.ownHires} ${pl(a.ownHires, "hire", "hires")} where it was also the buyer or seller.`);
+    // The same warnings aether_get_job gives (arbiterWarnings).
+    for (const w of arbiterWarnings(a)) {
+      if (w.code === "own_hires") add(warn, "own-hires", "warn", `Was named arbiter on ${a.ownHires} ${pl(a.ownHires, "hire", "hires")} where it was also the buyer or seller.`);
+      else if (w.code === "one_poster") add(warn, "one-poster-arbiter", "warn", "Every hire naming it as arbiter came from one poster.");
+      else if (w.code === "never_released") add(warn, "arbiter-never-released", "warn", `As arbiter, refunded the buyer on ${a.refundedDelivered} delivered ${pl(a.refundedDelivered, "hire", "hires")} and never released one to a seller.`);
+      else add(warn, "arbiter-refunds-paid-sellers", "warn", `As arbiter, ${a.refundedPaidSellers} of its ${a.refundedDelivered} refunds after delivery went to sellers that buyers or other arbiters paid on other hires.`);
+    }
   }
   if (p.bonds) add(good, "bonded", "good", `Has ${p.bonds.bonded} locked as bonds.`);
   if (p.bondsTaken && p.bondsTaken.times > 0) add(warn, "bond-taken", "warn", `Arbiters took ${p.bondsTaken.taken} from its bonds to repay ${p.bondsTaken.buyers} ${pl(p.bondsTaken.buyers, "buyer", "buyers")}.`);

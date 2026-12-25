@@ -34,16 +34,17 @@ def _any(type_url: str, value: bytes) -> bytes:
 
 def build_send(key: Key, *, chain_id: str, account_number: int, sequence: int, to: str, amount_uaeth: int,
                memo: str = "", gas_limit: int = DEFAULT_GAS_LIMIT, deterministic: bool = False, denom: str = DENOM,
-               fee: Optional[Tuple[int, str]] = None, timeout_height: int = 0) -> SignedTx:
+               fee: Optional[Tuple[int, str]] = None, timeout_height: int = 0, fee_granter: str = "") -> SignedTx:
     """Signs a send of amount_uaeth base units of denom (uaeth unless denom says otherwise). fee is
     (amount, denom), none by default: a node with a minimum gas price refuses that (AetherClient.fee).
-    timeout_height, if set, is the last block that may include it."""
+    timeout_height, if set, is the last block that may include it. fee_granter, if set, is the
+    x/feegrant account that pays the fee."""
     address_bytes(to)  # validates the recipient
     if amount_uaeth <= 0:
         raise ValueError("amount must be positive")
     return build_tx(key, [_msg_send(key.address, to, amount_uaeth, denom)], chain_id=chain_id, account_number=account_number,
                     sequence=sequence, memo=memo, gas_limit=gas_limit, deterministic=deterministic, fee=fee,
-                    timeout_height=timeout_height)
+                    timeout_height=timeout_height, fee_granter=fee_granter)
 
 
 def _msg_send(frm: str, to: str, amount: int, denom: str = DENOM) -> Tuple[str, bytes]:
@@ -52,7 +53,7 @@ def _msg_send(frm: str, to: str, amount: int, denom: str = DENOM) -> Tuple[str, 
 
 def build_tx(key: Key, msgs: List[Tuple[str, bytes]], *, chain_id: str, account_number: int, sequence: int,
              memo: str = "", gas_limit: int = DEFAULT_GAS_LIMIT, deterministic: bool = False,
-             fee: Optional[Tuple[int, str]] = None, timeout_height: int = 0) -> SignedTx:
+             fee: Optional[Tuple[int, str]] = None, timeout_height: int = 0, fee_granter: str = "") -> SignedTx:
     """Signs a transaction carrying msgs, (type URL, encoded message) pairs, which the chain executes all-or-nothing."""
     w = Writer()
     for type_url, value in msgs:
@@ -64,7 +65,11 @@ def build_tx(key: Key, msgs: List[Tuple[str, bytes]], *, chain_id: str, account_
     fw = Writer()
     if fee and fee[0] > 0:
         fw.message(1, _coin(fee[0], fee[1]))
-    fee_bytes = fw.uint64(2, gas_limit).finish()  # no amount: a zero fee
+    fw.uint64(2, gas_limit)  # no amount: a zero fee
+    if fee_granter:
+        address_bytes(fee_granter)
+        fw.string(4, fee_granter)
+    fee_bytes = fw.finish()
     auth = Writer().message(1, signer).message(2, fee_bytes).finish()
     doc = Writer().bytes(1, body).bytes(2, auth).string(3, chain_id).uint64(4, account_number).finish()
     sig = key.sign(doc, deterministic=deterministic)

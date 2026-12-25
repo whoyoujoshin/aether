@@ -152,6 +152,21 @@ func (c *Client) FeeAllowancesReceived(address string) ([]FeeAllowance, error) {
 	return allowancesFrom(resp.Allowances)
 }
 
+// HasFeeAllowance reports whether granter currently pays grantee's fees.
+// A missing grant is false, not an error.
+func (c *Client) HasFeeAllowance(ctx context.Context, granter, grantee string) (bool, error) {
+	_, err := feegrant.NewQueryClient(c.conn).Allowance(ctx, &feegrant.QueryAllowanceRequest{
+		Granter: granter, Grantee: grantee,
+	})
+	if err == nil {
+		return true, nil
+	}
+	if status.Code(err) == codes.NotFound {
+		return false, nil
+	}
+	return false, feegrantErr(err)
+}
+
 func feegrantErr(err error) error {
 	if status.Code(err) == codes.Unimplemented {
 		return ErrFeegrantNotActive

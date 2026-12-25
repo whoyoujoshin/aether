@@ -12,7 +12,9 @@
 // complete transaction, one bank MsgSend of exactly the required amount
 // of the required denom to payTo, and sends its bytes. The facilitator
 // holds no key and can't change where the money goes; it checks the
-// transaction and broadcasts it. The payer pays the (tiny) fee in uaeth.
+// transaction and broadcasts it. The payer pays the (tiny) fee in uaeth,
+// unless the offer names a fee granter (x/feegrant) and the client sets
+// fee.granter to it.
 package x402
 
 import "encoding/json"

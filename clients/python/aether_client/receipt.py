@@ -176,8 +176,17 @@ def decode_receipt(header: str) -> Optional[dict]:
         return None
 
 
-def encode_receipt(r: dict) -> str:
-    return base64.b64encode(json.dumps(r, separators=(",", ":")).encode()).decode()
+def parse_receipt(header: Optional[str]) -> tuple:
+    """(receipt, problem). Unlike decode_receipt, problem says why it failed."""
+    if not header:
+        return None, "no X-PAYMENT-RECEIPT header"
+    try:
+        v = json.loads(base64.b64decode(header, validate=True))
+    except (ValueError, TypeError):
+        return None, "the receipt isn't base64 JSON"
+    if not isinstance(v, dict):
+        return None, "the receipt isn't a JSON object"
+    return v, None
 
 
 @dataclass
@@ -185,3 +194,32 @@ class ReceiptCheck:
     receipt: Optional[dict]
     verified: bool
     problem: Optional[str] = None
+
+
+def inspect_receipt(header_or_receipt, keys=None) -> ReceiptCheck:
+    """Parses and verifies an X-PAYMENT-RECEIPT header (or a decoded receipt).
+    verified is True only when the ML-DSA-44 signature checks out; problem
+    is the reason otherwise."""
+    if isinstance(header_or_receipt, dict):
+        problem = verify_receipt(header_or_receipt, keys)
+        return ReceiptCheck(header_or_receipt, problem is None, problem)
+    receipt, problem = parse_receipt(header_or_receipt)
+    if receipt is None:
+        return ReceiptCheck(None, False, problem)
+    problem = verify_receipt(receipt, keys)
+    return ReceiptCheck(receipt, problem is None, problem)
+
+
+def receipt_header(headers) -> Optional[str]:
+    """The X-PAYMENT-RECEIPT header from a mapping, or None."""
+    if not headers:
+        return None
+    for k, v in headers.items():
+        name = k.decode() if isinstance(k, bytes) else str(k)
+        if name.lower() == RECEIPT_HEADER.lower():
+            return v.decode() if isinstance(v, bytes) else v
+    return None
+
+
+def encode_receipt(r: dict) -> str:
+    return base64.b64encode(json.dumps(r, separators=(",", ":")).encode()).decode()

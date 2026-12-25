@@ -233,6 +233,8 @@ your key. Use one of these, pointed at a node you trust:
 - the TypeScript client (` + "`npm install aether-chain-client`" + `) or the Python client
   (` + "`pip install aether-chain-client`" + `), both in
   [clients](https://github.com/whoyoujoshin/aether/tree/main/clients);
+  [quickstarts](https://github.com/whoyoujoshin/aether/tree/main/examples/quickstarts)
+  discover a paid API, pay its x402 v2 402 and verify the receipt;
 - the ` + "`wallet`" + ` command-line tool from the releases.
 
 Retrying a payment means re-broadcasting the same signed bytes, never a
