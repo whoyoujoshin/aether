@@ -140,5 +140,7 @@ directory address `paywall` prints).
   `paywall`; see the [README](../README.md#paid-apis-x402).
 - **Refunds for a failed paid call:** [REFUNDS.md](REFUNDS.md). Turn on
   `--receipt-key` so buyers have a signed receipt of the status they got.
+- **Standard x402 offer-receipts (ML-DSA-65):** [X402-OFFER-RECEIPT.md](X402-OFFER-RECEIPT.md).
+  Off until `--offer-receipt-key`; independent of `--receipt-key`.
 - **Payments wait for their block,** about 6 seconds; a block is final once
   committed (no confirmations to count, no reorgs).

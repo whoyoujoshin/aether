@@ -1,29 +1,35 @@
-// Command receiptcheck verifies an Aether paid-response receipt and
-// reports the payment, the HTTP status, and whether the receipt is
-// evidence of a paid call that failed. It needs no private key.
+// Command receiptcheck verifies an Aether paid-response receipt or a
+// standard x402 ML-DSA-65 offer-receipt and reports what it finds. It
+// needs no private key.
 //
 //	receiptcheck receipt.json
 //	receiptcheck --json receipt.b64
 //	receiptcheck --grpc grpc.aethchain.org:443 receipt.json
+//	receiptcheck --pubkey mldsa65.pub offer-receipt.json
 //
-// The receipt may be JSON or the X-PAYMENT-RECEIPT header value. With
-// no file, or "-", it reads stdin. --grpc applies the chain's stored-key
-// rule, so a rotated payee's retired key is refused.
+// The input may be Aether receipt JSON, the X-PAYMENT-RECEIPT header,
+// an x402 offer-receipt artifact, a compact JWS, a settlement header,
+// or a 402 body. With no file, or "-", it reads stdin. --grpc applies
+// the chain's stored-key rule for Aether ML-DSA-44 receipts and for an
+// --authorization binding.
 //
-// Exit status: 0 if the receipt verifies, 1 if it does not, 2 on a usage
-// or I/O error. A verified failed call still exits 0: the report's
-// failedPaidCall field is the finding.
+// Exit status: 0 if the artifact verifies, 1 if it does not, 2 on a
+// usage or I/O error. A verified failed Aether call still exits 0: the
+// report's failedPaidCall field is the finding.
 package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/whoyoujoshin/aether/app"
+	"github.com/whoyoujoshin/aether/crypto/mldsa65"
 	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
 )
@@ -39,8 +45,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	grpcEndpoint := fs.String("grpc", "", "node gRPC endpoint; if set, the payee's stored key is read from the chain")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
+	pubkey := fs.String("pubkey", "", "ML-DSA-65 public key: base64, base64url, or an AKP JWK file; used when the JWS header has no jwk, and must match jwk when both are present")
+	authPath := fs.String("authorization", "", "Aether ML-DSA-44 binding of the ML-DSA-65 key to the payee (X-AETHER-OFFER-RECEIPT-KEY JSON or header)")
+	payTo := fs.String("pay-to", "", "expected payee address when checking --authorization")
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "usage: receiptcheck [--json] [--grpc host:port] [receipt.json|-]\n")
+		fmt.Fprintf(stderr, "usage: receiptcheck [--json] [--grpc host:port] [--pubkey key] [--authorization file] [--pay-to addr] [receipt|-]\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -52,11 +61,27 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	var keys wallet.AccountKeys
+	opt := paywall.AssessOptions{PayTo: *payTo, Now: time.Now().Unix()}
 	if *grpcEndpoint != "" {
-		keys = wallet.DialAccountKeys{Endpoint: *grpcEndpoint}
+		opt.Keys = wallet.DialAccountKeys{Endpoint: *grpcEndpoint}
 	}
-	rep := paywall.AssessReceiptBytes(context.Background(), keys, raw)
+	if *pubkey != "" {
+		pub, err := loadPub(*pubkey)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+		opt.Pub = pub
+	}
+	if *authPath != "" {
+		a, err := loadAuthorization(*authPath)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+		opt.Authorization = a
+	}
+	rep := paywall.AssessAnyBytes(context.Background(), raw, opt)
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -65,7 +90,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 	} else {
-		fmt.Fprint(stdout, paywall.FormatReceiptReport(rep))
+		fmt.Fprint(stdout, paywall.FormatArtifactReport(rep))
 	}
 	if !rep.Valid {
 		return 1
@@ -85,4 +110,52 @@ func readReceipt(args []string, stdin io.Reader) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("receiptcheck: one receipt file, or stdin")
 	}
+}
+
+func loadPub(pathOrKey string) (*mldsa65.PublicKey, error) {
+	raw := []byte(pathOrKey)
+	if bz, err := os.ReadFile(pathOrKey); err == nil {
+		raw = bz
+	}
+	raw = trimSpace(raw)
+	if len(raw) > 0 && raw[0] == '{' {
+		return mldsa65.ParseJWK(raw)
+	}
+	if b, err := base64.StdEncoding.DecodeString(string(raw)); err == nil {
+		return mldsa65.ParsePublicKey(b)
+	}
+	if b, err := base64.RawURLEncoding.DecodeString(string(raw)); err == nil {
+		return mldsa65.ParsePublicKey(b)
+	}
+	return nil, fmt.Errorf("receiptcheck: --pubkey is not an ML-DSA-65 key")
+}
+
+func loadAuthorization(path string) (*paywall.OfferReceiptAuthorization, error) {
+	bz, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	bz = trimSpace(bz)
+	var a paywall.OfferReceiptAuthorization
+	if len(bz) > 0 && bz[0] == '{' {
+		if err := json.Unmarshal(bz, &a); err != nil {
+			return nil, err
+		}
+		return &a, nil
+	}
+	if err := paywall.DecodeHeader(string(bz), &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+func trimSpace(b []byte) []byte {
+	i, j := 0, len(b)
+	for i < j && (b[i] == ' ' || b[i] == '\n' || b[i] == '\r' || b[i] == '\t') {
+		i++
+	}
+	for j > i && (b[j-1] == ' ' || b[j-1] == '\n' || b[j-1] == '\r' || b[j-1] == '\t') {
+		j--
+	}
+	return b[i:j]
 }

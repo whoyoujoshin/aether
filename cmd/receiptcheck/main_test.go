@@ -62,6 +62,43 @@ func TestReceiptcheck_FailedSuccessAndTampered(t *testing.T) {
 	require.Contains(t, bad.Problem, "bad signature")
 }
 
+func TestReceiptcheck_X402OfferReceipt(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "paywall", "testdata", "offer-receipt-vectors.json"))
+	require.NoError(t, err)
+	var v struct {
+		Spec struct {
+			JWK     json.RawMessage     `json:"jwk"`
+			Receipt paywall.JWSArtifact `json:"receipt"`
+		} `json:"specAppendixA"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	dir := t.TempDir()
+	path := filepath.Join(dir, "offer-receipt.json")
+	jwkPath := filepath.Join(dir, "pub.jwk")
+	writeJSON(t, path, v.Spec.Receipt)
+	require.NoError(t, os.WriteFile(jwkPath, v.Spec.JWK, 0o644))
+
+	var stdout, stderr bytes.Buffer
+	require.Equal(t, 0, run([]string{"--json", "--pubkey", jwkPath, path}, nil, &stdout, &stderr), stderr.String())
+	var rep paywall.ArtifactReport
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &rep))
+	require.True(t, rep.Valid)
+	require.Equal(t, "x402-offer-receipt", rep.Format)
+	require.Equal(t, "ML-DSA-65", rep.Alg)
+	require.Equal(t, "receipt", rep.Kind)
+	require.Equal(t, "eip155:8453", rep.Network)
+
+	tampered := v.Spec.Receipt
+	parts := strings.Split(tampered.Signature, ".")
+	require.Len(t, parts, 3)
+	tampered.Signature = parts[0] + "." + parts[1] + "." + parts[2][:len(parts[2])-4] + "AAAA"
+	badPath := filepath.Join(dir, "bad.json")
+	writeJSON(t, badPath, tampered)
+	stdout.Reset()
+	stderr.Reset()
+	require.Equal(t, 1, run([]string{"--json", "--pubkey", jwkPath, badPath}, nil, &stdout, &stderr), stderr.String())
+}
+
 func TestReceiptcheck_HeaderFromStdin(t *testing.T) {
 	r := signedReceipt(t, http.StatusBadGateway)
 	header, err := paywall.EncodeHeader(r)
