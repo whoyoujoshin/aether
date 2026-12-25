@@ -138,3 +138,91 @@ The same tool also verifies standard x402 ML-DSA-65 offer-receipts
 ([X402-OFFER-RECEIPT.md](X402-OFFER-RECEIPT.md)). Those receipts are
 issued only on success and do not carry HTTP status, so a refund for a
 failed call still uses the Aether ML-DSA-44 receipt.
+
+## Automated receipt refunds (opt-in)
+
+A seller can turn on `POST /x402/refund`. It is **off by default**.
+A paywall or gateway started without `--refunds` does not serve that
+path, still releases a memo or exact payment after a 5xx, and still
+leaves prepaid and pull to reverse their own charges.
+
+The endpoint takes a buyer-submitted signed receipt and fails closed
+unless all of these hold:
+
+- the seller's receipt signature verifies (or a live delegation);
+- `payTo` is this seller and `network` is this chain;
+- `status >= 500`;
+- the receipt is inside `--refund-window` (7 days by default);
+- the named memo or exact payment is on chain, paid this payee, from
+  the receipt's payer, for at least the receipt amount;
+- an exact payment, when a settlement-claim store is configured, has a
+  settled claim;
+- the receipt and the payment have not already been refunded;
+- the amount is within `--refund-max` and the rolling `--refund-budget`;
+- the payer is within `--refund-rate`.
+
+Prepaid and pull receipts are refused: those schemes already reverse a
+5xx. A refunded memo or exact payment is not served again.
+
+The ledger is a JSON file rewritten atomically under an exclusive lock,
+keyed by receipt id and payment. Concurrent requests and a restart
+cannot pay the same receipt or payment twice. The signed payout is
+saved before it is broadcast.
+
+### Operator setup
+
+Paywall:
+
+```bash
+paywall --upstream http://127.0.0.1:8000 --pay-to aether1... \
+  --price "0.01 AETH" --grpc localhost:9090 --chain-id aether-1 \
+  --receipt-key receipts --keyring-dir /var/lib/paywall/keyring \
+  --refunds --refund-ledger /var/lib/paywall/refunds.json \
+  --refund-max "0.05 AETH" --refund-budget "1 AETH" \
+  --refund-mode dry-run
+```
+
+`--refund-mode` is `dry-run` (record only), `manual` (queue; pay with
+`POST /x402/refund/approve` and `--refund-admin-token`), or `auto`
+(pay from `--refund-payout-key`, which must be `--pay-to`). Caps are
+required: the process refuses to start refunds without them.
+
+The x402 gateway takes the same flags, plus `--refund-pay-to` (the
+payee whose receipts it will refund) and, for receipts,
+`--receipt-key` / `--receipt-pay-to`. Gateway refunds stay off unless
+`--refunds` is set. Nothing in this page deploys either process.
+
+### API
+
+`POST /x402/refund`
+
+```json
+{"receipt": "<X-PAYMENT-RECEIPT header or the receipt JSON>"}
+```
+
+The body may also be the receipt JSON itself. A successful reply names
+`status` (`paid`, `queued`, `simulated` or `reserved`), `receiptId`,
+`refundMemo` (`refund:` plus 16 hex digits), and `txHash` when a send
+was made. A refusal is `{ok:false, code, message}`: `bad_signature`,
+`not_failed_paid_call`, `refund_window_expired`, `payee_mismatch`,
+`already_refunded`, `amount_cap`, `budget_exhausted`, `rate_limited`,
+`payment_unverified`, `scheme_not_refundable`.
+
+`POST /x402/refund/approve` with `{"receiptId":"..."}` and the operator
+bearer token pays a queued refund. A second approve does not pay again.
+
+### Dispute bundle
+
+When the seller will not refund, the buyer can attach a deterministic
+evidence packet to a refund escrow (`terms` `refund:<16 hex>`) or
+publish it:
+
+```bash
+receiptcheck dispute-bundle --denial refund.json receipt.json > bundle.json
+receiptcheck verify-bundle bundle.json
+```
+
+The packet is `aether-x402-dispute/v1`: the receipt, the assessment,
+an optional refund-denial reply, and `bundleId` (SHA-256 of the rest).
+`verify-bundle` re-checks the receipt signature, the failed-call
+finding, and the digest. Anyone can repeat that with no private key.
