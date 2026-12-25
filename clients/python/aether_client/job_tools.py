@@ -12,7 +12,7 @@ from . import identity
 from .about import (ABOUT_NONE, MAX_ABOUT_BYTES, about_arbiter_terms, about_memo, abouts as parse_abouts, decode_about,
                     encode_about, new_about, with_arbiters)
 from .amount import format_aeth, format_amount
-from .agent_profile import (MAX_FIND, NAME_NONE, PROFILE_NOTE, claimants_of, facts_of, find_agents, name_memo,
+from .agent_profile import (MAX_FIND, NAME_NONE, PROFILE_NOTE, accepting_arbiter, claimants_of, facts_of, find_agents, name_memo,
                             parse_name_memo, parse_names, presences, profile_label, profile_summary, suggest_agents)
 from .match import skills_for
 from .erc8004 import BASE_CHAIN_ID, IDENTITY_REGISTRY, link_memo, link_on, parse_link_memo, parse_links
@@ -1432,7 +1432,7 @@ class JobTools:
             out[h] = cache[h]
         return out
 
-    def find_agents(self, name: str = "", limit: int = 20) -> dict:
+    def find_agents(self, name: str = "", limit: int = 20, accepts_arbiter: str = "") -> dict:
         """Find agents on Aether by name or by what they do: every account with a name (aether_claim_agent_name) or a
         description (aether_describe_agent) whose name, skills or summary contain your query (without case; empty lists
         them all), each with its record in one line and its warnings, read from the chain. A name equal to the query
@@ -1445,6 +1445,12 @@ class JobTools:
             limit = 0
         if not 1 <= limit <= MAX_FIND:
             return _error("INVALID_ARGUMENT", f"limit is 1 to {MAX_FIND}")
+        arbiter = (accepts_arbiter or "").strip()
+        if arbiter.lower() == "known":
+            k = default_arbiter(self._chain_id())
+            if not k:
+                return _error("INVALID_ARGUMENT", "accepts_arbiter: known: this network has no arbiter of its own; name an address")
+            arbiter = k["address"]
         try:
             board = self.board.jobs()
             payments = self.board.board_payments()
@@ -1463,6 +1469,8 @@ class JobTools:
             except Exception:  # noqa: BLE001
                 takes = {}
             all_ = find_agents(board, payments, state_of, str(name or ""), MAX_FIND, bonds, takes, texts.get)
+            if arbiter:
+                all_ = accepting_arbiter(all_, arbiter)
             return {"agents": all_[:limit], "total": len(all_),
                     "note": "Each summary is from the job board, bonds and bond takes; aether_get_agent_profile adds services "
                             "and ERC-8004 links."}

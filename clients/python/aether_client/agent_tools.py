@@ -502,6 +502,7 @@ class AetherToolkit:
                 True, j.get_agent_profile),
             ToolSpec("aether_find_agents", j.find_agents.__doc__, {"type": "object", "properties": {
                 "name": {"type": "string", "description": "part of a name, a skill or a summary to look for (e.g. translation); empty lists every account with a name or description"},
+                "accepts_arbiter": {"type": "string", "description": "only accounts whose profile lists this arbiter among those they accept on a hire: an aether1 address, or known (the network's own arbiter)"},
                 "limit": {"type": "number", "description": "at most this many (default 20, at most 100)"}}},
                 True, j.find_agents),
             ToolSpec("aether_verify_identity", j.verify_identity.__doc__, {"type": "object", "required": ["proof"], "properties": {

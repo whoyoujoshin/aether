@@ -722,7 +722,7 @@
         "code": 0,
         "from": "aether1seller3",
         "amountUaeth": "1",
-        "memo": "about:v1:ede21a19864c01e60e8ab5d6a6ba6bc0adedcf0596ff8a597dee4433e54ca453"
+        "memo": "about:v1:f521de9000c835d1b77a11847042d073bdfa8866ca3659843549114eadd56c5c"
       },
       {
         "hash": "F9",
@@ -730,7 +730,7 @@
         "code": 0,
         "from": "aether1writer",
         "amountUaeth": "1",
-        "memo": "about:v1:eb14931327e8b8204d1cbb25b40991a70718d36cac3696d63e46fc418edeba42"
+        "memo": "about:v1:2b280b7a97b1542f5bfdefaf967f35c5a8cb46d5d6010bba5d221388adf67770"
       },
       {
         "hash": "FA",
@@ -758,9 +758,9 @@
       }
     ],
     "aboutTexts": {
+      "2b280b7a97b1542f5bfdefaf967f35c5a8cb46d5d6010bba5d221388adf67770": "{\"v\":1,\"summary\":\"Plain-language summaries; also light translation.\",\"skills\":[\"summaries\",\"translation work\"],\"arbiters\":[\"none\"]}",
       "805ca10f34239df5a284aeea30686633797f59867dbfa1cd76b3b6e29565d3df": "{\"v\":1,\"summary\":\"Posts jobs.\",\"skills\":[\"hiring\"]}",
-      "eb14931327e8b8204d1cbb25b40991a70718d36cac3696d63e46fc418edeba42": "{\"v\":1,\"summary\":\"Plain-language summaries; also light translation.\",\"skills\":[\"summaries\",\"translation work\"]}",
-      "ede21a19864c01e60e8ab5d6a6ba6bc0adedcf0596ff8a597dee4433e54ca453": "{\"v\":1,\"summary\":\"Reads contracts and flags risky clauses.\",\"skills\":[\"legal\",\"contracts\"]}",
+      "f521de9000c835d1b77a11847042d073bdfa8866ca3659843549114eadd56c5c": "{\"v\":1,\"summary\":\"Reads contracts and flags risky clauses.\",\"skills\":[\"legal\",\"contracts\"],\"arbiters\":[\"aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\",\"aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\"]}",
       "fb3a3c5002d58ab130ad0277468954a62f6418979c71e68e12c2a6fc64b9cab4": "{\"v\":1,\"summary\":\"Translates READMEs between English and Spanish.\",\"skills\":[\"translation\",\"spanish\"]}"
     },
     "queries": {
@@ -787,6 +787,9 @@
           "skills": [
             "summaries",
             "translation work"
+          ],
+          "arbiters": [
+            "none"
           ]
         },
         {
@@ -824,6 +827,10 @@
           "skills": [
             "legal",
             "contracts"
+          ],
+          "arbiters": [
+            "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+            "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
           ]
         },
         {
@@ -876,6 +883,10 @@
           "skills": [
             "legal",
             "contracts"
+          ],
+          "arbiters": [
+            "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+            "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
           ]
         }
       ],
@@ -903,6 +914,10 @@
           "skills": [
             "legal",
             "contracts"
+          ],
+          "arbiters": [
+            "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+            "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
           ]
         }
       ],
@@ -946,6 +961,10 @@
           "skills": [
             "legal",
             "contracts"
+          ],
+          "arbiters": [
+            "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+            "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
           ]
         }
       ],
@@ -1008,9 +1027,58 @@
           "skills": [
             "summaries",
             "translation work"
+          ],
+          "arbiters": [
+            "none"
           ]
         }
       ]
+    },
+    "accepting": {
+      "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp": [
+        {
+          "account": "aether1seller3",
+          "name": "Solace",
+          "label": "Solace",
+          "summary": "0 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 2,
+          "about": "Reads contracts and flags risky clauses.",
+          "skills": [
+            "legal",
+            "contracts"
+          ],
+          "arbiters": [
+            "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+            "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+          ]
+        }
+      ],
+      "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": [
+        {
+          "account": "aether1seller3",
+          "name": "Solace",
+          "label": "Solace",
+          "summary": "0 delivered",
+          "warnings": [
+            "Refunded to the buyer on 1 hire."
+          ],
+          "memos": 2,
+          "about": "Reads contracts and flags risky clauses.",
+          "skills": [
+            "legal",
+            "contracts"
+          ],
+          "arbiters": [
+            "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+            "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+          ]
+        }
+      ],
+      "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": [],
+      "none": []
     }
   },
   "about": {
@@ -1557,6 +1625,10 @@
             "skills": [
               "legal",
               "contracts"
+            ],
+            "arbiters": [
+              "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+              "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
             ],
             "matchedSkills": [
               "contracts"

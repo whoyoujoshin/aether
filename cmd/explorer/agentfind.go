@@ -55,10 +55,22 @@ func handleAgentFind(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
+	arbiter := strings.TrimSpace(r.URL.Query().Get("accepts"))
+	if strings.EqualFold(arbiter, "known") {
+		k, ok := jobs.DefaultArbiter(chainID)
+		if !ok {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("accepts: known: this network has no arbiter of its own; name an address"))
+			return
+		}
+		arbiter = k.Address
+	}
 	list, err := agentFind(r.Context(), q)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
+	}
+	if arbiter != "" {
+		list = agentprofile.Accepting(list, arbiter)
 	}
 	out := agentFindResponse{Agents: list, Total: len(list),
 		Note: "Each summary is from the job board, bonds and bond takes; /api/agent adds services, mining and ERC-8004 links. Names aren't unique: compare addresses."}

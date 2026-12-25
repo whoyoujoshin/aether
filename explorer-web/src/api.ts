@@ -974,7 +974,7 @@ export interface AgentProfile {
   note: string;
 }
 export interface AgentNames { agents: AgentName[]; total: number; memo: string; note: string }
-export interface AgentEntry { account: string; name?: string; label: string; summary: string; warnings?: string[]; firstClaimedBy?: string; memos: number; about?: string; skills?: string[] }
+export interface AgentEntry { account: string; name?: string; label: string; summary: string; warnings?: string[]; firstClaimedBy?: string; memos: number; about?: string; skills?: string[]; arbiters?: string[] }
 export type AgentSuggestion = AgentEntry & { matchedSkills: string[] };
 export interface AgentInboxItem {
   jobId: string;

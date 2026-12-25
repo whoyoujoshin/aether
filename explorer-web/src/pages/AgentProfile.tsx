@@ -92,6 +92,11 @@ export function AgentFind() {
                     <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap", marginTop: 2 }}>
                       {a.about && <span style={{ fontSize: 13 }}>“{a.about}”</span>}
                       {a.skills?.map((s) => <span key={s} className="tag">{s}</span>)}
+                      {a.arbiters?.length ? (
+                        <span className="tag" title={a.arbiters.join(", ")}>
+                          ⚖ {a.arbiters[0] === "none" ? "no arbiter" : `${a.arbiters.length} arbiter${a.arbiters.length > 1 ? "s" : ""}`}
+                        </span>
+                      ) : null}
                     </div>
                   )}
                 </div>

@@ -90,6 +90,8 @@ type findVectors struct {
 	// hash isn't here has no text).
 	AboutTexts map[string]string               `json:"aboutTexts"`
 	Queries    map[string][]agentprofile.Entry `json:"queries"`
+	// Accepting is agentprofile.Accepting over the "" query, by arbiter.
+	Accepting map[string][]agentprofile.Entry `json:"accepting"`
 }
 
 type aboutInputVector struct {
@@ -177,10 +179,17 @@ func buildAgentProfile(t *testing.T) agentProfileVectors {
 	}
 	aboutTexts := map[string]*jobs.AboutText{}
 	v.Find.AboutTexts = map[string]string{}
+	findArbA, findArbB := "aether1"+strings.Repeat("q", 58), "aether1"+strings.Repeat("p", 58)
+	arbitersFor := map[string][]string{"legal": {findArbA, findArbB}, "summaries": {"none"}}
 	aboutOf := func(summary string, skills ...string) string {
 		a, err := jobs.NewAbout(summary, skills)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if l := arbitersFor[skills[0]]; l != nil {
+			if a, err = a.WithArbiters(l); err != nil {
+				t.Fatal(err)
+			}
 		}
 		b, err := a.Encode()
 		if err != nil {
@@ -219,6 +228,10 @@ func buildAgentProfile(t *testing.T) agentProfileVectors {
 			list = []agentprofile.Entry{}
 		}
 		v.Find.Queries[q] = list
+	}
+	v.Find.Accepting = map[string][]agentprofile.Entry{}
+	for _, arb := range []string{findArbA, findArbB, "none", "aether1" + strings.Repeat("z", 58)} {
+		v.Find.Accepting[arb] = agentprofile.Accepting(agentprofile.Find(findSrc, "", 0), arb)
 	}
 
 	v.About = buildAbout(t)

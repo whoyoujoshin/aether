@@ -71,7 +71,7 @@ test("agent profile: an account string never reaches Object.prototype", async ()
 });
 
 test("agent profile: finding agents by name is Go's, query by query", async () => {
-  const { findAgents } = await import("../src/index.js");
+  const { findAgents, acceptingArbiter } = await import("../src/index.js");
   const jv = JSON.parse(readFileSync(new URL("../../../testdata/jobs.json", import.meta.url), "utf8"));
   const states = jv.states as Record<string, { status: string; by?: string }>;
   const stateOf = (h: { escrowId: number }) => (states[String(h.escrowId)] ?? { status: "unknown" }) as never;
@@ -83,6 +83,10 @@ test("agent profile: finding agents by name is Go's, query by query", async () =
     assert.deepEqual(JSON.parse(JSON.stringify(findAgents(board, pays, stateOf, q, 100, {}, {}, aboutText))), want, `query "${q}"`);
   }
   assert.equal(findAgents(board, pays, stateOf, "", 2).length, 2);
+  for (const [arb, want] of Object.entries(v.find.accepting)) {
+    assert.deepEqual(JSON.parse(JSON.stringify(acceptingArbiter(findAgents(board, pays, stateOf, "", 100, {}, {}, aboutText), arb))), want, `accepting ${arb}`);
+  }
+  assert.ok(Object.values(v.find.accepting).some((l) => (l as unknown[]).length > 0));
 });
 
 test("about texts: encoding, decoding, memos and current abouts are Go's", async () => {

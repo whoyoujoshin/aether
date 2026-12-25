@@ -100,7 +100,7 @@ def test_hire_shows_seller_warnings_and_require_clean_record_locks_nothing():
 
 
 def test_finding_agents_by_name_is_gos_query_by_query():
-    from aether_client.agent_profile import find_agents
+    from aether_client.agent_profile import accepting_arbiter, find_agents
 
     jv = json.loads((pathlib.Path(__file__).parent.parent.parent / "testdata" / "jobs.json").read_text())
     board = [{"offers": [], "deliveries": [], **j} for j in jv["board"]]
@@ -117,6 +117,9 @@ def test_finding_agents_by_name_is_gos_query_by_query():
     for q, want in V["find"]["queries"].items():
         assert find_agents(board, V["find"]["payments"], state, q, 100, None, None, about_text) == want, q
     assert len(find_agents(board, V["find"]["payments"], state, "", 2)) == 2
+    for arb, want in V["find"]["accepting"].items():
+        assert accepting_arbiter(find_agents(board, V["find"]["payments"], state, "", 100, None, None, about_text), arb) == want, arb
+    assert any(V["find"]["accepting"].values())
 
 
 def test_about_texts_are_gos():
