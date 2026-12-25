@@ -85,7 +85,7 @@ type agentState struct {
 	Ratings map[string]int `json:"ratings,omitempty"`
 	// Approvals are payments waiting for the owner, by idempotency key.
 	Approvals map[string]*approvalRequest `json:"approvals,omitempty"`
-	// PoolTrades are buy_aeth and sell_aeth trades, by idempotency key.
+	// PoolTrades are swap, buy_aeth and sell_aeth trades, by idempotency key.
 	PoolTrades map[string]*poolTrade `json:"poolTrades,omitempty"`
 }
 

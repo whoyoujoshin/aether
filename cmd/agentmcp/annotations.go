@@ -101,6 +101,7 @@ var toolLabels = map[string]toolLabel{
 	"swap_aeth":      {title: "Swap AETH for OSMO", effect: destructive, idempotent: true},
 	"buy_aeth":       {title: "Buy AETH with USDC", effect: destructive, idempotent: true},
 	"sell_aeth":      {title: "Sell AETH for USDC", effect: destructive, idempotent: true},
+	"swap":           {title: "Swap AETH and USDC", effect: destructive, idempotent: true},
 
 	"send_from_test_wallet": {title: "Send from test wallet", effect: destructive},
 	"buy_service":           {title: "Buy service", effect: destructive},

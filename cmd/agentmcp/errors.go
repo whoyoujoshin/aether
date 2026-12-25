@@ -94,6 +94,11 @@ const (
 	// swap_aeth, swap_from_test_wallet: Aether's inflow cap wouldn't let
 	// the swapped OSMO back (get_inflow_caps); nothing was sent
 	codeInflowCapped = "INFLOW_CAPPED"
+	// swap, buy_aeth, sell_aeth: over the pool's size cap, or a fill
+	// worse than the fresh quote's minOutput; nothing more was signed
+	codeSwapSizeCap      = "SWAP_SIZE_CAP_EXCEEDED"
+	codeSlippageExceeded = "SLIPPAGE_EXCEEDED"
+	codeSlippageAboveMax = "SLIPPAGE_ABOVE_MAX"
 )
 
 var retryableCodes = map[string]bool{
