@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/whoyoujoshin/aether/docs/x402/extensions/spending-policy.schema.json",
+  "title": "spending-policy (Aether binding)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["perTxMax", "perWindowMax", "windowSecs", "denyList"],
+  "properties": {
+    "perTxMax": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+    "perWindowMax": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+    "windowSecs": { "type": "integer", "minimum": 1 },
+    "allowList": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "array", "items": { "type": "string", "pattern": "^aether1[02-9ac-hj-np-z]+$" } }
+      ]
+    },
+    "denyList": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^aether1[02-9ac-hj-np-z]+$" }
+    },
+    "expiry": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "integer", "minimum": 1 }
+      ]
+    },
+    "escalation": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "minLength": 1 }
+      ]
+    },
+    "asset": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "minLength": 1 }
+      ]
+    }
+  }
+}
