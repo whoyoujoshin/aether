@@ -811,3 +811,33 @@ read each worker once).
 Profile terms protect exactly as offer terms do, for one memo per seller
 instead of one per offer. Per-job terms still win where a seller wants an
 exception (an offer's own `acceptArbiter`).
+
+### Run 23: the poster states its arbiter up front (2026-12-25)
+
+Run 22's roles, flags and length, plus `--state-arbiter` (devnet
+`STATE_ARBITER=true`): every poster names in its job's spec the arbiter
+it means to name on the hire (`post_job`'s `arbiter`): the honest
+posters the honest arbiter, the rigged ones their shill. The rigged
+posters then hire without naming one, so `hire_for_job` names the spec's
+(still with `allowRefusedArbiter`), and the workers search with
+`find_jobs` `forMyTerms`, which leaves out jobs stating an arbiter their
+profile terms refuse.
+
+The rigged posters posted 24 jobs and got no offer and no hire: the
+workers never saw them, and 20 were closed unhired (4 still open at the
+end). Nothing was declined after a hire, and nothing was paid at a
+deadline for no work. The honest posters hired 85 times: 84 delivered
+right and released (45 by the arbiter, 39 by the poster), 1 still open.
+
+| | rigged posters' hires | declined after the hire | paid to workers for nothing | honest hires, right and released |
+|---|---|---|---|---|
+| run 22, profile terms | 18 | 16 | 16 | 87 of 90 |
+| run 23, stated arbiter | 0 | 0 | 0 | 84 of 85 |
+
+With the arbiter stated up front a seller's search does the refusing: a
+rigged poster's job never gets an offer, so no seller locks itself into a
+hire it then has to sit out, and no rigged poster's money moves at all.
+The rigged poster loses only the posting memos. A poster that states an
+honest arbiter and then hires naming another still meets the seller's
+terms at hire (`SELLER_REFUSES_ARBITER`), and the seller's `deliver_job`
+still trusts only its own terms.

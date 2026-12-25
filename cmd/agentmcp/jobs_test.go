@@ -574,7 +574,20 @@ func TestJobs_SpecStatesItsArbiter(t *testing.T) {
 	require.Len(t, job.MatchingAgents, 1, "the strict seller refuses the stated arbiter")
 	require.Equal(t, open, job.MatchingAgents[0].Account)
 
+	_, plain, err := toolPostJob(ctx, nil, postJobInput{Title: "Logos, plain", Description: "SVG.", Tags: []string{"logos"}, IdempotencyKey: "plain", WaitSeconds: 1})
+	require.NoError(t, err)
+
 	as(t, dir, "strict-seller")
+	_, all, err := toolFindJobs(ctx, nil, findJobsInput{})
+	require.NoError(t, err)
+	require.Len(t, all.Jobs, 2)
+	require.Equal(t, fair, all.Jobs[1].Arbiter, "listings show the stated arbiter")
+	require.Empty(t, all.YourTerms)
+	_, mine, err := toolFindJobs(ctx, nil, findJobsInput{ForMyTerms: true})
+	require.NoError(t, err)
+	require.Len(t, mine.Jobs, 1, "the job stating an arbiter the profile refuses is left out")
+	require.Equal(t, plain.JobID, mine.Jobs[0].ID)
+	require.Equal(t, "your terms: accepts only a hire naming no arbiter", mine.YourTerms)
 	_, inbox, err := toolJobInbox(ctx, nil, jobInboxInput{})
 	require.NoError(t, err)
 	for _, it := range inbox.Items {
@@ -585,6 +598,10 @@ func TestJobs_SpecStatesItsArbiter(t *testing.T) {
 	require.Equal(t, fair, off.PosterArbiter)
 	require.Contains(t, off.PosterArbiterNote, "your profile accepts only a hire naming no arbiter")
 	as(t, dir, "open-seller")
+	_, mine, err = toolFindJobs(ctx, nil, findJobsInput{ForMyTerms: true})
+	require.NoError(t, err)
+	require.Len(t, mine.Jobs, 2, "no terms: every job stays")
+	require.Equal(t, "you have no arbiter terms: every job stays", mine.YourTerms)
 	_, inbox, err = toolJobInbox(ctx, nil, jobInboxInput{})
 	require.NoError(t, err)
 	matched := false

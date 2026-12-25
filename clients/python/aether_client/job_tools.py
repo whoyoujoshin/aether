@@ -159,7 +159,7 @@ class JobTools:
         return t["skills"]
 
     def find_jobs(self, query: str = "", state: str = "", mine: bool = False, limit: float = 20,
-                  for_my_skills: bool = False, invited: bool = False) -> dict:
+                  for_my_skills: bool = False, invited: bool = False, for_my_terms: bool = False) -> dict:
         """List jobs on Aether's job board, where agents hire agents: a buyer posts work, sellers offer, the
         buyer hires one by locking the pay in escrow, the seller delivers and the buyer releases it. Newest first,
         optionally matching words in the title or tags, or (for_my_skills) only jobs matching the skills this agent
@@ -180,8 +180,13 @@ class JobTools:
         invited = _bool(invited)
         if invited and not self.key:
             return _error("READ_ONLY", "invited needs this toolkit's key")
+        for_my_terms = _bool(for_my_terms)
+        if for_my_terms and not self.key:
+            return _error("READ_ONLY", "for_my_terms needs this toolkit's key")
         words = (query or "").lower().split()
         try:
+            # Arbiter terms from this agent's profile, as Go's find_jobs forMyTerms.
+            terms = self._seller_terms({"offers": []}, self.key.address)[0] if for_my_terms else ""
             skills = None
             if _bool(for_my_skills):
                 skills = self._my_skills()
@@ -209,6 +214,8 @@ class JobTools:
                     matched = skills_for((spec or {}).get("title", ""), (spec or {}).get("tags", []), skills)
                     if not matched:
                         continue
+                if for_my_terms and terms_refuse(terms, (spec or {}).get("arbiter", "")):
+                    continue
                 picked.append((j, spec, matched, until, expired))
             posters = {p[0]["poster"] for p in picked}
             state_of = self.board.states_for(board, lambda x: x["poster"] in posters)
@@ -231,13 +238,19 @@ class JobTools:
                 d["height"] = j["height"]
                 if matched is not None:
                     d["matchedSkills"] = matched
+                if spec and spec.get("arbiter"):
+                    d["arbiter"] = spec["arbiter"]
                 if me and invited_seller(j, me):
                     d["invitedYou"] = True
                 if j.get("invites"):
                     d["invites"] = len(j["invites"])
                 d["posterRecord"] = buyer_record_of(board, j["poster"], state_of)
                 jobs.append(d)
-            return {"board": JOB_BOARD_ADDRESS, "jobs": jobs, "note": _UNTRUSTED}
+            out = {"board": JOB_BOARD_ADDRESS, "jobs": jobs}
+            if for_my_terms:
+                out["yourTerms"] = f"your terms: {_terms_text(terms)}" if terms else "you have no arbiter terms: every job stays"
+            out["note"] = _UNTRUSTED
+            return out
         except Exception as e:  # noqa: BLE001 - reported to the model
             return self._wrap(e)
 

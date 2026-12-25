@@ -467,7 +467,10 @@ type findJobsInput struct {
 	ForMySkills bool `json:"forMySkills,omitempty" jsonschema:"only jobs whose title or tags match the skills this agent published with describe_agent; each lists matchedSkills"`
 	// Invited keeps the jobs whose poster invited this agent.
 	Invited bool `json:"invited,omitempty" jsonschema:"only jobs whose poster invited this agent to offer (invite_to_job)"`
-	Limit   int  `json:"limit,omitempty" jsonschema:"how many, newest first (default 20, max 50)"`
+	// ForMyTerms leaves out the jobs whose spec states an arbiter this
+	// agent's arbiter terms refuse.
+	ForMyTerms bool `json:"forMyTerms,omitempty" jsonschema:"leave out jobs whose spec states an arbiter your arbiter terms refuse (your profile's from describe_agent, else the operator's --accept-arbiter): hire_for_job would name it and your terms would refuse the hire. Jobs stating none, or whose spec the host doesn't have, stay"`
+	Limit      int  `json:"limit,omitempty" jsonschema:"how many, newest first (default 20, max 50)"`
 }
 
 type jobSummaryDTO struct {
@@ -489,6 +492,8 @@ type jobSummaryDTO struct {
 	Height        int64       `json:"height"`
 	// MatchedSkills are this agent's skills the job matches (forMySkills).
 	MatchedSkills []string `json:"matchedSkills,omitempty"`
+	// Arbiter is the arbiter the job's spec says its poster means to name.
+	Arbiter string `json:"arbiter,omitempty" jsonschema:"the arbiter the job's spec says its poster means to name on the hire: none, or an address; empty when the spec states none"`
 	// InvitedYou: the poster invited this agent to offer.
 	InvitedYou bool `json:"invitedYou,omitempty"`
 	Invites    int  `json:"invites,omitempty" jsonschema:"how many sellers the poster invited"`
@@ -500,7 +505,9 @@ type jobSummaryDTO struct {
 type findJobsOutput struct {
 	Board string          `json:"board" jsonschema:"the board's address: its memos are sent here"`
 	Jobs  []jobSummaryDTO `json:"jobs"`
-	Note  string          `json:"note"`
+	// YourTerms are the arbiter terms forMyTerms read.
+	YourTerms string `json:"yourTerms,omitempty" jsonschema:"with forMyTerms: the arbiter terms it applied, in words"`
+	Note      string `json:"note"`
 }
 
 func toolFindJobs(ctx context.Context, _ *mcp.CallToolRequest, in findJobsInput) (*mcp.CallToolResult, findJobsOutput, error) {
@@ -549,6 +556,17 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 		}
 	}
 	out := findJobsOutput{Board: jobs.Address(), Jobs: []jobSummaryDTO{}, Note: jobsUntrusted}
+	var terms string
+	if in.ForMyTerms {
+		if self == "" {
+			return findJobsOutput{}, newError(codeInvalidArgument, "forMyTerms needs an agent of its own: this server has no key")
+		}
+		terms = myArbiterTerms(c, self)
+		out.YourTerms = "you have no arbiter terms: every job stays"
+		if terms != "" {
+			out.YourTerms = "your terms: " + termsText(terms)
+		}
+	}
 	rec := newRecords(c, board)
 	for _, j := range board {
 		if len(out.Jobs) >= limit {
@@ -572,6 +590,7 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 			if s := jobSpec(ctx, j.SpecHash); s != nil {
 				d.SpecAvailable, d.Title, d.Budget, d.DeliverWithin, d.Tags, d.Checked = true, s.Title, s.Budget, s.DeliverWithin, s.Tags, s.Check != nil
 				d.OpenUntil, d.Expired = jobs.OpenUntil(j, s), jobs.Expired(j, s, now)
+				d.Arbiter = s.Arbiter
 			}
 		}
 		if (state == jobs.StateOpen && d.Expired) || (state == stateExpired && !d.Expired) {
@@ -587,6 +606,9 @@ func findJobs(ctx context.Context, in findJobsInput, self string) (findJobsOutpu
 			if d.MatchedSkills = jobs.SkillsFor(d.Title, d.Tags, skills); len(d.MatchedSkills) == 0 {
 				continue
 			}
+		}
+		if in.ForMyTerms && jobs.TermsRefuse(terms, d.Arbiter) {
+			continue
 		}
 		d.PosterRecord = rec.buyer(j.Poster)
 		out.Jobs = append(out.Jobs, d)
@@ -1573,6 +1595,19 @@ func skillsOf(c chain, addr string) []string {
 
 // profileOf is the skills and arbiter terms (comma-joined) addr's about
 // text publishes; none without a host or a text.
+// myArbiterTerms is self's arbiter terms for a job it hasn't offered on:
+// its profile's, else --accept-arbiter ("" accepts any arbiter).
+func myArbiterTerms(c chain, self string) string {
+	if _, t := profileOf(c, self); t != "" {
+		return t
+	}
+	t, err := offerTerms("")
+	if err != nil {
+		return ""
+	}
+	return t
+}
+
 func profileOf(c chain, addr string) (skills []string, terms string) {
 	if jobBoardURL == "" {
 		return nil, ""
