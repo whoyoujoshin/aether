@@ -104,7 +104,7 @@ func (s *Server) isolateHosts(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := hostOnly(r.Host)
 		path := r.URL.Path
-		onGateway := strings.HasPrefix(path, "/g/")
+		onGateway := strings.HasPrefix(path, "/g/") || path == "/x402/refund" || path == "/x402/refund/approve"
 		publicCatalog := path == "/api/catalog" || path == "/openapi.json" || path == "/api/openapi.json" || path == "/mcp/catalog.json" || path == "/healthz" || path == "/api/config" || path == "/discovery/resources" || path == "/discovery/search"
 		if onGateway {
 			if host != gw {

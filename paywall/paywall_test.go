@@ -237,6 +237,24 @@ func TestPaywall_ServerErrorLetsThePaymentBeReused(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode, body)
 }
 
+func TestPaywall_RefundedPaymentIsNotServedAgain(t *testing.T) {
+	h := &harness{t: t, ledger: &fakeLedger{txs: map[string]*wallet.TransactionDetail{}}, now: time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)}
+	p, err := New(Config{
+		PayTo: seller(), Price: math.NewInt(10_000), Network: "aether-testnet-1",
+		Lookup: h.ledger.lookup, Now: func() time.Time { return h.now },
+		Refunded: func(scheme, payment string) bool { return payment == "P" },
+	})
+	require.NoError(t, err)
+	h.srv = httptest.NewServer(p.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "sunny")
+	})))
+	t.Cleanup(h.srv.Close)
+
+	inv := h.invoice("/weather").Extra.Invoice
+	h.ledger.pay("P", MemoFor(inv), seller(), 10_000, h.now, 0)
+	h.expectRefusal(proof(inv, "P"), ErrAlreadyRedeemed)
+}
+
 func TestPaywall_NodeDownIsNotAPaymentVerdict(t *testing.T) {
 	h := newHarness(t)
 	inv := h.invoice("/weather").Extra.Invoice

@@ -25,7 +25,10 @@ jobs:
       - name: Test paywall receipts and the receipt checker
         env:
           GOTOOLCHAIN: go1.26.10
-        run: go test ./crypto/mldsa65/ ./paywall/ ./cmd/receiptcheck/ ./cmd/paywall/ -count=1 -timeout 10m
+        run: |
+          go vet ./crypto/mldsa65/ ./paywall/ ./paywall/refunds/ ./cmd/receiptcheck/ ./cmd/paywall/ ./internal/x402gateway/ ./cmd/x402gateway/
+          go test ./crypto/mldsa65/ ./paywall/ ./paywall/refunds/ ./cmd/receiptcheck/ ./cmd/paywall/ -count=1 -timeout 10m
+          go test -race ./paywall/refunds/ ./internal/x402gateway/ ./cmd/x402gateway/ -count=1 -timeout 10m
       - name: Test the history indexer against PostgreSQL, and the wallet's use of it
         env:
           GOTOOLCHAIN: go1.26.10
