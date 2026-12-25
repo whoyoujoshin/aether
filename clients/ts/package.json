@@ -76,6 +76,7 @@
     "test": "tsc -p . && node --test dist/test/*.test.js"
   },
   "dependencies": {
+    "@noble/curves": "^2.0.1",
     "@noble/hashes": "^2.0.1",
     "@noble/post-quantum": "^0.7.1",
     "@scure/base": "^2.0.0",

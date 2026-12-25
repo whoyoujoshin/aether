@@ -13,6 +13,18 @@ export {
 export type { AccountKeys, GuardianSig, Rotation } from "./rotation.js";
 export { Rpc, RpcError } from "./rpc.js";
 export {
+  LightClient, RpcLightProvider, balanceStoreKey, accountStoreKey, rotationStoreKey, decodeStoredBalance, decodeStoredAccount, decodeStoredRotation,
+  DEFAULT_TRUSTING_PERIOD_SECONDS, DEFAULT_MAX_CLOCK_DRIFT_SECONDS, MAX_BACKWARD_STEPS,
+} from "./lightClient.js";
+export type { LightClientOptions, LightProvider, TrustedHeader, VerifiedAccount, VerifiedRotation } from "./lightClient.js";
+export {
+  LightClientError, headerHash, validatorsHash, voteSignBytes, parseLightBlock, parseValidators, validateLightBlock, verifyLightBlock, verifyCommitLight,
+  verifyCommitLightTrusting, headerExpired, totalPower, FLAG_ABSENT, FLAG_COMMIT, FLAG_NIL,
+} from "./tendermint.js";
+export type { LightBlock, Header as BlockHeader, Commit, CommitSig, Validator, BlockId, VerifyOptions } from "./tendermint.js";
+export { verifyStoreProof, parseStoreProof } from "./ics23.js";
+export type { StoreProof, ProofOp } from "./ics23.js";
+export {
   MSG_SUBMIT_POW_TYPE_URL, MERKLE_ROOT, headerBytes, nonceOffset, setNonce, powHash, headerId, target, targetHex, meets, belowTarget, headerFor, msgSubmitPoW,
 } from "./pow.js";
 export type { MiningHeader, Work } from "./pow.js";

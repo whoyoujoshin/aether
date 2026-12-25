@@ -7,6 +7,7 @@ import { AETH, Assets, DENOM, type Asset, type UsdcSetting } from "./amount.js";
 import { DEFAULT_NETWORK, RETIRED_TESTNET_CHAIN_ID, networkByName, networkForChain, usdcWith } from "./networks.js";
 import { decodeInflowCaps, INFLOW_CAPS_PATH, type InflowCaps } from "./inflowCaps.js";
 import { autoFeeFor, feeFor, parseGasPrices, type Fee, type GasPrice } from "./fees.js";
+import type { LightClient } from "./lightClient.js";
 
 export type TxStatus = "pending" | "confirmed" | "failed";
 
@@ -123,7 +124,13 @@ export class AetherClient {
    * aether-1 (DEFAULT_NETWORK), through its public RPC unless rpc is given;
    * a chainId of a devnet needs its rpc.
    */
-  constructor(readonly opts: { rpc?: string; chainId?: string; network?: string; fetch?: typeof fetch; gasPrice?: string; tip?: number } & UsdcSetting) {
+  /**
+   * lightClient (a LightClient for this chain, docs/LIGHT-CLIENT.md): with
+   * it, balance, accountPubKey and so signsFor and keyFor are answered from
+   * state proofs checked against the chain's signatures, not from the
+   * node's word; a proof that doesn't hold throws.
+   */
+  constructor(readonly opts: { rpc?: string; chainId?: string; network?: string; fetch?: typeof fetch; gasPrice?: string; tip?: number; lightClient?: LightClient } & UsdcSetting) {
     const given: UsdcSetting = { usdcChannel: opts.usdcChannel, usdcPath: opts.usdcPath, usdcBaseDenom: opts.usdcBaseDenom, usdcIssuer: opts.usdcIssuer };
     let usdc = given;
     let rpc = opts.rpc;
@@ -139,6 +146,9 @@ export class AetherClient {
       if (opts.chainId === RETIRED_TESTNET_CHAIN_ID) networkByName(RETIRED_TESTNET_CHAIN_ID); // throws: retired
       throw new Error(n ? `no public RPC for ${n.name} yet: give rpc` : "rpc is required for a chain with no public network");
     }
+    if (opts.lightClient && opts.lightClient.chainId !== this.chainIdResolved) {
+      throw new Error(`the light client follows chain ${opts.lightClient.chainId}, but this client is on ${this.chainIdResolved}`);
+    }
     this.rpc = new Rpc(rpc, opts.fetch);
     this.assets = new Assets(usdc);
   }
@@ -149,7 +159,7 @@ export class AetherClient {
    * Other options (usdc, gasPrice, tip, fetch) pass through. A chainId
    * given here must match the node.
    */
-  static async fromNode(opts: { rpc: string; chainId?: string; network?: string; fetch?: typeof fetch; gasPrice?: string; tip?: number } & UsdcSetting): Promise<AetherClient> {
+  static async fromNode(opts: { rpc: string; chainId?: string; network?: string; fetch?: typeof fetch; gasPrice?: string; tip?: number; lightClient?: LightClient } & UsdcSetting): Promise<AetherClient> {
     if (!opts.rpc) throw new Error("fromNode needs rpc");
     const chainId = await new Rpc(opts.rpc, opts.fetch).chainId();
     if (opts.chainId && opts.chainId !== chainId) {
@@ -200,6 +210,7 @@ export class AetherClient {
   /** Balance in the base units of asset (an Asset or a denom): uaeth by default. */
   async balance(address: string, asset: Asset | string = AETH): Promise<bigint> {
     const denom = typeof asset === "string" ? asset : asset.denom;
+    if (this.opts.lightClient) return this.opts.lightClient.verifyBalance(address, denom);
     const req = new Writer().string(1, address).string(2, denom).finish();
     const resp = await this.rpc.abciQuery("/cosmos.bank.v1beta1.Query/Balance", req);
     const c = first(readFields(resp), 1)?.bytes;
@@ -230,6 +241,7 @@ export class AetherClient {
    * yet. A node that can't answer throws (fail closed).
    */
   async accountPubKey(address: string): Promise<Uint8Array | undefined> {
+    if (this.opts.lightClient) return this.opts.lightClient.verifyAccountKey(address);
     try {
       const resp = await this.rpc.abciQuery("/cosmos.auth.v1beta1.Query/AccountInfo", new Writer().string(1, address).finish());
       return decodeAccountPubKey(resp);
