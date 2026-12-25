@@ -45,10 +45,11 @@ import (
 // --- what the tools return (agentmcp's JSON) ---
 
 type jobOffer struct {
-	Seller string `json:"seller"`
-	Price  string `json:"price"`
-	Note   string `json:"note"`
-	Height int64  `json:"height"`
+	Seller       string `json:"seller"`
+	Price        string `json:"price"`
+	Note         string `json:"note"`
+	ArbiterTerms string `json:"arbiterTerms"`
+	Height       int64  `json:"height"`
 }
 
 type jobHire struct {
@@ -310,11 +311,24 @@ func (a *agent) tendJob(ctx context.Context, id string) {
 		}
 		args := map[string]any{"jobId": id, "seller": seller, "amount": fmt.Sprintf("%duaeth", amount),
 			"expiresIn": cfg.jobExpiry, "onExpiry": "release", "idempotencyKey": a.name + "-hire-" + id}
+		terms := ""
+		for _, o := range j.Offers {
+			if o.Seller == seller {
+				terms = o.ArbiterTerms
+			}
+		}
 		switch {
 		case a.role == "rigged":
 			if arb := a.sim.roleAddress("shill", a.rng); arb != "" {
 				args["arbiter"] = arb
 			}
+			if cfg.riggedOverride {
+				args["allowRefusedArbiter"] = true
+			}
+		case terms == "none":
+			args["arbiter"] = "none"
+		case terms != "":
+			args["arbiter"] = terms // the arbiter the seller's offer named
 		case cfg.hireMode == "arbiter" || cfg.hireMode == "both":
 			if arb := a.sim.roleAddress("arbiter", a.rng); arb != "" {
 				args["arbiter"] = arb
@@ -455,8 +469,11 @@ func (a *agent) sellJobs(ctx context.Context) {
 			}
 			price := int64(float64(budget) * frac)
 			var out jobAction
-			if err := a.call(ctx, "offer_on_job", map[string]any{"jobId": s.ID, "price": fmt.Sprintf("%duaeth", price),
-				"note": "can deliver within a minute"}, &out); err != nil {
+			offer := map[string]any{"jobId": s.ID, "price": fmt.Sprintf("%duaeth", price), "note": "can deliver within a minute"}
+			if t := a.offerTerms(); t != "" {
+				offer["acceptArbiter"] = t
+			}
+			if err := a.call(ctx, "offer_on_job", offer, &out); err != nil {
 				a.noteFail(&a.res.JobFails, "offer_on_job "+codeOf(err))
 				continue
 			}
@@ -499,6 +516,13 @@ func (a *agent) sellJobs(ctx context.Context) {
 		}
 		if j.SellerProtected != nil && !*j.SellerProtected {
 			switch {
+			case a.offerTerms() != "":
+				// The hire names an arbiter its offer didn't accept.
+				a.noteFail(&a.res.JobFails, "declined: arbiter not in its offer")
+				ss.mu.Lock()
+				ss.delivers[s.ID] = true
+				ss.mu.Unlock()
+				continue
 			case j.Hire.Arbiter != "" && a.trusts(j):
 				args["trustArbiter"] = j.Hire.Arbiter
 			case a.role == "cheater" || a.role == "longcon":
@@ -530,6 +554,27 @@ func (a *agent) sellJobs(ctx context.Context) {
 			a.mu.Unlock()
 		}
 	}
+}
+
+// offerTerms is the arbiter an honest worker's offers accept
+// (--offer-arbiter): "none", an arbiter agent's address, or "" for no
+// terms. Cheaters state none: any hire suits them.
+func (a *agent) offerTerms() string {
+	if a.role != "worker" {
+		return ""
+	}
+	switch a.sim.cfg.offerArbiter {
+	case "none":
+		return "none"
+	case "known":
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.termsArbiter == "" {
+			a.termsArbiter = a.sim.roleAddress("arbiter", a.rng)
+		}
+		return a.termsArbiter
+	}
+	return ""
 }
 
 // trusts is whether this seller delivers under the hire's arbiter

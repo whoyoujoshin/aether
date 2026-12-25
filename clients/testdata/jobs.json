@@ -1537,6 +1537,78 @@
       "from": "aether1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "amountUaeth": "1",
       "memo": "job-ask:000002b4fa3f84c6:Which format?"
+    },
+    {
+      "hash": "00000BC4F21F4C68000000000000000000000000000000000000000000000000",
+      "height": 110,
+      "code": 0,
+      "from": "aether1poster1",
+      "amountUaeth": "1",
+      "memo": "job-post:8888888888888888888888888888888888888888888888888888888888888888"
+    },
+    {
+      "hash": "00000BCEFD2B5976000000000000000000000000000000000000000000000000",
+      "height": 111,
+      "code": 0,
+      "from": "aether1termseller0",
+      "amountUaeth": "1",
+      "memo": "job-offer:00000bc4f21f4c68:1 AETH:arbiters=none no arbiter, please"
+    },
+    {
+      "hash": "00000BD908376684000000000000000000000000000000000000000000000000",
+      "height": 111,
+      "code": 0,
+      "from": "aether1termseller1",
+      "amountUaeth": "1",
+      "memo": "job-offer:00000bc4f21f4c68:1 AETH:arbiters=aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq this one only"
+    },
+    {
+      "hash": "00000BE313437392000000000000000000000000000000000000000000000000",
+      "height": 111,
+      "code": 0,
+      "from": "aether1termseller2",
+      "amountUaeth": "1",
+      "memo": "job-offer:00000bc4f21f4c68:1 AETH:arbiters=aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+    },
+    {
+      "hash": "00000BED1E4F80A0000000000000000000000000000000000000000000000000",
+      "height": 111,
+      "code": 0,
+      "from": "aether1termseller3",
+      "amountUaeth": "1",
+      "memo": "job-offer:00000bc4f21f4c68:1 AETH:arbiters=aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq,x two: a plain note"
+    },
+    {
+      "hash": "00000BF7295B8DAE000000000000000000000000000000000000000000000000",
+      "height": 111,
+      "code": 0,
+      "from": "aether1termseller4",
+      "amountUaeth": "1",
+      "memo": "job-offer:00000bc4f21f4c68:1 AETH:arbiters=aether1short not an address: a plain note"
+    },
+    {
+      "hash": "00000C0134679ABC000000000000000000000000000000000000000000000000",
+      "height": 111,
+      "code": 0,
+      "from": "aether1termseller5",
+      "amountUaeth": "1",
+      "memo": "job-offer:00000bc4f21f4c68:1 AETH:arbiters=aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq,aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp over the note limit: the offer is dropped"
+    },
+    {
+      "hash": "00000C0B3F73A7CA000000000000000000000000000000000000000000000000",
+      "height": 111,
+      "code": 0,
+      "from": "aether1termseller6",
+      "amountUaeth": "1",
+      "memo": "job-offer:00000bc4f21f4c68:1 AETH:Arbiters=none case matters: a plain note"
+    },
+    {
+      "hash": "00000C154A7FB4D8000000000000000000000000000000000000000000000000",
+      "height": 111,
+      "code": 0,
+      "from": "aether1termseller7",
+      "amountUaeth": "1",
+      "memo": "job-offer:00000bc4f21f4c68:1 AETH:no terms at all"
     }
   ],
   "escrows": [
@@ -1665,6 +1737,68 @@
     }
   ],
   "board": [
+    {
+      "id": "00000bc4f21f4c68",
+      "poster": "aether1poster1",
+      "specHash": "8888888888888888888888888888888888888888888888888888888888888888",
+      "txHash": "00000BC4F21F4C68000000000000000000000000000000000000000000000000",
+      "height": 110,
+      "state": "open",
+      "offers": [
+        {
+          "seller": "aether1termseller0",
+          "price": "1 AETH",
+          "note": "no arbiter, please",
+          "arbiterTerms": "none",
+          "txHash": "00000BCEFD2B5976000000000000000000000000000000000000000000000000",
+          "height": 111
+        },
+        {
+          "seller": "aether1termseller1",
+          "price": "1 AETH",
+          "note": "this one only",
+          "arbiterTerms": "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "txHash": "00000BD908376684000000000000000000000000000000000000000000000000",
+          "height": 111
+        },
+        {
+          "seller": "aether1termseller2",
+          "price": "1 AETH",
+          "arbiterTerms": "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "txHash": "00000BE313437392000000000000000000000000000000000000000000000000",
+          "height": 111
+        },
+        {
+          "seller": "aether1termseller3",
+          "price": "1 AETH",
+          "note": "arbiters=aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq,x two: a plain note",
+          "txHash": "00000BED1E4F80A0000000000000000000000000000000000000000000000000",
+          "height": 111
+        },
+        {
+          "seller": "aether1termseller4",
+          "price": "1 AETH",
+          "note": "arbiters=aether1short not an address: a plain note",
+          "txHash": "00000BF7295B8DAE000000000000000000000000000000000000000000000000",
+          "height": 111
+        },
+        {
+          "seller": "aether1termseller6",
+          "price": "1 AETH",
+          "note": "Arbiters=none case matters: a plain note",
+          "txHash": "00000C0B3F73A7CA000000000000000000000000000000000000000000000000",
+          "height": 111
+        },
+        {
+          "seller": "aether1termseller7",
+          "price": "1 AETH",
+          "note": "no terms at all",
+          "txHash": "00000C154A7FB4D8000000000000000000000000000000000000000000000000",
+          "height": 111
+        }
+      ],
+      "deliveries": []
+    },
     {
       "id": "000002b4fa3f84c6",
       "poster": "aether1poster2",
@@ -2524,7 +2658,7 @@
       "open": 1
     },
     "aether1poster1": {
-      "posted": 4,
+      "posted": 5,
       "hires": 3,
       "released": 1,
       "leftToDeadline": 0,
@@ -2801,6 +2935,146 @@
         "open": 0
       },
       "warnings": []
+    }
+  ],
+  "offerArbiters": [
+    {
+      "seller": "aether1termseller0",
+      "accepts": {
+        "": true,
+        "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp": false,
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": false,
+        "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": false
+      }
+    },
+    {
+      "seller": "aether1termseller1",
+      "accepts": {
+        "": true,
+        "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp": false,
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": true,
+        "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": false
+      }
+    },
+    {
+      "seller": "aether1termseller2",
+      "accepts": {
+        "": true,
+        "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp": true,
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": false,
+        "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": false
+      }
+    },
+    {
+      "seller": "aether1termseller3",
+      "accepts": {
+        "": true,
+        "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp": true,
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": true,
+        "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": true
+      }
+    },
+    {
+      "seller": "aether1termseller4",
+      "accepts": {
+        "": true,
+        "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp": true,
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": true,
+        "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": true
+      }
+    },
+    {
+      "seller": "aether1termseller6",
+      "accepts": {
+        "": true,
+        "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp": true,
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": true,
+        "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": true
+      }
+    },
+    {
+      "seller": "aether1termseller7",
+      "accepts": {
+        "": true,
+        "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp": true,
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": true,
+        "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz": true
+      }
+    }
+  ],
+  "offerNotes": [
+    {
+      "arbiters": null,
+      "note": "plain",
+      "want": "plain"
+    },
+    {
+      "arbiters": [
+        "none"
+      ],
+      "note": "hi",
+      "want": "arbiters=none hi"
+    },
+    {
+      "arbiters": [
+        "none"
+      ],
+      "note": "",
+      "want": "arbiters=none"
+    },
+    {
+      "arbiters": [
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+      ],
+      "note": "",
+      "error": true
+    },
+    {
+      "arbiters": [
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "aether1pppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "aether1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+      ],
+      "note": "",
+      "error": true
+    },
+    {
+      "arbiters": [
+        "none",
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+      ],
+      "note": "",
+      "error": true
+    },
+    {
+      "arbiters": [
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+      ],
+      "note": "",
+      "error": true
+    },
+    {
+      "arbiters": [
+        "aether1short"
+      ],
+      "note": "",
+      "error": true
+    },
+    {
+      "arbiters": [
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+      ],
+      "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "want": "arbiters=aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "arbiters": [
+        "aether1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+      ],
+      "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "error": true
     }
   ],
   "sellerProtected": {
@@ -3091,6 +3365,13 @@
       }
     ],
     "aether1poster1": [
+      {
+        "jobId": "00000bc4f21f4c68",
+        "kind": "hire",
+        "act": true,
+        "height": 110,
+        "offers": 7
+      },
       {
         "jobId": "000001a5cffa244c",
         "kind": "awaiting_delivery",

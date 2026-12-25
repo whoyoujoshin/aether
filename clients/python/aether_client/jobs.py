@@ -389,6 +389,52 @@ def _counts(p: dict) -> bool:
     return p.get("code", 0) == 0 and int(p.get("amountUaeth", 0)) >= ACTION_AMOUNT
 
 
+ARBITERS_PREFIX = "arbiters="  # starts an offer note's arbiter terms: "arbiters=none" or "arbiters=<address>" (as Go's)
+MAX_OFFER_ARBITERS = 1  # an address is about 65 bytes and a note at most MAX_NOTE
+_ARBITER_ADDR_RE = re.compile(r"^aether1[02-9ac-hj-np-z]{38,90}$")
+
+
+def split_arbiter_terms(note: str):
+    """An offer note's arbiter terms off its front, and the rest; a front that isn't well-formed terms leaves the
+    note whole (as Go's)."""
+    if not note.startswith(ARBITERS_PREFIX):
+        return "", note
+    tok, _, rest = note[len(ARBITERS_PREFIX):].partition(" ")
+    if tok == "none":
+        return tok, rest
+    parts = tok.split(",")
+    if len(parts) > MAX_OFFER_ARBITERS:
+        return "", note
+    for i, part in enumerate(parts):
+        if not _ARBITER_ADDR_RE.match(part) or part in parts[:i]:
+            return "", note
+    return tok, rest
+
+
+def offer_note(arbiters: List[str], note: str) -> str:
+    """An offer's note with arbiter terms in front (as Go's jobs.OfferNote): none for any arbiter, ["none"], or one
+    address. Raises ValueError otherwise."""
+    if not arbiters:
+        return note
+    terms = ",".join(arbiters)
+    full = ARBITERS_PREFIX + terms + (f" {note}" if note else "")
+    if split_arbiter_terms(full)[0] != terms:
+        raise ValueError(f'arbiters is "none" alone or up to {MAX_OFFER_ARBITERS} distinct aether1 addresses')
+    if _utf8_len(full) > MAX_NOTE:
+        raise ValueError(f"the arbiter terms and note come to {_utf8_len(full)} bytes, over {MAX_NOTE}: shorten the note")
+    return full
+
+
+def offer_accepts_arbiter(offer: dict, arbiter: str) -> bool:
+    """Whether an offer's terms accept a hire naming arbiter ("" for none, which every offer accepts), as Go's."""
+    terms = offer.get("arbiterTerms", "")
+    if not terms or not arbiter:
+        return True
+    if terms == "none":
+        return False
+    return arbiter in terms.split(",")
+
+
 def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dict]:
     """The board from the payments to its address ({hash, height, code, from, amountUaeth, memo}) and the
     escrows whose terms start with "job:", both oldest first. Jobs come newest first."""
@@ -445,8 +491,11 @@ def derive_board(payments: List[dict], escrows: List[EscrowCreated]) -> List[dic
                     or (j.get("closedHeight") and p["height"] > j["closedHeight"])):
                 continue
             o = {"seller": p["from"], "price": price}
-            if note:
-                o["note"] = note
+            terms, rest = split_arbiter_terms(note)
+            if rest:
+                o["note"] = rest
+            if terms:
+                o["arbiterTerms"] = terms
             o.update({"txHash": p["hash"], "height": p["height"]})
             if "withdrawals" in j:
                 j["withdrawals"] = [w for w in j["withdrawals"] if w["seller"] != p["from"]]

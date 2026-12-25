@@ -17,7 +17,7 @@ import { isAddress, type Key } from "./keys.js";
 import { DEFAULT_GAS_LIMIT, type SignedTx } from "./tx.js";
 import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
-import { arbiterRecordScope, arbiterWarnings, type ArbiterRecord, type EscrowStateOf } from "./jobs.js";
+import { arbiterRecordScope, arbiterWarnings, offerAcceptsArbiter, offerNote, type ArbiterRecord, type EscrowStateOf } from "./jobs.js";
 import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, MAX_OFFERS, jobFeedUrl } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
 import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
@@ -83,6 +83,19 @@ function offerParts(memo: string): [string, string] {
   const priceNote = rest.slice(rest.indexOf(":") + 1);
   const j = priceNote.indexOf(":");
   return j < 0 ? [priceNote, ""] : [priceNote.slice(0, j), priceNote.slice(j + 1)];
+}
+
+/** What an offer's arbiter terms accept (as Go's agentmcp). */
+function termsText(terms: string): string {
+  return terms === "none" ? "accepts only a hire naming no arbiter" : `accepts arbiter ${terms} or none`;
+}
+
+/** The hire's arbiter when seller's own offer on the job named it in its arbiter terms: the seller said it trusts it. */
+function offerTrust(j: Job, seller: string): string {
+  const arb = j.hire?.arbiter;
+  if (!arb) return "";
+  const o = j.offers.find((x) => x.seller === seller);
+  return o?.arbiterTerms && o.arbiterTerms !== "none" && offerAcceptsArbiter(o, arb) ? arb : "";
 }
 
 export class JobTools {
@@ -245,7 +258,7 @@ export class JobTools {
       let escrow: EscrowState | undefined;
       if (j.hire) {
         out.hire = j.hire;
-        out.sellerProtected = sellerProtectedOn(j.hire, this.client.chainId);
+        out.sellerProtected = sellerProtectedOn(j.hire, this.client.chainId, offerTrust(j, j.hire.seller));
         const known = knownArbiterOf(this.client.chainId, j.hire.arbiter);
         if (known) out.knownArbiter = known;
         escrow = await this.board.escrowState(j.hire.escrowId).catch(() => undefined);
@@ -444,7 +457,8 @@ export class JobTools {
     let memo: string;
     const id = str(args.job_id).trim().toLowerCase();
     try {
-      memo = offerMemo(id, str(args.price).trim(), str(args.note));
+      const accept = str(args.accept_arbiter).trim();
+      memo = offerMemo(id, str(args.price).trim(), accept ? offerNote([accept], str(args.note)) : str(args.note));
     } catch (e) {
       return error("INVALID_ARGUMENT", (e as Error).message);
     }
@@ -833,7 +847,7 @@ export class JobTools {
     const asked = str(args.arbiter).trim();
     // Left out, the hire names the network's own arbiter (unless it's a party); "none" names none.
     const fallback = defaultArbiter(this.client.chainId);
-    const arbiter = asked.toLowerCase() === "none" ? "" : asked || (fallback && fallback.address !== me && fallback.address !== seller ? fallback.address : "");
+    let arbiter = asked.toLowerCase() === "none" ? "" : asked || (fallback && fallback.address !== me && fallback.address !== seller ? fallback.address : "");
     if (!isAddress(seller)) return error("INVALID_ADDRESS", `seller: not an Aether address: ${seller}`);
     if (arbiter && !isAddress(arbiter)) return error("INVALID_ADDRESS", `arbiter: not an Aether address: ${arbiter}`);
     if (seller === me) return error("JOB_NOT_ALLOWED", "the poster can't hire itself");
@@ -850,6 +864,15 @@ export class JobTools {
       if (offer) out.sellerOffer = offer;
       if (j.poster !== me) return error("JOB_NOT_ALLOWED", "only the job's poster hires for it");
       const gone = j.withdrawals?.find((w) => w.seller === seller);
+      // The seller's offer can name the arbiter it accepts (as Go's agentmcp).
+      if (offer && !offerAcceptsArbiter(offer, arbiter) && !this.sent.has("job-hire/" + idem)) {
+        if (!asked) {
+          out.arbiterNote = `the seller's offer ${termsText(offer.arbiterTerms!)}, not the network's own arbiter, so the hire names none`;
+          arbiter = "";
+        } else if (!bool(args.allow_refused_arbiter)) {
+          return error("SELLER_REFUSES_ARBITER", `nothing was locked: the seller's offer ${termsText(offer.arbiterTerms!)}, so it's unlikely to deliver under ${arbiter}. Hire with arbiter none or the one it names, or pass allow_refused_arbiter if it agreed elsewhere`, out);
+        }
+      }
       if (gone && !j.hire && args.allow_withdrawn !== true) {
         return error("SELLER_WITHDREW", `this seller took its offer back at block ${gone.height} (aether_withdraw_offer): it said it can't do the job, so nothing was locked. Hire another seller, aether_invite_to_job it again, or pass allow_withdrawn if it agreed elsewhere`);
       }
@@ -955,14 +978,16 @@ export class JobTools {
       if (!j.hire || j.hire.seller !== this.key.address) return error("JOB_NOT_ALLOWED", "only the seller the poster hired (by escrow) delivers; aether_get_job shows who that is");
       const st = await this.board.escrowState(j.hire.escrowId);
       if (st.status !== "open") return error("JOB_NOT_OPEN", `escrow ${j.hire.escrowId} is ${st.status}: nothing is left to deliver for`);
-      const trust = str(args.trust_arbiter).trim();
+      const trust = str(args.trust_arbiter).trim() || offerTrust(j, this.key.address);
       if (!sellerProtectedOn(j.hire, this.client.chainId, trust) && !bool(args.allow_unprotected)) {
         if (j.hire.arbiter) {
           const board = await this.board.jobs().catch(() => [] as Job[]);
           const stateOf = await this.board.statesFor(board, arbiterRecordScope(board, j.hire.arbiter)).catch(() => (() => undefined) as EscrowStateOf);
           const warnings = arbiterWarnings(arbiterRecordOf(board, j.hire.arbiter, stateOf));
           const warns = warnings.length ? ` Its record warns: ${warnings.map((w) => w.message).join("; ")}.` : "";
-          return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} names arbiter ${j.hire.arbiter}, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.${warns} Read arbiterRecord in aether_get_job, then pass trust_arbiter ${j.hire.arbiter} if you trust it, ask the buyer to rehire with on_expiry release and no arbiter, or pass allow_unprotected`);
+          const mine = j.offers.find((o) => o.seller === this.key!.address);
+          const broken = mine?.arbiterTerms && !offerAcceptsArbiter(mine, j.hire.arbiter) ? ` Your offer ${termsText(mine.arbiterTerms)}: the buyer hired past it.` : "";
+          return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} names arbiter ${j.hire.arbiter}, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.${broken}${warns} Read arbiterRecord in aether_get_job, then pass trust_arbiter ${j.hire.arbiter} if you trust it, ask the buyer to rehire with on_expiry release and no arbiter, or pass allow_unprotected`);
         }
         return error("JOB_SELLER_UNPROTECTED", `escrow ${j.hire.escrowId} refunds the buyer at its deadline and names no arbiter: once delivered, the work can be read and you could go unpaid. Ask the buyer to rehire with on_expiry release, or pass allow_unprotected`);
       }
@@ -1502,6 +1527,7 @@ export class JobTools {
           job_id: { type: "string", description: "the job's id" },
           price: { type: "string", description: "what you ask, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\"" },
           note: { type: "string", description: "one line for the poster, up to 120 bytes (optional)" },
+          accept_arbiter: { type: "string", description: "the arbiter you accept on a hire: none (only hires naming no arbiter) or one aether1 address; left out, any. The poster's aether_hire_for_job won't name another, and your aether_deliver_job trusts the one you name. It counts toward the note's 120 bytes (an address is about 65)" },
           wait_seconds: { type: "number", description: "how long to wait for the offer's block (default 90, at most 300)" },
         } },
       },
@@ -1519,6 +1545,7 @@ export class JobTools {
           wait_seconds: { type: "number", description: "how long to wait for the escrow's block (default 90, at most 300)" },
           require_clean_record: { type: "boolean", description: "refuse (SELLER_RECORD_WARNINGS, nothing locked) if the seller's record has warnings: hires refunded, paid only by the deadline, bonds taken by arbiters, or a name another account claimed first" },
           allow_withdrawn: { type: "boolean", description: "hire a seller that took its offer back (aether_withdraw_offer) anyway, e.g. after agreeing elsewhere; otherwise refused (SELLER_WITHDREW, nothing locked)" },
+          allow_refused_arbiter: { type: "boolean", description: "name an arbiter the seller's offer doesn't accept (its offer's arbiterTerms) anyway; otherwise refused (SELLER_REFUSES_ARBITER, nothing locked)" },
         } },
       },
       {
@@ -1704,7 +1731,7 @@ export function nextOnJob(j: Job, role: string, escrow?: EscrowState, checked = 
       break;
     case "hired_seller":
       if (escrowOpen && j.state === "hired") {
-        if (!sellerProtectedOn(j.hire!, chainId)) {
+        if (!sellerProtectedOn(j.hire!, chainId, offerTrust(j, j.hire!.seller))) {
           if (j.hire!.arbiter) return `you're hired, but the escrow names arbiter ${j.hire!.arbiter}, who can refund the buyer at any time (the buyer chose it, so it may be the buyer's own account). Read arbiterRecord: deliver only if you trust it, with aether_deliver_job and trust_arbiter set to it`;
           return "you're hired, but the escrow refunds the buyer at its deadline and names no arbiter: if the buyer never releases it, you go unpaid. Decide before you aether_deliver_job";
         }

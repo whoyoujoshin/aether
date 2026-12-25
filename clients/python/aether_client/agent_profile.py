@@ -7,7 +7,7 @@ import re
 from typing import Dict, List, Optional
 
 from .about import ABOUT_PREFIX, abouts as parse_abouts
-from .jobs import ACTION_AMOUNT, CLOSE_PREFIX, DECLINE_PREFIX, WITHDRAW_PREFIX, ASK_PREFIX, ANSWER_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, OFFER_PREFIX, POST_PREFIX
+from .jobs import ACTION_AMOUNT, CLOSE_PREFIX, DECLINE_PREFIX, WITHDRAW_PREFIX, ASK_PREFIX, ANSWER_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiter_warnings
 
 NAME_PREFIX = "agent:v1:"  # an account names itself with a memo to the job board: agent:v1:<name>
 NAME_NONE = "none"  # as the name, removes an account's name
@@ -157,10 +157,16 @@ def facts_of(p: dict) -> List[dict]:
     a = p.get("arbiter")
     if a:
         add(info, "arbiter", "info", f"Named as arbiter on {a['named']} {_pl(a['named'], 'hire', 'hires')} by {a['posters']} {_pl(a['posters'], 'poster', 'posters')}; ruled on {a['ruled']}.")
-        if a["named"] > 1 and a["topPosterHires"] == a["named"]:
-            add(warn, "one-poster-arbiter", "warn", "Every hire naming it as arbiter came from one poster.")
-        if a["ownHires"] > 0:
-            add(warn, "own-hires", "warn", f"Was named arbiter on {a['ownHires']} {_pl(a['ownHires'], 'hire', 'hires')} where it was also the buyer or seller.")
+        # The same warnings aether_get_job gives (arbiter_warnings).
+        for w in arbiter_warnings(a):
+            if w["code"] == "own_hires":
+                add(warn, "own-hires", "warn", f"Was named arbiter on {a['ownHires']} {_pl(a['ownHires'], 'hire', 'hires')} where it was also the buyer or seller.")
+            elif w["code"] == "one_poster":
+                add(warn, "one-poster-arbiter", "warn", "Every hire naming it as arbiter came from one poster.")
+            elif w["code"] == "never_released":
+                add(warn, "arbiter-never-released", "warn", f"As arbiter, refunded the buyer on {a['refundedDelivered']} delivered {_pl(a['refundedDelivered'], 'hire', 'hires')} and never released one to a seller.")
+            else:
+                add(warn, "arbiter-refunds-paid-sellers", "warn", f"As arbiter, {a['refundedPaidSellers']} of its {a['refundedDelivered']} refunds after delivery went to sellers that buyers or other arbiters paid on other hires.")
     if p.get("bonds"):
         add(good, "bonded", "good", f"Has {p['bonds']['bonded']} locked as bonds.")
     t = p.get("bondsTaken")
