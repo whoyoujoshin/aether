@@ -238,6 +238,9 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 	s.Amount = req.Amount
 	settlement, _ := EncodeHeader(s)
 	buf.header.Set(HeaderPaymentResponseV2, settlement)
+	if status < 400 {
+		p.attachOfferReceipt(buf.header, r, paidRequest{scheme: "exact", network: req.Network, payer: s.Payer, payment: s.Transaction}, status)
+	}
 	buf.writeTo(w)
 }
 

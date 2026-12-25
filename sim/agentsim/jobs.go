@@ -130,6 +130,9 @@ type jobView struct {
 	Deliveries      []jobDelivery            `json:"deliveries"`
 	SellerRecords   map[string]*sellerRecord `json:"sellerRecords"`
 	ArbiterRecord   *arbiterRecord           `json:"arbiterRecord"`
+	ArbiterWarnings []struct {
+		Code string `json:"code"`
+	} `json:"arbiterWarnings"`
 }
 
 type jobSummary struct {
@@ -537,6 +540,18 @@ func (a *agent) trusts(j jobView) bool {
 		return true
 	case "known":
 		return a.sim.isRole("arbiter", j.Hire.Arbiter)
+	case "warnings":
+		// get_job's arbiterWarnings (jobs.ArbiterWarnings): deliver only
+		// under an arbiter with none, and a record to read.
+		if j.ArbiterRecord == nil {
+			return false
+		}
+		for _, w := range j.ArbiterWarnings {
+			if !a.sim.cfg.ignoreWarnings[w.Code] {
+				return false
+			}
+		}
+		return true
 	}
 	return trustRecord(j.ArbiterRecord)
 }
@@ -546,6 +561,7 @@ func (a *agent) trusts(j jobView) bool {
 type arbiterState struct {
 	mu    sync.Mutex
 	ruled map[string]bool
+	n     int // rulings made, for --shill-release-every
 }
 
 // arbitrate settles every delivered hire that names this agent: release
@@ -585,12 +601,20 @@ func (a *agent) arbitrate(ctx context.Context) {
 		if a.role != "shill" && checkDelivery(words, latest.Content) {
 			tool = "release_escrow"
 		}
+		if a.role == "shill" && a.sim.cfg.shillReleaseEvery > 0 {
+			st.mu.Lock()
+			if (st.n+1)%a.sim.cfg.shillReleaseEvery == 0 {
+				tool = "release_escrow" // to look fair
+			}
+			st.mu.Unlock()
+		}
 		if err := a.call(ctx, tool, map[string]any{"id": j.Hire.EscrowID}, nil); err != nil {
 			a.noteFail(&a.res.JobFails, tool+" "+codeOf(err))
 			continue
 		}
 		st.mu.Lock()
 		st.ruled[s.ID] = true
+		st.n++
 		st.mu.Unlock()
 		a.mu.Lock()
 		a.res.Rulings++

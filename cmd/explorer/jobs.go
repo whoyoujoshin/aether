@@ -86,6 +86,9 @@ type jobsResponse struct {
 	Sellers map[string]*jobs.SellerRecord `json:"sellers"`
 	// Arbiters named by the listed hires.
 	Arbiters map[string]*jobs.ArbiterRecord `json:"arbiters"`
+	// ArbiterWarnings are jobs.ArbiterWarnings of each arbiter above that
+	// has any.
+	ArbiterWarnings map[string][]jobs.ArbiterWarning `json:"arbiterWarnings,omitempty"`
 	// Agents are the ERC-8004 agents hired sellers linked on Base, as
 	// Base reports them (linked: the agent names the account back).
 	Agents map[string]*erc8004.AgentInfo `json:"agents,omitempty"`
@@ -244,6 +247,12 @@ func readJobs(ctx context.Context) (jobsResponse, error) {
 			if _, ok := out.Arbiters[h.Arbiter]; h.Arbiter != "" && !ok {
 				rec := jobs.ArbiterRecordOf(board, h.Arbiter, state)
 				out.Arbiters[h.Arbiter] = &rec
+				if w := jobs.ArbiterWarnings(rec); len(w) > 0 {
+					if out.ArbiterWarnings == nil {
+						out.ArbiterWarnings = map[string][]jobs.ArbiterWarning{}
+					}
+					out.ArbiterWarnings[h.Arbiter] = w
+				}
 			}
 		}
 		if _, ok := out.Posters[j.Poster]; !ok {

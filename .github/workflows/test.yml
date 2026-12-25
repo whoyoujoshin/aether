@@ -28,6 +28,10 @@ jobs:
         run: |
           go test ./x/escrow/ ./x/accountauth/ ./x402/ ./paywall/ ./directory/ ./cmd/facilitator/ -count=1 -timeout 20m
           go test -race ./x402/ ./paywall/ ./directory/ ./cmd/facilitator/ -count=1 -timeout 20m
+      - name: Test paywall receipts and the receipt checker
+        env:
+          GOTOOLCHAIN: go1.26.10
+        run: go test ./crypto/mldsa65/ ./paywall/ ./cmd/receiptcheck/ ./cmd/paywall/ -count=1 -timeout 10m
       - name: Test the history indexer against PostgreSQL, and the wallet's use of it
         env:
           GOTOOLCHAIN: go1.26.10
@@ -51,6 +55,14 @@ jobs:
           test -z "$(gofmt -l .)"
           go vet ./...
           go test ./... -count=1 -timeout 10m
+      - name: Test the isolated job-check runner
+        env:
+          GOTOOLCHAIN: go1.26.10
+        run: |
+          test -z "$(gofmt -l jobcheck cmd/jobcheckd)"
+          go vet ./jobcheck/ ./cmd/jobcheckd/
+          go test ./jobcheck/ ./cmd/jobcheckd/ -count=1 -timeout 10m
+          bash scripts/jobcheck/refuse-shared-host_test.sh
       - name: Test the GPU kernel against Go's scrypt (pocl, an OpenCL driver for CPUs)
         env:
           GOTOOLCHAIN: go1.26.10

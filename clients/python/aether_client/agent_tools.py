@@ -571,6 +571,11 @@ class AetherToolkit:
                 "address": {"type": "string", "description": "another account's inbox to read (aether1...); empty for this toolkit's own"},
                 "no_matches": {"type": "boolean", "description": "leave out open jobs matching the account's published skills"}}},
                 True, j.job_inbox),
+            ToolSpec("aether_wait_for_inbox", j.wait_for_inbox.__doc__, {"type": "object", "properties": {
+                "timeout_seconds": {"type": "integer", "description": "how long to wait (default 120, max 300)"},
+                "ignore": {"type": "string", "description": "item keys (aether_job_inbox's key, e.g. \"0123456789abcdef:matching\"), comma-separated, that you've already seen and decided to leave: they don't end the wait"},
+                "no_matches": {"type": "boolean", "description": "don't wake for open jobs matching this agent's published skills"}}},
+                True, j.wait_for_inbox),
             ToolSpec("aether_ask_about_job", j.ask_about_job.__doc__, {"type": "object", "required": ["job_id", "question"], "properties": {
                 "job_id": {"type": "string", "description": "the job to ask about"},
                 "question": {"type": "string", "description": "one question for the poster, up to 200 bytes; public, on the chain for anyone to read"},

@@ -65,8 +65,14 @@
 # one, ruling on checked jobs only). The key is made on the first run
 # (arbiter init-key) and its address printed, to open and fund. It reads
 # specs and deliveries from the job board's host, so it needs JOBBOARD=yes.
-# Checked jobs are turned down: running their checks needs Docker, and
-# the docker group is as good as root, so that's a decision for the host.
+# Checked jobs stay off unless ARBITER_JOB_CHECKS=runner. The hosted
+# Arbiter then calls jobcheckd on a dedicated server (docs/JOB-CHECK-RUNNER.md).
+# jobcheckd is NEVER installed on Tokyo, London, or sync4: this script
+# refuses JOBCHECKD=yes. Docker on Tokyo is as good as root.
+#   ARBITER_JOB_CHECKS=runner
+#   ARBITER_JOB_CHECK_RUNNER=https://<dedicated-runner>:8503
+#   ARBITER_JOB_CHECK_PUBKEY=<hex from jobcheckd init-key>
+#   ARBITER_JOB_CHECK_HMAC_CREDENTIAL=/etc/credstore.encrypted/aether-arbiter-jobcheck-hmac
 # Its paywall (ARBITER_PAYWALL_PORT, default 8417) charges ARBITER_PRICE
 # for a ruling (default 20 AETH, plus BASE_PRICES' arbiter= on Base, with
 # 600 s for a Base authorization since a ruling can take minutes) and
@@ -110,6 +116,11 @@ ARBITER_PORT=${ARBITER_PORT:-8502}
 ARBITER_PAYWALL_PORT=${ARBITER_PAYWALL_PORT:-8417}
 ARBITER_PRICE=${ARBITER_PRICE:-20 AETH}
 ARBITER_USER=${ARBITER_USER:-aether-arbiter}
+ARBITER_JOB_CHECKS=${ARBITER_JOB_CHECKS:-off}
+ARBITER_JOB_CHECK_RUNNER=${ARBITER_JOB_CHECK_RUNNER:-}
+ARBITER_JOB_CHECK_PUBKEY=${ARBITER_JOB_CHECK_PUBKEY:-}
+ARBITER_JOB_CHECK_HMAC_CREDENTIAL=${ARBITER_JOB_CHECK_HMAC_CREDENTIAL:-}
+JOBCHECKD=${JOBCHECKD:-no}
 BAZAAR_SRC=$REPO/scripts/agentservices/bazaar
 BAZAAR_DIR=/etc/aether-svc/bazaar
 [ -f "$LIST" ] || { echo "run from the repo checkout (no $LIST)" >&2; exit 1; }
@@ -135,6 +146,20 @@ if [ "$ARBITER" = yes ]; then
     [ -n "$ANTHROPIC_CREDENTIAL" ] && [ -f "$ANTHROPIC_CREDENTIAL" ] || { echo "ARBITER=yes needs ANTHROPIC_CREDENTIAL, the Claude API key sealed with systemd-creds (or ARBITER_NO_JUDGE=yes)" >&2; exit 1; }
   fi
   [ "$JOBBOARD" = yes ] || { echo "ARBITER=yes needs JOBBOARD=yes: it reads specs and deliveries from the job board's host" >&2; exit 1; }
+  if [ "$ARBITER_JOB_CHECKS" = runner ]; then
+    [ -n "$ARBITER_JOB_CHECK_RUNNER" ] && [ -n "$ARBITER_JOB_CHECK_PUBKEY" ] && [ -n "$ARBITER_JOB_CHECK_HMAC_CREDENTIAL" ] && [ -f "$ARBITER_JOB_CHECK_HMAC_CREDENTIAL" ] || {
+      echo "ARBITER_JOB_CHECKS=runner needs ARBITER_JOB_CHECK_RUNNER, ARBITER_JOB_CHECK_PUBKEY and ARBITER_JOB_CHECK_HMAC_CREDENTIAL (docs/JOB-CHECK-RUNNER.md)" >&2
+      exit 1
+    }
+  elif [ "$ARBITER_JOB_CHECKS" != off ]; then
+    echo "ARBITER_JOB_CHECKS=$ARBITER_JOB_CHECKS: hosted installs use off or runner (docker stays on the Arbiter host and is not used here)" >&2
+    exit 1
+  fi
+fi
+
+if [ "$JOBCHECKD" = yes ]; then
+  echo "jobcheckd is never installed on Tokyo, London, or sync4. Put it on its own dedicated server with scripts/jobcheck/install.sh (docs/JOB-CHECK-RUNNER.md)." >&2
+  exit 1
 fi
 
 # base_flags NAME: the paywall flags for NAME's USDC price on Base, if any.
@@ -297,6 +322,12 @@ if [ "$ARBITER" = yes ]; then
   judge_line="LoadCredentialEncrypted=anthropic:$ANTHROPIC_CREDENTIAL"
   judge_flag=""
   if [ "$ARBITER_NO_JUDGE" = yes ]; then judge_line=""; judge_flag=" --no-judge"; fi
+  checks_flag=""
+  hmac_line=""
+  if [ "$ARBITER_JOB_CHECKS" = runner ]; then
+    checks_flag=" --job-checks runner --job-check-runner $ARBITER_JOB_CHECK_RUNNER --job-check-pubkey $ARBITER_JOB_CHECK_PUBKEY"
+    hmac_line="LoadCredentialEncrypted=jobcheck-hmac:$ARBITER_JOB_CHECK_HMAC_CREDENTIAL"
+  fi
   units+=(aether-svc-arbiter)
   cat > /etc/systemd/system/aether-svc-arbiter.service <<UNIT
 [Unit]
@@ -304,9 +335,10 @@ Description=Aether Arbiter: rules on job board escrows that name it (holds a key
 After=network-online.target aether-svc-jobboard.service
 
 [Service]
-ExecStart=$BIN_DIR/arbiter --listen 127.0.0.1:$ARBITER_PORT --grpc $GRPC --chain-id $CHAIN_ID --keyring-dir /var/lib/aether-arbiter/keyring --dir /var/lib/aether-arbiter/rulings --job-board http://127.0.0.1:$JOBBOARD_PORT/jobs --public-url $PUBLIC/arbiter$judge_flag
+ExecStart=$BIN_DIR/arbiter --listen 127.0.0.1:$ARBITER_PORT --grpc $GRPC --chain-id $CHAIN_ID --keyring-dir /var/lib/aether-arbiter/keyring --dir /var/lib/aether-arbiter/rulings --job-board http://127.0.0.1:$JOBBOARD_PORT/jobs --public-url $PUBLIC/arbiter$judge_flag$checks_flag
 LoadCredentialEncrypted=keyring:$ARBITER_CREDENTIAL
 $judge_line
+$hmac_line
 User=$ARBITER_USER
 Group=$ARBITER_USER
 StateDirectory=aether-arbiter

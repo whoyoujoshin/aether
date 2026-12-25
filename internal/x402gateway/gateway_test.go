@@ -213,6 +213,8 @@ func TestSSRFGuard(t *testing.T) {
 	require.Error(t, err)
 	_, err = CheckUpstreamURL("http://169.254.169.254/latest", false)
 	require.Error(t, err)
+	_, err = CheckUpstreamURL("http://100.64.1.2/api", false)
+	require.Error(t, err)
 	_, err = CheckUpstreamURL("ftp://example.com/api", false)
 	require.Error(t, err)
 	_, err = CheckUpstreamURL("https://example.com/api", false)

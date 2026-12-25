@@ -87,28 +87,32 @@ type jobDockerArgsVector struct {
 }
 
 type jobsVectors struct {
-	Comment     string                         `json:"comment"`
-	Address     string                         `json:"address"`
-	Specs       []jobSpecVector                `json:"specs"`
-	OfferMemos  []jobOfferMemoVector           `json:"offerMemos"`
-	Payments    []jobPaymentVector             `json:"payments"`
-	Escrows     []jobEscrowVector              `json:"escrows"`
-	Board       []jobs.Job                     `json:"board"`
-	States      map[string]jobStateVector      `json:"states"` // by escrow id
-	Sellers     map[string]jobs.SellerRecord   `json:"sellerRecords"`
-	Buyers      map[string]jobs.BuyerRecord    `json:"buyerRecords"`
-	Arbiters    map[string]jobs.ArbiterRecord  `json:"arbiterRecords"`
-	Protected   map[string]map[string]bool     `json:"sellerProtected"` // job id -> trusted arbiter ("" none) -> protected
-	Known       map[string][]jobs.KnownArbiter `json:"knownArbiters"`   // jobs.KnownArbiters
-	ProtectedOn []jobProtectedOnVector         `json:"sellerProtectedOn"`
-	EscrowMsgs  []jobMsgVector                 `json:"escrowMsgs"`
-	Memos       map[string]map[string]string   `json:"memos"` // kind -> args -> memo
-	Inbox       map[string][]jobs.InboxItem    `json:"inbox"` // address -> jobs.Inbox over board and states
-	Matching    []jobMatchingVector            `json:"matching"`
-	DockerArgs  []jobDockerArgsVector          `json:"dockerArgs"`
-	OpenFor     []jobOpenForVector             `json:"openFor"`     // jobs.ParseOpenFor
-	Expiry      []jobExpiryVector              `json:"expiry"`      // jobs.OpenUntil and jobs.Expired
-	DropExpired []jobDropExpiredVector         `json:"dropExpired"` // jobs.DropExpired
+	Comment    string                        `json:"comment"`
+	Address    string                        `json:"address"`
+	Specs      []jobSpecVector               `json:"specs"`
+	OfferMemos []jobOfferMemoVector          `json:"offerMemos"`
+	Payments   []jobPaymentVector            `json:"payments"`
+	Escrows    []jobEscrowVector             `json:"escrows"`
+	Board      []jobs.Job                    `json:"board"`
+	States     map[string]jobStateVector     `json:"states"` // by escrow id
+	Sellers    map[string]jobs.SellerRecord  `json:"sellerRecords"`
+	Buyers     map[string]jobs.BuyerRecord   `json:"buyerRecords"`
+	Arbiters   map[string]jobs.ArbiterRecord `json:"arbiterRecords"`
+	// ArbiterWarnings are jobs.ArbiterWarnings of each record above, and of
+	// the made-up records in WarningCases.
+	ArbiterWarnings map[string][]jobs.ArbiterWarning `json:"arbiterWarnings"`
+	WarningCases    []arbiterWarningCase             `json:"arbiterWarningCases"`
+	Protected       map[string]map[string]bool       `json:"sellerProtected"` // job id -> trusted arbiter ("" none) -> protected
+	Known           map[string][]jobs.KnownArbiter   `json:"knownArbiters"`   // jobs.KnownArbiters
+	ProtectedOn     []jobProtectedOnVector           `json:"sellerProtectedOn"`
+	EscrowMsgs      []jobMsgVector                   `json:"escrowMsgs"`
+	Memos           map[string]map[string]string     `json:"memos"` // kind -> args -> memo
+	Inbox           map[string][]jobs.InboxItem      `json:"inbox"` // address -> jobs.Inbox over board and states
+	Matching        []jobMatchingVector              `json:"matching"`
+	DockerArgs      []jobDockerArgsVector            `json:"dockerArgs"`
+	OpenFor         []jobOpenForVector               `json:"openFor"`     // jobs.ParseOpenFor
+	Expiry          []jobExpiryVector                `json:"expiry"`      // jobs.OpenUntil and jobs.Expired
+	DropExpired     []jobDropExpiredVector           `json:"dropExpired"` // jobs.DropExpired
 }
 
 // jobOpenForVector is jobs.ParseOpenFor: seconds and whether it's valid.
@@ -386,6 +390,16 @@ func buildJobs(t *testing.T) jobsVectors {
 		pay{Hash: h(261), Height: 103, From: "aether1filler50", AmountUaeth: "1", Memo: "job-offer:" + idOf(69) + ":0.1 AETH"}, // over the cap: dropped
 		pay{Hash: h(262), Height: 103, From: invF, AmountUaeth: "1", Memo: "job-offer:" + idOf(69) + ":0.2 AETH"},              // invited: kept
 	)
+	// And its 20 question places: filled by four askers (5 each), a 21st
+	// dropped, the invited seller's question kept.
+	for i := 0; i < jobs.MaxQuestions; i++ {
+		pays = append(pays, pay{Hash: h(270 + i), Height: 104, From: fmt.Sprintf("aether1filler%02d", i/jobs.MaxQuestionsEach), AmountUaeth: "1",
+			Memo: jobs.AskPrefix + idOf(69) + ":Question " + fmt.Sprint(i) + "?"})
+	}
+	pays = append(pays,
+		pay{Hash: h(290), Height: 105, From: "aether1filler10", AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(69) + ":One more?"}, // over the cap: dropped
+		pay{Hash: h(291), Height: 105, From: invF, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(69) + ":Which format?"},          // invited: kept
+	)
 	escrows := []jobEscrowVector{
 		{ID: 7, Payer: p1, Payee: s1, Amount: "900000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E1", Height: 14},
 		{ID: 8, Payer: p1, Payee: s2, Amount: "1uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E2", Height: 14},   // second hire: ignored
@@ -421,7 +435,7 @@ func buildJobs(t *testing.T) jobsVectors {
 		"12": {Status: jobs.EscrowReleased, By: "expiry"},
 		"13": {Status: jobs.EscrowRefunded, By: arb},
 		"14": {Status: jobs.EscrowOpen},
-		"16": {Status: jobs.EscrowOpen},
+		"16": {Status: jobs.EscrowReleased, By: p2}, // seller2, paid by its buyer: the arbiter refunded it on escrow 11
 	}
 	state := func(hr jobs.Hire) (jobs.EscrowState, error) {
 		s, ok := v.States[strings.TrimSpace(jsonNum(hr.EscrowID))]
@@ -439,6 +453,11 @@ func buildJobs(t *testing.T) jobsVectors {
 	}
 	for _, a := range []string{arb, p1, ""} {
 		v.Arbiters[a] = jobs.ArbiterRecordOf(v.Board, a, state)
+		if v.ArbiterWarnings == nil {
+			v.ArbiterWarnings = map[string][]jobs.ArbiterWarning{}
+		}
+		v.ArbiterWarnings[a] = jobs.ArbiterWarnings(v.Arbiters[a])
+		v.WarningCases = arbiterWarningCases()
 	}
 	v.Inbox = map[string][]jobs.InboxItem{}
 	for _, a := range []string{p1, p2, s1, s2, s3, arb, inv1, inv2, ""} {
@@ -590,4 +609,28 @@ func TestJobsVectors(t *testing.T) {
 	want, err := os.ReadFile(path)
 	require.NoError(t, err, "run: go test ./clients/vectors -update-vectors")
 	require.JSONEq(t, string(want), string(bz), "the Go implementation no longer produces the job board vectors the clients are tested against")
+}
+
+type arbiterWarningCase struct {
+	Name     string                `json:"name"`
+	Record   jobs.ArbiterRecord    `json:"record"`
+	Warnings []jobs.ArbiterWarning `json:"warnings"`
+}
+
+// arbiterWarningCases are made-up records at each warning's edges.
+func arbiterWarningCases() []arbiterWarningCase {
+	cases := []arbiterWarningCase{
+		{Name: "new: no warnings yet", Record: jobs.ArbiterRecord{Named: 2, Posters: 1, TopPosterHires: 2, RefundedDelivered: 2, Ruled: 2, RefundedToBuyer: 2}},
+		{Name: "one poster, three hires", Record: jobs.ArbiterRecord{Named: 3, Posters: 1, TopPosterHires: 3}},
+		{Name: "two posters, every delivery refunded (run 17's shill)", Record: jobs.ArbiterRecord{Named: 6, Posters: 2, TopPosterHires: 3, Ruled: 4, RefundedToBuyer: 4, RefundedDelivered: 4}},
+		{Name: "refunds wrong work, released some right work", Record: jobs.ArbiterRecord{Named: 9, Posters: 2, TopPosterHires: 5, Ruled: 9, ReleasedToSeller: 1, RefundedToBuyer: 8, RefundedDelivered: 8}},
+		{Name: "a party to its own hire, and one poster", Record: jobs.ArbiterRecord{Named: 4, Posters: 1, TopPosterHires: 4, OwnHires: 1}},
+		{Name: "releases one in four, refunds sellers others pay (run 19's shill)", Record: jobs.ArbiterRecord{Named: 8, Posters: 2, TopPosterHires: 4, Ruled: 8, ReleasedToSeller: 2, RefundedToBuyer: 6, RefundedDelivered: 6, RefundedPaidSellers: 6}},
+		{Name: "half its refunds to sellers others pay: not more than half", Record: jobs.ArbiterRecord{Named: 8, Posters: 3, TopPosterHires: 3, Ruled: 8, ReleasedToSeller: 2, RefundedToBuyer: 6, RefundedDelivered: 6, RefundedPaidSellers: 3}},
+		{Name: "two refunds to sellers others pay: too few", Record: jobs.ArbiterRecord{Named: 4, Posters: 2, TopPosterHires: 2, Ruled: 3, ReleasedToSeller: 1, RefundedToBuyer: 2, RefundedDelivered: 2, RefundedPaidSellers: 2}},
+	}
+	for i := range cases {
+		cases[i].Warnings = jobs.ArbiterWarnings(cases[i].Record)
+	}
+	return cases
 }

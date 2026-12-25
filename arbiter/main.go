@@ -22,7 +22,13 @@
 //	AETHER_KEYRING_PASSPHRASE_FILE=... ANTHROPIC_API_KEY=... \
 //	arbiter --listen 127.0.0.1:8502 --grpc localhost:9190 \
 //	  --keyring-dir /var/lib/aether-arbiter/keyring --dir /var/lib/aether-arbiter/rulings \
-//	  --job-board http://127.0.0.1:8404/jobs --public-url https://explorer.aethchain.org/svc/arbiter
+//	  --job-board http://127.0.0.1:8404/jobs --public-url https://explorer.aethchain.org/svc/arbiter \
+//	  --job-checks runner --job-check-runner https://jobcheck.example:8503 \
+//	  --job-check-secret-file /path/to/hmac --job-check-pubkey <hex>
+//
+// The isolated runner (jobcheckd) lives on its own dedicated server,
+// never on Tokyo, London, or sync4. --job-checks docker runs the
+// poster's code on this host and is for development only.
 //
 // It holds a key that can settle only escrows naming it, with only enough
 // AETH for fees, in an encrypted keyring (arbiter init-key).
@@ -54,6 +60,7 @@ import (
 
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
+	"github.com/whoyoujoshin/aether/jobcheck"
 	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x/escrow"
@@ -81,7 +88,10 @@ func main() {
 	modelBaseURL := flag.String("model-base-url", "", "the Anthropic API's base URL (default: the SDK's)")
 	fallbacks := flag.Bool("model-fallbacks", true, "let the Claude API re-serve a refused request on another model (server-side fallbacks)")
 	noJudge := flag.Bool("no-judge", false, "rule only on checked jobs (no model, no API key)")
-	jobChecks := flag.String("job-checks", "off", `run checked jobs' checks: "docker" runs them with the docker CLI (the poster's code, sandboxed: see docs/VERIFIED-WORK.md), "off" turns checked jobs down`)
+	jobChecks := flag.String("job-checks", "off", `run checked jobs' checks: "runner" calls the isolated jobcheckd (docs/JOB-CHECK-RUNNER.md; the hosted Arbiter's path), "docker" runs them with the docker CLI on this host (dev only: Docker is as good as root), "off" turns checked jobs down`)
+	jobCheckRunner := flag.String("job-check-runner", "", "jobcheckd base URL, e.g. https://jobcheck.example:8503 (required with --job-checks runner)")
+	jobCheckSecret := flag.String("job-check-secret-file", "", "file holding the HMAC secret shared with jobcheckd (or systemd credential jobcheck-hmac)")
+	jobCheckPub := flag.String("job-check-pubkey", "", "hex Ed25519 public key jobcheckd signs verdicts with")
 	maxJudge := flag.Int("max-delivery-bytes", 64<<10, "longest delivery the model judges")
 	maxModelDay := flag.Int("max-model-rulings-per-day", 40, "model rulings a UTC day (0: no limit)")
 	confirmWait := flag.Duration("confirm-wait", 30*time.Second, "how long a ruling request waits for its settlement's block before answering 202")
@@ -127,11 +137,33 @@ func main() {
 		svc.judge = newClaudeJudge(apiKey, *modelBaseURL, *model, *effort, *fallbacks)
 	}
 	switch *jobChecks {
+	case "runner":
+		secretPath := *jobCheckSecret
+		if secretPath == "" {
+			if d := os.Getenv("CREDENTIALS_DIRECTORY"); d != "" {
+				p := filepath.Join(d, "jobcheck-hmac")
+				if fileExists(p) {
+					secretPath = p
+				}
+			}
+		}
+		if *jobCheckRunner == "" || secretPath == "" || *jobCheckPub == "" {
+			log.Fatal(`--job-checks runner needs --job-check-runner, --job-check-secret-file (or systemd credential "jobcheck-hmac") and --job-check-pubkey`)
+		}
+		secret, err := jobcheck.LoadSecret(secretPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		pub, err := jobcheck.ParsePublicKey(*jobCheckPub)
+		if err != nil {
+			log.Fatalf("--job-check-pubkey: %v", err)
+		}
+		svc.remote = &jobcheck.Client{BaseURL: *jobCheckRunner, Secret: secret, Pub: pub}
 	case "docker":
 		svc.checks = jobs.DockerRunner{}
 	case "off", "":
 	default:
-		log.Fatalf(`--job-checks %q: "docker" or "off"`, *jobChecks)
+		log.Fatalf(`--job-checks %q: "runner", "docker" or "off"`, *jobChecks)
 	}
 	if _, _, err := client.GetAccountInfo(acc.Address); err != nil {
 		log.Printf("warning: %s isn't on chain yet (%v): open and fund it before it can settle anything", acc.Address, err)
@@ -141,7 +173,7 @@ func main() {
 	defer stop()
 	go svc.run(ctx, 10*time.Second)
 
-	h := &handler{svc: svc, publicURL: strings.TrimRight(*publicURL, "/"), checksOn: svc.checks != nil}
+	h := &handler{svc: svc, publicURL: strings.TrimRight(*publicURL, "/"), checksOn: svc.checks != nil || svc.remote != nil}
 	srv := &http.Server{Addr: *listen, Handler: h.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
 		<-ctx.Done()
@@ -154,6 +186,9 @@ func main() {
 		judging = *model
 	}
 	log.Printf("arbiter %s on %s (model %s, checks %s) through %s", acc.Address, *listen, judging, *jobChecks, *grpcEndpoint)
+	if svc.remote != nil {
+		log.Printf("checked jobs run on the isolated runner at %s (this host does not run the poster's code)", *jobCheckRunner)
+	}
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
@@ -492,7 +527,11 @@ func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
 	}
 	checks := "off: a checked job is turned down (the escrow's deadline decides it)"
 	if h.checksOn {
-		checks = "on: a checked job is decided by running its check on the latest delivery, in a locked-down container"
+		if h.svc.remote != nil {
+			checks = "on: a checked job is decided by the isolated runner (docs/JOB-CHECK-RUNNER.md) executing its check on the latest delivery"
+		} else {
+			checks = "on: a checked job is decided by running its check on the latest delivery, in a locked-down container on this host"
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"service": "Aether Arbiter",

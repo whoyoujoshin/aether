@@ -98,6 +98,9 @@ type SettleResponse struct {
 	Transaction string `json:"transaction"`
 	Network     string `json:"network"`
 	Amount      string `json:"amount,omitempty"`
+	// Extensions carries optional x402 extensions on the settlement
+	// header, including offer-receipt when the seller enabled it.
+	Extensions map[string]any `json:"extensions,omitempty"`
 }
 
 // SupportedKind is one scheme and network a facilitator handles.

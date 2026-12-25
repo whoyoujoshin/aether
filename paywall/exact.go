@@ -99,12 +99,21 @@ func (p *Paywall) exactPaymentRequired(r *http.Request, code string) string {
 	if p.cfg.Exact != nil {
 		accepts = append(accepts, p.exactRequirement())
 	}
+	ext := p.extensions()
+	if p.offerReceiptOn() {
+		var offered []offerAccept
+		for _, a := range accepts {
+			offered = append(offered, offerAccept{scheme: a.Scheme, network: a.Network, asset: a.Asset, payTo: a.PayTo, amount: a.Amount})
+		}
+		until := p.cfg.Now().Add(p.cfg.InvoiceTTL).Unix()
+		ext = mergeExtensions(ext, offerReceiptExtension(p.signedOffers(r, offered, until), nil))
+	}
 	h, _ := EncodeHeader(x402.PaymentRequired{
 		X402Version: x402.Version,
 		Error:       code,
 		Resource:    p.resourceInfo(r),
 		Accepts:     accepts,
-		Extensions:  p.extensions(),
+		Extensions:  ext,
 	})
 	return h
 }

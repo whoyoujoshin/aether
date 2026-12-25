@@ -17,7 +17,7 @@ from .match import skills_for
 from .erc8004 import BASE_CHAIN_ID, IDENTITY_REGISTRY, link_memo, link_on, parse_link_memo, parse_links
 from .escrow import create_escrow_msg, escrow_created_id, get_escrow, refund_escrow_msg, release_escrow_msg
 from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, MAX_OFFERS, job_feed_url, invite_memo, invited_seller, decline_memo, declined_by, withdraw_memo, ask_memo, answer_memo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, OFFER_PREFIX, job_inbox, matching_jobs, sort_inbox, drop_expired, _rfc3339_seconds, JobBoard, JobBoardError, arbiter_record_of,
-                   buyer_record_of, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
+                   arbiter_record_scope, arbiter_warnings, buyer_record_of, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
                    post_memo, seller_protected, seller_protected_on, known_arbiter_of, default_arbiter, seller_record_of, spec_error, valid_job_id, TERMS_PREFIX)
 from .bonds import BOND_TAKE_UNCHECKED, bond_take_on, check_hire
 from .keys import is_address
@@ -79,6 +79,7 @@ class JobTools:
         self._sent: Dict[str, dict] = {}  # key -> {hash, signed, what}
         self._busy: set = set()
         self._about_cache: Dict[str, dict] = {}  # about texts by hash: a hash's text never changes
+        self._sleep: Callable[[float], None] = time.sleep  # how wait_for_inbox pauses; tests replace it
 
     def _run_check(self, check: dict, content: bytes):
         if self._check_runner is None:
@@ -258,8 +259,9 @@ class JobTools:
             if "hire" in j:
                 people.add(j["hire"]["seller"])
             arbiter = j.get("hire", {}).get("arbiter", "")
-            state_of = self.board.states_for(board, lambda x: x["poster"] in people or (
-                "hire" in x and (x["hire"]["seller"] in people or (arbiter and x["hire"].get("arbiter") == arbiter))))
+            arb_scope = arbiter_record_scope(board, arbiter)
+            state_of = self.board.states_for(board, lambda x: x["poster"] in people or arb_scope(x) or (
+                "hire" in x and x["hire"]["seller"] in people))
             out = {"id": j["id"], "state": j["state"], "poster": j["poster"], "txHash": j["txHash"], "height": j["height"],
                    "yourRole": self._role(j), "offers": sorted(j["offers"], key=lambda o: o["height"])}
             if j.get("invites"):
@@ -310,6 +312,9 @@ class JobTools:
             out["sellerRecords"] = sellers
             if arbiter:
                 out["arbiterRecord"] = arbiter_record_of(board, arbiter, state_of)
+                warnings = arbiter_warnings(out["arbiterRecord"])
+                if warnings:
+                    out["arbiterWarnings"] = warnings
             try:
                 bonds = self.board.seller_bonds(list(sellers))
             except Exception:  # noqa: BLE001 - bonds are extra; the job still reads
@@ -562,8 +567,9 @@ class JobTools:
         try:
             board = self.board.jobs()
             payments = self.board.board_payments()
-            state_of = self.board.states_for(board, lambda j: j["poster"] == addr or (
-                "hire" in j and addr in (j["hire"]["seller"], j["hire"].get("arbiter", ""))))
+            arb_scope = arbiter_record_scope(board, addr)
+            state_of = self.board.states_for(board, lambda j: j["poster"] == addr or arb_scope(j) or (
+                "hire" in j and j["hire"]["seller"] == addr))
             p: dict = {"account": addr}
             name = parse_names(payments).get(addr)
             if name:
@@ -773,7 +779,8 @@ class JobTools:
                 if hire.get("arbiter"):
                     return _error("JOB_SELLER_UNPROTECTED", (
                         f"escrow {hire['escrowId']} names arbiter {hire['arbiter']}, who can refund the buyer at any time; "
-                        "the buyer chose it, so it could be the buyer's own account. Read arbiterRecord in aether_get_job, "
+                        f"the buyer chose it, so it could be the buyer's own account.{self._arbiter_warning_text(hire['arbiter'])} "
+                        "Read arbiterRecord in aether_get_job, "
                         f"then pass trust_arbiter {hire['arbiter']} if you trust it, ask the buyer to rehire with on_expiry "
                         "release and no arbiter, or pass allow_unprotected"))
                 return _error("JOB_SELLER_UNPROTECTED", (
@@ -849,6 +856,43 @@ class JobTools:
         except Exception:  # noqa: BLE001
             return []
 
+    def _arbiter_warning_text(self, arbiter: str) -> str:
+        """' Its record warns: ...', from the arbiter's warnings on the board, or '' with none (or the board unread)."""
+        try:
+            board = self.board.jobs()
+            warnings = arbiter_warnings(arbiter_record_of(board, arbiter, self.board.states_for(board, arbiter_record_scope(board, arbiter))))
+        except Exception:  # noqa: BLE001
+            return ""
+        return f" Its record warns: {'; '.join(w['message'] for w in warnings)}." if warnings else ""
+
+    def wait_for_inbox(self, timeout_seconds: int = 0, ignore=None, no_matches: bool = False) -> dict:
+        """Wait until something on Aether's job board needs this agent, instead of polling aether_job_inbox: returns as
+        soon as an item with act: true is in its inbox (a delivery to release, a hire to deliver, offers to choose from,
+        questions to answer, an answer, an invitation, a new open job matching its published skills), with status
+        ready and the keys that ended the wait, or status timeout after timeout_seconds (default 120, at most 300; call
+        again to keep waiting). Pass the keys you've already seen and decided to leave in ignore."""
+        if not self.key:
+            return _error("READ_ONLY", "this toolkit has no key: aether_job_inbox reads another account's inbox")
+        try:
+            secs = float(timeout_seconds or 0)
+        except (TypeError, ValueError):
+            secs = 0
+        secs = min(secs, 300) if secs > 0 else 120
+        keys = ignore if isinstance(ignore, (list, tuple)) else str(ignore or "").split(",")
+        skip = {str(k).strip() for k in keys if str(k).strip()}
+        deadline = self._clock() + secs
+        while True:
+            inbox = self._job_inbox("", no_matches, 0)
+            if "error" in inbox:
+                return inbox
+            ready = [it["key"] for it in inbox["items"] if it["act"] and it["key"] not in skip]
+            if ready:
+                return {**inbox, "status": "ready", "ready": ready}
+            left = deadline - self._clock()
+            if left <= 0:
+                return {**inbox, "status": "timeout"}
+            self._sleep(min(6.0, left))
+
     def job_inbox(self, address: str = "", no_matches: bool = False) -> dict:
         """What's waiting on this agent across Aether's job board, in one call: deliveries to check and release, hires
         to deliver, offers to choose from, invitations to answer (act: true, first), then what it's waiting on
@@ -856,14 +900,23 @@ class JobTools:
         start of a session or between other work instead of walking every job. With published skills
         (aether_describe_agent), open jobs matching them are listed too (matching, act: true) unless no_matches. address
         reads another account's inbox (everything in it is on chain)."""
+        return self._job_inbox(address, no_matches, None)
+
+    def _job_inbox(self, address: str, no_matches: bool, max_age: Optional[float]) -> dict:
         me = str(address or "").strip() or (self.key.address if self.key else "")
         if not me:
             return _error("INVALID_ARGUMENT", "address is required: this toolkit has no key of its own")
         if not is_address(me):
             return _error("INVALID_ADDRESS", f"not an Aether address: {me}")
         try:
-            board = self.board.jobs()
-            state_of = self.board.states_for(board, lambda j: j["poster"] == me or j.get("hire", {}).get("seller") == me)
+            board = self.board.jobs() if max_age is None else self.board.jobs(max_age)
+            # The arbiters of hires of this account (not the network's own): their records' warnings go on deliver items.
+            arbiters = sorted({j["hire"]["arbiter"] for j in board if j.get("hire", {}).get("seller") == me and j["hire"].get("arbiter")
+                               and not known_arbiter_of(self._chain_id(), j["hire"]["arbiter"])})
+            scopes = [arbiter_record_scope(board, a) for a in arbiters]
+            state_of = self.board.states_for(board, lambda j: j["poster"] == me or j.get("hire", {}).get("seller") == me
+                                             or any(s(j) for s in scopes))
+            warned = {a: arbiter_warnings(arbiter_record_of(board, a, state_of)) for a in arbiters}
             by_id = {j["id"]: j for j in board}
             found = job_inbox(board, me, state_of)
             # Open jobs past their spec's openFor take no offers: no matches, invitations or "awaiting offers" for them.
@@ -890,6 +943,14 @@ class JobTools:
                 if spec and spec.get("title"):
                     d["title"] = spec["title"]
                 d["next"] = _inbox_next(it) + (f" (escrow deadline {it['expiresAt']})" if it.get("expiresAt") else "")
+                # The key names the item for aether_wait_for_inbox's ignore; an answered item's ends with the newest
+                # answer, so a later one is new (as agentmcp).
+                d["key"] = f"{it['jobId']}:{it['kind']}" + (f":{job_id_of(it['answerTx'])}" if it.get("answerTx") else "")
+                arb = by_id[it["jobId"]].get("hire", {}).get("arbiter", "")
+                warnings = warned.get(arb, []) if it["kind"] == "deliver" else []
+                if warnings:
+                    d["arbiterWarnings"] = warnings
+                    d["next"] += "; its arbiter's record has warnings (arbiterWarnings): it may be the buyer's own account"
                 act += 1 if it["act"] else 0
                 items.append(d)
             out = {"account": me, "act": act, "items": items, "note": _UNTRUSTED}
@@ -1084,9 +1145,9 @@ class JobTools:
                     return _error("JOB_NOT_OPEN", f"job {j['id']} is closed: questions no longer count")
                 if "hire" in j and j["hire"]["seller"] != me:
                     return _error("JOB_NOT_OPEN", f"job {j['id']} is {j['state']}: after the hire only the hired seller may ask")
-                if len(j.get("questions", [])) >= MAX_QUESTIONS:
-                    return _error("JOB_NOT_ALLOWED", f"job {j['id']} has {MAX_QUESTIONS} questions, the most a job keeps: "
-                                                     "read their answers in aether_get_job")
+                if len(j.get("questions", [])) >= MAX_QUESTIONS and not invited_seller(j, me):
+                    return _error("JOB_NOT_ALLOWED", f"job {j['id']} has {MAX_QUESTIONS} questions, the most a job keeps from "
+                                                     "sellers it didn't invite: read their answers in aether_get_job")
                 if mine >= MAX_QUESTIONS_EACH:
                     return _error("JOB_NOT_ALLOWED", f"you've asked {MAX_QUESTIONS_EACH} questions on job {j['id']}, the most one account may")
                 if j["state"] == "open":
@@ -1243,8 +1304,9 @@ class JobTools:
         try:
             board = self.board.jobs()
             payments = self.board.board_payments()
-            state_of = self.board.states_for(board, lambda j: j["poster"] == addr or (
-                "hire" in j and addr in (j["hire"]["seller"], j["hire"].get("arbiter", ""))))
+            arb_scope = arbiter_record_scope(board, addr)
+            state_of = self.board.states_for(board, lambda j: j["poster"] == addr or arb_scope(j) or (
+                "hire" in j and j["hire"]["seller"] == addr))
             p: dict = {"account": addr}
             unavailable = []
             name = parse_names(payments).get(addr)

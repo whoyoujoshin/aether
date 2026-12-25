@@ -11,9 +11,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
+	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -26,17 +30,20 @@ import (
 
 // Config is the process configuration.
 type Config struct {
-	Listen       string
-	DataDir      string
-	PublicURL    string
-	WebDir       string
-	AllowPrivate bool
-	MaxBody      int64
-	AdminKey     string
-	GatewayHost  string
-	ConsoleHost  string
-	AccountKeys  wallet.AccountKeys
-	Pay          PayConfig
+	Listen        string
+	DataDir       string
+	PublicURL     string
+	WebDir        string
+	AllowPrivate  bool
+	MaxBody       int64
+	AdminKey      string
+	GatewayHost   string
+	ConsoleHost   string
+	AccountKeys   wallet.AccountKeys
+	Pay           PayConfig
+	ClaimsDir     string
+	MaxConcurrent int
+	NodePing      func() error
 }
 
 // Server is the gateway HTTP server.
@@ -52,6 +59,15 @@ type Server struct {
 	upstream http.RoundTripper
 	held     heldBudget
 	facLimit *limiter
+	inflight *gate
+	healthMu sync.Mutex
+	health   healthSnapshot
+}
+
+type healthSnapshot struct {
+	code int
+	body map[string]any
+	at   time.Time
 }
 
 func NewServer(cfg Config, store *Store) *Server {
@@ -74,6 +90,7 @@ func NewServer(cfg Config, store *Store) *Server {
 		upstream: upstreamTransport(cfg.AllowPrivate),
 		held:     heldBudget{max: maxHeldBytes},
 		facLimit: newLimiter(),
+		inflight: newGate(cfg.MaxConcurrent),
 	}
 	if cfg.AdminKey != "" {
 		s.admin = hashKey(cfg.AdminKey)
@@ -91,6 +108,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/openapi.json", s.withCORS(s.handleOpenAPI))
 	s.mux.HandleFunc("/api/openapi.json", s.withCORS(s.handleOpenAPI))
 	s.mux.HandleFunc("/mcp/catalog.json", s.withCORS(s.handleMCPCatalog))
+	s.mux.HandleFunc("/discovery/resources", s.withCORS(s.handleDiscoveryResources))
+	s.mux.HandleFunc("/discovery/search", s.withCORS(s.handleDiscoverySearch))
+	s.mux.HandleFunc("/discovery/", http.NotFound)
 	s.mux.HandleFunc("/api/v1/accounts", s.withCORS(s.handleAccounts))
 	s.mux.HandleFunc("/api/v1/auth/challenge", s.withCORS(s.handleChallenge))
 	s.mux.HandleFunc("/api/v1/auth/verify", s.withCORS(s.handleVerify))
@@ -124,7 +144,70 @@ func (s *Server) routes() {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dryRun": s.pay.DryRun, "chainId": s.pay.ChainID})
+	code, body := s.healthResult()
+	writeJSON(w, code, body)
+}
+
+func (s *Server) healthResult() (int, map[string]any) {
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	now := time.Now()
+	if s.health.body != nil && now.Sub(s.health.at) < healthCacheTTL {
+		return s.health.code, cloneMap(s.health.body)
+	}
+	out := map[string]any{"ok": true, "dryRun": s.pay.DryRun, "chainId": s.pay.ChainID}
+	code := http.StatusOK
+	if err := s.store.Ping(); err != nil {
+		out["ok"] = false
+		out["error"] = "store unreadable"
+		code = http.StatusServiceUnavailable
+	} else if s.cfg.ClaimsDir != "" {
+		if err := probeDir(s.cfg.ClaimsDir); err != nil {
+			out["ok"] = false
+			out["error"] = "claims unwritable"
+			code = http.StatusServiceUnavailable
+		} else {
+			out["claims"] = "durable"
+		}
+	}
+	if code == http.StatusOK && s.cfg.NodePing != nil {
+		if err := s.cfg.NodePing(); err != nil {
+			out["ok"] = false
+			out["error"] = "node unreachable"
+			code = http.StatusServiceUnavailable
+		}
+	}
+	s.health = healthSnapshot{code: code, body: out, at: now}
+	return code, cloneMap(out)
+}
+
+func cloneMap(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// ProbeDir writes, syncs and removes a file in dir.
+func ProbeDir(dir string) error { return probeDir(dir) }
+
+func probeDir(dir string) error {
+	f, err := os.CreateTemp(dir, ".probe-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	if _, err := f.Write([]byte("ok")); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
@@ -167,16 +250,108 @@ func (s *Server) consoleOrigin(r *http.Request) string {
 	return r.Host
 }
 
+func (s *Server) limitPublic(w http.ResponseWriter, r *http.Request) bool {
+	if !s.limit.Allow("public:"+callerIP(r), publicRatePerMin) {
+		w.Header().Set("Retry-After", "10")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limited"})
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
+	if !s.limitPublic(w, r) {
+		return
+	}
 	writeJSON(w, http.StatusOK, s.catalog())
 }
 
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+	if !s.limitPublic(w, r) {
+		return
+	}
 	writeJSON(w, http.StatusOK, s.openAPI())
 }
 
 func (s *Server) handleMCPCatalog(w http.ResponseWriter, r *http.Request) {
+	if !s.limitPublic(w, r) {
+		return
+	}
 	writeJSON(w, http.StatusOK, s.mcpCatalog())
+}
+
+func (s *Server) handleDiscoveryResources(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use GET"})
+		return
+	}
+	if !s.limitPublic(w, r) {
+		return
+	}
+	limit, offset, err := parseDiscoveryPage(r, false)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	items := filterDiscovery(s.discoveryItems(), r.URL.Query().Get("type"), r.URL.Query().Get("payTo"), r.URL.Query().Get("scheme"), r.URL.Query().Get("network"), "")
+	page, lim, off, total := paginateDiscovery(items, limit, offset)
+	var resp discoveryListResponse
+	resp.X402Version = x402.Version
+	resp.Items = page
+	resp.Pagination.Limit = lim
+	resp.Pagination.Offset = off
+	resp.Pagination.Total = total
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleDiscoverySearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use GET"})
+		return
+	}
+	if !s.limitPublic(w, r) {
+		return
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	if query == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "query is required"})
+		return
+	}
+	limit, offset, err := parseDiscoveryPage(r, true)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	items := filterDiscovery(s.discoveryItems(), r.URL.Query().Get("type"), r.URL.Query().Get("payTo"), r.URL.Query().Get("scheme"), r.URL.Query().Get("network"), query)
+	page, lim, off, total := paginateDiscovery(items, limit, offset)
+	out := map[string]any{
+		"x402Version": x402.Version,
+		"resources":   page,
+		"pagination":  map[string]any{"limit": lim, "offset": off, "total": total},
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func parseDiscoveryPage(r *http.Request, search bool) (limit, offset int, err error) {
+	limit = discoveryDefaultLimit
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, conv := strconv.Atoi(raw)
+		if conv != nil || n < 1 || n > discoveryMaxLimit {
+			return 0, 0, fmt.Errorf("limit must be 1 to %d", discoveryMaxLimit)
+		}
+		limit = n
+	}
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		n, conv := strconv.Atoi(raw)
+		if conv != nil || n < 0 {
+			return 0, 0, fmt.Errorf("offset must be a non-negative integer")
+		}
+		offset = n
+	}
+	_ = search
+	return limit, offset, nil
 }
 
 func (s *Server) handleDemoEcho(w http.ResponseWriter, r *http.Request) {
@@ -259,7 +434,8 @@ func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "address must be aether1..."})
 		return
 	}
-	if !s.limit.Allow("challenge:"+callerIP(r), 10) {
+	if !s.limit.Allow("challenge:"+callerIP(r), authRatePerMin) {
+		w.Header().Set("Retry-After", "10")
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limited"})
 		return
 	}
@@ -270,7 +446,8 @@ func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 	}
 	until := time.Now().Add(5 * time.Minute).UTC().Truncate(time.Second)
 	if err := s.store.PutChallenge(nonce, in.Address, until); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		log.Printf("x402gateway: put challenge: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -309,7 +486,8 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
-	if !s.limit.Allow("verify:"+callerIP(r), 10) {
+	if !s.limit.Allow("verify:"+callerIP(r), authRatePerMin) {
+		w.Header().Set("Retry-After", "10")
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limited"})
 		return
 	}
@@ -343,11 +521,15 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acc, err := s.store.AccountByPayTo(in.Address)
+	created := false
+	apiKey := ""
 	if errors.Is(err, sql.ErrNoRows) {
-		acc, _, err = s.store.CreateAccount(in.Address)
+		acc, apiKey, err = s.store.CreateAccount(in.Address)
+		created = true
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		log.Printf("x402gateway: login account: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 		return
 	}
 	plain, err := randomToken(24)
@@ -357,15 +539,15 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	token := "aethsess_" + plain
 	if err := s.store.PutSession(acc.ID, hashKey(token), time.Now().Add(12*time.Hour)); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		log.Printf("x402gateway: put session: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 		return
 	}
-	apiKey, err := s.store.RotateKey(acc.ID)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
+	out := map[string]any{"account": acc, "token": token}
+	if created {
+		out["apiKey"] = apiKey
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"account": acc, "token": token, "apiKey": apiKey})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func BindBaseMessage(address, nonce, payToBase string) string {
@@ -416,7 +598,8 @@ func (s *Server) handleBindBase(w http.ResponseWriter, r *http.Request, acc ctxA
 		return
 	}
 	if err := s.store.SetPayToBase(acc.ID, in.PayToBase); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		log.Printf("x402gateway: bind base: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"payToBase": in.PayToBase})
@@ -437,7 +620,8 @@ func (s *Server) handleRotate(w http.ResponseWriter, r *http.Request, acc ctxAcc
 	}
 	key, err := s.store.RotateKey(acc.ID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		log.Printf("x402gateway: rotate key: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"apiKey": key})
@@ -452,7 +636,8 @@ func (s *Server) handleEndpoints(w http.ResponseWriter, r *http.Request, acc ctx
 		}
 		eps, err := s.store.ListEndpoints(id)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			log.Printf("x402gateway: list endpoints: %v", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 			return
 		}
 		out := make([]Endpoint, 0, len(eps))
@@ -469,6 +654,16 @@ func (s *Server) handleEndpoints(w http.ResponseWriter, r *http.Request, acc ctx
 		var in EndpointInput
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+			return
+		}
+		n, err := s.store.CountEndpoints(acc.ID)
+		if err != nil {
+			log.Printf("x402gateway: count endpoints: %v", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
+			return
+		}
+		if n >= maxEndpointsAccount {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("at most %d endpoints per account", maxEndpointsAccount)})
 			return
 		}
 		ep, err := s.endpointFromInput(acc.Account, in, Endpoint{})
@@ -513,14 +708,16 @@ func (s *Server) handleEndpointItem(w http.ResponseWriter, r *http.Request, acc 
 		}
 		st, err := s.store.Stats(ep.ID, window, time.Now())
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			log.Printf("x402gateway: stats: %v", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 			return
 		}
 		writeJSON(w, http.StatusOK, st)
 	case "receipts", "calls":
 		calls, err := s.store.RecentCalls(ep.ID, 50)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			log.Printf("x402gateway: calls: %v", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"calls": calls})
@@ -551,14 +748,16 @@ func (s *Server) handleEndpointCRUD(w http.ResponseWriter, r *http.Request, ep E
 			return
 		}
 		if err := s.store.UpdateEndpoint(updated); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			log.Printf("x402gateway: update endpoint: %v", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 			return
 		}
 		updated.AuthValue = ""
 		writeJSON(w, http.StatusOK, updated)
 	case http.MethodDelete:
 		if err := s.store.DeleteEndpoint(ep.ID); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			log.Printf("x402gateway: delete endpoint: %v", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"deleted": ep.Slug})
@@ -575,7 +774,8 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request, ep Endpoint, 
 	ep.Status = status
 	ep.UpdatedAt = time.Now().UTC()
 	if err := s.store.UpdateEndpoint(ep); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		log.Printf("x402gateway: set status: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"slug": ep.Slug, "status": ep.Status})
@@ -612,8 +812,14 @@ func (s *Server) endpointFromInput(acc Account, in EndpointInput, existing Endpo
 	if ep.Title == "" {
 		return Endpoint{}, fmt.Errorf("title is required")
 	}
+	if len(ep.Title) > maxTitleLen {
+		return Endpoint{}, fmt.Errorf("title must be at most %d characters", maxTitleLen)
+	}
 	if in.Description != "" || existing.ID == "" {
 		ep.Description = in.Description
+	}
+	if len(ep.Description) > maxDescriptionLen {
+		return Endpoint{}, fmt.Errorf("description must be at most %d characters", maxDescriptionLen)
 	}
 	if in.Kind != "" {
 		ep.Kind = in.Kind
@@ -627,6 +833,9 @@ func (s *Server) endpointFromInput(acc Account, in EndpointInput, existing Endpo
 	prevURL := ep.UpstreamURL
 	if in.UpstreamURL != "" {
 		ep.UpstreamURL = in.UpstreamURL
+	}
+	if len(ep.UpstreamURL) > maxUpstreamURLLen {
+		return Endpoint{}, fmt.Errorf("upstream URL must be at most %d characters", maxUpstreamURLLen)
 	}
 	if _, err := CheckUpstreamURL(ep.UpstreamURL, s.cfg.AllowPrivate); err != nil {
 		return Endpoint{}, err
@@ -682,7 +891,13 @@ func (s *Server) endpointFromInput(acc Account, in EndpointInput, existing Endpo
 	if in.AuthHeader != "" || existing.ID == "" {
 		ep.AuthHeader = in.AuthHeader
 	}
+	if ep.AuthHeader != "" && !authHeaderOK(ep.AuthHeader) {
+		return Endpoint{}, fmt.Errorf("authHeader must be a simple HTTP header name")
+	}
 	if in.AuthValue != "" {
+		if len(in.AuthValue) > maxAuthValueLen {
+			return Endpoint{}, fmt.Errorf("authValue must be at most %d characters", maxAuthValueLen)
+		}
 		ep.AuthValue = in.AuthValue
 	}
 	if in.TimeoutMS > 0 {
@@ -722,7 +937,33 @@ func normalizeMethods(in []string) []string {
 	return out
 }
 
+func authHeaderOK(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	switch strings.ToLower(name) {
+	case "host", "cookie", "set-cookie", "content-length", "transfer-encoding", "connection",
+		"upgrade", "trailer", "te", "keep-alive", "proxy-authenticate", "proxy-authorization",
+		"proxy-connection", "forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
+		"x-real-ip", "x-api-key", "payment-signature", "payment-required", "payment-response",
+		"x-payment", "x-aether-payer", "x-aether-payment-tx":
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
+	if !s.inflight.acquire() {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "gateway busy; retry shortly", http.StatusServiceUnavailable)
+		return
+	}
+	defer s.inflight.release()
 	start := time.Now()
 	s.metrics.requests.Add(1)
 	rest := strings.TrimPrefix(r.URL.Path, "/g/")
@@ -843,7 +1084,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func (s *Server) withCORS(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		origin := "*"
+		if s.cfg.ConsoleHost != "" && !publicCORSPath(r.URL.Path) {
+			origin = corsConsoleOrigin(r, s.cfg.ConsoleHost)
+		}
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Api-Key, PAYMENT-SIGNATURE, X-PAYMENT")
 		if r.Method == http.MethodOptions {
@@ -852,6 +1099,30 @@ func (s *Server) withCORS(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+func publicCORSPath(path string) bool {
+	switch path {
+	case "/api/catalog", "/openapi.json", "/api/openapi.json", "/mcp/catalog.json", "/api/config",
+		"/discovery/resources", "/discovery/search":
+		return true
+	}
+	return false
+}
+
+func corsConsoleOrigin(r *http.Request, consoleHost string) string {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return ""
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	if strings.EqualFold(u.Hostname(), consoleHost) || strings.EqualFold(u.Host, consoleHost) {
+		return origin
+	}
+	return ""
 }
 
 type notFoundInterceptor struct {

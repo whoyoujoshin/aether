@@ -1,0 +1,58 @@
+# Example systemd unit for a public x402 gateway (cmd/x402gateway).
+# Copy to /etc/systemd/system/aether-x402gateway.service, edit the paths,
+# hostnames and --grpc, then:
+#   sudo useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin aether-gw
+#   sudo install -d -m 700 -o aether-gw -g aether-gw /var/lib/x402gateway
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now aether-x402gateway
+#
+# Run this on its own host, not on a machine that runs aetherd or the
+# public RPC node. The process listens on loopback; Caddy terminates
+# HTTPS on two hostnames (Caddyfile.pay and Caddyfile.console).
+# --grpc must be a non-validating full node, never a validator.
+#
+# Put the operator token in the systemd credential admin-key. If Base
+# USDC is offered, put this gateway's own CDP key in cdp-key. Do not
+# reuse another service's CDP key.
+#
+# See docs/X402-GATEWAY.md.
+
+[Unit]
+Description=Aether x402 Gateway (paid reverse proxy and developer console)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aether-gw
+Group=aether-gw
+StateDirectory=x402gateway
+StateDirectoryMode=0700
+LoadCredential=admin-key:/etc/credstore/x402gateway-admin
+# LoadCredential=cdp-key:/etc/credstore/x402gateway-cdp
+ExecStart=/opt/aether/bin/x402gateway \
+  --listen 127.0.0.1:8408 \
+  --public-url https://pay.example \
+  --grpc grpc.aethchain.org:443 \
+  --chain-id aether-1 \
+  --data /var/lib/x402gateway \
+  --web-dir /opt/aether/x402gateway-web \
+  --gateway-host pay.example \
+  --console-host console.example \
+  --metrics-listen 127.0.0.1:9108 \
+  --max-concurrent 64
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryMax=512M
+ReadWritePaths=/var/lib/x402gateway
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+# HTTPS reverse proxy for the x402 gateway developer console.
+# Replace console.example with the hostname you control. Pair with
+# Caddyfile.pay and start the process with:
+#   --gateway-host pay.example --console-host console.example
+#
+# The console host serves the management API and the static console.
+# /g/ is refused on this host.
+#
+# See docs/X402-GATEWAY.md.
+
+console.example {
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy 127.0.0.1:8408 {
+		transport http {
+			read_timeout 250s
+			write_timeout 250s
+		}
+	}
+}
