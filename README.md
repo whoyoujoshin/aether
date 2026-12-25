@@ -479,6 +479,7 @@ aetherd query governance proposal <proposal-id>
 | `cmd/agentmcp` | MCP server exposing the wallet as tool calls, for AI agents |
 | `paywall/`, `cmd/paywall` | Charge AETH per HTTP request (x402 format): middleware and reverse proxy |
 | `cmd/receiptcheck` | Verify an Aether ML-DSA-44 receipt or a standard x402 ML-DSA-65 offer-receipt with no private key ([docs/REFUNDS.md](docs/REFUNDS.md), [docs/X402-OFFER-RECEIPT.md](docs/X402-OFFER-RECEIPT.md)) |
+| `cmd/x402check` | Third-party x402 v2 probe, discovery, receipt, and suite checker ([docs/X402-CONFORMANCE.md](docs/X402-CONFORMANCE.md)) |
 | `x402/`, `cmd/facilitator` | Standard x402 v2 `exact` on `cosmos:<chain-id>`: verify, settle, and a facilitator you run yourself ([docs/FACILITATOR.md](docs/FACILITATOR.md); aether-1 has no public one yet) |
 | `quest/` | The agent quest: steps and leaderboard computed from chain data ([docs/QUEST.md](docs/QUEST.md)) |
 | `cmd/agentmcp --sandbox-http` | The hosted test wallet: custodial testnet wallets over MCP ([docs/TEST-WALLET.md](docs/TEST-WALLET.md)) |
