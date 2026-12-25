@@ -43,6 +43,20 @@ to a public address for a check and an internal one for the connection; proxy
 settings are ignored and redirects are never followed. On a local devnet pass
 `{ allowPrivate: true }`, or your own `fetch` (used as given).
 
+## Light client
+
+`LightClient` checks what a node says against the validators' signatures, starting from one header you trust: headers and validator-set changes (as CometBFT's light client), and balances, account keys and rotation records proven against the app hash. What it proves and what it doesn't: [`docs/LIGHT-CLIENT.md`](../../docs/LIGHT-CLIENT.md).
+
+```ts
+import { AetherClient, LightClient } from "aether-chain-client";
+
+const light = await LightClient.create({ rpc: "https://rpc.aethchain.org", trust: { height: 300000, hash: "9F1C…" } }); // from a source you trust
+await light.verifyHeader();                    // the node's newest block, verified
+await light.verifyBalance("aether1…");         // proven, or it throws a LightClientError
+await light.verifyAccountKey("aether1…");
+const client = new AetherClient({ rpc: "https://rpc.aethchain.org", lightClient: light }); // balance() and accountPubKey() read through it
+```
+
 ## Fees
 
 Every Aether node asks a minimum price per gas (on aether-1, 0.0001uaeth, or 0.0005 per gas in

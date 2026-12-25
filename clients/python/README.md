@@ -42,6 +42,20 @@ resolution (`aether_client.safe_http`), so a name can't resolve to a public addr
 for a check and an internal one for the connection; proxy settings are ignored and
 redirects are never followed. On a local devnet pass `allow_private=True`.
 
+## Light client
+
+`LightClient` checks what a node says against the validators' signatures, starting from one header you trust: headers and validator-set changes (as CometBFT's light client), and balances, account keys and rotation records proven against the app hash. No extra dependency. What it proves and what it doesn't: [`docs/LIGHT-CLIENT.md`](../../docs/LIGHT-CLIENT.md).
+
+```python
+from aether_client import AetherClient, LightClient
+
+light = LightClient(300000, "9F1C…", rpc="https://rpc.aethchain.org")  # height and hash from a source you trust
+light.verify_header()                  # the node's newest block, verified
+light.verify_balance("aether1…")       # proven, or it raises a LightClientError
+light.verify_account_key("aether1…")
+client = AetherClient("https://rpc.aethchain.org", light_client=light)  # balance() and account_pub_key() read through it
+```
+
 ## Fees
 
 Every Aether node asks a minimum price per gas (on aether-1, 0.0001uaeth, or 0.0005 per gas in

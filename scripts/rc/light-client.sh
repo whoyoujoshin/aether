@@ -9,6 +9,11 @@
 # and gains up to 10 points per epoch while A and B fall. For speed only:
 # difficulty 20,000, 20-block epochs and 1 s blocks.
 #
+# Accounts for the state proofs: the miners (accounts with a key stored),
+# "idle" (paid, never signed: no key stored), "absent" (never heard of),
+# "rot" (a key rotation scheduled: a rotation record) and the treasury (a
+# module account).
+#
 # Then, against node A's RPC:
 #   - the TypeScript and Python light clients start from one trusted
 #     header, follow the chain across the boundaries and check balances
@@ -31,7 +36,7 @@ S=${WORK:-${TMPDIR:-/tmp}/aether-lightclient}
 pkill -f "$S/bin/" 2>/dev/null; sleep 1
 rm -rf "${S:?}"; mkdir -p $S/bin
 cd "$REPO"
-for c in aetherd rcgenesis powminer validatorkeygen; do go build -o $S/bin/$c ./cmd/$c || { echo "FAIL build $c"; exit 1; }; done
+for c in aetherd rcgenesis powminer validatorkeygen wallet; do go build -o $S/bin/$c ./cmd/$c || { echo "FAIL build $c"; exit 1; }; done
 B=$S/bin/aetherd; CID=aether-rc-light; PRICE=0.0005uaeth
 
 for op in a b c; do
@@ -124,6 +129,15 @@ echo "tip $(tip) after A and B registered: $(vals)"
 send $IDLE 250000uaeth
 send $MC 1000000uaeth
 echo "idle $(bal $IDLE) uaeth, C $(bal $MC) uaeth"
+# An account that schedules a change of its key (cmd/wallet), for the rotation record.
+WAL="$S/bin/wallet --keyring-dir $S/rot --keyring-backend test --chain-id $CID --grpc localhost:9090"
+$WAL create rot >/dev/null 2>&1; $WAL create rotnext >/dev/null 2>&1
+ROT=$($WAL list | awk '$1=="rot"{print $2}')
+send $ROT 500000uaeth
+$WAL rotate-key rot rotnext 2>&1 | tail -1
+# The treasury's module account: the same address on every chain.
+TREASURY=aether1vmafl8f3s6uuzwnxkqz0eza47v6ecn0tdhs46k
+ACCOUNTS="$MA,$MC,$IDLE,$ABSENT,$ROT,$TREASURY"
 register c
 FROM=$(tip)
 mine c 1
@@ -137,16 +151,16 @@ if [ "${RECORD:-}" = yes ]; then
   echo "--- recording heights $FROM..$TO into clients/testdata/lightclient.json"
   go test ./clients/vectors -run TestLightClientVectors -count=1 -update-vectors \
     -lightclient-rpc $RPC -lightclient-from $FROM -lightclient-to $TO \
-    -lightclient-accounts "$MA,$MC,$IDLE,$ABSENT" || FAIL=1
+    -lightclient-accounts "$ACCOUNTS" || FAIL=1
 fi
 if [ "${CHECK:-yes}" = yes ]; then
   echo "--- TypeScript light client against the devnet"
-  (cd clients/ts && npx tsc -p . && LIGHT_RPC=$RPC LIGHT_CHAIN=$CID LIGHT_FROM=$FROM LIGHT_ACCOUNTS="$MA,$MC,$IDLE,$ABSENT" node dist/test/live/lightClientLive.js) || FAIL=1
+  (cd clients/ts && npx tsc -p . && LIGHT_RPC=$RPC LIGHT_CHAIN=$CID LIGHT_FROM=$FROM LIGHT_ACCOUNTS="$ACCOUNTS" node dist/test/live/lightClientLive.js) || FAIL=1
   echo "--- Python light client against the devnet"
-  (cd clients/python && LIGHT_RPC=$RPC LIGHT_CHAIN=$CID LIGHT_FROM=$FROM LIGHT_ACCOUNTS="$MA,$MC,$IDLE,$ABSENT" python3 tests/live_light_client.py) || FAIL=1
+  (cd clients/python && LIGHT_RPC=$RPC LIGHT_CHAIN=$CID LIGHT_FROM=$FROM LIGHT_ACCOUNTS="$ACCOUNTS" python3 tests/live_light_client.py) || FAIL=1
 fi
 if [ "${KEEP:-}" = yes ]; then
-  echo "The devnet keeps running (heights $FROM..$TO, accounts $MA,$MC,$IDLE,$ABSENT); stop it with: pkill -f \"$S/bin/\""
+  echo "The devnet keeps running (heights $FROM..$TO, accounts $ACCOUNTS); stop it with: pkill -f \"$S/bin/\""
 else
   pkill -f "$S/bin/" 2>/dev/null
 fi
