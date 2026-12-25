@@ -76,6 +76,10 @@ type config struct {
 	termsOn string
 	// riggedOverride: rigged posters pass allowRefusedArbiter.
 	riggedOverride bool
+	// stateArbiter: posters state in each job's spec the arbiter they mean
+	// to name (rigged ones their shill), hire_for_job names it by default,
+	// and workers search with find_jobs forMyTerms.
+	stateArbiter bool
 	// shillReleaseEvery: a shill releases one ruling in this many (0:
 	// never), to look fair.
 	shillReleaseEvery int
@@ -168,6 +172,7 @@ type agent struct {
 	mu           sync.Mutex
 	termsArbiter string            // --offer-arbiter known: the arbiter its offers name
 	described    bool              // --terms-on profile: its profile lists its terms
+	statedArb    string            // --state-arbiter: the arbiter this poster states in its specs
 	profileTerms map[string]string // a poster's reading of sellers' profile terms
 	rng          *rand.Rand
 
@@ -631,6 +636,7 @@ func main() {
 	flag.StringVar(&cfg.offerArbiter, "offer-arbiter", "", "arbiter terms in workers' offers: none, known (one of the simulator's arbiter agents), or empty for no terms")
 	flag.StringVar(&cfg.termsOn, "terms-on", "offer", "where workers state their arbiter terms: offer (each offer) or profile (describe_agent, once)")
 	flag.BoolVar(&cfg.riggedOverride, "rigged-override", false, "rigged posters hire past a seller's arbiter terms (allowRefusedArbiter)")
+	flag.BoolVar(&cfg.stateArbiter, "state-arbiter", false, "posters state their arbiter in each job's spec (post_job arbiter) and workers search with find_jobs forMyTerms")
 	flag.StringVar(&cfg.arbiterTrust, "arbiter-trust", "record", "when sellers deliver under a named arbiter: record (get_job's arbiterRecord, more than one poster), warnings (none of get_job's arbiterWarnings), any, or known (the simulator's arbiter agents)")
 	flag.Int64Var(&cfg.jobBudget, "job-budget", 200_000, "uaeth a poster offers per job")
 	flag.Int64Var(&cfg.jobReserve, "job-reserve", 50_000, "uaeth a poster keeps beyond a job's budget, for fees")

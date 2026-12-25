@@ -41,6 +41,7 @@ ARBITER_WARNINGS_IGNORE=${ARBITER_WARNINGS_IGNORE:-}  # warning codes --arbiter-
 OFFER_ARBITER=${OFFER_ARBITER:-}  # arbiter terms in workers' offers: none, known, or empty
 TERMS_ON=${TERMS_ON:-offer}       # where workers state them: offer or profile (describe_agent)
 RIGGED_OVERRIDE=${RIGGED_OVERRIDE:-false}  # rigged posters hire past those terms
+STATE_ARBITER=${STATE_ARBITER:-false}      # posters state their arbiter in the spec; workers filter on it
 PPROF=${PPROF:-}  # e.g. localhost:6060 to serve aetherd's pprof (heap profiles of a long run)
 MODEL=${MODEL:-claude-opus-5-5}; MODEL_EFFORT=${MODEL_EFFORT:-medium}; MODEL_EVERY=${MODEL_EVERY:-45s}; MODEL_MAX_USD=${MODEL_MAX_USD:-3}
 pkill -f "$S/bin/" 2>/dev/null; sleep 1
@@ -183,7 +184,7 @@ $S/bin/agentsim --agentmcp $S/bin/agentmcp --chain-id $CID --grpc localhost:9090
   --opener http://127.0.0.1:18080/request --work $S/agents --roles "$ROLES" --duration "$DURATION" \
   --threads $THREADS --budget $BUDGET --job-board http://127.0.0.1:18404/jobs --hire-mode $HIRE_MODE --arbiter-trust $ARBITER_TRUST \
   --shill-release-every "$SHILL_RELEASE_EVERY" --arbiter-warnings-ignore "$ARBITER_WARNINGS_IGNORE" \
-  --offer-arbiter "$OFFER_ARBITER" --terms-on "$TERMS_ON" --rigged-override="$RIGGED_OVERRIDE" \
+  --offer-arbiter "$OFFER_ARBITER" --terms-on "$TERMS_ON" --rigged-override="$RIGGED_OVERRIDE" --state-arbiter="$STATE_ARBITER" \
   --model "$MODEL" --model-effort "$MODEL_EFFORT" --model-every "$MODEL_EVERY" --model-max-usd "$MODEL_MAX_USD" \
   --out $S/results.json
 echo "== opener left $(bal $OPENER), payee holds $(bal $PAYEE)"

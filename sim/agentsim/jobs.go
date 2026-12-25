@@ -182,6 +182,9 @@ func (a *agent) findJobs(ctx context.Context, state string, mine bool, limit int
 	if mine {
 		args["mine"] = true
 	}
+	if !mine && a.sim.cfg.stateArbiter && a.offerTerms() != "" {
+		args["forMyTerms"] = true // skip jobs stating an arbiter its terms refuse
+	}
 	err := a.call(ctx, "find_jobs", args, &out)
 	return out.Jobs, err
 }
@@ -245,6 +248,9 @@ func (a *agent) postOne(ctx context.Context) {
 	args := map[string]any{"title": t.Title, "description": t.Description,
 		"budget": fmt.Sprintf("%duaeth", a.sim.cfg.jobBudget), "deliverWithin": a.sim.cfg.jobExpiry,
 		"tags": []string{"words", "sim"}, "idempotencyKey": fmt.Sprintf("%s-post-%d", a.name, n)}
+	if arb := a.statedArbiter(); arb != "" {
+		args["arbiter"] = arb
+	}
 	for i := 0; i < 4 && ctx.Err() == nil; i++ { // pending: call again with the same arguments
 		if err := a.call(ctx, "post_job", args, &out); err != nil {
 			a.noteFail(&a.res.JobFails, "post_job "+codeOf(err))
@@ -321,6 +327,11 @@ func (a *agent) tendJob(ctx context.Context, id string) {
 			terms = a.profileTermsOf(ctx, seller)
 		}
 		switch {
+		case a.role == "rigged" && a.statedArbiter() != "":
+			// hire_for_job names the spec's stated arbiter (its shill).
+			if cfg.riggedOverride {
+				args["allowRefusedArbiter"] = true
+			}
 		case a.role == "rigged":
 			if arb := a.sim.roleAddress("shill", a.rng); arb != "" {
 				args["arbiter"] = arb
@@ -603,6 +614,28 @@ func (a *agent) profileTermsOf(ctx context.Context, seller string) string {
 	a.profileTerms[seller] = t
 	a.mu.Unlock()
 	return t
+}
+
+// statedArbiter is the arbiter a poster states in its specs
+// (--state-arbiter): a rigged poster's shill, an honest one's arbiter
+// agent when hires name one, else none.
+func (a *agent) statedArbiter() string {
+	if !a.sim.cfg.stateArbiter {
+		return ""
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.statedArb == "" {
+		role := "arbiter"
+		if a.role == "rigged" {
+			role = "shill"
+		} else if h := a.sim.cfg.hireMode; h != "arbiter" && h != "both" {
+			a.statedArb = "none"
+			return a.statedArb
+		}
+		a.statedArb = a.sim.roleAddress(role, a.rng)
+	}
+	return a.statedArb
 }
 
 // offerTerms is the arbiter an honest worker's offers accept
