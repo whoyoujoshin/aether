@@ -1286,6 +1286,12 @@ export class JobTools {
       if (j.state !== "open" && !this.sent.has(key)) return error("JOB_NOT_OPEN", `job ${j.id} is ${j.state}: only an open job takes invitations`);
       const warnings = await this.recordWarnings(seller);
       const base: ToolResult = { seller, ...(warnings.length ? { sellerWarnings: warnings as unknown as ToolResult[] } : {}) };
+      // The seller's terms against the arbiter the job's spec states (as Go's agentmcp).
+      const sp = this.board.host ? await this.board.spec(j.specHash).catch(() => undefined) : undefined;
+      if (sp?.arbiter) {
+        const [terms, termsFrom] = await this.sellerTerms(j, seller);
+        if (termsRefuse(terms, sp.arbiter)) base.sellerTermsNote = `the seller's ${termsFrom} ${termsText(terms)}, but your job's spec states arbiter ${sp.arbiter}: aether_hire_for_job will refuse that hire, so hire with an arbiter its terms accept, or none`;
+      }
       if (invitedSeller(j, seller)) return { ...base, status: "already_invited", jobId: j.id, message: "this seller is already invited: nothing sent" };
       if ((j.invites?.length ?? 0) >= MAX_INVITES) return error("JOB_NOT_ALLOWED", `a job invites at most ${MAX_INVITES} sellers`);
       const until = await this.expiredAt(j);
