@@ -900,12 +900,41 @@ type offerOnJobInput struct {
 	Price string `json:"price" jsonschema:"what you ask, WITH its unit, e.g. \"1.5 AETH\" or \"2 USDC\". The poster decides what to lock at hire; deliver_job refuses a hire that locks less than this (JOB_UNDERPAID, unless allowUnderpaid)"`
 	Note  string `json:"note,omitempty" jsonschema:"one line for the poster, up to 120 bytes, e.g. how soon you'd deliver"`
 	// AcceptArbiter puts arbiter terms in front of the note.
-	AcceptArbiter string `json:"acceptArbiter,omitempty" jsonschema:"the arbiter you accept on a hire: none (only hires naming no arbiter) or one aether1 address; left out, any. The poster's hire_for_job won't name another, and your deliver_job trusts the one you name. It counts toward the note's 120 bytes (an address is about 65)"`
+	AcceptArbiter string `json:"acceptArbiter,omitempty" jsonschema:"the arbiter you accept on a hire: none (only hires naming no arbiter), one aether1 address, or any (no terms); left out, the operator's --accept-arbiter, else any. The poster's hire_for_job won't name another, and your deliver_job trusts the one you name. It counts toward the note's 120 bytes (an address is about 65)"`
+}
+
+// acceptArbiterDefault is --accept-arbiter: the arbiter terms offer_on_job
+// writes when a call names none ("" none, "none", "known" for the
+// network's own arbiter, or an address).
+var acceptArbiterDefault string
+
+// offerTerms is the arbiter an offer accepts: the call's acceptArbiter
+// ("any" for no terms), else --accept-arbiter.
+func offerTerms(asked string) (string, error) {
+	a := strings.TrimSpace(asked)
+	if strings.EqualFold(a, "any") {
+		return "", nil
+	}
+	if a == "" {
+		a = strings.TrimSpace(acceptArbiterDefault)
+	}
+	if strings.EqualFold(a, "known") {
+		k, ok := jobs.DefaultArbiter(chainID)
+		if !ok {
+			return "", newError(codeInvalidArgument, "--accept-arbiter known: this network has no arbiter of its own; name an address or none")
+		}
+		a = k.Address
+	}
+	return a, nil
 }
 
 func toolOfferOnJob(ctx context.Context, _ *mcp.CallToolRequest, in offerOnJobInput) (*mcp.CallToolResult, jobActionOutput, error) {
 	note := in.Note
-	if a := strings.TrimSpace(in.AcceptArbiter); a != "" {
+	terms, err := offerTerms(in.AcceptArbiter)
+	if err != nil {
+		return nil, jobActionOutput{}, err
+	}
+	if a := terms; a != "" {
 		var err error
 		if note, err = jobs.OfferNote([]string{a}, in.Note); err != nil {
 			return nil, jobActionOutput{}, newError(codeInvalidArgument, err.Error())

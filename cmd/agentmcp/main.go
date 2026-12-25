@@ -545,6 +545,7 @@ func main() {
 	usdcDaily := flag.String("usdc-daily-limit", "", `most USDC spendable in any rolling 24h, with unit (e.g. "20 USDC")`)
 	usdcThreshold := flag.String("usdc-approval-threshold", "", `USDC payments above this (e.g. "10 USDC") wait for the owner's approval; requires --approver`)
 	flag.StringVar(&erc8004RPC, "erc8004-rpc", erc8004.DefaultRPC, `Base JSON-RPC that get_job uses to check sellers' ERC-8004 links (docs/ERC-8004.md); "off" checks none`)
+	flag.StringVar(&acceptArbiterDefault, "accept-arbiter", "", `arbiter terms offer_on_job writes when a call names none: none (only hires naming no arbiter), known (the network's own arbiter, e.g. the Aether Arbiter on aether-1), or an aether1 address (default: no terms)`)
 	flag.StringVar(&jobBoardURL, "job-board", "", `job board host's /jobs URL, which stores job specs and deliveries (default: none, so the job tools' texts are off)`)
 	notaryFlag := flag.String("notary", "", "notary accounts verify_notarization trusts besides Aether's own (docs/NOTARY.md), comma-separated")
 	flag.StringVar(&mandateFile, "mandate-file", "", "an owner's spending mandate (agentmcp mandate) to send with every paid request (docs/MANDATES.md)")

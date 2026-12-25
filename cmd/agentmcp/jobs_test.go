@@ -484,6 +484,44 @@ func TestJobs_OfferAcceptsNoArbiter(t *testing.T) {
 	require.Equal(t, statusConfirmed, hired.Escrow.Status)
 }
 
+// --accept-arbiter writes terms on every offer that names none; "any"
+// leaves them out.
+func TestJobs_AcceptArbiterDefault(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL, prevChain, prevDefault := jobBoardURL, chainID, acceptArbiterDefault
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL, chainID, acceptArbiterDefault = prevURL, prevChain, prevDefault })
+	ctx := context.Background()
+	dir := t.TempDir()
+	as(t, dir, "buyer")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, other, err := toolPostJob(ctx, nil, postJobInput{Title: "A banner", Description: "PNG.", IdempotencyKey: "banner", WaitSeconds: 1})
+	require.NoError(t, err)
+	seller := as(t, dir, "seller")
+
+	acceptArbiterDefault = "known"
+	chainID = "aether-rc-dev"
+	_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.1 AETH"})
+	requireCode(t, err, codeInvalidArgument) // no arbiter of its own on this network
+	chainID = "aether-1"
+	known, _ := jobs.DefaultArbiter(chainID)
+	_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.1 AETH", Note: "a day"})
+	require.NoError(t, err)
+	_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: other.JobID, Price: "0.1 AETH", AcceptArbiter: "any"})
+	require.NoError(t, err)
+	_, job, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Equal(t, seller, job.Offers[0].Seller)
+	require.Equal(t, known.Address, job.Offers[0].ArbiterTerms)
+	require.Equal(t, "a day", job.Offers[0].Note)
+	_, job, err = toolGetJob(ctx, nil, getJobInput{JobID: other.JobID})
+	require.NoError(t, err)
+	require.Empty(t, job.Offers[0].ArbiterTerms)
+}
+
 // A buyer can hire past a seller's terms (allowRefusedArbiter); the
 // seller's deliver_job then refuses, saying so.
 func TestJobs_HirePastTheOffersTerms(t *testing.T) {
