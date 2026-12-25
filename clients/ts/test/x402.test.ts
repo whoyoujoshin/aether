@@ -75,6 +75,20 @@ test("the expiry height (shared vectors)", () => {
   assert.equal(exactTimeoutHeight(100, undefined), 180n, "no maxTimeoutSeconds gets the minimum");
 });
 
+test("an offer that names a fee granter is paid with fee.granter set", async () => {
+  const granter = payTo; // any valid Aether address
+  const sponsored = { ...req, extra: { feeGranter: granter, maxFee: "1000", maxGas: "400000" } };
+  const r = await new ExactAetherScheme(client({ accountNumber: 7n, sequence: 3n }), key, { fee: { denom: "uaeth", amount: 40n } }).createPaymentPayload(2, sponsored);
+  const want = buildSend(key, { chainId: "aether-testnet-1", accountNumber: 7n, sequence: 3n, to: payTo, amountUaeth: 1500000n, timeoutHeight: 240931n, fee: { denom: "uaeth", amount: 40n }, feeGranter: granter });
+  assert.equal(bytesToHex(first(readFields(base64.decode(r.payload.transaction as string)), 2)!.bytes!), bytesToHex(want.authInfoBytes));
+});
+
+test("an unsponsored offer still pays with no granter", async () => {
+  const r = await new ExactAetherScheme(client({ accountNumber: 7n, sequence: 3n }), key).createPaymentPayload(2, req);
+  const want = buildSend(key, { chainId: "aether-testnet-1", accountNumber: 7n, sequence: 3n, to: payTo, amountUaeth: 1500000n, timeoutHeight: 240931n });
+  assert.equal(bytesToHex(first(readFields(base64.decode(r.payload.transaction as string)), 2)!.bytes!), bytesToHex(want.authInfoBytes));
+});
+
 test("a fee given in the options is paid as given, without asking the node", async () => {
   const c = client({ accountNumber: 7n, sequence: 3n });
   c.minimumGasPrices = async () => { throw new Error("the node was asked"); };

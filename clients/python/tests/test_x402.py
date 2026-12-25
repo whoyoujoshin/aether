@@ -97,6 +97,20 @@ class ExactTimeoutHeightTest(unittest.TestCase):
             self.assertEqual(exact_timeout_height(v["latest"], v["maxTimeoutSeconds"]), v["timeoutHeight"], v["name"])
         self.assertEqual(exact_timeout_height(100, None), 180)
 
+    def test_an_offer_that_names_a_fee_granter_sets_it(self):
+        granter = PAY_TO
+        sponsored = {**REQ, "extra": {"feeGranter": granter, "maxFee": "1000", "maxGas": "400000"}}
+        tx = base64.b64decode(ExactAetherScheme(client(), KEY, fee=(40, "uaeth")).create_payment_payload(sponsored)["transaction"])
+        want = build_send(KEY, chain_id="aether-testnet-1", account_number=7, sequence=3, to=PAY_TO, amount_uaeth=1500000,
+                          timeout_height=240931, fee=(40, "uaeth"), fee_granter=granter)
+        self.assertEqual(first(tx, 2), want.auth_info_bytes)
+
+    def test_an_unsponsored_offer_still_pays_with_no_granter(self):
+        tx = base64.b64decode(ExactAetherScheme(client(), KEY).create_payment_payload(REQ)["transaction"])
+        want = build_send(KEY, chain_id="aether-testnet-1", account_number=7, sequence=3, to=PAY_TO, amount_uaeth=1500000,
+                          timeout_height=240931)
+        self.assertEqual(first(tx, 2), want.auth_info_bytes)
+
     def test_a_given_fee_is_paid_without_asking_the_node(self):
         c = client()
 

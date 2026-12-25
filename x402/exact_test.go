@@ -273,7 +273,9 @@ func TestVerifyChecksTheSignatureSequenceAndChain(t *testing.T) {
 	require.True(t, f.Verify(ctx, payloadFor(req, ahead), req).IsValid)
 }
 
-func settling(req PaymentRequirements, id string) PaymentRequirements { return WithSettlementID(req, id) }
+func settling(req PaymentRequirements, id string) PaymentRequirements {
+	return WithSettlementID(req, id)
+}
 
 func TestSettleBroadcastsOnceAndWaitsForTheBlock(t *testing.T) {
 	s := newSigner(t)
