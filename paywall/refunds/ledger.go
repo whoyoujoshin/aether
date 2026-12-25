@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // Record statuses.
@@ -106,10 +104,10 @@ func (l *Ledger) withLock(fn func(*ledgerState) error) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.lock != nil {
-		if err := unix.Flock(int(l.lock.Fd()), unix.LOCK_EX); err != nil {
+		if err := lockFile(l.lock); err != nil {
 			return err
 		}
-		defer unix.Flock(int(l.lock.Fd()), unix.LOCK_UN) //nolint:errcheck
+		defer unlockFile(l.lock) //nolint:errcheck
 	}
 	st, err := l.loadLocked()
 	if err != nil {
