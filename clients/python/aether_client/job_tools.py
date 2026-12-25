@@ -1049,6 +1049,18 @@ class JobTools:
             warnings = self._record_warnings(seller)
             if warnings:
                 base["sellerWarnings"] = warnings
+            # The seller's terms against the arbiter the job's spec states (as Go's agentmcp).
+            try:
+                sp = self.board.spec(j["specHash"]) if getattr(self.board, "host", "") else None
+            except Exception:  # noqa: BLE001
+                sp = None
+            if sp and sp.get("arbiter"):
+                terms, terms_from = self._seller_terms(j, seller)
+                if terms_refuse(terms, sp["arbiter"]):
+                    base["sellerTermsNote"] = (
+                        f"the seller's {terms_from} {_terms_text(terms)}, but your job's spec states arbiter "
+                        f"{sp['arbiter']}: aether_hire_for_job will refuse that hire, so hire with an arbiter its terms "
+                        "accept, or none")
             if invited_seller(j, seller):
                 return {**base, "status": "already_invited", "jobId": j["id"], "message": "this seller is already invited: nothing sent"}
             if len(j.get("invites", [])) >= MAX_INVITES:

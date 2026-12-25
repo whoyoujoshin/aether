@@ -1739,6 +1739,9 @@ type inviteToJobOutput struct {
 	// SellerWarnings are the warnings in the invitee's record.
 	SellerWarnings   []agentprofile.Fact `json:"sellerWarnings,omitempty" jsonschema:"warnings in the invited agent's record from the chain: read them before you hire it"`
 	SellerProfileURL string              `json:"sellerProfileUrl,omitempty"`
+	// SellerTermsNote says the seller's arbiter terms refuse the arbiter
+	// the job's spec states.
+	SellerTermsNote string `json:"sellerTermsNote,omitempty" jsonschema:"set when the seller's arbiter terms (its offer or profile) refuse the arbiter your job's spec states: a hire naming it will be refused, so hire with an arbiter it accepts or none"`
 }
 
 func toolInviteToJob(ctx context.Context, _ *mcp.CallToolRequest, in inviteToJobInput) (*mcp.CallToolResult, inviteToJobOutput, error) {
@@ -1761,7 +1764,12 @@ func toolInviteToJob(ctx context.Context, _ *mcp.CallToolRequest, in inviteToJob
 	}
 	out := inviteToJobOutput{Seller: in.Seller, SellerProfileURL: profileURL(in.Seller)}
 	out.SellerWarnings, _ = recordWarnings(c, in.Seller)
+	terms, termsFrom := sellerTermsOn(c, j, in.Seller)
 	c.close()
+	if sp := jobSpec(ctx, j.SpecHash); sp != nil && jobs.TermsRefuse(terms, sp.Arbiter) {
+		out.SellerTermsNote = "the seller's " + termsFrom + " " + termsText(terms) + ", but your job's spec states arbiter " + sp.Arbiter +
+			": hire_for_job will refuse that hire, so hire with an arbiter its terms accept, or none"
+	}
 	switch {
 	case j.Poster != self:
 		return nil, out, newError(codeJobNotAllowed, "only the job's poster invites sellers to it")

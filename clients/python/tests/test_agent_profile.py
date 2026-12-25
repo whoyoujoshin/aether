@@ -1100,7 +1100,7 @@ def test_job_spec_states_its_arbiter():
     from aether_client.about import about_memo, decode_about, encode_about, new_about, with_arbiters
     from aether_client.agent_profile import suggest_agents
     from aether_client.job_tools import JobTools
-    from aether_client.jobs import derive_board, job_hash, offer_memo, post_memo
+    from aether_client.jobs import derive_board, invite_memo, job_hash, offer_memo, post_memo
     from aether_client.keys import Key
 
     poster, strict, open_ = Key.random(), Key.random(), Key.random()
@@ -1115,6 +1115,7 @@ def test_job_spec_states_its_arbiter():
         {"hash": "B" * 64, "height": 11, "code": 0, "from": strict.address, "amountUaeth": 1, "memo": about_memo(job_hash(strict_text))},
         {"hash": "D" * 64, "height": 12, "code": 0, "from": open_.address, "amountUaeth": 1, "memo": about_memo(job_hash(open_text))},
         {"hash": "C" * 64, "height": 13, "code": 0, "from": strict.address, "amountUaeth": 1, "memo": offer_memo(jid, "0.5 AETH", "")},
+        {"hash": "E" * 64, "height": 14, "code": 0, "from": poster.address, "amountUaeth": 1, "memo": invite_memo(jid, strict.address)},
     ]
     spec = {"title": "Logos", "description": "SVG.", "tags": ["logos"], "arbiter": fair}
 
@@ -1152,6 +1153,9 @@ def test_job_spec_states_its_arbiter():
     refused = tools.hire_for_job(jid, strict.address, "48h", "h")
     assert refused["error"]["code"] == "SELLER_REFUSES_ARBITER", refused
     assert "the seller's profile accepts only a hire naming no arbiter" in refused["error"]["message"]
+    invited = tools.invite_to_job(jid, strict.address)
+    assert invited["status"] == "already_invited", invited
+    assert "your job's spec states arbiter" in invited["sellerTermsNote"]
 
     def about_text(h):
         t = texts.get(h)
