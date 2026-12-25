@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 
@@ -11,9 +12,10 @@ import (
 )
 
 // CheckUpstreamURL refuses schemes other than http(s) and, unless
-// allowPrivate, hosts that resolve to a loopback, private, link-local
-// or otherwise internal address. The dial itself is checked again by
-// directory.SafeHTTPClient, so DNS can't swap the address after this.
+// allowPrivate, hosts that resolve to a loopback, private, link-local,
+// CGNAT, metadata or otherwise internal address. The dial itself is
+// checked again by directory.SafeHTTPClient, so DNS can't swap the
+// address after this.
 func CheckUpstreamURL(raw string, allowPrivate bool) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
@@ -42,9 +44,20 @@ func CheckUpstreamURL(raw string, allowPrivate bool) (*url.URL, error) {
 }
 
 func isBlockedIP(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast()
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return true
+	}
+	addr = addr.Unmap()
+	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		addr.IsMulticast() || addr.IsUnspecified() || addr.IsInterfaceLocalMulticast() ||
+		cgnat.Contains(addr) || addr == metadataV4
 }
+
+var (
+	cgnat      = netip.MustParsePrefix("100.64.0.0/10")
+	metadataV4 = netip.MustParseAddr("169.254.169.254")
+)
 
 func upstreamTransport(allowPrivate bool) http.RoundTripper {
 	return directory.SafeHTTPClient(allowPrivate, maxTimeout).Transport

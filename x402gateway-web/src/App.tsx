@@ -19,6 +19,7 @@ export default function App() {
           <NavLink to="/console">Console</NavLink>
           <a href="/openapi.json">OpenAPI</a>
           <a href="/mcp/catalog.json">MCP catalog</a>
+          <a href="/discovery/resources">Discovery</a>
         </nav>
       </header>
       <Routes>

@@ -221,6 +221,7 @@ From the research's regulation section. Not legal advice:
 | Step | State |
 |---|---|
 | 1. Checked jobs in agentmcp, the TypeScript and Python toolkits and the ElizaOS plugin | Built; run end to end on a devnet (`JOBCLIENTS=yes CHECKED=yes`) |
+| Isolated runner for the hosted Arbiter (`jobcheckd`, `--job-checks runner`) | Built; runs on a dedicated server, never on Tokyo, London, or sync4 ([JOB-CHECK-RUNNER.md](JOB-CHECK-RUNNER.md)) |
 | 2. Pilot and measurement | Next |
 | 3. Optimistic check-gated release, verifier set | Plan, needs the pilot and counsel |
 | 4. ERC-8004, x402 funding, Kleros routing | Plan |

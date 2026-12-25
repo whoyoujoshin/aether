@@ -113,7 +113,7 @@ export const api = {
   catalog: () => req<{ services: PublicService[]; dryRun: boolean; openapi: string; mcp: string }>("/api/catalog"),
   challenge: (address: string) =>
     req<{ nonce: string; message: string }>("/api/v1/auth/challenge", { method: "POST", body: JSON.stringify({ address }) }),
-  verify: (body: unknown) => req<{ token: string; apiKey: string }>("/api/v1/auth/verify", { method: "POST", body: JSON.stringify(body) }),
+  verify: (body: unknown) => req<{ token: string; apiKey?: string }>("/api/v1/auth/verify", { method: "POST", body: JSON.stringify(body) }),
   endpoints: () => req<{ endpoints: Endpoint[] }>("/api/v1/endpoints", {}, true),
   createEndpoint: (body: unknown) => req<Endpoint>("/api/v1/endpoints", { method: "POST", body: JSON.stringify(body) }, true),
   patchEndpoint: (slug: string, body: unknown) =>

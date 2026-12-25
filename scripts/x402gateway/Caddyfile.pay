@@ -1,0 +1,26 @@
+# HTTPS reverse proxy for the paid x402 gateway host (cmd/x402gateway).
+# Replace pay.example with the hostname you control, then include this
+# file from Caddy. The process listens on 127.0.0.1:8408.
+#
+# Serve the developer console on a different hostname (Caddyfile.console)
+# so a seller's /g/ response cannot script the console origin.
+#
+# Do not proxy 127.0.0.1:9108. /metrics stays on loopback.
+# Do not hang this under a path on a site whose catch-all serves HTML.
+#
+# The process write deadline is 240s (settlement plus upstream timeout).
+# These proxy timeouts are 250s.
+#
+# See docs/X402-GATEWAY.md.
+
+pay.example {
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy 127.0.0.1:8408 {
+		transport http {
+			read_timeout 250s
+			write_timeout 250s
+		}
+	}
+}

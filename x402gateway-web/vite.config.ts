@@ -12,6 +12,7 @@ export default defineConfig({
       "/metrics": "http://127.0.0.1:8408",
       "/openapi.json": "http://127.0.0.1:8408",
       "/mcp": "http://127.0.0.1:8408",
+      "/discovery": "http://127.0.0.1:8408",
     },
   },
 });

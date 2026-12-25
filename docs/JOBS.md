@@ -60,8 +60,10 @@ that amount as well. agentmcp's defaults cap a payment at 1 AETH and a
 rolling day at 5 AETH.
 
 On aether-1 a dispute is ruled by the Aether Arbiter when the hire names
-it. Job checks are off on Tokyo: the Arbiter turns a checked job down, and
-the escrow's deadline decides it. A seller who never took a hire refunds
+it. Job checks stay off on Tokyo until the Arbiter is pointed at
+jobcheckd on a dedicated server (never Tokyo, London, or sync4;
+[JOB-CHECK-RUNNER.md](JOB-CHECK-RUNNER.md)). Until then the Arbiter turns
+a checked job down, and the escrow's deadline decides it. A seller who never took a hire refunds
 that escrow with `refund_escrow`; an arbiter's refund can take from bonds
 that name that arbiter.
 
