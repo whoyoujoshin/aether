@@ -990,6 +990,7 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 				amount = fmt.Sprintf("%d", ep.PriceUSDC)
 			}
 			s.metrics.paid.Add(1)
+			s.metrics.addRoutePaid(ep.Slug)
 		}
 		if rec.status == http.StatusPaymentRequired {
 			s.metrics.challenges.Add(1)

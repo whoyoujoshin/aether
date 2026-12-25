@@ -1,0 +1,41 @@
+# Hardened template for cmd/facilitator. Copy to
+# /etc/systemd/system/aether-facilitator.service and edit paths.
+# Metrics stay on loopback. Do not publish 9103.
+
+[Unit]
+Description=Aether x402 facilitator (holds no key)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aether-facilitator
+Group=aether-facilitator
+StateDirectory=aether-facilitator
+StateDirectoryMode=0700
+ExecStart=/opt/aether/bin/facilitator \
+  --listen 127.0.0.1:8403 \
+  --grpc localhost:9090 \
+  --chain-id aether-1 \
+  --claims-dir /var/lib/aether-facilitator/claims \
+  --require-claims \
+  --rate-per-min 120 \
+  --burst 40 \
+  --max-concurrent 32 \
+  --trusted-proxies 127.0.0.1,::1 \
+  --metrics-addr 127.0.0.1:9103
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryMax=256M
+ReadWritePaths=/var/lib/aether-facilitator
+
+[Install]
+WantedBy=multi-user.target

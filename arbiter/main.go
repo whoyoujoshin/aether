@@ -60,6 +60,7 @@ import (
 
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
+	"github.com/whoyoujoshin/aether/internal/metrics"
 	"github.com/whoyoujoshin/aether/jobcheck"
 	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/wallet"
@@ -96,6 +97,7 @@ func main() {
 	maxModelDay := flag.Int("max-model-rulings-per-day", 40, "model rulings a UTC day (0: no limit)")
 	confirmWait := flag.Duration("confirm-wait", 30*time.Second, "how long a ruling request waits for its settlement's block before answering 202")
 	feeSetting := wallet.FeeFlags(flag.CommandLine)
+	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
 	flag.Parse()
 
 	if *keyringDir == "" || *dir == "" || *jobBoard == "" {
@@ -128,6 +130,15 @@ func main() {
 		maxJudgeBytes: *maxJudge,
 		maxModelDay:   *maxModelDay,
 		confirmWait:   *confirmWait,
+	}
+	var am *arbiterMetrics
+	if *metricsAddr != "" {
+		am = newArbiterMetrics()
+		svc.metrics = am
+		if _, err := metrics.Start(*metricsAddr, am.reg.Handler()); err != nil {
+			log.Fatalf("--metrics-addr: %v", err)
+		}
+		log.Printf("arbiter metrics on %s", *metricsAddr)
 	}
 	if !*noJudge {
 		apiKey := os.Getenv("ANTHROPIC_API_KEY")
@@ -457,6 +468,7 @@ func (h *handler) ruleRequest(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, err)
 		return
 	}
+	h.svc.metrics.observeRuling(rec.ruling.Verdict, rec.ruling.Method)
 	log.Printf("ruled job %s: %s (%s), tx %s, %s", rec.ruling.JobID, rec.ruling.Verdict, rec.ruling.Method, rec.TxHash, rec.Status)
 	code := http.StatusOK
 	if rec.Status == statusPending {

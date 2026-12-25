@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/whoyoujoshin/aether/app"
+	"github.com/whoyoujoshin/aether/internal/metrics"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x402"
 )
@@ -59,6 +60,7 @@ func main() {
 	feeSponsorMaxGas := flag.Uint64("fee-sponsor-max-gas", 0, "largest sponsored gas limit (default 400000 when --fee-granter is set)")
 	feeSponsorPerPayer := flag.Int("fee-sponsor-per-payer", 0, "sponsored payments one payer may make a minute (default 10; -1 turns the per-payer limit off)")
 	feeSponsorBurst := flag.Int("fee-sponsor-burst", 0, "sponsored payments a payer may make at once before --fee-sponsor-per-payer applies (default 5)")
+	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
 	flag.Parse()
 
 	sponsor, err := x402.ParseFeeSponsorship(*feeGranter, *feeSponsorMaxFee, *feeSponsorMaxGas, *feeSponsorPerPayer, *feeSponsorBurst)
@@ -78,19 +80,38 @@ func main() {
 	if err != nil {
 		log.Fatalf("connect to %s: %v", *grpcEndpoint, err)
 	}
+	var fm *facilitatorMetrics
+	if *metricsAddr != "" {
+		fm = newFacilitatorMetrics()
+		claims = countingClaims{inner: claims, m: fm}
+	}
+
 	f := x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})
 	f.SettleTimeout = *settleTimeout
 	f.Claims = claims
 	f.Sponsor = sponsor
 
-	h := newServer(f, serverConfig{
+	srvCfg := newServer(f, serverConfig{
 		claimsDir:     *claimsDir,
 		claimsMode:    claimsMode,
 		verifyTimeout: *verifyTimeout,
 		settleTimeout: *settleTimeout,
-	}).handler()
+	})
+	srvCfg.metrics = fm
+	h := srvCfg.handler()
 	h = limit(h, *maxConcurrent)
-	h = limitRate(h, newRateLimiter(*ratePerMin, *burst, parseTrusted(*trustedProxies)))
+	lim := newRateLimiter(*ratePerMin, *burst, parseTrusted(*trustedProxies))
+	if fm != nil {
+		lim.onReject = fm.rateLimited
+	}
+	h = limitRate(h, lim)
+
+	if *metricsAddr != "" {
+		if _, err := metrics.Start(*metricsAddr, fm.reg.Handler()); err != nil {
+			log.Fatalf("--metrics-addr: %v", err)
+		}
+		log.Printf("facilitator metrics on %s", *metricsAddr)
+	}
 
 	srv := &http.Server{
 		Addr:              *listen,
@@ -131,6 +152,7 @@ type server struct {
 	probe    func(string) error
 	healthMu sync.Mutex
 	health   healthSnapshot
+	metrics  *facilitatorMetrics
 }
 
 func newServer(f *x402.Facilitator, cfg serverConfig) *server {
@@ -243,17 +265,22 @@ func settleWait(settleTimeout time.Duration, maxTimeoutSeconds int) time.Duratio
 func (s *server) verify(w http.ResponseWriter, r *http.Request) {
 	req, ok := readRequest(w, r)
 	if !ok {
+		s.metrics.observeVerify(x402.SchemeExact, x402.ReasonPayload)
 		writeJSON(w, http.StatusBadRequest, x402.VerifyResponse{InvalidReason: x402.ReasonPayload})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.verifyTimeout)
 	defer cancel()
-	writeJSON(w, http.StatusOK, s.f.Verify(ctx, req.PaymentPayload, req.PaymentRequirements))
+	resp := s.f.Verify(ctx, req.PaymentPayload, req.PaymentRequirements)
+	s.metrics.observeVerify(schemeOf(req), resultOfVerify(resp.IsValid, resp.InvalidReason))
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *server) settle(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	req, ok := readRequest(w, r)
 	if !ok {
+		s.metrics.observeSettle(x402.SchemeExact, x402.ReasonPayload, time.Since(start))
 		writeJSON(w, http.StatusBadRequest, x402.SettleResponse{ErrorReason: x402.ReasonPayload, Network: x402.Network(s.f.ChainID)})
 		return
 	}
@@ -266,6 +293,7 @@ func (s *server) settle(w http.ResponseWriter, r *http.Request) {
 		// retry of the same settlement reconciles it.
 		resp.ErrorReason = x402.ReasonTransactionState
 	}
+	s.metrics.observeSettle(schemeOf(req), resultOfSettle(resp.Success, resp.ErrorReason), time.Since(start))
 	if resp.Success {
 		// Amount, payer and hash are already on chain. The signed
 		// transaction itself is never logged.
