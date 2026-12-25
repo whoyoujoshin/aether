@@ -5,8 +5,11 @@
 //
 //	go run ./cmd/facilitator --listen 127.0.0.1:8403 --grpc localhost:9090 --chain-id aether-1 --claims-dir ./claims
 //
-// It holds no key: the payer signs the whole transaction, pays its fee,
-// and this only checks and broadcasts it. Anyone may call it: it handles
+// It holds no key: the payer signs the whole transaction, and this only
+// checks and broadcasts it. By default the payer pays the fee. With
+// --fee-granter it also accepts payments whose fee.granter is that
+// address (x/feegrant); the granter's allowances are granted separately,
+// and this process still holds no key. Anyone may call it: it handles
 // at most --max-concurrent payments at once, and --rate-per-min per caller.
 package main
 
@@ -51,7 +54,17 @@ func main() {
 	ratePerMin := flag.Int("rate-per-min", defaultRatePerMin, "requests a minute per caller (by X-Forwarded-For from a trusted proxy), 0 for no limit")
 	burst := flag.Int("burst", defaultBurst, "requests a caller may make at once before --rate-per-min applies")
 	trustedProxies := flag.String("trusted-proxies", "127.0.0.1,::1", "comma-separated addresses of reverse proxies whose X-Forwarded-For names the real caller")
+	feeGranter := flag.String("fee-granter", "", "sponsor exact-scheme fees from this account's x/feegrant allowances (empty: the payer pays; this process still holds no key)")
+	feeSponsorMaxFee := flag.Int64("fee-sponsor-max-fee", 0, "largest sponsored fee in uaeth (default 1000 when --fee-granter is set)")
+	feeSponsorMaxGas := flag.Uint64("fee-sponsor-max-gas", 0, "largest sponsored gas limit (default 400000 when --fee-granter is set)")
+	feeSponsorPerPayer := flag.Int("fee-sponsor-per-payer", 0, "sponsored payments one payer may make a minute (default 10; -1 turns the per-payer limit off)")
+	feeSponsorBurst := flag.Int("fee-sponsor-burst", 0, "sponsored payments a payer may make at once before --fee-sponsor-per-payer applies (default 5)")
 	flag.Parse()
+
+	sponsor, err := x402.ParseFeeSponsorship(*feeGranter, *feeSponsorMaxFee, *feeSponsorMaxGas, *feeSponsorPerPayer, *feeSponsorBurst)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	claims, claimsMode, err := prepareClaims(*claimsDir, *requireClaims)
 	if err != nil {
@@ -68,6 +81,7 @@ func main() {
 	f := x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})
 	f.SettleTimeout = *settleTimeout
 	f.Claims = claims
+	f.Sponsor = sponsor
 
 	h := newServer(f, serverConfig{
 		claimsDir:     *claimsDir,
@@ -88,7 +102,11 @@ func main() {
 		IdleTimeout:    60 * time.Second,
 		MaxHeaderBytes: 16 << 10,
 	}
-	log.Printf("x402 facilitator for %s on %s (node %s, claims %s)", x402.Network(*chainID), *listen, *grpcEndpoint, claimsMode)
+	if sponsor.Granter != "" {
+		log.Printf("x402 facilitator for %s on %s (node %s, claims %s, fee granter %s)", x402.Network(*chainID), *listen, *grpcEndpoint, claimsMode, sponsor.Granter)
+	} else {
+		log.Printf("x402 facilitator for %s on %s (node %s, claims %s)", x402.Network(*chainID), *listen, *grpcEndpoint, claimsMode)
+	}
 	log.Fatal(srv.ListenAndServe())
 }
 

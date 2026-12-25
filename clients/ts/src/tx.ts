@@ -29,6 +29,8 @@ export interface SendParams {
   fee?: { denom: string; amount: bigint };
   /** The last block that may include it (TxBody.timeout_height); none by default. */
   timeoutHeight?: bigint | number;
+  /** x/feegrant granter that pays the fee (AuthInfo.fee.granter); none by default. */
+  feeGranter?: string;
 }
 
 export interface SignedTx {
@@ -57,6 +59,8 @@ export interface TxParams {
   fee?: { denom: string; amount: bigint };
   /** The last block that may include it (TxBody.timeout_height); none by default. */
   timeoutHeight?: bigint | number;
+  /** x/feegrant granter that pays the fee (AuthInfo.fee.granter); none by default. */
+  feeGranter?: string;
 }
 
 /** An encoded message and its type URL, as a transaction body carries it (a protobuf Any). */
@@ -79,7 +83,12 @@ export function buildTx(key: Key, msgs: AnyMsg[], p: TxParams, opts: { determini
   const signerInfo = new Writer().message(1, pubKey).message(2, modeInfo).uint64(3, BigInt(p.sequence)).finish();
   const feeW = new Writer();
   if (p.fee && p.fee.amount > 0n) feeW.message(1, coin(p.fee.denom, p.fee.amount));
-  const fee = feeW.uint64(2, BigInt(p.gasLimit ?? DEFAULT_GAS_LIMIT)).finish(); // no amount: a zero fee
+  feeW.uint64(2, BigInt(p.gasLimit ?? DEFAULT_GAS_LIMIT)); // no amount: a zero fee
+  if (p.feeGranter) {
+    addressBytes(p.feeGranter);
+    feeW.string(4, p.feeGranter);
+  }
+  const fee = feeW.finish();
   const authInfoBytes = new Writer().message(1, signerInfo).message(2, fee).finish();
   const signDoc = new Writer()
     .bytes(1, bodyBytes)
