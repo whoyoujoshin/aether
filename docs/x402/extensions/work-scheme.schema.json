@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/whoyoujoshin/aether/docs/x402/extensions/work-scheme.schema.json",
+  "title": "work-scheme info (Aether job board binding)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "network"],
+  "properties": {
+    "kind": { "type": "string", "enum": ["job", "offer", "hire", "delivery", "ruling"] },
+    "network": { "type": "string", "pattern": "^cosmos:[a-z0-9]+(-[a-z0-9]+)*$" },
+    "jobId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "poster": { "type": "string", "pattern": "^aether1[02-9ac-hj-np-z]+$" },
+    "seller": { "type": "string", "pattern": "^aether1[02-9ac-hj-np-z]+$" },
+    "arbiter": { "type": "string", "pattern": "^aether1[02-9ac-hj-np-z]+$" },
+    "price": { "type": "string" },
+    "note": { "type": "string", "maxLength": 120 },
+    "spec": { "type": "object" },
+    "specHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "workHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "amount": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+    "asset": { "type": "string" },
+    "expiresAt": { "type": "integer", "minimum": 1 },
+    "onExpiry": { "type": "string", "enum": ["release", "refund"] },
+    "escrowId": { "type": "integer", "minimum": 1 },
+    "outcome": { "type": "string", "enum": ["release", "refund"] },
+    "rulingHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

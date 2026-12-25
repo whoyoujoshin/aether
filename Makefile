@@ -17,6 +17,12 @@ install:
 test:
 	go test ./...
 
+e2e:
+	go test -tags=e2e ./e2e/ -count=1 -timeout 20m -v
+
+e2e-cli:
+	go run ./e2e/cmd/e2e
+
 lint:
 	golangci-lint run
 
@@ -26,4 +32,4 @@ clean:
 run-local:
 	aetherd start --home ~/.aether
 
-.PHONY: build install test lint clean run-local
+.PHONY: build install test e2e e2e-cli lint clean run-local

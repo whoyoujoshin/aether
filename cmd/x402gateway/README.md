@@ -61,6 +61,11 @@ cd x402gateway-web && npm ci && npm run dev
 `--seed-demo` prints a developer API key and registers `/g/demo-echo/`.
 Unpaid `curl -i http://127.0.0.1:8408/g/demo-echo/` returns HTTP 402.
 
+A local chain (no `--dry-run`) may pass `--allow-private` only when
+`--listen` is loopback, so a harness can proxy to a process on the same
+machine. A public listen still refuses that flag. See
+[docs/E2E-HARNESS.md](../../docs/E2E-HARNESS.md).
+
 Production payments need a node, a public URL, and two hostnames:
 
 ```bash
