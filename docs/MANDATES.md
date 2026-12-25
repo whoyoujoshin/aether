@@ -19,7 +19,7 @@ but the owner's address.
   `--per-tx-limit` and `--daily-limit`, approvals, or an on-chain grant.
   A capped grant can also limit each payment and each UTC day
   ([agent spend caps](AGENT-SPEND-CAPS.md)); that is enforced by the
-  chain, and it is not active on aether-1 until a height is chosen.
+  chain, from block 331,200 on aether-1 ([agent spend caps](AGENT-SPEND-CAPS.md)).
   A mandate gives the seller an accountable owner and the scope that
   owner signed. `get_mandate`, in grant mode, says whether
   `maxPerPayment` is within the on-chain per-payment cap when the grant

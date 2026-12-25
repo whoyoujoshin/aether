@@ -36,6 +36,7 @@ type rateLimiter struct {
 	swept      time.Time
 	trusted    map[string]bool
 	maxCallers int
+	onReject   func()
 }
 
 func newRateLimiter(perMin, burst int, trusted map[string]bool) *rateLimiter {
@@ -159,6 +160,9 @@ func limitRate(next http.Handler, lim *rateLimiter) http.Handler {
 			return
 		}
 		if !lim.allow(clientIP(r, lim.trusted)) {
+			if lim.onReject != nil {
+				lim.onReject()
+			}
 			w.Header().Set("Retry-After", "10")
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "rate limited"})
 			return

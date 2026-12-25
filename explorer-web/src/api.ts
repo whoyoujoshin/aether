@@ -364,6 +364,7 @@ export interface ServiceListing {
     volumeAeth?: string;
     ratings: number;
     averageScore?: number;
+    sharedPayee?: boolean;
   };
 }
 

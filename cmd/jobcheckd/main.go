@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/whoyoujoshin/aether/internal/metrics"
 	"github.com/whoyoujoshin/aether/jobcheck"
 )
 
@@ -45,6 +46,7 @@ func main() {
 	maxOutput := flag.Int("max-output-bytes", jobcheck.DefaultMaxOutputBytes, "most stdout+stderr a check may produce")
 	tlsCert := flag.String("tls-cert", "", "TLS certificate (optional: or terminate TLS in front)")
 	tlsKey := flag.String("tls-key", "", "TLS private key")
+	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
 	flag.Parse()
 
 	if !*allowSharedHost {
@@ -82,7 +84,16 @@ func main() {
 	}
 
 	srv := &jobcheck.Server{Secret: secret, Key: priv, Exec: exec, Limits: lim, Log: log.Default()}
-	httpSrv := &http.Server{Addr: *listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	handler := srv.Handler()
+	if *metricsAddr != "" {
+		jm := newJobcheckMetrics()
+		handler = jm.wrap(handler)
+		if _, err := metrics.Start(*metricsAddr, jm.reg.Handler()); err != nil {
+			log.Fatalf("--metrics-addr: %v", err)
+		}
+		log.Printf("jobcheckd metrics on %s", *metricsAddr)
+	}
+	httpSrv := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

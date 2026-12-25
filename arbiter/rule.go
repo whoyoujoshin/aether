@@ -147,6 +147,7 @@ type service struct {
 	maxJudgeBytes int
 	maxModelDay   int // model rulings a UTC day (0: no limit)
 	confirmWait   time.Duration
+	metrics       *arbiterMetrics
 
 	ruling sync.Mutex // one ruling at a time
 }
@@ -286,8 +287,10 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 			return r, nil
 		}
 		cctx, cancel := context.WithTimeout(ctx, spec.Check.Timeout()+6*time.Minute) // pull + run
+		started := time.Now()
 		res, att, err := s.runCheck(cctx, jobID, *spec.Check, delivery)
 		cancel()
+		s.metrics.observeCheck(res, err, time.Since(started))
 		if err != nil {
 			return nil, refuse(http.StatusServiceUnavailable, "check_error", "couldn't run job %s's check: %v", jobID, err)
 		}

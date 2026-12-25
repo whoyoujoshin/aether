@@ -1,0 +1,116 @@
+{
+  "uid": "aether-offchain",
+  "title": "Aether off-chain services",
+  "tags": ["aether", "x402", "paywall", "facilitator", "arbiter"],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Services up",
+      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "aether_facilitator_up", "legendFormat": "facilitator", "refId": "A" },
+        { "expr": "aether_paywall_up", "legendFormat": "paywall", "refId": "B" },
+        { "expr": "aether_jobcheckd_up", "legendFormat": "jobcheckd", "refId": "C" },
+        { "expr": "aether_arbiter_up", "legendFormat": "arbiter", "refId": "D" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Facilitator verify and settle",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        { "expr": "sum by (result) (rate(aether_facilitator_verify_total[5m]))", "legendFormat": "verify {{result}}", "refId": "A" },
+        { "expr": "sum by (result) (rate(aether_facilitator_settle_total[5m]))", "legendFormat": "settle {{result}}", "refId": "B" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Facilitator settle latency",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum by (le) (rate(aether_facilitator_settle_duration_seconds_bucket[5m])))", "legendFormat": "p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(aether_facilitator_settle_duration_seconds_bucket[5m])))", "legendFormat": "p95", "refId": "B" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Facilitator claim-store, sponsor, rate-limit",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 12 },
+      "targets": [
+        { "expr": "rate(aether_facilitator_claim_store_errors_total[5m])", "legendFormat": "claim-store errors", "refId": "A" },
+        { "expr": "rate(aether_facilitator_sponsored_fee_rejections_total[5m])", "legendFormat": "sponsored-fee rejections", "refId": "B" },
+        { "expr": "rate(aether_facilitator_rate_limit_hits_total[5m])", "legendFormat": "rate-limit hits", "refId": "C" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Paywall challenges, payments, replays",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 12 },
+      "targets": [
+        { "expr": "rate(aether_paywall_challenges_total[5m])", "legendFormat": "402 challenges", "refId": "A" },
+        { "expr": "sum by (scheme) (rate(aether_paywall_payments_total[5m]))", "legendFormat": "paid {{scheme}}", "refId": "B" },
+        { "expr": "rate(aether_paywall_replay_rejections_total[5m])", "legendFormat": "replay rejections", "refId": "C" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Paywall receipts and upstream 5xx",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 19 },
+      "targets": [
+        { "expr": "sum by (alg) (rate(aether_paywall_receipts_total[5m]))", "legendFormat": "receipt {{alg}}", "refId": "A" },
+        { "expr": "rate(aether_paywall_upstream_5xx_total[5m])", "legendFormat": "upstream 5xx", "refId": "B" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "x402 gateway proxied requests and payments",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 19 },
+      "targets": [
+        { "expr": "rate(x402gateway_proxied_requests_total[5m])", "legendFormat": "proxied", "refId": "A" },
+        { "expr": "sum by (route) (rate(x402gateway_route_payments_total[5m]))", "legendFormat": "paid {{route}}", "refId": "B" },
+        { "expr": "rate(x402gateway_upstream_errors_total[5m])", "legendFormat": "upstream errors", "refId": "C" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "jobcheckd runs",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 26 },
+      "targets": [
+        { "expr": "sum by (result) (rate(aether_jobcheckd_runs_total[5m]))", "legendFormat": "{{result}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "jobcheckd and Arbiter check duration",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 26 },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(aether_jobcheckd_duration_seconds_bucket[5m])))", "legendFormat": "jobcheckd p95", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(aether_arbiter_check_duration_seconds_bucket[5m])))", "legendFormat": "arbiter p95", "refId": "B" }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Arbiter checks and rulings",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 33 },
+      "targets": [
+        { "expr": "sum by (result) (rate(aether_arbiter_check_runs_total[5m]))", "legendFormat": "check {{result}}", "refId": "A" },
+        { "expr": "sum by (verdict, method) (rate(aether_arbiter_rulings_total[5m]))", "legendFormat": "{{verdict}} {{method}}", "refId": "B" }
+      ]
+    }
+  ]
+}

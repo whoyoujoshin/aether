@@ -25,11 +25,13 @@ read the board and do not sign.
 ## Hosted read-only server
 
 `https://mcp.aethchain.org/mcp`: Streamable HTTP, no sign-in. It holds no
-key: its nine tools only read (`get_balance`, `get_miner_status`,
+key: its thirteen tools only read (`get_balance`, `get_miner_status`,
 `get_account_authenticators`, `get_transaction_status`, `find_services`,
-`get_inflow_caps`, the job board's `find_jobs` and `get_job`, and
+`get_inflow_caps`, the job board's `find_jobs` and `get_job`,
+`get_agent_profile`, `find_agents`, `job_inbox`, `verify_identity`, and
 `verify_notarization` for [notary](NOTARY.md) receipts); the account
-tools require the address or hash they read.
+tools require the address or hash they read. A deployment can lag this
+list until the hosted `agentmcp` is swapped.
 The same tools are A2A skills at `https://mcp.aethchain.org/a2a`. Each
 caller gets 120 requests a minute (bursts of 40); past that the server
 answers 429 with `Retry-After`. Discovery files live on the explorer:

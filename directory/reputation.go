@@ -86,24 +86,29 @@ func Ratings(payments []wallet.IncomingPayment, sinceHeight int64) []Rating {
 	return out
 }
 
-// Stats summarizes payments to a service's payee.
+// Stats summarizes payments attributed to a service.
 type Stats struct {
 	SinceHeight int64       `json:"sinceHeight"`
 	Payments    int         `json:"payments"`
 	Payers      int         `json:"payers"` // distinct accounts
 	Volume      sdkmath.Int `json:"volume"` // in the service's asset's base unit
+	// SharedPayee is set when other listed services use the same payee.
+	// Invoice memos are hashes, so a payment is attributed by amount
+	// (PaymentFits); two services at the same price still share counts.
+	SharedPayee bool `json:"sharedPayee,omitempty"`
 }
 
 // Reputation is what the chain says about one service.
 type Reputation struct {
 	Stats Stats `json:"stats"`
-	// Ratings backed by a payment from the rater to the payee.
+	// Ratings backed by a payment attributed to this service.
 	Ratings []Rating `json:"ratings"`
 }
 
-// Assess computes a service's reputation from payments to its payee at
-// or above sinceHeight (oldest first) and all current ratings. Volume
-// counts denom, the asset the service charges.
+// Assess computes a service's reputation from payments attributed to it
+// at or above sinceHeight (oldest first) and all current ratings. Volume
+// counts denom, the asset the service charges. Callers that share a
+// payee across listings pass FilterPayments' result, not the raw scan.
 func Assess(url, payTo, denom string, paid []wallet.IncomingPayment, ratings []Rating, sinceHeight int64) Reputation {
 	rep := Reputation{Stats: Stats{SinceHeight: sinceHeight, Volume: sdkmath.ZeroInt()}, Ratings: []Rating{}}
 	firstPaid := map[string]int64{} // payer -> height of their first payment in the window

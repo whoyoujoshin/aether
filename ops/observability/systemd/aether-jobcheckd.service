@@ -1,0 +1,36 @@
+# Hardened template for cmd/jobcheckd. Install only on the dedicated
+# runner host, never on Tokyo, London, or sync4.
+
+[Unit]
+Description=Aether isolated job-check runner
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=aether-jobcheck
+Group=aether-jobcheck
+StateDirectory=aether-jobcheck
+StateDirectoryMode=0700
+ExecStart=/opt/aether/bin/jobcheckd \
+  --listen 127.0.0.1:8503 \
+  --backend docker \
+  --secret-file /etc/aether-jobcheck/hmac.secret \
+  --key-file /var/lib/aether-jobcheck/sign.key \
+  --metrics-addr 127.0.0.1:9104
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryMax=1G
+TasksMax=256
+ReadWritePaths=/var/lib/aether-jobcheck
+
+[Install]
+WantedBy=multi-user.target

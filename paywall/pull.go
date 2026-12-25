@@ -314,7 +314,7 @@ func (p *Paywall) servePull(w http.ResponseWriter, r *http.Request, raw json.Raw
 	}
 	header, _ := EncodeHeader(settle)
 	w.Header().Set(HeaderPaymentResponse, header)
-	if status := p.serveReceipted(w, r, next, paidRequest{scheme: SchemePull, payer: buyer, payment: pay.RequestID, body: req.body}); status >= 500 {
+	if status := p.serveReceipted(w, r, next, paidRequest{scheme: SchemePull, payer: buyer, payment: pay.RequestID, body: req.body}); paymentUnserved(status) {
 		if err := cfg.Ledger.Unaccrue(buyer, pay.RequestID, p.cfg.Price); err != nil {
 			log.Printf("paywall: uncharging %s for a failed request: %v", buyer, err)
 		}

@@ -4,6 +4,11 @@ This documents the exact, working procedure for standing up a local single-valid
 devnet, plus the schema gotchas that cost real time to work out. Follow this in order
 every time you wipe `.aether`.
 
+Clients that talk to this node must name its chain ID. `new AetherClient({ rpc })`
+and `AetherClient(rpc=...)` without `chainId` / `chain_id` still sign as `aether-1`.
+Pass the devnet chain ID, or use `AetherClient.fromNode` / `AetherClient.from_node`,
+which reads `status.node_info.network` from the node.
+
 ## Why this isn't just `aetherd init` and `aetherd start`
 
 This project's Cosmos SDK version (v0.50.x) uses `genutiltypes.AppGenesis`, a wrapper
