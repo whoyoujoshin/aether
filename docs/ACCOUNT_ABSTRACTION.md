@@ -80,6 +80,12 @@ ordinary transaction.
   message's type URL and raw bytes). At least `threshold` valid,
   distinct guardian signatures are required; accepting an exec advances
   `next_sequence`, so the exact same signatures can never be replayed.
+  From `GuardianExecGasHeight` (unset until the release desk sets H;
+  `docs/UPGRADE-GUARDIAN-EXEC-GAS.md`) each of those ML-DSA-44 verifies
+  costs `SignatureVerifyGas` (2,000), a guardian already counted is not
+  checked again, and none is checked once the threshold is met. Before
+  that height every registered signature is verified, duplicates
+  included, with no extra gas.
 
 Every inner message is also checked to be signed (its own signer field)
 as the authorizing account -- an authenticator can only ever act *as*
