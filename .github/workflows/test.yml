@@ -35,7 +35,7 @@ jobs:
         run: |
           test -z "$(gofmt -l x402 cmd/facilitator paywall cmd/paywall)"
           go vet ./x402/ ./cmd/facilitator/ ./paywall/ ./cmd/paywall/
-          go test ./x402/ ./cmd/facilitator/ ./paywall/ ./cmd/paywall/ -count=1 -timeout 15m
+          go test ./x402/ ./x402/extensions/ ./cmd/facilitator/ ./paywall/ ./cmd/paywall/ -count=1 -timeout 15m
       - name: Test the history indexer against PostgreSQL, and the wallet's use of it
         env:
           GOTOOLCHAIN: go1.26.10
