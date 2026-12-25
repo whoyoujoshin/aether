@@ -103,3 +103,46 @@ func TestDirectory_ListingsCarryReputation(t *testing.T) {
 	require.Len(t, ls[0].Reputation.Ratings, 1)
 	require.Equal(t, 4, ls[0].Reputation.Ratings[0].Score)
 }
+
+func TestDirectory_SharedPayeeDoesNotCreditHelloWithAPulsePayment(t *testing.T) {
+	payee, alice := addr("payee"), addr("alice")
+	hello := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(paywall.Manifest{X402Version: 1, Name: "hello", Network: "n", PayTo: payee, Price: "1"})
+	}))
+	defer hello.Close()
+	pulse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(paywall.Manifest{X402Version: 1, Name: "pulse", Network: "n", PayTo: payee, Price: "500"})
+	}))
+	defer pulse.Close()
+	helloURL, _ := NormalizeURL(hello.URL)
+	pulseURL, _ := NormalizeURL(pulse.URL)
+	d := &Directory{
+		Network: "n",
+		Fetch: func(ctx context.Context, base string) (*paywall.Manifest, error) {
+			return SafeFetcher(true)(ctx, base)
+		},
+		Scan: func() ([]wallet.IncomingPayment, error) {
+			return []wallet.IncomingPayment{
+				pay(3, payee, AnnouncePrefix+helloURL, 1, 0),
+				pay(4, payee, AnnouncePrefix+pulseURL, 1, 0),
+			}, nil
+		},
+		ScanPayee: func(address string, since int64) ([]wallet.IncomingPayment, error) {
+			return []wallet.IncomingPayment{pay(90, alice, "inv", 500, 0)}, nil
+		},
+		LatestHeight: func() (int64, error) { return 100, nil },
+		Window:       50,
+	}
+	ls, err := d.Listings(context.Background())
+	require.NoError(t, err)
+	require.Len(t, ls, 2)
+	byName := map[string]Listing{}
+	for _, l := range ls {
+		byName[l.Manifest.Name] = l
+	}
+	require.Equal(t, 0, byName["hello"].Reputation.Stats.Payments)
+	require.True(t, byName["hello"].Reputation.Stats.Volume.IsZero())
+	require.True(t, byName["hello"].Reputation.Stats.SharedPayee)
+	require.Equal(t, 1, byName["pulse"].Reputation.Stats.Payments)
+	require.Equal(t, "500", byName["pulse"].Reputation.Stats.Volume.String())
+}

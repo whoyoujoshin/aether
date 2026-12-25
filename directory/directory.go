@@ -227,7 +227,8 @@ func (d *Directory) Listings(ctx context.Context) ([]Listing, error) {
 }
 
 // assess adds reputations to listings. A payee that can't be scanned
-// just gets none.
+// just gets none. Listings that share a payee are attributed by price
+// (PaymentFits): invoice memos do not name the service.
 func (d *Directory) assess(listings []Listing, directoryPayments []wallet.IncomingPayment) {
 	height, err := d.LatestHeight()
 	if err != nil {
@@ -242,21 +243,47 @@ func (d *Directory) assess(listings []Listing, directoryPayments []wallet.Incomi
 		since = 1
 	}
 	ratings := Ratings(directoryPayments, since)
+
+	type payeeKey struct{ payTo, denom string }
+	groups := map[payeeKey][]int{}
+	for i, l := range listings {
+		k := payeeKey{l.Manifest.PayTo, l.Manifest.Denom()}
+		groups[k] = append(groups[k], i)
+	}
+
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
-	for i := range listings {
+	for key, idxs := range groups {
 		wg.Add(1)
-		go func(l *Listing) {
+		go func(key payeeKey, idxs []int) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			paid, err := d.ScanPayee(l.Manifest.PayTo, since)
+			paid, err := d.ScanPayee(key.payTo, since)
 			if err != nil && !errors.Is(err, wallet.ErrTooMuchHistory) {
 				return
 			}
-			rep := Assess(l.URL, l.Manifest.PayTo, l.Manifest.Denom(), paid, ratings, since)
-			l.Reputation = &rep
-		}(&listings[i])
+			prices := make([]sdkmath.Int, 0, len(idxs))
+			parsed := make([]sdkmath.Int, len(idxs))
+			okPrice := make([]bool, len(idxs))
+			for j, i := range idxs {
+				p, ok := ParsePrice(listings[i].Manifest.Price)
+				parsed[j], okPrice[j] = p, ok
+				if ok {
+					prices = append(prices, p)
+				}
+			}
+			unique := len(idxs) == 1
+			for j, i := range idxs {
+				use := paid
+				if !unique && okPrice[j] {
+					use = FilterPayments(paid, key.payTo, key.denom, parsed[j], prices, false)
+				}
+				rep := Assess(listings[i].URL, key.payTo, key.denom, use, ratings, since)
+				rep.Stats.SharedPayee = !unique
+				listings[i].Reputation = &rep
+			}
+		}(key, idxs)
 	}
 	wg.Wait()
 }

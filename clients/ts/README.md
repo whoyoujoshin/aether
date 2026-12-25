@@ -13,6 +13,8 @@ TypeScript client for the [Aether](https://github.com/whoyoujoshin/aether) chain
 import { AetherClient, Key, fetchPaid, findServices, rateService, withdrawPrepaid } from "aether-chain-client";
 
 const client = new AetherClient({ rpc: "http://localhost:26657", chainId: "aether-1" });
+// A local or devnet node: read the chain ID from it, rather than signing as aether-1.
+// const client = await AetherClient.fromNode({ rpc: "http://localhost:26657" });
 const key = Key.fromMnemonic(process.env.AETHER_MNEMONIC!); // same address as `aetherd keys add` / `agentmcp`
 // After a key rotation (docs/PQ-KEY-ROTATION.md) the account keeps its address; the new key sends from it:
 //   const key = await client.keyFor(Key.fromMnemonic(newPhrase), "aether1...the account");

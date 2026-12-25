@@ -3,7 +3,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from aether_client import DIRECTORY_ADDRESS, IncomingPayment, Key, RatingSummary, find_services, rating_memo
+from aether_client import DIRECTORY_ADDRESS, IncomingPayment, Key, RatingSummary, find_services, payment_fits, rating_memo
 
 
 class Reputation(unittest.TestCase):
@@ -58,3 +58,11 @@ class Reputation(unittest.TestCase):
         with self.assertRaises(ValueError):
             rating_memo(url, 6)
         self.assertEqual(rating_memo("https://W.example/", 4), "x402-rate:4:https://w.example")
+
+    def test_payment_fits_shared_payee(self):
+        siblings = [1, 500, 500, 1000, 20_000_000]
+        self.assertTrue(payment_fits(1, 1, siblings))
+        self.assertFalse(payment_fits(500, 1, siblings))
+        self.assertTrue(payment_fits(500, 500, siblings))
+        self.assertFalse(payment_fits(500, 1000, siblings))
+        self.assertTrue(payment_fits(2, 1, siblings))

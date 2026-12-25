@@ -82,6 +82,18 @@ export interface Reputation {
   ratings: RatingSummary;
   trustedRatings: RatingSummary;
   raters: Rating[];
+  /** Other listed services use the same payee; counts are attributed by price. */
+  sharedPayee?: boolean;
+}
+
+/** A payment of `amount` is attributed to `price` when price is the highest sibling price it covers. */
+export function paymentFits(amount: bigint, price: bigint, siblings: bigint[]): boolean {
+  if (price <= 0n || amount < price) return false;
+  let maxCovered = price;
+  for (const p of siblings) {
+    if (p > 0n && amount >= p && p > maxCovered) maxCovered = p;
+  }
+  return price === maxCovered;
 }
 
 /** The memo that rates url 1-5. */
@@ -192,29 +204,43 @@ export async function findServices(client: AetherClient, opts: FindServicesOptio
     }
   }
   const trusted = new Set(opts.trusted ?? []);
-  await Promise.all(services.map(async (s) => {
-    const denom = s.manifest.asset || DENOM;
+  const groups = new Map<string, Service[]>();
+  for (const s of services) {
+    const key = `${s.manifest.payTo}|${s.manifest.asset || DENOM}`;
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+  }
+  await Promise.all([...groups.values()].map(async (group) => {
+    const payTo = group[0].manifest.payTo;
+    const denom = group[0].manifest.asset || DENOM;
     let paid;
     try {
-      paid = await client.incomingPayments(s.manifest.payTo, since, 5000, denom);
+      paid = await client.incomingPayments(payTo, since, 5000, denom);
     } catch {
       return;
     }
-    const firstPaid = new Map<string, number>();
-    let payments = 0;
-    let volume = 0n;
-    for (const p of paid) {
-      if (p.code !== 0 || !p.from || p.from === s.manifest.payTo || p.height < since) continue;
-      payments++;
-      volume += p.amount;
-      const h = firstPaid.get(p.from);
-      if (h === undefined || p.height < h) firstPaid.set(p.from, p.height);
+    const prices = group.map((s) => parseUaeth(s.manifest.price));
+    const unique = group.length === 1;
+    for (let i = 0; i < group.length; i++) {
+      const s = group[i];
+      const price = prices[i];
+      const firstPaid = new Map<string, number>();
+      let payments = 0;
+      let volume = 0n;
+      for (const p of paid) {
+        if (p.code !== 0 || !p.from || p.from === payTo || p.height < since) continue;
+        if (!unique && !paymentFits(p.amount, price, prices)) continue;
+        payments++;
+        volume += p.amount;
+        const h = firstPaid.get(p.from);
+        if (h === undefined || p.height < h) firstPaid.set(p.from, p.height);
+      }
+      const raters = [...latest.values()].filter((r) => r.url === s.url && r.rater !== payTo && (firstPaid.get(r.rater) ?? Infinity) <= r.height);
+      s.reputation = {
+        windowBlocks: window, payments, payers: firstPaid.size, volume, denom, volumeUaeth: denom === DENOM ? volume : 0n,
+        ratings: summarize(raters), trustedRatings: summarize(raters, (r) => trusted.has(r)), raters,
+        sharedPayee: unique ? undefined : true,
+      };
     }
-    const raters = [...latest.values()].filter((r) => r.url === s.url && r.rater !== s.manifest.payTo && (firstPaid.get(r.rater) ?? Infinity) <= r.height);
-    s.reputation = {
-      windowBlocks: window, payments, payers: firstPaid.size, volume, denom, volumeUaeth: denom === DENOM ? volume : 0n,
-      ratings: summarize(raters), trustedRatings: summarize(raters, (r) => trusted.has(r)), raters,
-    };
   }));
   return services;
 }

@@ -229,8 +229,8 @@ func (p *Paywall) serveExactPaid(w http.ResponseWriter, r *http.Request, next ht
 	if p.cfg.Receipts != nil {
 		bought.body = readForReceipt(r)
 	}
-	if status := p.serveReceipted(w, r, next, bought); status >= 500 {
-		store.Release(key) // the server failed: the same payment may be used again
+	if status := p.serveReceipted(w, r, next, bought); paymentUnserved(status) {
+		store.Release(key) // the server failed, or a mandate refused the payer
 	}
 }
 
