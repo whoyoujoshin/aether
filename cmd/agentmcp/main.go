@@ -518,10 +518,13 @@ func main() {
 	flag.StringVar(&osmosisSwapContract, "osmosis-swap-contract", "", `contracts/aether-swap on Osmosis that swap_aeth sends AETH to (default: none, so swap_aeth is off)`)
 	flag.Uint64Var(&osmosisPool, "osmosis-pool", 0, "the AETH/OSMO pool quote_swap reads (default: 1370, the testnet pool)")
 	jobChecks := flag.String("job-checks", "off", `"docker" lets post_job, deliver_job and run_job_check run a job's check (docs/VERIFIED-WORK.md): the poster's program, in a locked-down container (no network, read-only, no capabilities, an unprivileged user). Off by default: it runs someone else's code on this computer`)
-	osmoPoolFlag := flag.String("osmosis-usdc-pool", "", `the AETH/USDC pool on Osmosis that quote_aeth_usdc, get_osmosis_account, buy_aeth and sell_aeth use (default: 3737 on aether-1, none elsewhere; "off" turns them off)`)
+	osmoPoolFlag := flag.String("osmosis-usdc-pool", "", `the AETH/USDC pool on Osmosis that quote_aeth_usdc, get_osmosis_account, swap, buy_aeth and sell_aeth use (default: 3737 on aether-1, none elsewhere; "off" turns them off)`)
 	osmoRESTFlag := flag.String("osmosis-usdc-rest", "", "Osmosis REST endpoints for the AETH/USDC pool tools, comma-separated and tried in order (default: osmosis-1's public ones)")
 	osmoPerTxFlag := flag.String("osmosis-usdc-per-tx-limit", "", `most USDC one buy_aeth may spend on Osmosis, e.g. "5 USDC" (default: none, so buy_aeth is off)`)
 	osmoDailyFlag := flag.String("osmosis-usdc-daily-limit", "", `most USDC buy_aeth may spend in a rolling 24h, e.g. "20 USDC"`)
+	swapMaxSlippageFlag := flag.Int("swap-max-slippage-bps", defaultSwapMaxSlippageBps, "most slippage swap, buy_aeth and sell_aeth may allow, in basis points (default 100 = 1%)")
+	swapMaxUSDCFlag := flag.String("swap-max-usdc", "", `most USDC one pool trade may spend, e.g. "1 USDC" (default: 1 USDC)`)
+	swapMaxAETHFlag := flag.String("swap-max-aeth", "", `most AETH one pool trade may spend, e.g. "1 AETH" (default: 1 AETH)`)
 	flag.BoolVar(&fetchAllowPrivate, "fetch-allow-private", false, "let fetch_paid and withdraw_prepaid reach private/loopback/link-local addresses (local devnets only); refused by default so an agent can't be talked into reading localhost services or cloud metadata")
 	flag.BoolVar(&directoryAllowPrivate, "directory-allow-private", false, "let find_services/announce_service fetch manifests from private/loopback addresses (local devnets only)")
 	flag.StringVar(&feeGranter, "fee-granter", "", "pay transaction fees from this account's x/feegrant allowance to the agent")
@@ -572,6 +575,9 @@ func main() {
 		log.Fatal(err)
 	}
 	if err := configurePool(*osmoPoolFlag, *osmoRESTFlag, *osmoPerTxFlag, *osmoDailyFlag); err != nil {
+		log.Fatal(err)
+	}
+	if err := configureSwapCaps(*swapMaxSlippageFlag, *swapMaxUSDCFlag, *swapMaxAETHFlag); err != nil {
 		log.Fatal(err)
 	}
 
@@ -814,6 +820,13 @@ func newServerFor(mainnet bool) *mcp.Server {
 			Description: "This agent's Osmosis account, where its USDC is kept (Aether itself holds no USDC): its osmo1... address and its USDC, OSMO and AETH there, and what buy_aeth may spend. " +
 				"OSMOSIS_ACCOUNT_MISSING means its owner hasn't made one yet (`agentmcp osmosis-account create`).",
 		}), coded(toolGetOsmosisAccount))
+		mcp.AddTool(server, annotate(&mcp.Tool{
+			Name: "swap",
+			Description: "Swap AETH and USDC in one call, in the AETH/USDC pool on Osmosis (pool 3737): USDC to AETH (the AETH comes home to this agent's Aether account) or AETH to USDC (the USDC stays in this agent's Osmosis account). " +
+				"It quotes first, refuses over the size cap (default 1 USDC or 1 AETH) or if fees and price impact would take more than maxCostPercent, and signs only if a fresh quote still clears minOutput at maxSlippageBps (default 100). " +
+				"Spends USDC under buy_aeth's limits (off until the owner sets them) or AETH under send_aeth's limits and approval. preview: true quotes and checks without signing. " +
+				"Requires an idempotencyKey unless previewing: calling again with the same key never swaps twice. Not available in grant mode. The public read-only server does not offer this tool.",
+		}), coded(toolSwap))
 		mcp.AddTool(server, annotate(&mcp.Tool{
 			Name: "buy_aeth",
 			Description: "Buy AETH with USDC from this agent's Osmosis account, in the AETH/USDC pool, and send the AETH home to this agent's Aether account (a minute or two). " +
