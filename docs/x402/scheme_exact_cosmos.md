@@ -34,6 +34,11 @@ arrived over IBC (`ibc/<hash>`), such as USDC from Noble.
 - `payTo`: a bech32 account address on the chain.
 - `extra` (optional): `symbol` and `decimals` for display. A facilitator's
   `/supported` kind may state `feeDenom` and `feePayer: "payer"`.
+- `extra.feeGranter` (optional): a bech32 account that pays the
+  transaction fee through `x/feegrant`. When present, `extra.maxFee`
+  (integer uaeth, as a string) and `extra.maxGas` (integer gas limit, as
+  a string) are the per-transaction caps the verifier enforces. Absent
+  means the payer pays the fee, as in the first version of this scheme.
 - `extra.settlementId`: set by the resource server in the settle request
   only, never in the `PaymentRequired` response (Settlement, "The claim").
 - `extra.splits`: not implemented by this binding. A facilitator MUST reject
@@ -57,7 +62,11 @@ arrived over IBC (`ibc/<hash>`), such as USDC from Noble.
 1. The client requests the resource and receives a payment required response with `PaymentRequirements`.
 2. The client looks up its account number and next sequence (`cosmos.auth.v1beta1.Query/AccountInfo`).
 3. The client builds and signs (`SIGN_MODE_DIRECT`) a transaction with one
-   `MsgSend` of exactly `amount` of `asset` to `payTo`, paying its own fee.
+   `MsgSend` of exactly `amount` of `asset` to `payTo`. It pays its own
+   fee, unless the offer names `extra.feeGranter`: then it MAY set
+   `fee.granter` to that address (and MUST keep the fee and gas limit
+   within `extra.maxFee` and `extra.maxGas` when those are set). A client
+   that does not understand `feeGranter` still pays its own fee.
    It SHOULD set `timeout_height` so the payment can't be held and
    broadcast long after the request: the latest height it knows, plus
    `maxTimeoutSeconds` counted as one block a second (faster than the
@@ -127,7 +136,22 @@ The facilitator refuses the payment, with the reason in brackets, unless all of 
    does) keeps the address and stores the new key: checking only the
    address would accept the retired key, which the chain then refuses, and
    refuse the new one, which the chain accepts.
-6. The fee has no `granter`, and its `payer` is empty or the signer (`..._fee`).
+6. The fee's `payer` is empty or the signer. If `granter` is empty, the
+   payer pays (`..._fee`). If `granter` is set, all of these MUST hold,
+   or the payment is refused (`..._fee`, or `..._gas` when the gas limit
+   is over the cap):
+   - this facilitator (or resource server) sponsors fees and `granter`
+     is exactly its configured granter;
+   - `paymentRequirements.extra.feeGranter` and
+     `paymentPayload.accepted.extra.feeGranter` are that same address;
+   - the fee is zero or a single `uaeth` coin no larger than the
+     configured and advertised `maxFee`;
+   - the gas limit is at most the configured and advertised `maxGas`;
+   - when the node can say, an `x/feegrant` allowance from that granter
+     to the signer exists;
+   - the payer is within the verifier's per-payer rate limit for
+     sponsored payments.
+   A mismatch, a missing allowance, or a rate-limit breach fails closed.
 7. `timeout_height`, if set, is above the latest block (`..._expired`).
 8. The signer info's sequence is at least the account's current sequence
    (`..._sequence`), so a transaction already included is refused. A later
@@ -274,10 +298,14 @@ claim store and broadcasting through two different RPC nodes:
 
 ### Sponsored fees
 
-The payer pays the fee in this version. A chain with `x/feegrant` allows
-sponsorship: the facilitator's `/supported` kind could name a fee granter
-in `extra.feeGranter`, and the client would set `fee.granter` to it.
-Verification would then allow that granter. Left for a later version.
+A chain with `x/feegrant` can sponsor the fee so a payer that holds the
+price, but no extra AETH for gas, can still pay. Sponsorship is optional
+and off unless the offer names `extra.feeGranter`. Existing offers and
+clients that never set `fee.granter` keep working unchanged.
+
+The facilitator still holds no key: it only checks and broadcasts. The
+granter is an account whose operator grants allowances (`MsgGrantAllowance`)
+to payers. Verification never accepts a granter the offer did not name.
 
 ### Relation to `upto`
 

@@ -28,7 +28,12 @@ from .withdraw import WithdrawResult, withdraw_prepaid
 from .ledger import FileLedger, LedgerError
 from .seller import WITHDRAW_PATH, KeyPayout, Payment, Paywall, Respond, SellerRequest, Serve
 from .receipt import (RECEIPT_HEADER, ReceiptCheck, check_receipt, create_receipt_delegation, decode_receipt,
-                      delegation_signing_message, receipt_signing_message, sign_receipt, verify_receipt)
+                      delegation_signing_message, inspect_receipt, parse_receipt, receipt_header,
+                      receipt_signing_message, sign_receipt, verify_receipt)
+from .discovery import (DISCOVERY_HOST, discover_resources, discover_search, exact_accept)
+from .x402 import (HEADER_PAYMENT_REQUIRED, HEADER_PAYMENT_RESPONSE, HEADER_PAYMENT_SIGNATURE, ExactAetherScheme,
+                   UptoAetherScheme, exact_timeout_height, fetch_exact, parse_payment_required, upto_signing_message,
+                   x402_network)
 from .pow import (MERKLE_ROOT, MSG_SUBMIT_POW_TYPE_URL, MiningHeader, Work, header_bytes, header_for, header_id, meets,
                   msg_submit_pow, nonce_offset, pow_hash, target, target_hex)
 from .opener import OpenerRefused, OpenerReply, ask_opener, solve_challenge, zero_bits

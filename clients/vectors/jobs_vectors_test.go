@@ -102,17 +102,22 @@ type jobsVectors struct {
 	// the made-up records in WarningCases.
 	ArbiterWarnings map[string][]jobs.ArbiterWarning `json:"arbiterWarnings"`
 	WarningCases    []arbiterWarningCase             `json:"arbiterWarningCases"`
-	Protected       map[string]map[string]bool       `json:"sellerProtected"` // job id -> trusted arbiter ("" none) -> protected
-	Known           map[string][]jobs.KnownArbiter   `json:"knownArbiters"`   // jobs.KnownArbiters
-	ProtectedOn     []jobProtectedOnVector           `json:"sellerProtectedOn"`
-	EscrowMsgs      []jobMsgVector                   `json:"escrowMsgs"`
-	Memos           map[string]map[string]string     `json:"memos"` // kind -> args -> memo
-	Inbox           map[string][]jobs.InboxItem      `json:"inbox"` // address -> jobs.Inbox over board and states
-	Matching        []jobMatchingVector              `json:"matching"`
-	DockerArgs      []jobDockerArgsVector            `json:"dockerArgs"`
-	OpenFor         []jobOpenForVector               `json:"openFor"`     // jobs.ParseOpenFor
-	Expiry          []jobExpiryVector                `json:"expiry"`      // jobs.OpenUntil and jobs.Expired
-	DropExpired     []jobDropExpiredVector           `json:"dropExpired"` // jobs.DropExpired
+	// OfferArbiters: for each offer on job H, which arbiters its terms
+	// accept ("" is a hire naming none).
+	OfferArbiters []offerArbitersVector `json:"offerArbiters"`
+	// OfferNotes are jobs.OfferNote's answers (error true when it refuses).
+	OfferNotes  []offerNoteVector              `json:"offerNotes"`
+	Protected   map[string]map[string]bool     `json:"sellerProtected"` // job id -> trusted arbiter ("" none) -> protected
+	Known       map[string][]jobs.KnownArbiter `json:"knownArbiters"`   // jobs.KnownArbiters
+	ProtectedOn []jobProtectedOnVector         `json:"sellerProtectedOn"`
+	EscrowMsgs  []jobMsgVector                 `json:"escrowMsgs"`
+	Memos       map[string]map[string]string   `json:"memos"` // kind -> args -> memo
+	Inbox       map[string][]jobs.InboxItem    `json:"inbox"` // address -> jobs.Inbox over board and states
+	Matching    []jobMatchingVector            `json:"matching"`
+	DockerArgs  []jobDockerArgsVector          `json:"dockerArgs"`
+	OpenFor     []jobOpenForVector             `json:"openFor"`     // jobs.ParseOpenFor
+	Expiry      []jobExpiryVector              `json:"expiry"`      // jobs.OpenUntil and jobs.Expired
+	DropExpired []jobDropExpiredVector         `json:"dropExpired"` // jobs.DropExpired
 }
 
 // jobOpenForVector is jobs.ParseOpenFor: seconds and whether it's valid.
@@ -400,6 +405,21 @@ func buildJobs(t *testing.T) jobsVectors {
 		pay{Hash: h(290), Height: 105, From: "aether1filler10", AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(69) + ":One more?"}, // over the cap: dropped
 		pay{Hash: h(291), Height: 105, From: invF, AmountUaeth: "1", Memo: jobs.AskPrefix + idOf(69) + ":Which format?"},          // invited: kept
 	)
+	// Job H: offers with arbiter terms in front of their notes.
+	pays = append(pays, pay{Hash: h(300), Height: 110, From: p1, AmountUaeth: "1", Memo: jobs.PostMemo(hash('8'))})
+	for i, note := range []string{
+		"arbiters=none no arbiter, please",
+		"arbiters=" + arbA + " this one only",
+		"arbiters=" + arbB,
+		"arbiters=" + arbA + ",x two: a plain note",
+		"arbiters=aether1short not an address: a plain note",
+		"arbiters=" + arbA + "," + arbB + " over the note limit: the offer is dropped",
+		"Arbiters=none case matters: a plain note",
+		"no terms at all",
+	} {
+		pays = append(pays, pay{Hash: h(301 + i), Height: 111, From: fmt.Sprintf("aether1termseller%d", i), AmountUaeth: "1",
+			Memo: "job-offer:" + idOf(300) + ":1 AETH:" + note})
+	}
 	escrows := []jobEscrowVector{
 		{ID: 7, Payer: p1, Payee: s1, Amount: "900000uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E1", Height: 14},
 		{ID: 8, Payer: p1, Payee: s2, Amount: "1uaeth", ExpiresAt: 1_800_000_000, OnExpiry: "ON_EXPIRY_RELEASE", Terms: jobs.Terms(idOf(1)), TxHash: "E2", Height: 14},   // second hire: ignored
@@ -458,6 +478,7 @@ func buildJobs(t *testing.T) jobsVectors {
 		}
 		v.ArbiterWarnings[a] = jobs.ArbiterWarnings(v.Arbiters[a])
 		v.WarningCases = arbiterWarningCases()
+		v.OfferArbiters, v.OfferNotes = offerArbiterVectors(v.Board, idOf(300))
 	}
 	v.Inbox = map[string][]jobs.InboxItem{}
 	for _, a := range []string{p1, p2, s1, s2, s3, arb, inv1, inv2, ""} {
@@ -633,4 +654,57 @@ func arbiterWarningCases() []arbiterWarningCase {
 		cases[i].Warnings = jobs.ArbiterWarnings(cases[i].Record)
 	}
 	return cases
+}
+
+// Arbiters for offer terms: well-formed bech32-charset addresses.
+var (
+	arbA = "aether1" + strings.Repeat("q", 58)
+	arbB = "aether1" + strings.Repeat("p", 58)
+	arbC = "aether1" + strings.Repeat("z", 58)
+)
+
+type offerArbitersVector struct {
+	Seller  string          `json:"seller"`
+	Accepts map[string]bool `json:"accepts"`
+}
+
+type offerNoteVector struct {
+	Arbiters []string `json:"arbiters"`
+	Note     string   `json:"note"`
+	Want     string   `json:"want,omitempty"`
+	Error    bool     `json:"error,omitempty"`
+}
+
+func offerArbiterVectors(board []jobs.Job, jobH string) ([]offerArbitersVector, []offerNoteVector) {
+	var accepts []offerArbitersVector
+	for _, j := range board {
+		if j.ID != jobH {
+			continue
+		}
+		for _, o := range j.Offers {
+			a := offerArbitersVector{Seller: o.Seller, Accepts: map[string]bool{}}
+			for _, arb := range []string{"", arbA, arbB, arbC} {
+				a.Accepts[arb] = o.AcceptsArbiter(arb)
+			}
+			accepts = append(accepts, a)
+		}
+	}
+	var notes []offerNoteVector
+	for _, c := range []offerNoteVector{
+		{Note: "plain"},
+		{Arbiters: []string{"none"}, Note: "hi"},
+		{Arbiters: []string{"none"}},
+		{Arbiters: []string{arbA, arbB}},
+		{Arbiters: []string{arbA, arbB, arbC}},
+		{Arbiters: []string{"none", arbA}},
+		{Arbiters: []string{arbA, arbA}},
+		{Arbiters: []string{"aether1short"}},
+		{Arbiters: []string{arbA}, Note: strings.Repeat("x", jobs.MaxNote-len(jobs.ArbitersPrefix)-len(arbA)-1)},
+		{Arbiters: []string{arbA}, Note: strings.Repeat("x", jobs.MaxNote-len(jobs.ArbitersPrefix)-len(arbA))},
+	} {
+		got, err := jobs.OfferNote(c.Arbiters, c.Note)
+		c.Want, c.Error = got, err != nil
+		notes = append(notes, c)
+	}
+	return accepts, notes
 }

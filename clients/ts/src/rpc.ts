@@ -52,6 +52,14 @@ export class Rpc {
     return Number(r.sync_info.latest_block_height);
   }
 
+  /** The node's chain ID (status.node_info.network). */
+  async chainId(): Promise<string> {
+    const r = await this.call<{ node_info: { network: string } }>("status");
+    const id = r.node_info?.network;
+    if (!id) throw new RpcError("status: the node didn't report a chain ID");
+    return id;
+  }
+
   /** Runs a gRPC query method (e.g. "/cosmos.bank.v1beta1.Query/Balance") against the latest state. */
   async abciQuery(path: string, data: Uint8Array): Promise<Uint8Array> {
     const r = await this.call<{ response: { code: number; log: string; value: string | null } }>("abci_query", {

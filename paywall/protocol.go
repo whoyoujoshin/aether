@@ -98,6 +98,7 @@ type PaymentRequired struct {
 	Error       string                `json:"error"`
 	Message     string                `json:"message,omitempty"`
 	Accepts     []PaymentRequirements `json:"accepts"`
+	Extensions  map[string]any        `json:"extensions,omitempty"`
 }
 
 // PaymentRequirements is one way to pay; this package offers one.
@@ -173,6 +174,9 @@ type SettlementResponse struct {
 	// allowance still covers beyond that ("" if unlimited).
 	Owed      string `json:"owed,omitempty"`
 	Allowance string `json:"allowance,omitempty"`
+	// Extensions carries optional x402 extensions, including a signed
+	// offer-receipt on success when the seller turned that on.
+	Extensions map[string]any `json:"extensions,omitempty"`
 }
 
 // DepositMemo is the memo of an aether-prepaid deposit crediting account at

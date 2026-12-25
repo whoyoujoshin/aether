@@ -66,6 +66,10 @@ type Config struct {
 	Pull *PullConfig
 	// Receipts, if set, signs a receipt for every paid response.
 	Receipts *ReceiptConfig
+	// OfferReceipts, if set, signs standard x402 offer-receipts
+	// (JWS, ML-DSA-65) on 402s and successful paid responses.
+	// Independent of Receipts: ML-DSA-44 receipts stay the default.
+	OfferReceipts *OfferReceiptConfig
 	// Mandates, if set, checks owners' spending mandates (mandate.go):
 	// apply MandateGate before Middleware and MandatePayerCheck after.
 	Mandates *MandateConfig
@@ -160,6 +164,11 @@ func New(cfg Config) (*Paywall, error) {
 			return nil, errors.New("upto maxAmount must be at least the price")
 		}
 	}
+	if cfg.Exact != nil && cfg.Exact.Sponsor.Granter != "" {
+		if _, err := sdk.AccAddressFromBech32(cfg.Exact.Sponsor.Granter); err != nil {
+			return nil, fmt.Errorf("exact fee granter %q: %w", cfg.Exact.Sponsor.Granter, err)
+		}
+	}
 	if cfg.EVM != nil {
 		if err := cfg.EVM.check(); err != nil {
 			return nil, err
@@ -179,6 +188,11 @@ func New(cfg Config) (*Paywall, error) {
 		}
 		if err := checkReceiptConfig(cfg.Receipts, cfg.PayTo, cfg.Now().Unix(), cfg.AccountKeys); err != nil {
 			return nil, fmt.Errorf("receipts wouldn't verify: %w", err)
+		}
+	}
+	if cfg.OfferReceipts != nil {
+		if err := checkOfferReceiptConfig(cfg.OfferReceipts); err != nil {
+			return nil, fmt.Errorf("offer-receipts wouldn't verify: %w", err)
 		}
 	}
 	p := &Paywall{cfg: cfg, secret: cfg.Secret, store: cfg.Store, pull: newPullState()}
@@ -430,6 +444,15 @@ func (p *Paywall) paymentRequiredFor(w http.ResponseWriter, r *http.Request, cod
 			}
 		}
 		body.Accepts = append(body.Accepts, pull)
+	}
+	if p.offerReceiptOn() {
+		var offered []offerAccept
+		for _, a := range body.Accepts {
+			offered = append(offered, offerAccept{
+				scheme: a.Scheme, network: a.Network, asset: a.Asset, payTo: a.PayTo, amount: a.MaxAmountRequired,
+			})
+		}
+		body.Extensions = mergeExtensions(body.Extensions, offerReceiptExtension(p.signedOffers(r, offered, expiry.Unix()), nil))
 	}
 	if p.cfg.Exact != nil || p.cfg.EVM != nil || p.cfg.Upto != nil {
 		w.Header().Set(HeaderPaymentRequired, p.exactPaymentRequired(r, code))

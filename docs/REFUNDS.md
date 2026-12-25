@@ -6,7 +6,9 @@ seller policy for putting that right by hand: what counts as a failed
 paid call, what evidence the buyer presents, how the seller refunds, and
 how a buyer escalates if the seller does not.
 
-Receipts are optional. A paywall signs them only with `--receipt-key`.
+Receipts are optional. A paywall signs ML-DSA-44 receipts only with
+`--receipt-key`. Standard x402 ML-DSA-65 offer-receipts are a separate
+option, `--offer-receipt-key` ([X402-OFFER-RECEIPT.md](X402-OFFER-RECEIPT.md)).
 aether-1's own paid services hold no key, so they issue none today. A
 seller who wants buyers to have this evidence turns receipts on
 ([SELL.md](SELL.md), [README](../README.md#paid-apis-x402)).
@@ -132,3 +134,7 @@ calls. A refund escrow is a new escrow whose terms name the receipt.
 Exit status 0 means the signature verified; read `failedPaidCall` for
 the finding. Tests cover a verified 5xx receipt, a verified 200
 receipt, and a receipt whose status was changed after signing.
+The same tool also verifies standard x402 ML-DSA-65 offer-receipts
+([X402-OFFER-RECEIPT.md](X402-OFFER-RECEIPT.md)). Those receipts are
+issued only on success and do not carry HTTP status, so a refund for a
+failed call still uses the Aether ML-DSA-44 receipt.

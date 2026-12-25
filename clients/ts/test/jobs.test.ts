@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { inviteMemo, declineMemo, withdrawMemo, askMemo, answerMemo, jobInbox, matchingJobs, sortInbox, type JobText, type InboxItem,
   JOB_BOARD_ADDRESS, encodeSpec, specError, offerMemo, postMemo, deliverMemo, closeMemo, jobTerms, deriveBoard, sellerRecordOf, buyerRecordOf,
-  arbiterRecordOf, arbiterWarnings, arbiterRecordScope, sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type Hire, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
+  arbiterRecordOf, arbiterWarnings, arbiterRecordScope, offerAcceptsArbiter, offerNote, sellerProtected, sellerProtectedOn, KNOWN_ARBITERS, knownArbiterOf, defaultArbiter, type Hire, createEscrowMsg, releaseEscrowMsg, refundEscrowMsg, decodeSpec, type BoardPayment, type EscrowCreated,
   type EscrowState, type JobSpec, type OnExpiry, type JobCheck,
 } from "../src/index.js";
 
@@ -90,6 +90,15 @@ test("jobs: records and seller protection are Go's", () => {
     assert.deepEqual(arbiterRecordOf(board, a, (h) => (ids.has(h.escrowId) ? state(h) : undefined)), want, `arbiter ${a} from its scope`);
   }
   for (const c of v.arbiterWarningCases) assert.deepEqual(arbiterWarnings(c.record), c.warnings, c.name);
+  // Offer arbiter terms.
+  const offersH = new Map(board.flatMap((j) => j.offers).map((o) => [o.seller, o]));
+  for (const a of v.offerArbiters) {
+    for (const [arb, want] of Object.entries(a.accepts)) assert.equal(offerAcceptsArbiter(offersH.get(a.seller)!, arb), want, `${a.seller} ${arb}`);
+  }
+  for (const n of v.offerNotes) {
+    if (n.error) assert.throws(() => offerNote(n.arbiters ?? [], n.note), JSON.stringify(n));
+    else assert.equal(offerNote(n.arbiters ?? [], n.note), n.want);
+  }
   for (const [a, want] of Object.entries(v.inbox)) assert.deepEqual(jobInbox(board, a, state), want, `inbox ${a}`);
   assert.deepEqual(jobInbox(board, "aether1seller1", () => undefined).filter((i) => i.escrowId !== undefined).map((i) => i.escrow), ["unknown", "unknown", "unknown"], "unreadable escrows are listed, its settled hires too");
   type MatchCase = { self: string; skills: string[] | null; limit: number; texts: Record<string, JobText>; want: InboxItem[]; merged: InboxItem[] };

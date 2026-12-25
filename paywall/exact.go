@@ -51,6 +51,10 @@ type ExactConfig struct {
 	// durable too (FileRedeemed), or a retry after a restart is served
 	// again.
 	Redeemed RedeemedStore
+	// Sponsor, when Granter is set, advertises fee sponsorship on the
+	// exact offer (extra.feeGranter and the caps). The Settler must be
+	// configured with the same granter, or sponsored payments are refused.
+	Sponsor x402.FeeSponsorship
 }
 
 // ExactSettlementID is the settlement id a paywall settles a payment
@@ -77,11 +81,15 @@ func (p *Paywall) exactRequirement() x402.PaymentRequirements {
 	if timeout <= 0 {
 		timeout = 60
 	}
+	extra := map[string]any{"symbol": p.cfg.Asset.Symbol, "decimals": p.cfg.Asset.Decimals}
+	if p.cfg.Exact.Sponsor.Granter != "" {
+		extra = p.cfg.Exact.Sponsor.ApplyExtra(extra)
+	}
 	return x402.PaymentRequirements{
 		Scheme: x402.SchemeExact, Network: p.exactNetwork(),
 		Amount: p.cfg.Price.String(), Asset: p.cfg.Asset.Denom, PayTo: p.cfg.PayTo,
 		MaxTimeoutSeconds: timeout,
-		Extra:             map[string]any{"symbol": p.cfg.Asset.Symbol, "decimals": p.cfg.Asset.Decimals},
+		Extra:             extra,
 	}
 }
 
@@ -102,12 +110,21 @@ func (p *Paywall) exactPaymentRequired(r *http.Request, code string) string {
 	if p.cfg.Upto != nil {
 		accepts = append(accepts, p.uptoRequirement())
 	}
+	ext := p.extensions()
+	if p.offerReceiptOn() {
+		var offered []offerAccept
+		for _, a := range accepts {
+			offered = append(offered, offerAccept{scheme: a.Scheme, network: a.Network, asset: a.Asset, payTo: a.PayTo, amount: a.Amount})
+		}
+		until := p.cfg.Now().Add(p.cfg.InvoiceTTL).Unix()
+		ext = mergeExtensions(ext, offerReceiptExtension(p.signedOffers(r, offered, until), nil))
+	}
 	h, _ := EncodeHeader(x402.PaymentRequired{
 		X402Version: x402.Version,
 		Error:       code,
 		Resource:    p.resourceInfo(r),
 		Accepts:     accepts,
-		Extensions:  p.extensions(),
+		Extensions:  ext,
 	})
 	return h
 }

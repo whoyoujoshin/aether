@@ -186,6 +186,58 @@ export function decodeReceipt(header: string): Receipt | undefined {
   }
 }
 
+export interface ReceiptParse {
+  receipt?: Receipt;
+  problem?: string;
+}
+
+export interface ReceiptInspection {
+  receipt?: Receipt;
+  verified: boolean;
+  problem?: string;
+  /** verified, unreadable, or invalid. */
+  status: "verified" | "unreadable" | "invalid";
+}
+
+/** Parses an X-PAYMENT-RECEIPT header and says why it failed, unlike decodeReceipt. */
+export function parseReceipt(header: string | null | undefined): ReceiptParse {
+  if (!header) return { problem: "no X-PAYMENT-RECEIPT header" };
+  try {
+    const raw = JSON.parse(new TextDecoder().decode(base64.decode(header)));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { problem: "the receipt isn't a JSON object" };
+    return { receipt: raw as Receipt };
+  } catch {
+    return { problem: "the receipt isn't base64 JSON" };
+  }
+}
+
+/**
+ * Parses and verifies an X-PAYMENT-RECEIPT header (or an already-decoded
+ * receipt). status is verified, unreadable, or invalid; problem is the
+ * reason when it isn't verified.
+ */
+export function inspectReceipt(headerOrReceipt: string | Receipt | null | undefined, keys?: AccountKeys): ReceiptInspection {
+  if (headerOrReceipt && typeof headerOrReceipt === "object") {
+    const problem = verifyReceipt(headerOrReceipt, keys);
+    return { receipt: headerOrReceipt, verified: !problem, problem, status: problem ? "invalid" : "verified" };
+  }
+  const parsed = parseReceipt(headerOrReceipt);
+  if (!parsed.receipt) return { verified: false, problem: parsed.problem, status: "unreadable" };
+  const problem = verifyReceipt(parsed.receipt, keys);
+  return { receipt: parsed.receipt, verified: !problem, problem, status: problem ? "invalid" : "verified" };
+}
+
+/** The X-PAYMENT-RECEIPT header from a fetch Headers object or a plain map. */
+export function receiptHeader(headers: Headers | Record<string, string | undefined> | undefined): string | undefined {
+  if (!headers) return undefined;
+  if (typeof (headers as Headers).get === "function") {
+    return (headers as Headers).get(RECEIPT_HEADER) ?? (headers as Headers).get(RECEIPT_HEADER.toLowerCase()) ?? undefined;
+  }
+  const map = headers as Record<string, string | undefined>;
+  for (const [k, v] of Object.entries(map)) if (k.toLowerCase() === RECEIPT_HEADER.toLowerCase()) return v;
+  return undefined;
+}
+
 /** Whether these fields make an unambiguous receipt (sellers sign only those). */
 export function receiptFieldsOK(fields: Omit<Receipt, "signer" | "signature" | "delegation" | "x402Version">): boolean {
   return !malformed(fields);

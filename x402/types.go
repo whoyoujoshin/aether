@@ -12,7 +12,9 @@
 // complete transaction, one bank MsgSend of exactly the required amount
 // of the required denom to payTo, and sends its bytes. The facilitator
 // holds no key and can't change where the money goes; it checks the
-// transaction and broadcasts it. The payer pays the (tiny) fee in uaeth.
+// transaction and broadcasts it. The payer pays the (tiny) fee in uaeth,
+// unless the offer names a fee granter (x/feegrant) and the client sets
+// fee.granter to it.
 package x402
 
 import "encoding/json"
@@ -102,6 +104,9 @@ type SettleResponse struct {
 	Transaction string `json:"transaction"`
 	Network     string `json:"network"`
 	Amount      string `json:"amount,omitempty"`
+	// Extensions carries optional x402 extensions on the settlement
+	// header, including offer-receipt when the seller enabled it.
+	Extensions map[string]any `json:"extensions,omitempty"`
 }
 
 // SupportedKind is one scheme and network a facilitator handles.

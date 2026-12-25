@@ -40,3 +40,9 @@ func (n NodeChain) TxResult(_ context.Context, hash string) (bool, uint32, strin
 	}
 	return true, d.Code, d.RawLog, nil
 }
+
+// HasFeeAllowance makes NodeChain a FeeGrantChain: granter currently
+// pays grantee's fees. A missing grant is false, not an error.
+func (n NodeChain) HasFeeAllowance(ctx context.Context, granter, grantee string) (bool, error) {
+	return n.Client.HasFeeAllowance(ctx, granter, grantee)
+}
