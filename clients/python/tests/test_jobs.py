@@ -105,7 +105,7 @@ def test_records_and_protection_are_gos():
         assert jobs.job_inbox(board, a, state) == want, a
     assert [i["escrow"] for i in jobs.job_inbox(board, "aether1seller1", lambda h: None) if "escrowId" in i] == ["unknown"] * 3  # its settled hires too
     for c in V["matching"]:
-        got = jobs.matching_jobs(board, c["self"], c["skills"], lambda j, t=c["texts"]: t.get(j["id"]), c["limit"])
+        got = jobs.matching_jobs(board, c["self"], c["skills"], lambda j, t=c["texts"]: t.get(j["id"]), c["limit"], c.get("terms", ""))
         assert got == c["want"], (c["self"], c["skills"])
         assert jobs.sort_inbox(jobs.job_inbox(board, c["self"], state) + got) == c["merged"], (c["self"], c["skills"])
     for a, want in V["buyerRecords"].items():

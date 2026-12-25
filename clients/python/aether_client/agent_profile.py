@@ -343,10 +343,11 @@ MAX_SUGGEST = 20
 
 def suggest_agents(board: List[dict], payments: List[dict], state_of, title: str, tags: List[str], exclude: str = "",
                    limit: int = MAX_SUGGEST, bonds: Optional[Dict[str, dict]] = None,
-                   takes: Optional[Dict[str, dict]] = None, about_text=None) -> List[dict]:
+                   takes: Optional[Dict[str, dict]] = None, about_text=None, arbiter: str = "") -> List[dict]:
     """The agents whose about text has skills matching a job with this title and these tags (skills_for), leaving out
     exclude (the poster), as Go's agentprofile.Suggest orders them: the most matched skills first, then as find_agents
     orders the rest. Each is an entry with matchedSkills."""
+    from .jobs import terms_refuse
     from .match import skills_for
 
     if not 0 < limit <= MAX_SUGGEST:
@@ -358,7 +359,7 @@ def suggest_agents(board: List[dict], payments: List[dict], state_of, title: str
             continue
         e, claimed, p = _preview(acct, s)
         m = skills_for(title, tags, e.get("skills") or [])
-        if not m:
+        if not m or terms_refuse(",".join(e.get("arbiters") or []), arbiter):
             continue
         out.append(({**_complete(e, p, s), "matchedSkills": m}, claimed))
     out.sort(key=lambda x: (-len(x[0]["matchedSkills"]),) + _better_key(*x))

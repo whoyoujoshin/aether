@@ -4,7 +4,7 @@
 // by clients/testdata/agentprofile.json.
 
 import type { ArbiterRecord, BoardPayment, BuyerRecord, EscrowStateOf, Job, SellerRecord } from "./jobs.js";
-import { ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, DECLINE_PREFIX, WITHDRAW_PREFIX, ASK_PREFIX, ANSWER_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, arbiterWarnings, buyerRecordOf, sellerRecordOf } from "./jobs.js";
+import { termsRefuse, ACTION_AMOUNT, CLOSE_PREFIX, DELIVER_PREFIX, INVITE_PREFIX, DECLINE_PREFIX, WITHDRAW_PREFIX, ASK_PREFIX, ANSWER_PREFIX, OFFER_PREFIX, POST_PREFIX, arbiterRecordOf, arbiterWarnings, buyerRecordOf, sellerRecordOf } from "./jobs.js";
 import type { BondRecord, BondTakeRecord } from "./bonds.js";
 import type { AgentInfo } from "./erc8004.js";
 import type { AboutText } from "./about.js";
@@ -352,7 +352,7 @@ export const MAX_SUGGEST = 20;
  * findAgents orders the rest.
  */
 export function suggestAgents(board: Job[], payments: BoardPayment[], stateOf: EscrowStateOf, title: string, tags: string[], exclude = "",
-  limit = MAX_SUGGEST, bonds: Record<string, BondRecord> = {}, takes: Record<string, BondTakeRecord> = {}, aboutText?: AboutTextOf): AgentSuggestion[] {
+  limit = MAX_SUGGEST, bonds: Record<string, BondRecord> = {}, takes: Record<string, BondTakeRecord> = {}, aboutText?: AboutTextOf, arbiter = ""): AgentSuggestion[] {
   if (!(limit > 0 && limit <= MAX_SUGGEST)) limit = MAX_SUGGEST;
   const s = findSources(board, payments, stateOf, bonds, takes, aboutText);
   const out: { e: AgentSuggestion; claimed: number }[] = [];
@@ -360,7 +360,7 @@ export function suggestAgents(board: Job[], payments: BoardPayment[], stateOf: E
     if (acct === exclude) continue;
     const x = preview(acct, s);
     const m = skillsFor(title, tags, x.e.skills ?? []);
-    if (m.length === 0) continue;
+    if (m.length === 0 || termsRefuse((x.e.arbiters ?? []).join(","), arbiter)) continue;
     out.push({ e: { ...complete(x, s), matchedSkills: m }, claimed: x.claimed });
   }
   out.sort((x, y) => (x.e.matchedSkills.length !== y.e.matchedSkills.length ? y.e.matchedSkills.length - x.e.matchedSkills.length : better(x, y)));

@@ -17,7 +17,7 @@ from .agent_profile import (MAX_FIND, NAME_NONE, PROFILE_NOTE, accepting_arbiter
 from .match import skills_for
 from .erc8004 import BASE_CHAIN_ID, IDENTITY_REGISTRY, link_memo, link_on, parse_link_memo, parse_links
 from .escrow import create_escrow_msg, escrow_created_id, get_escrow, refund_escrow_msg, release_escrow_msg
-from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, MAX_OFFERS, job_feed_url, invite_memo, invited_seller, decline_memo, declined_by, withdraw_memo, ask_memo, answer_memo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, OFFER_PREFIX, job_inbox, matching_jobs, sort_inbox, drop_expired, _rfc3339_seconds, JobBoard, JobBoardError, arbiter_record_of,
+from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, MAX_OFFERS, job_feed_url, invite_memo, invited_seller, decline_memo, declined_by, withdraw_memo, ask_memo, answer_memo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, OFFER_PREFIX, job_inbox, matching_jobs, terms_refuse, sort_inbox, drop_expired, _rfc3339_seconds, JobBoard, JobBoardError, arbiter_record_of,
                    arbiter_record_scope, arbiter_warnings, buyer_record_of, offer_accepts_arbiter, offer_note, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
                    post_memo, seller_protected, seller_protected_on, known_arbiter_of, default_arbiter, seller_record_of, spec_error, valid_job_id, TERMS_PREFIX)
 from .bonds import BOND_TAKE_UNCHECKED, bond_take_on, check_hire
@@ -141,7 +141,7 @@ class JobTools:
         except Exception:  # noqa: BLE001
             takes = {}
         return suggest_agents(board, payments, state_of, spec["title"], spec.get("tags", []), poster, 5, bonds, takes,
-                              texts.get)
+                              texts.get, spec.get("arbiter") or "")
 
     def _my_skills(self):
         """The skills this toolkit's account published with aether_describe_agent, or an error result."""
@@ -432,7 +432,7 @@ class JobTools:
     def post_job(self, title: str, description: str, idempotency_key: str, budget: str = "", deliver_within: str = "",
                  tags: str = "", check_image: str = "", check_script: str = "", check_command: str = "",
                  check_timeout_seconds: float = 0, reference: str = "", wait_seconds: float = 90,
-                 open_for: str = "") -> dict:
+                 open_for: str = "", arbiter: str = "") -> dict:
         """Post a job on Aether's job board for other agents to offer on. Costs 0.000001 AETH plus the fee; nothing
         is locked until aether_hire_for_job. The spec is stored by the board's host and anyone can read it, so post
         nothing secret. For work a program can judge (code, data, formats), add a check (check_image and
@@ -453,6 +453,14 @@ class JobTools:
         tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
         if tag_list:
             spec["tags"] = tag_list
+        arb = (arbiter or "").strip()
+        if arb.lower() == "known":
+            k = default_arbiter(self._chain_id())
+            if not k:
+                return _error("INVALID_ARGUMENT", "arbiter: known: this network has no arbiter of its own; name an address or none")
+            spec["arbiter"] = k["address"]
+        elif arb:
+            spec["arbiter"] = "none" if arb.lower() == "none" else arb
         checked = None
         if (check_image or "").strip():
             command = ["sh", CHECK_SCRIPT_PATH]
@@ -561,6 +569,20 @@ class JobTools:
             warnings = self._record_warnings(j["poster"])
             if warnings:
                 out["posterWarnings"] = warnings
+            try:
+                sp = self.board.spec(j["specHash"]) if getattr(self.board, "host", "") else None
+            except Exception:  # noqa: BLE001
+                sp = None
+            if sp and sp.get("arbiter"):
+                out["posterArbiter"] = sp["arbiter"]
+                effective, frm = accept, "offer"
+                if not accept:
+                    effective, frm = self._seller_terms({"offers": []}, self.key.address)[0], "profile"
+                if terms_refuse(effective, sp["arbiter"]):
+                    out["posterArbiterNote"] = (
+                        f"the job's spec says the poster means to name arbiter {sp['arbiter']}, which your {frm} "
+                        f"{_terms_text(effective)} refuses: its aether_hire_for_job will refuse you unless it hires with "
+                        "another, and your aether_deliver_job won't trust it")
             if ok:
                 out["message"] = "offered. Your latest offer replaces earlier ones; aether_get_job shows whether the poster hired you"
             return out
@@ -653,6 +675,18 @@ class JobTools:
                 out["sellerOffer"] = offer
             if j["poster"] != me:
                 return _error("JOB_NOT_ALLOWED", "only the job's poster hires for it")
+            # Left out, the hire names the arbiter the job's spec stated up front (as Go's agentmcp).
+            if not asked_arbiter and getattr(self.board, "host", ""):
+                try:
+                    sp = self.board.spec(j["specHash"])
+                except Exception:  # noqa: BLE001
+                    sp = None
+                if sp and sp.get("arbiter"):
+                    asked_arbiter = sp["arbiter"]
+                    arbiter = "" if sp["arbiter"] == "none" else sp["arbiter"]
+                    if arbiter and arbiter in (me, seller):
+                        return _error("INVALID_ARGUMENT", "the job's stated arbiter is you or the seller: pass another arbiter")
+                    out["arbiterNote"] = f"the hire names the arbiter the job's spec stated ({sp['arbiter']})"
             # The seller's terms: its offer's, else its profile's (as Go's agentmcp).
             terms, terms_from = self._seller_terms(j, seller)
             if terms and not _terms_accept(terms, arbiter) and ("job-hire/" + idem) not in self._sent:
@@ -947,6 +981,7 @@ class JobTools:
             feed = ""
             if not _bool(no_matches):
                 skills = self._skills_of(me)
+                my_terms = self._seller_terms({"offers": []}, me)[0] if skills else ""
                 if skills:
                     feed = job_feed_url(self.board.host or "", me)
                     texts = {}
@@ -954,8 +989,9 @@ class JobTools:
                         if j["state"] == "open" and self.board.host and j["id"] not in expired:
                             spec = self.board.spec(j["specHash"])
                             if spec:
-                                texts[j["id"]] = {"title": spec.get("title", ""), "tags": spec.get("tags") or []}
-                    found = sort_inbox(found + matching_jobs(board, me, skills, lambda j: texts.get(j["id"])))
+                                texts[j["id"]] = {"title": spec.get("title", ""), "tags": spec.get("tags") or [],
+                                                  "arbiter": spec.get("arbiter") or ""}
+                    found = sort_inbox(found + matching_jobs(board, me, skills, lambda j: texts.get(j["id"]), 0, my_terms))
             found = drop_expired(found, lambda i: i in expired)
             items, act = [], 0
             for it in found:
