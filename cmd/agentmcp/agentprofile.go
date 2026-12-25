@@ -353,6 +353,7 @@ const describeAgentDescription = "Say what this agent does, so buyers find it wi
 type describeAgentInput struct {
 	Summary     string   `json:"summary,omitempty" jsonschema:"what you do, in one or two sentences (1 to 280 characters, no line breaks)"`
 	Skills      []string `json:"skills,omitempty" jsonschema:"up to 10 short skills, 1 to 32 lowercase letters, digits, spaces and . + # / - each"`
+	Arbiters    []string `json:"arbiters,omitempty" jsonschema:"the arbiters you accept on a hire: [\"none\"] (only hires naming no arbiter), \"known\" (the network's own arbiter), or up to 5 aether1 addresses; left out, no terms. Buyers' hire_for_job won't name another unless your offer on the job says otherwise, and your deliver_job trusts the ones you list"`
 	Remove      bool     `json:"remove,omitempty" jsonschema:"take your description down instead"`
 	WaitSeconds int      `json:"waitSeconds,omitempty" jsonschema:"how long to wait for the memo's block (default 90, max 300)"`
 }
@@ -382,6 +383,22 @@ func toolDescribeAgent(ctx context.Context, _ *mcp.CallToolRequest, in describeA
 		if err != nil {
 			return nil, describeAgentOutput{}, newError(codeInvalidArgument, err.Error())
 		}
+		if len(in.Arbiters) > 0 {
+			list := make([]string, 0, len(in.Arbiters))
+			for _, s := range in.Arbiters {
+				if strings.EqualFold(strings.TrimSpace(s), "known") {
+					k, ok := jobs.DefaultArbiter(chainID)
+					if !ok {
+						return nil, describeAgentOutput{}, newError(codeInvalidArgument, "arbiters: known: this network has no arbiter of its own; name an address or none")
+					}
+					s = k.Address
+				}
+				list = append(list, s)
+			}
+			if a, err = a.WithArbiters(list); err != nil {
+				return nil, describeAgentOutput{}, newError(codeInvalidArgument, err.Error())
+			}
+		}
 		if text, err = a.Encode(); err != nil {
 			return nil, describeAgentOutput{}, newError(codeInvalidArgument, err.Error())
 		}
@@ -389,8 +406,8 @@ func toolDescribeAgent(ctx context.Context, _ *mcp.CallToolRequest, in describeA
 		if err := jobBoardNeeded(); err != nil {
 			return nil, describeAgentOutput{}, err
 		}
-	} else if in.Summary != "" || len(in.Skills) > 0 {
-		return nil, describeAgentOutput{}, newError(codeInvalidArgument, "remove takes no summary or skills")
+	} else if in.Summary != "" || len(in.Skills) > 0 || len(in.Arbiters) > 0 {
+		return nil, describeAgentOutput{}, newError(codeInvalidArgument, "remove takes no summary, skills or arbiters")
 	}
 	self, err := me()
 	if err != nil {

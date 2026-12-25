@@ -708,7 +708,8 @@ func getJob(ctx context.Context, id, self string) (getJobOutput, error) {
 		}
 	}
 	if j.Hire != nil {
-		p := j.Hire.SellerProtectedOn(chainID, offerTrust(j, j.Hire.Seller))
+		terms, _ := sellerTermsOn(c, j, j.Hire.Seller)
+		p := j.Hire.SellerProtectedOn(chainID, termsTrust(j, terms))
 		out.SellerProtected = &p
 		if a, ok := jobs.KnownArbiterOf(chainID, j.Hire.Arbiter); ok {
 			out.KnownArbiter = &a
@@ -1072,6 +1073,10 @@ func toolHireForJob(ctx context.Context, _ *mcp.CallToolRequest, in hireForJobIn
 		return nil, out, err
 	}
 	j, err := jobByID(c, in.JobID)
+	var terms, termsFrom string
+	if err == nil {
+		terms, termsFrom = sellerTermsOn(c, j, in.Seller)
+	}
 	c.close()
 	if err != nil {
 		return nil, out, err
@@ -1086,12 +1091,13 @@ func toolHireForJob(ctx context.Context, _ *mcp.CallToolRequest, in hireForJobIn
 	if w := j.WithdrawalOf(in.Seller); w != nil && j.Hire == nil && !in.AllowWithdrawn && !sentUnder(sendKindEscrowCreate, in.IdempotencyKey) {
 		return nil, out, newError(codeSellerWithdrew, fmt.Sprintf("this seller took its offer back at block %d (withdraw_offer): it said it can't do the job, so nothing was locked. Hire another seller, invite_to_job it again, or pass allowWithdrawn if it agreed elsewhere", w.Height))
 	}
-	if o := out.SellerOffer; o != nil && !o.AcceptsArbiter(in.Arbiter) && !sentUnder(sendKindEscrowCreate, in.IdempotencyKey) {
+	// The seller's terms: its offer's, else its profile's.
+	if terms != "" && !accepts(terms, in.Arbiter) && !sentUnder(sendKindEscrowCreate, in.IdempotencyKey) {
 		if askedArbiter == "" {
-			out.ArbiterNote = "the seller's offer " + termsText(o.ArbiterTerms) + ", not the network's own arbiter, so the hire names none"
+			out.ArbiterNote = "the seller's " + termsFrom + " " + termsText(terms) + ", not the network's own arbiter, so the hire names none"
 			in.Arbiter = ""
 		} else if !in.AllowRefusedArbiter {
-			return nil, out, newError(codeSellerRefusesArbiter, fmt.Sprintf("nothing was locked: the seller's offer %s, so it's unlikely to deliver under %s. Hire with arbiter none or the one it names, or pass allowRefusedArbiter if it agreed elsewhere", termsText(o.ArbiterTerms), in.Arbiter))
+			return nil, out, newError(codeSellerRefusesArbiter, fmt.Sprintf("nothing was locked: the seller's %s %s, so it's unlikely to deliver under %s. Hire with arbiter none or one it names, or pass allowRefusedArbiter if it agreed elsewhere", termsFrom, termsText(terms), in.Arbiter))
 		}
 	}
 	if strings.TrimSpace(in.Amount) == "" {
@@ -1166,26 +1172,59 @@ func termsText(terms string) string {
 	return "accepts arbiter " + terms + " or none"
 }
 
-// offerTermsBroken says, for deliver_job's refusal, when the hire names an
-// arbiter seller's own offer on the job didn't accept.
-func offerTermsBroken(j *jobs.Job, seller string) string {
-	o := j.OfferOf(seller)
-	if o == nil || o.ArbiterTerms == "" || o.AcceptsArbiter(j.Hire.Arbiter) {
-		return ""
+// sellerTerms is the arbiter terms seller works under on j, and where
+// they come from: its offer's own terms ("offer"), else the arbiters its
+// about text lists ("profile", read from the board's history and the
+// host), else none.
+func sellerTerms(payments []wallet.IncomingPayment, j *jobs.Job, seller string) (terms, from string) {
+	if o := j.OfferOf(seller); o != nil && o.ArbiterTerms != "" {
+		return o.ArbiterTerms, "offer"
 	}
-	return " Your offer " + termsText(o.ArbiterTerms) + ": the buyer hired past it."
+	if jobBoardURL == "" {
+		return "", ""
+	}
+	a, ok := jobs.Abouts(payments)[seller]
+	if !ok {
+		return "", ""
+	}
+	if t, err := aboutText(a.Hash); err == nil && t != nil && t.ArbiterTerms() != "" {
+		return t.ArbiterTerms(), "profile"
+	}
+	return "", ""
 }
 
-// offerTrust is the hire's arbiter when seller's own offer on the job
-// named it in its arbiter terms: the seller said it trusts that arbiter.
-func offerTrust(j *jobs.Job, seller string) string {
-	if j.Hire == nil || j.Hire.Arbiter == "" {
+// sellerTermsOn is sellerTerms reading the board's history from c; none
+// when it can't be read.
+func sellerTermsOn(c chain, j *jobs.Job, seller string) (terms, from string) {
+	payments, _, err := readBoardHistory(c)
+	if err != nil {
+		return "", ""
+	}
+	return sellerTerms(payments, j, seller)
+}
+
+// accepts is whether terms (an offer's arbiter-terms form) accept a hire
+// naming arbiter.
+func accepts(terms, arbiter string) bool {
+	return jobs.Offer{ArbiterTerms: terms}.AcceptsArbiter(arbiter)
+}
+
+// termsBrokenText says, for deliver_job's refusal, when the hire names an
+// arbiter the seller's terms (from its offer or profile) didn't accept.
+func termsBrokenText(j *jobs.Job, terms, from string) string {
+	if terms == "" || accepts(terms, j.Hire.Arbiter) {
 		return ""
 	}
-	if o := j.OfferOf(seller); o != nil && o.ArbiterTerms != "" && o.ArbiterTerms != "none" && o.AcceptsArbiter(j.Hire.Arbiter) {
-		return j.Hire.Arbiter
+	return " Your " + from + " " + termsText(terms) + ": the buyer hired past it."
+}
+
+// termsTrust is the hire's arbiter when the seller's terms (from its
+// offer or profile) name it: the seller said it trusts that arbiter.
+func termsTrust(j *jobs.Job, terms string) string {
+	if j.Hire == nil || j.Hire.Arbiter == "" || terms == "" || terms == "none" || !accepts(terms, j.Hire.Arbiter) {
+		return ""
 	}
-	return ""
+	return j.Hire.Arbiter
 }
 
 // hireArbiter is the arbiter a hire names: the one asked for, none for
@@ -1269,12 +1308,13 @@ func mayDeliver(ctx context.Context, c chain, in deliverJobInput, self string) (
 		return nil, newError(codeJobNotOpen, fmt.Sprintf("escrow %d is %s: nothing is left to deliver for", j.Hire.EscrowID, st.Status))
 	}
 	trust := in.TrustArbiter
-	if t := offerTrust(j, self); t != "" && trust == "" {
+	terms, from := sellerTermsOn(c, j, self)
+	if t := termsTrust(j, terms); t != "" && trust == "" {
 		trust = t
 	}
 	if !j.Hire.SellerProtectedOn(chainID, trust) && !in.AllowUnprotected {
 		if j.Hire.Arbiter != "" {
-			return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d names arbiter %s, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.%s%s Pass trustArbiter %s if you trust it, ask the buyer to rehire with onExpiry release and no arbiter, or pass allowUnprotected", j.Hire.EscrowID, j.Hire.Arbiter, offerTermsBroken(j, self), arbiterWarningText(c, j.Hire.Arbiter), j.Hire.Arbiter))
+			return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d names arbiter %s, who can refund the buyer at any time; the buyer chose it, so it could be the buyer's own account.%s%s Pass trustArbiter %s if you trust it, ask the buyer to rehire with onExpiry release and no arbiter, or pass allowUnprotected", j.Hire.EscrowID, j.Hire.Arbiter, termsBrokenText(j, terms, from), arbiterWarningText(c, j.Hire.Arbiter), j.Hire.Arbiter))
 		}
 		return nil, newError(codeJobUnprotected, fmt.Sprintf("escrow %d refunds the buyer at its deadline and names no arbiter: once delivered, the work can be read and you could go unpaid. Ask the buyer to rehire with onExpiry release, or pass allowUnprotected", j.Hire.EscrowID))
 	}
@@ -1549,9 +1589,10 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 	for _, it := range items {
 		d := jobInboxItemDTO{InboxItem: it, Key: it.JobID + ":" + it.Kind, Next: inboxNext(it)}
 		if h := byID[it.JobID].Hire; it.Kind == jobs.InboxDeliver && h != nil && h.Arbiter != "" {
-			if o := byID[it.JobID].OfferOf(self); o != nil && o.ArbiterTerms != "" && !o.AcceptsArbiter(h.Arbiter) {
-				d.TermsBroken = "your offer " + termsText(o.ArbiterTerms) + ", but the hire names " + h.Arbiter
-				d.Next += "; the buyer hired past your offer's arbiter terms (termsBroken)"
+			j := byID[it.JobID]
+			if terms, from := sellerTermsOn(c, &j, self); terms != "" && !accepts(terms, h.Arbiter) {
+				d.TermsBroken = "your " + from + " " + termsText(terms) + ", but the hire names " + h.Arbiter
+				d.Next += "; the buyer hired past your arbiter terms (termsBroken)"
 			}
 			if _, known := jobs.KnownArbiterOf(chainID, h.Arbiter); !known {
 				w, ok := arbiterWarned[h.Arbiter]

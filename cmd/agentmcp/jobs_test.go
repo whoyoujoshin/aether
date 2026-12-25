@@ -484,6 +484,53 @@ func TestJobs_OfferAcceptsNoArbiter(t *testing.T) {
 	require.Equal(t, statusConfirmed, hired.Escrow.Status)
 }
 
+// A seller's profile can list the arbiters it accepts: with no terms in
+// its offer, hire_for_job reads the profile's list, and the seller's
+// deliver_job trusts a listed arbiter.
+func TestJobs_ProfileNamesTheArbitersItAccepts(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	fair := as(t, dir, "fair-arbiter")
+	other := as(t, dir, "buyers-own-arbiter")
+	seller := as(t, dir, "seller")
+	_, _, err := toolDescribeAgent(ctx, nil, describeAgentInput{Summary: "Logos.", Arbiters: []string{"known"}})
+	requireCode(t, err, codeInvalidArgument) // no arbiter of its own here
+	_, _, err = toolDescribeAgent(ctx, nil, describeAgentInput{Remove: true, Arbiters: []string{fair}})
+	requireCode(t, err, codeInvalidArgument)
+	_, d, err := toolDescribeAgent(ctx, nil, describeAgentInput{Summary: "Logos.", Skills: []string{"design"}, Arbiters: []string{fair}, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, d.Status, d.Message)
+	require.Equal(t, []string{fair}, d.About.Arbiters)
+
+	as(t, dir, "buyer")
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "A logo", Description: "SVG.", IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+	as(t, dir, "seller")
+	_, _, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.1 AETH"})
+	require.NoError(t, err)
+	as(t, dir, "buyer")
+	_, _, err = toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: seller, ExpiresIn: "24h", Arbiter: other, IdempotencyKey: "h1", WaitSeconds: 1})
+	requireCode(t, err, codeSellerRefusesArbiter)
+	require.Contains(t, err.Error(), "the seller's profile accepts arbiter "+fair+" or none")
+	_, hired, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: seller, ExpiresIn: "24h", Arbiter: fair, IdempotencyKey: "h2", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, hired.Escrow.Status)
+
+	as(t, dir, "seller")
+	_, job, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.True(t, *job.SellerProtected, "the seller's profile lists this arbiter")
+	_, out, err := toolDeliverJob(ctx, nil, deliverJobInput{JobID: posted.JobID, Content: "<svg/>", WaitSeconds: 1})
+	require.NoError(t, err, "no trustArbiter needed")
+	require.Equal(t, statusConfirmed, out.Status)
+}
+
 // --accept-arbiter writes terms on every offer that names none; "any"
 // leaves them out.
 func TestJobs_AcceptArbiterDefault(t *testing.T) {
