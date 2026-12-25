@@ -1,0 +1,572 @@
+{
+  "vectors": [
+    {
+      "id": "escrow-parse-hire",
+      "extension": "escrowed-settlement",
+      "op": "parse",
+      "ok": true,
+      "input": {
+        "provider": "aether-escrow",
+        "agreementId": "42",
+        "nonce": "ord_01J9Z3K7Q8X2M4N6",
+        "network": "cosmos:aether-1",
+        "asset": "uaeth",
+        "amount": "2000000",
+        "payTo": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "escrowContract": "aether14pphss726thpwws3yc458hggufynm9x7hnt4kw",
+        "expiresAt": 1798122124,
+        "payer": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+        "conditions": [
+          { "type": "arbiter", "arbiter": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c" },
+          { "type": "onExpiry", "onExpiry": "release" },
+          { "type": "job", "jobId": "0123456789abcdef" }
+        ]
+      }
+    },
+    {
+      "id": "escrow-map-hire",
+      "extension": "escrowed-settlement",
+      "op": "map",
+      "ok": true,
+      "input": {
+        "provider": "aether-escrow",
+        "agreementId": "42",
+        "nonce": "ord_01J9Z3K7Q8X2M4N6",
+        "network": "cosmos:aether-1",
+        "asset": "uaeth",
+        "amount": "2000000",
+        "payTo": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "escrowContract": "aether14pphss726thpwws3yc458hggufynm9x7hnt4kw",
+        "expiresAt": 1798122124,
+        "payer": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+        "conditions": [
+          { "type": "arbiter", "arbiter": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c" },
+          { "type": "onExpiry", "onExpiry": "release" },
+          { "type": "job", "jobId": "0123456789abcdef" }
+        ]
+      },
+      "mapped": [
+        {
+          "payer": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+          "payee": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+          "arbiter": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+          "amount": "2000000",
+          "denom": "uaeth",
+          "expiresAt": 1798122124,
+          "onExpiry": "release",
+          "terms": "job:0123456789abcdef"
+        }
+      ]
+    },
+    {
+      "id": "escrow-map-milestones",
+      "extension": "escrowed-settlement",
+      "op": "map",
+      "ok": true,
+      "input": {
+        "provider": "aether-escrow",
+        "agreementId": "m1",
+        "nonce": "ord_milestone01",
+        "network": "cosmos:aether-1",
+        "asset": "uaeth",
+        "amount": "3000000",
+        "payTo": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "expiresAt": 1798122124,
+        "payer": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+        "conditions": [
+          { "type": "onExpiry", "onExpiry": "refund" },
+          { "type": "milestone", "index": 1, "amount": "1000000", "terms": "draft" },
+          { "type": "milestone", "index": 2, "amount": "2000000", "terms": "final" }
+        ]
+      },
+      "mapped": [
+        {
+          "payer": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+          "payee": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+          "amount": "1000000",
+          "denom": "uaeth",
+          "expiresAt": 1798122124,
+          "onExpiry": "refund",
+          "terms": "milestone:1:draft"
+        },
+        {
+          "payer": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+          "payee": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+          "amount": "2000000",
+          "denom": "uaeth",
+          "expiresAt": 1798122124,
+          "onExpiry": "refund",
+          "terms": "milestone:2:final"
+        }
+      ]
+    },
+    {
+      "id": "escrow-map-bond",
+      "extension": "escrowed-settlement",
+      "op": "map",
+      "ok": true,
+      "input": {
+        "provider": "aether-escrow",
+        "agreementId": "b1",
+        "nonce": "ord_bond0001",
+        "network": "cosmos:aether-1",
+        "asset": "uaeth",
+        "amount": "5000000",
+        "payTo": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+        "expiresAt": 1798122124,
+        "payer": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "conditions": [
+          {
+            "type": "bond",
+            "seller": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+            "arbiters": ["aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c"]
+          }
+        ]
+      },
+      "mapped": [
+        {
+          "payer": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+          "payee": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+          "amount": "5000000",
+          "denom": "uaeth",
+          "expiresAt": 1798122124,
+          "onExpiry": "refund",
+          "terms": "bond:aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6:aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c"
+        }
+      ]
+    },
+    {
+      "id": "escrow-settle-release",
+      "extension": "escrowed-settlement",
+      "op": "settle",
+      "ok": true,
+      "input": {
+        "action": "release",
+        "sender": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+        "id": 42
+      },
+      "mapped": {
+        "action": "release",
+        "sender": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+        "id": 42
+      }
+    },
+    {
+      "id": "escrow-reject-unknown-field",
+      "extension": "escrowed-settlement",
+      "op": "parse",
+      "ok": false,
+      "reason": "invalid_payload",
+      "input": {
+        "provider": "aether-escrow",
+        "agreementId": "1",
+        "nonce": "ord_01J9Z3K7",
+        "network": "cosmos:aether-1",
+        "asset": "uaeth",
+        "amount": "1",
+        "payTo": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "extra": true
+      }
+    },
+    {
+      "id": "escrow-reject-leading-zero",
+      "extension": "escrowed-settlement",
+      "op": "parse",
+      "ok": false,
+      "reason": "invalid_payload",
+      "input": {
+        "provider": "aether-escrow",
+        "agreementId": "1",
+        "nonce": "ord_01J9Z3K7",
+        "network": "cosmos:aether-1",
+        "asset": "uaeth",
+        "amount": "01",
+        "payTo": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6"
+      }
+    },
+    {
+      "id": "escrow-reject-network",
+      "extension": "escrowed-settlement",
+      "op": "parse",
+      "ok": false,
+      "reason": "invalid_network",
+      "input": {
+        "provider": "aether-escrow",
+        "agreementId": "1",
+        "nonce": "ord_01J9Z3K7",
+        "network": "eip155:8453",
+        "asset": "uaeth",
+        "amount": "1",
+        "payTo": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6"
+      }
+    },
+    {
+      "id": "escrow-reject-arbiter-is-payee",
+      "extension": "escrowed-settlement",
+      "op": "parse",
+      "ok": false,
+      "reason": "invalid_payload",
+      "input": {
+        "provider": "aether-escrow",
+        "agreementId": "1",
+        "nonce": "ord_01J9Z3K7",
+        "network": "cosmos:aether-1",
+        "asset": "uaeth",
+        "amount": "1",
+        "payTo": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "payer": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+        "conditions": [
+          { "type": "arbiter", "arbiter": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6" }
+        ]
+      }
+    },
+    {
+      "id": "spend-parse-policy",
+      "extension": "spending-policy",
+      "op": "parse",
+      "ok": true,
+      "input": {
+        "registry": "cosmos:aether-1:accountauth",
+        "account": "aether16nctck3fmcrt2y8e4fpg78hdh2fxqy44j8l00fgcuam20jdarqjqvmsvyk",
+        "version": "0.1",
+        "policy": {
+          "perTxMax": "50000",
+          "perWindowMax": "200000",
+          "windowSecs": 86400,
+          "allowList": ["aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6"],
+          "denyList": [],
+          "expiry": 1798122124,
+          "escalation": null,
+          "asset": "uaeth"
+        }
+      }
+    },
+    {
+      "id": "spend-check-ok",
+      "extension": "spending-policy",
+      "op": "check",
+      "ok": true,
+      "input": {
+        "policy": {
+          "perTxMax": "1000",
+          "perWindowMax": "1500",
+          "windowSecs": 60,
+          "allowList": ["aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6"],
+          "denyList": ["aether1vttvyvcqxmmyhnm3h9tezapad3mu8rsd0jxtah9u2fw803tu7rhq4twrhu"],
+          "expiry": null,
+          "escalation": null,
+          "asset": null
+        },
+        "spend": {
+          "amount": "500",
+          "payee": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+          "now": 1,
+          "spentInWindow": "1000"
+        }
+      },
+      "mapped": { "ok": true }
+    },
+    {
+      "id": "spend-check-expired",
+      "extension": "spending-policy",
+      "op": "check",
+      "ok": false,
+      "reason": "policy_expired",
+      "input": {
+        "policy": {
+          "perTxMax": "1000",
+          "perWindowMax": "1500",
+          "windowSecs": 60,
+          "allowList": null,
+          "denyList": [],
+          "expiry": 100,
+          "escalation": null,
+          "asset": null
+        },
+        "spend": {
+          "amount": "10",
+          "payee": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+          "now": 100,
+          "spentInWindow": "0"
+        }
+      }
+    },
+    {
+      "id": "spend-check-denied",
+      "extension": "spending-policy",
+      "op": "check",
+      "ok": false,
+      "reason": "payee_denied",
+      "input": {
+        "policy": {
+          "perTxMax": "1000",
+          "perWindowMax": "1500",
+          "windowSecs": 60,
+          "allowList": null,
+          "denyList": ["aether1vttvyvcqxmmyhnm3h9tezapad3mu8rsd0jxtah9u2fw803tu7rhq4twrhu"],
+          "expiry": null,
+          "escalation": null,
+          "asset": null
+        },
+        "spend": {
+          "amount": "10",
+          "payee": "aether1vttvyvcqxmmyhnm3h9tezapad3mu8rsd0jxtah9u2fw803tu7rhq4twrhu",
+          "now": 1,
+          "spentInWindow": "0"
+        }
+      }
+    },
+    {
+      "id": "spend-check-not-allowed",
+      "extension": "spending-policy",
+      "op": "check",
+      "ok": false,
+      "reason": "payee_not_allowed",
+      "input": {
+        "policy": {
+          "perTxMax": "1000",
+          "perWindowMax": "1500",
+          "windowSecs": 60,
+          "allowList": ["aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6"],
+          "denyList": [],
+          "expiry": null,
+          "escalation": null,
+          "asset": null
+        },
+        "spend": {
+          "amount": "10",
+          "payee": "aether1fsgzj6t7udv8zhf6zj32mkqhcjcpv52yph5qsdcl0qt94jgdckqs84h2zk",
+          "now": 1,
+          "spentInWindow": "0"
+        }
+      }
+    },
+    {
+      "id": "spend-check-per-tx",
+      "extension": "spending-policy",
+      "op": "check",
+      "ok": false,
+      "reason": "per_tx_exceeded",
+      "input": {
+        "policy": {
+          "perTxMax": "1000",
+          "perWindowMax": "1500",
+          "windowSecs": 60,
+          "allowList": null,
+          "denyList": [],
+          "expiry": null,
+          "escalation": null,
+          "asset": null
+        },
+        "spend": {
+          "amount": "1001",
+          "payee": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+          "now": 1,
+          "spentInWindow": "0"
+        }
+      }
+    },
+    {
+      "id": "spend-check-window",
+      "extension": "spending-policy",
+      "op": "check",
+      "ok": false,
+      "reason": "per_window_exceeded",
+      "input": {
+        "policy": {
+          "perTxMax": "1000",
+          "perWindowMax": "1500",
+          "windowSecs": 60,
+          "allowList": null,
+          "denyList": [],
+          "expiry": null,
+          "escalation": null,
+          "asset": null
+        },
+        "spend": {
+          "amount": "600",
+          "payee": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+          "now": 1,
+          "spentInWindow": "1000"
+        }
+      }
+    },
+    {
+      "id": "spend-reject-expiry-zero",
+      "extension": "spending-policy",
+      "op": "parse",
+      "ok": false,
+      "reason": "policy_invalid",
+      "input": {
+        "registry": "cosmos:aether-1:accountauth",
+        "version": "0.1",
+        "policy": {
+          "perTxMax": "1",
+          "perWindowMax": "1",
+          "windowSecs": 60,
+          "allowList": null,
+          "denyList": [],
+          "expiry": 0,
+          "escalation": null,
+          "asset": null
+        }
+      }
+    },
+    {
+      "id": "spend-map-mandate",
+      "extension": "spending-policy",
+      "op": "mandate",
+      "ok": true,
+      "input": {
+        "owner": "aether1fsgzj6t7udv8zhf6zj32mkqhcjcpv52yph5qsdcl0qt94jgdckqs84h2zk",
+        "agent": "aether16nctck3fmcrt2y8e4fpg78hdh2fxqy44j8l00fgcuam20jdarqjqvmsvyk",
+        "maxPerPayment": "50000",
+        "maxTotal": "200000",
+        "payTo": ["aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6"],
+        "notBefore": 10,
+        "expires": 100
+      },
+      "mapped": {
+        "perTxMax": "50000",
+        "perWindowMax": "200000",
+        "windowSecs": 86400,
+        "allowList": ["aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6"],
+        "denyList": [],
+        "expiry": 100,
+        "escalation": null,
+        "asset": "uaeth"
+      }
+    },
+    {
+      "id": "work-map-job",
+      "extension": "work-scheme",
+      "op": "board",
+      "ok": true,
+      "input": {
+        "kind": "job",
+        "network": "cosmos:aether-1",
+        "poster": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+        "spec": { "title": "Translate a page", "description": "English to French, one page." }
+      },
+      "mapped": {
+        "from": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+        "to": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+        "amount": "1",
+        "denom": "uaeth",
+        "memo": "job-post:b72650925dabda32358cdc74cf36cce2ed072493ec60ba16e6e0a856b241dd3c"
+      }
+    },
+    {
+      "id": "work-map-offer",
+      "extension": "work-scheme",
+      "op": "board",
+      "ok": true,
+      "input": {
+        "kind": "offer",
+        "network": "cosmos:aether-1",
+        "jobId": "0123456789abcdef",
+        "seller": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "price": "1.5 AETH",
+        "note": "tomorrow"
+      },
+      "mapped": {
+        "from": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "to": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+        "amount": "1",
+        "denom": "uaeth",
+        "memo": "job-offer:0123456789abcdef:1.5 AETH:tomorrow"
+      }
+    },
+    {
+      "id": "work-map-hire",
+      "extension": "work-scheme",
+      "op": "hire",
+      "ok": true,
+      "input": {
+        "kind": "hire",
+        "network": "cosmos:aether-1",
+        "jobId": "0123456789abcdef",
+        "poster": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+        "seller": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "arbiter": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+        "amount": "1500000",
+        "asset": "uaeth",
+        "expiresAt": 1798122124
+      },
+      "mapped": {
+        "payer": "aether1xwh5gjfav8kymz9duc9g5u29gt5d3k4qzx0tmjkhdtt73sez43wqtevt5t",
+        "payee": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "arbiter": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+        "amount": "1500000",
+        "denom": "uaeth",
+        "expiresAt": 1798122124,
+        "onExpiry": "release",
+        "terms": "job:0123456789abcdef"
+      }
+    },
+    {
+      "id": "work-map-delivery",
+      "extension": "work-scheme",
+      "op": "board",
+      "ok": true,
+      "input": {
+        "kind": "delivery",
+        "network": "cosmos:aether-1",
+        "jobId": "0123456789abcdef",
+        "seller": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "workHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "mapped": {
+        "from": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "to": "aether1aenxfv4jqsdprtg3antm0zmf2ksgmpagnkxvsl",
+        "amount": "1",
+        "denom": "uaeth",
+        "memo": "job-deliver:0123456789abcdef:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "work-map-ruling",
+      "extension": "work-scheme",
+      "op": "ruling",
+      "ok": true,
+      "input": {
+        "kind": "ruling",
+        "network": "cosmos:aether-1",
+        "jobId": "0123456789abcdef",
+        "arbiter": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+        "escrowId": 7,
+        "outcome": "refund"
+      },
+      "mapped": {
+        "action": "refund",
+        "sender": "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c",
+        "id": 7
+      }
+    },
+    {
+      "id": "work-reject-bad-kind",
+      "extension": "work-scheme",
+      "op": "parse",
+      "ok": false,
+      "reason": "invalid_payload",
+      "input": {
+        "kind": "invoice",
+        "network": "cosmos:aether-1"
+      }
+    },
+    {
+      "id": "work-reject-bad-job-id",
+      "extension": "work-scheme",
+      "op": "parse",
+      "ok": false,
+      "reason": "invalid_payload",
+      "input": {
+        "kind": "offer",
+        "network": "cosmos:aether-1",
+        "jobId": "not-a-job-id",
+        "seller": "aether15sneatj842n5zldxys68jksprn9sajrs7l6kv3k3sx64qz5f92dqf0kqx6",
+        "price": "1.5 AETH"
+      }
+    }
+  ]
+}

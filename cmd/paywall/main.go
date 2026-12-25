@@ -25,6 +25,11 @@
 // Make the key with `paywall offer-receipt-keygen`. Off by default.
 // Existing --receipt-key ML-DSA-44 receipts are unchanged.
 //
+// With --refunds the paywall also serves POST /x402/refund. Off by
+// default. It needs --receipt-key, a durable --refund-ledger, and the
+// caps --refund-max and --refund-budget. --refund-mode is dry-run
+// (default), manual, or auto. See docs/REFUNDS.md.
+//
 // With --receipt-key every paid response carries a signed receipt. The
 // key must be --pay-to's, or one --pay-to delegated receipts to:
 //
@@ -82,6 +87,7 @@ import (
 	"github.com/whoyoujoshin/aether/erc8004"
 	"github.com/whoyoujoshin/aether/internal/metrics"
 	"github.com/whoyoujoshin/aether/paywall"
+	"github.com/whoyoujoshin/aether/paywall/refunds"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x402"
 )
@@ -133,6 +139,17 @@ func main() {
 	cdpKeyFile := flag.String("cdp-key-file", "", "Coinbase Developer Platform API key file for Coinbase's facilitator: the JSON the portal downloads, or two lines (key id, secret); mode 600, e.g. a systemd credential")
 	keyringDir := flag.String("keyring-dir", "", "keyring directory holding --payout-key and --receipt-key")
 	keyringBackend := flag.String("keyring-backend", "test", "keyring backend holding --payout-key and --receipt-key")
+	refundsOn := flag.Bool("refunds", false, "offer POST /x402/refund: a buyer presents a signed 5xx receipt and this seller refunds under the caps below (off by default)")
+	refundLedger := flag.String("refund-ledger", "", "file holding the refund ledger (required with --refunds)")
+	refundMax := flag.String("refund-max", "", `most one refund may pay, e.g. "0.05 AETH" (required with --refunds)`)
+	refundBudget := flag.String("refund-budget", "", `most refunds may pay in --refund-budget-window, e.g. "1 AETH" (required with --refunds)`)
+	refundBudgetWindow := flag.Duration("refund-budget-window", 24*time.Hour, "rolling window for --refund-budget")
+	refundWindow := flag.Duration("refund-window", 7*24*time.Hour, "how long after a receipt's time a refund may be asked")
+	refundRate := flag.Int("refund-rate", 10, "most refund requests one payer may make in --refund-rate-window")
+	refundRateWindow := flag.Duration("refund-rate-window", time.Hour, "window for --refund-rate")
+	refundMode := flag.String("refund-mode", "dry-run", `"dry-run" (record only), "manual" (queue for --refund-admin-token), or "auto" (pay from --refund-payout-key)`)
+	refundPayoutKey := flag.String("refund-payout-key", "", "keyring account that pays automatic or approved refunds (needs --refunds and --keyring-dir)")
+	refundAdminToken := flag.String("refund-admin-token", "", "bearer token for POST /x402/refund/approve (manual mode)")
 	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
 	if len(os.Args) > 1 && os.Args[1] == "list" {
 		listService(os.Args[2:])
@@ -363,6 +380,51 @@ func main() {
 	default:
 		log.Fatalf("--mandates must be checked or required, not %q", *mandates)
 	}
+	var refundEngine *refunds.Engine
+	if *refundsOn {
+		if *refundLedger == "" || *refundMax == "" || *refundBudget == "" {
+			log.Fatal("--refunds needs --refund-ledger, --refund-max and --refund-budget")
+		}
+		if cfg.Receipts == nil {
+			log.Fatal("--refunds needs --receipt-key: refunds are of signed receipts")
+		}
+		maxAmt := parseSame("--refund-max", *refundMax)
+		budgetAmt := parseSame("--refund-budget", *refundBudget)
+		led, err := refunds.OpenLedger(*refundLedger)
+		if err != nil {
+			log.Fatal(err)
+		}
+		rcfg := refunds.Config{
+			Enabled: true, PayTo: *payTo, Network: *chainID, Window: *refundWindow,
+			MaxAmount: maxAmt, Budget: budgetAmt, BudgetWindow: *refundBudgetWindow,
+			RateLimit: *refundRate, RateWindow: *refundRateWindow, Mode: *refundMode,
+			Ledger: led, Lookup: client.GetTransactionByHash, Keys: cfg.AccountKeys,
+		}
+		if *refundMode == refunds.ModeAuto || *refundPayoutKey != "" {
+			if *refundPayoutKey == "" {
+				log.Fatal("--refund-mode auto needs --refund-payout-key")
+			}
+			w := openKeyring(*keyringDir, *keyringBackend, "--refund-payout-key")
+			acc, err := w.GetAccount(*refundPayoutKey)
+			if err != nil {
+				log.Fatalf("--refund-payout-key %q: %v", *refundPayoutKey, err)
+			}
+			if acc.Address != *payTo {
+				log.Fatalf("--refund-payout-key %s is not --pay-to %s", acc.Address, *payTo)
+			}
+			rcfg.Sender = &refunds.ChainSender{Payout: &paywall.ChainPayout{Wallet: w, KeyName: *refundPayoutKey, Address: acc.Address, Chain: client, ChainID: *chainID, Denom: asset.Denom, Fees: *payFees}}
+		}
+		if *refundMode == refunds.ModeManual && *refundAdminToken == "" {
+			log.Fatal("--refund-mode manual needs --refund-admin-token for POST /x402/refund/approve")
+		}
+		refundEngine, err = refunds.New(rcfg)
+		if err != nil {
+			log.Fatal(err)
+		}
+		cfg.Refunded = refundEngine.PaymentRefunded
+		log.Printf("paywall: receipt refunds on (%s), max %s, budget %s per %s, ledger %s", *refundMode, *refundMax, *refundBudget, *refundBudgetWindow, *refundLedger)
+	}
+
 	pw, err := paywall.New(cfg)
 	if err != nil {
 		log.Fatal(err)
@@ -377,7 +439,12 @@ func main() {
 		}
 	}
 
-	handler := newHandler(proxy, paid, freePrefixes, pw.ManifestHandler(*name, *description), pw.WithdrawHandler())
+	var refundHTTP, refundApprove http.Handler
+	if refundEngine != nil {
+		refundHTTP = refunds.Handler(refundEngine)
+		refundApprove = refunds.ApproveHandler(refundEngine, *refundAdminToken)
+	}
+	handler := newHandler(proxy, paid, freePrefixes, pw.ManifestHandler(*name, *description), pw.WithdrawHandler(), refundHTTP, refundApprove)
 	if *metricsAddr != "" {
 		pm := newPaywallMetrics()
 		handler = pm.wrap(handler)
@@ -492,7 +559,7 @@ func newProxy(target *url.URL) *httputil.ReverseProxy {
 	return proxy
 }
 
-func newHandler(upstream, paid http.Handler, freePrefixes []string, manifest, withdraw http.Handler) http.Handler {
+func newHandler(upstream, paid http.Handler, freePrefixes []string, manifest, withdraw, refund, approve http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Only the paywall may say who paid, and whose mandate it checked.
 		r.Header.Del(headerPayer)
@@ -505,6 +572,16 @@ func newHandler(upstream, paid http.Handler, freePrefixes []string, manifest, wi
 		case paywall.WithdrawPath:
 			withdraw.ServeHTTP(w, r)
 			return
+		case refunds.Path:
+			if refund != nil {
+				refund.ServeHTTP(w, r)
+				return
+			}
+		case refunds.ApprovePath:
+			if approve != nil {
+				approve.ServeHTTP(w, r)
+				return
+			}
 		}
 		for _, p := range freePrefixes {
 			if strings.HasPrefix(r.URL.Path, p) {

@@ -42,7 +42,7 @@ func TestPaywallMetricsChallengePaymentReplayAnd5xx(t *testing.T) {
 	require.NoError(t, err)
 	proxy := newProxy(target)
 	pm := newPaywallMetrics()
-	srv := httptest.NewServer(pm.wrap(newHandler(proxy, pw.Middleware(withPayerHeaders(proxy)), nil, pw.ManifestHandler("Test", "d"), pw.WithdrawHandler())))
+	srv := httptest.NewServer(pm.wrap(newHandler(proxy, pw.Middleware(withPayerHeaders(proxy)), nil, pw.ManifestHandler("Test", "d"), pw.WithdrawHandler(), nil, nil)))
 	defer srv.Close()
 
 	resp, err := http.Get(srv.URL + "/api")
@@ -103,7 +103,7 @@ func TestPaywallMetricsChallengePaymentReplayAnd5xx(t *testing.T) {
 }
 
 func TestPaywallMetricsOffLeavesHandlerAlone(t *testing.T) {
-	h := newHandler(http.NotFoundHandler(), http.NotFoundHandler(), nil, http.NotFoundHandler(), http.NotFoundHandler())
+	h := newHandler(http.NotFoundHandler(), http.NotFoundHandler(), nil, http.NotFoundHandler(), http.NotFoundHandler(), nil, nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
 	require.Equal(t, http.StatusNotFound, rec.Code)

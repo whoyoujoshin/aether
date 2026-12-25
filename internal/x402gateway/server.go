@@ -24,6 +24,7 @@ import (
 
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/paywall"
+	"github.com/whoyoujoshin/aether/paywall/refunds"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x402"
 )
@@ -44,6 +45,16 @@ type Config struct {
 	ClaimsDir     string
 	MaxConcurrent int
 	NodePing      func() error
+	// Refunds, if set, serves POST /x402/refund. Nil leaves that path
+	// unregistered, as before.
+	Refunds *refunds.Engine
+	// RefundAdminToken is the bearer token for POST /x402/refund/approve.
+	// Empty uses the gateway admin key.
+	RefundAdminToken string
+	// Receipts, if set, signs paid AETH responses for endpoints whose
+	// PayToAETH is ReceiptPayTo.
+	Receipts     *paywall.ReceiptConfig
+	ReceiptPayTo string
 }
 
 // Server is the gateway HTTP server.
@@ -120,6 +131,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/endpoints", s.withCORS(s.auth(s.handleEndpoints)))
 	s.mux.HandleFunc("/api/v1/endpoints/", s.withCORS(s.auth(s.handleEndpointItem)))
 	s.mux.Handle("/g/", isolateGateway(http.HandlerFunc(s.handleGateway)))
+	if s.cfg.Refunds != nil {
+		s.mux.Handle(refunds.Path, refunds.Handler(s.cfg.Refunds))
+		token := s.cfg.RefundAdminToken
+		if token == "" {
+			token = s.cfg.AdminKey
+		}
+		s.mux.Handle(refunds.ApprovePath, refunds.ApproveHandler(s.cfg.Refunds, token))
+	}
 	if s.cfg.AllowPrivate {
 		s.mux.HandleFunc("/_demo/echo", s.handleDemoEcho)
 	}
