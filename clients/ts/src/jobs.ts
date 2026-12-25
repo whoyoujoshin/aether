@@ -81,6 +81,8 @@ export interface JobSpec {
   tags?: string[];
   /** A program, fixed at posting, that decides whether a delivery is right (docs/VERIFIED-WORK.md). */
   check?: JobCheck;
+  /** The arbiter the poster means to name on the hire: "none" or an address. Binds nothing; readers that predate it ignore it. */
+  arbiter?: string;
 }
 
 /** How a job's delivery is checked: the command exits 0 within the timeout. */
@@ -238,8 +240,15 @@ export function specError(s: JobSpec): string | undefined {
   const tags = s.tags ?? [];
   if (tags.length > MAX_TAGS) return `at most ${MAX_TAGS} tags`;
   for (const t of tags) if (typeof t !== "string" || t === "" || byteLength(t) > 32) return "each tag is 1 to 32 characters";
+  if (s.arbiter && s.arbiter !== "none" && !ARBITER_ADDR_RE.test(s.arbiter)) return `arbiter "${s.arbiter}" must be none or an aether1 address`;
   if (s.check) return checkError(s.check);
   return undefined;
+}
+
+/** Whether arbiter terms (an offer's or a profile's, comma-joined; "" for none) refuse a hire naming arbiter (Go's jobs.TermsRefuse). */
+export function termsRefuse(terms: string, arbiter: string): boolean {
+  if (!terms || !arbiter || arbiter === "none") return false;
+  return !offerAcceptsArbiter({ arbiterTerms: terms } as Offer, arbiter);
 }
 
 /** A string as Go's encoding/json writes it (HTML-safe escaping, as json.Marshal does). */
@@ -280,6 +289,7 @@ export function encodeSpec(s: JobSpec): { bytes: Uint8Array; hash: string } {
     if (c.referenceHash) json += `,"referenceHash":${goJsonString(c.referenceHash)}`;
     json += "}";
   }
+  if (s.arbiter) json += `,"arbiter":${goJsonString(s.arbiter)}`;
   const bytes = utf8.encode(json + "}");
   if (bytes.length > MAX_SPEC_BYTES) throw new Error(`the spec is ${bytes.length} bytes encoded; at most ${MAX_SPEC_BYTES} (a host refuses more)`);
   return { bytes, hash: jobHash(bytes) };
@@ -303,6 +313,7 @@ export function decodeSpec(b: Uint8Array): JobSpec {
     if (c.timeoutSeconds) s.check.timeoutSeconds = Number(c.timeoutSeconds);
     if (c.referenceHash) s.check.referenceHash = String(c.referenceHash);
   }
+  if (v.arbiter) s.arbiter = String(v.arbiter);
   const err = specError(s);
   if (err) throw new Error(err);
   return s;
@@ -968,7 +979,7 @@ const INBOX_ORDER: Record<InboxItem["kind"], number> = {
 /** How many matching jobs an inbox lists by default (Go's jobs.MaxMatching). */
 export const MAX_MATCHING = 10;
 /** What matching reads from a job's spec. */
-export interface JobText { title: string; tags?: string[] }
+export interface JobText { title: string; tags?: string[]; arbiter?: string }
 
 /** Orders inbox items as jobInbox does: by kind, then newest post, then job id (Go's jobs.SortInbox). */
 export function sortInbox(items: InboxItem[]): InboxItem[] {
@@ -981,7 +992,7 @@ export function sortInbox(items: InboxItem[]): InboxItem[] {
  * offered on or was invited to, and jobs whose text is undefined, as Go's
  * jobs.Matching.
  */
-export function matchingJobs(board: Job[], self: string, skills: string[] | null | undefined, text: (j: Job) => JobText | undefined, limit = 0): InboxItem[] {
+export function matchingJobs(board: Job[], self: string, skills: string[] | null | undefined, text: (j: Job) => JobText | undefined, limit = 0, terms = ""): InboxItem[] {
   const out: InboxItem[] = [];
   if (!self || !skills || skills.length === 0) return out;
   if (limit <= 0) limit = MAX_MATCHING;
@@ -991,7 +1002,7 @@ export function matchingJobs(board: Job[], self: string, skills: string[] | null
   for (const j of open) {
     if (out.length >= limit) break;
     const t = text(j);
-    if (!t) continue;
+    if (!t || termsRefuse(terms, t.arbiter ?? "")) continue;
     const m = skillsFor(t.title, t.tags ?? [], skills);
     if (m.length) out.push({ jobId: j.id, kind: "matching", act: true, height: j.height, ...(j.offers.length ? { offers: j.offers.length } : {}), matchedSkills: m });
   }

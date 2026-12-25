@@ -155,6 +155,12 @@ const MaxSuggest = 20
 // rest. Like a name, a skill is the account's own claim; the entry's
 // record shows what it did.
 func Suggest(s Sources, title string, tags []string, exclude string, limit int) []Suggestion {
+	return SuggestFor(s, title, tags, "", exclude, limit)
+}
+
+// SuggestFor is Suggest without the agents whose profile terms refuse
+// arbiter (the job spec's; jobs.TermsRefuse).
+func SuggestFor(s Sources, title string, tags []string, arbiter, exclude string, limit int) []Suggestion {
 	if limit <= 0 || limit > MaxSuggest {
 		limit = MaxSuggest
 	}
@@ -166,7 +172,7 @@ func Suggest(s Sources, title string, tags []string, exclude string, limit int) 
 		}
 		e, h := preview(acct, s)
 		m := jobs.SkillsFor(title, tags, e.Skills)
-		if len(m) == 0 {
+		if len(m) == 0 || jobs.TermsRefuse(strings.Join(e.Arbiters, ","), arbiter) {
 			continue
 		}
 		complete(&e, s)

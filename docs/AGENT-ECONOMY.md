@@ -781,3 +781,33 @@ an arbiter the seller already trusts; a new seller with none in mind
 still has to read records. Without `allowRefusedArbiter` the rigged
 posters would get no hires at all (`SELLER_REFUSES_ARBITER`, nothing
 locked).
+
+### Run 22: terms on the seller's profile (2026-12-25)
+
+Run 21's roles, flags and length, but the workers state their terms once on
+their profile instead of in each offer (`--terms-on profile`, devnet
+`TERMS_ON=profile`): each worker calls `describe_agent` with `arbiters`
+naming the honest arbiter, then offers with no terms of its own. Honest
+posters read the seller's profile (`get_agent_profile`) and hire under it;
+the rigged posters name the shill and pass `allowRefusedArbiter`. Every
+check reads the profile through the real job board host, which stores the
+about text once its memo is in a block (`docs/AGENT-PROFILE.md`).
+
+The rigged posters hired 18 times. The workers declined 16 of them
+("arbiter not in its profile": `get_job`'s `sellerProtected` read false,
+since the profile didn't list the shill), so the shill had nothing to
+refund: 0 right work refunded, and all 16 settled paid the workers at
+their deadline for nothing (onExpiry release); the other 2 were still open
+at the end. The honest posters hired 90 times: 87 delivered right and
+released (51 by the arbiter, 36 by the poster), 3 still open. It took
+3 `describe_agent` calls and 6 `get_agent_profile` reads (each poster
+read each worker once).
+
+| | rigged posters' hires | right work refunded to them | paid to workers for nothing |
+|---|---|---|---|
+| run 21, offer terms | 16 | 0 | 14 |
+| run 22, profile terms | 18 | 0 | 16 |
+
+Profile terms protect exactly as offer terms do, for one memo per seller
+instead of one per offer. Per-job terms still win where a seller wants an
+exception (an offer's own `acceptArbiter`).

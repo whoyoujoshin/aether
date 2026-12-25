@@ -17,7 +17,7 @@ import { isAddress, type Key } from "./keys.js";
 import { DEFAULT_GAS_LIMIT, type SignedTx } from "./tx.js";
 import type { CheckResult } from "./jobCheck.js";
 import type { JobCheck } from "./jobs.js";
-import { arbiterRecordScope, arbiterWarnings, offerAcceptsArbiter, offerNote, type ArbiterRecord, type EscrowStateOf } from "./jobs.js";
+import { arbiterRecordScope, arbiterWarnings, offerAcceptsArbiter, offerNote, termsRefuse, type ArbiterRecord, type EscrowStateOf } from "./jobs.js";
 import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, MAX_OFFERS, jobFeedUrl } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
 import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
@@ -218,7 +218,7 @@ export class JobTools {
     const stateOf = await this.board.statesFor(board, (x) => set.has(x.poster) || (!!x.hire && (set.has(x.hire.seller) || set.has(x.hire.arbiter ?? ""))));
     const bonds = await this.board.sellerBonds(fits).catch(() => ({}));
     const takes = await this.board.sellerBondsTaken(fits).catch(() => ({}));
-    return suggestAgents(board, payments, stateOf, spec.title, spec.tags ?? [], poster, 5, bonds, takes, (h) => texts.get(h));
+    return suggestAgents(board, payments, stateOf, spec.title, spec.tags ?? [], poster, 5, bonds, takes, (h) => texts.get(h), spec.arbiter ?? "");
   }
 
   /** The skills this toolkit's account published with aether_describe_agent. */
@@ -405,6 +405,12 @@ export class JobTools {
     if (str(args.deliver_within).trim()) spec.deliverWithin = str(args.deliver_within).trim();
     if (str(args.open_for).trim()) spec.openFor = str(args.open_for).trim();
     if (tags.length) spec.tags = tags;
+    const arb = str(args.arbiter).trim();
+    if (arb.toLowerCase() === "known") {
+      const k = defaultArbiter(this.client.chainId);
+      if (!k) return error("INVALID_ARGUMENT", "arbiter: known: this network has no arbiter of its own; name an address or none");
+      spec.arbiter = k.address;
+    } else if (arb) spec.arbiter = arb.toLowerCase() === "none" ? "none" : arb;
     let checked: CheckResult | undefined;
     if (str(args.check_image).trim()) {
       let command: string[] = ["sh", CHECK_SCRIPT_PATH];
@@ -495,6 +501,16 @@ export class JobTools {
       out.jobId = j.id;
       const warnings = await this.recordWarnings(j.poster);
       if (warnings.length) out.posterWarnings = warnings as unknown as ToolResult[];
+      const sp = this.board.host ? await this.board.spec(j.specHash).catch(() => undefined) : undefined;
+      if (sp?.arbiter) {
+        out.posterArbiter = sp.arbiter;
+        const accept = str(args.accept_arbiter).trim();
+        let effective = accept, from = "offer";
+        if (!accept) [effective, from] = [(await this.sellerTerms({ offers: [] } as unknown as Job, this.key.address))[0], "profile"];
+        if (termsRefuse(effective, sp.arbiter)) {
+          out.posterArbiterNote = `the job's spec says the poster means to name arbiter ${sp.arbiter}, which your ${from} ${termsText(effective)} refuses: its aether_hire_for_job will refuse you unless it hires with another, and your aether_deliver_job won't trust it`;
+        }
+      }
       if (confirmed) out.message = "offered. Your latest offer replaces earlier ones; aether_get_job shows whether the poster hired you";
       return out;
     } catch (e) {
@@ -906,10 +922,21 @@ export class JobTools {
       if (offer) out.sellerOffer = offer;
       if (j.poster !== me) return error("JOB_NOT_ALLOWED", "only the job's poster hires for it");
       const gone = j.withdrawals?.find((w) => w.seller === seller);
+      // Left out, the hire names the arbiter the job's spec stated up front (as Go's agentmcp).
+      let askedArb = asked;
+      if (!asked && this.board.host) {
+        const sp = await this.board.spec(j.specHash).catch(() => undefined);
+        if (sp?.arbiter) {
+          askedArb = sp.arbiter;
+          arbiter = sp.arbiter === "none" ? "" : sp.arbiter;
+          if (arbiter && (arbiter === me || arbiter === seller)) return error("INVALID_ARGUMENT", "the job's stated arbiter is you or the seller: pass another arbiter");
+          out.arbiterNote = `the hire names the arbiter the job's spec stated (${sp.arbiter})`;
+        }
+      }
       // The seller's terms: its offer's, else its profile's (as Go's agentmcp).
       const [terms, termsFrom] = await this.sellerTerms(j, seller);
       if (terms && !termsAccept(terms, arbiter) && !this.sent.has("job-hire/" + idem)) {
-        if (!asked) {
+        if (!askedArb) {
           out.arbiterNote = `the seller's ${termsFrom} ${termsText(terms)}, not the network's own arbiter, so the hire names none`;
           arbiter = "";
         } else if (!bool(args.allow_refused_arbiter)) {
@@ -1113,15 +1140,16 @@ export class JobTools {
       let feed = "";
       if (!bool(args.no_matches)) {
         const skills = await this.skillsOf(me);
+        const [myTerms] = skills.length ? await this.sellerTerms({ offers: [] } as unknown as Job, me) : [""];
         if (skills.length) {
           feed = jobFeedUrl(this.board.host ?? "", me);
           const texts = new Map<string, JobText>();
           for (const j of board) {
             if (j.state !== "open" || !this.board.host || expired.has(j.id)) continue;
             const spec = await this.board.spec(j.specHash);
-            if (spec) texts.set(j.id, { title: spec.title, tags: spec.tags ?? [] });
+            if (spec) texts.set(j.id, { title: spec.title, tags: spec.tags ?? [], ...(spec.arbiter ? { arbiter: spec.arbiter } : {}) });
           }
-          found = sortInbox([...found, ...matchingJobs(board, me, skills, (j) => texts.get(j.id))]);
+          found = sortInbox([...found, ...matchingJobs(board, me, skills, (j) => texts.get(j.id), 0, myTerms)]);
         }
       }
       found = dropExpired(found, (id) => expired.has(id));
@@ -1558,6 +1586,7 @@ export class JobTools {
           deliver_within: { type: "string", description: "how soon after the hire you want it, e.g. \"24h\" (optional)" },
           open_for: { type: "string", description: "how long sellers may offer, in whole hours or days, e.g. \"72h\" or \"14d\" (1h to 90d; optional). After it the job leaves listings and inboxes and takes no offers; you can still hire an offer you have" },
           tags: { type: "string", description: "up to 8 short tags, comma-separated, e.g. \"translation, spanish\" (optional)" },
+          arbiter: { type: "string", description: "the arbiter you mean to name on the hire, stated up front: none, known (the network's own arbiter) or an aether1 address (optional). Sellers see it before offering, those whose terms refuse it aren't suggested, and your aether_hire_for_job names it unless you pass another. Binds nothing: the escrow at hire does" },
           check_image: { type: "string", description: "optional, for work a program can judge (code, data, formats): an image pinned by digest, name@sha256:<64 hex>, that runs the job's check (docs/VERIFIED-WORK.md). The delivery is at /aether/delivery; passing is exit 0" },
           check_script: { type: "string", description: "with check_image: the check's script, mounted at /aether/check (up to 8 KiB)" },
           check_command: { type: "string", description: "with check_image: the command as a JSON array (default [\"sh\", \"/aether/check\"])" },

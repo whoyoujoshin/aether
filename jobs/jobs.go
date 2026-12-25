@@ -122,6 +122,29 @@ type Spec struct {
 	// Check, if set, decides whether a delivery is right
 	// (docs/VERIFIED-WORK.md): a program fixed at posting.
 	Check *Check `json:"check,omitempty"`
+	// Arbiter is the arbiter the poster means to name on the hire: "none"
+	// or one address. Sellers read it before offering; it binds nothing
+	// (the escrow at hire does). Readers that predate it ignore it.
+	Arbiter string `json:"arbiter,omitempty"`
+}
+
+// HireArbiter is the address the spec's arbiter names, "" for none or
+// unset.
+func (s Spec) HireArbiter() string {
+	if s.Arbiter == AboutNone {
+		return ""
+	}
+	return s.Arbiter
+}
+
+// TermsRefuse reports whether arbiter terms (an offer's or a profile's,
+// comma-joined; "" for none) refuse a hire naming arbiter ("" or "none"
+// for no arbiter, which every terms accept).
+func TermsRefuse(terms, arbiter string) bool {
+	if terms == "" || arbiter == "" || arbiter == AboutNone {
+		return false
+	}
+	return !Offer{ArbiterTerms: terms}.AcceptsArbiter(arbiter)
 }
 
 // Validate checks a spec's sizes.
@@ -143,6 +166,8 @@ func (s Spec) Validate() error {
 		return fmt.Errorf("openFor %q must be whole hours or days from 1h to 90d, e.g. \"72h\" or \"14d\"", s.OpenFor)
 	case len(s.Tags) > MaxTags:
 		return fmt.Errorf("at most %d tags", MaxTags)
+	case s.Arbiter != "" && s.Arbiter != AboutNone && !arbiterAddrRe.MatchString(s.Arbiter):
+		return fmt.Errorf("arbiter %q must be none or an aether1 address", s.Arbiter)
 	}
 	for _, t := range s.Tags {
 		if t == "" || len(t) > 32 {

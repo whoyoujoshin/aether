@@ -540,6 +540,74 @@ func TestJobs_ProfileNamesTheArbitersItAccepts(t *testing.T) {
 	require.Equal(t, statusConfirmed, out.Status)
 }
 
+// A job's spec can state the arbiter its poster means to name: sellers
+// whose terms refuse it are warned when they offer and left out of
+// matchingAgents and their inbox's matching items, and the poster's hire
+// names it by default.
+func TestJobs_SpecStatesItsArbiter(t *testing.T) {
+	e, _ := setupEscrow(t)
+	f := &jobsFake{escrowFake: e}
+	dialChain = func() (chain, error) { return f, nil }
+	prevURL := jobBoardURL
+	jobBoardURL = fakeJobHost(t).URL + "/jobs"
+	t.Cleanup(func() { jobBoardURL = prevURL })
+	ctx := context.Background()
+	dir := t.TempDir()
+	fair := as(t, dir, "fair-arbiter")
+	open := as(t, dir, "open-seller") // no terms: any arbiter
+	_, d, err := toolDescribeAgent(ctx, nil, describeAgentInput{Summary: "Logos.", Skills: []string{"logos"}, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, d.Status)
+	strict := as(t, dir, "strict-seller") // only hires naming no arbiter
+	_, d, err = toolDescribeAgent(ctx, nil, describeAgentInput{Summary: "Logos too.", Skills: []string{"logos"}, Arbiters: []string{"none"}, WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, d.Status)
+
+	as(t, dir, "buyer")
+	_, _, err = toolPostJob(ctx, nil, postJobInput{Title: "Logos", Description: "SVG.", Arbiter: "aether1nope", IdempotencyKey: "bad"})
+	requireCode(t, err, codeInvalidArgument)
+	_, posted, err := toolPostJob(ctx, nil, postJobInput{Title: "Logos", Description: "SVG.", Tags: []string{"logos"}, Arbiter: fair, IdempotencyKey: "logo", WaitSeconds: 1})
+	require.NoError(t, err)
+	_, job, err := toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Equal(t, fair, job.Spec.Arbiter)
+	require.Len(t, job.MatchingAgents, 1, "the strict seller refuses the stated arbiter")
+	require.Equal(t, open, job.MatchingAgents[0].Account)
+
+	as(t, dir, "strict-seller")
+	_, inbox, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	for _, it := range inbox.Items {
+		require.NotEqual(t, posted.JobID, it.JobID, "not a match for a seller whose terms refuse its arbiter")
+	}
+	_, off, err := toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.1 AETH"})
+	require.NoError(t, err)
+	require.Equal(t, fair, off.PosterArbiter)
+	require.Contains(t, off.PosterArbiterNote, "your profile accepts only a hire naming no arbiter")
+	as(t, dir, "open-seller")
+	_, inbox, err = toolJobInbox(ctx, nil, jobInboxInput{})
+	require.NoError(t, err)
+	matched := false
+	for _, it := range inbox.Items {
+		matched = matched || it.JobID == posted.JobID
+	}
+	require.True(t, matched)
+	_, off, err = toolOfferOnJob(ctx, nil, offerOnJobInput{JobID: posted.JobID, Price: "0.1 AETH"})
+	require.NoError(t, err)
+	require.Empty(t, off.PosterArbiterNote)
+
+	as(t, dir, "buyer")
+	_, _, err = toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: strict, ExpiresIn: "24h", IdempotencyKey: "h0", WaitSeconds: 1})
+	requireCode(t, err, codeSellerRefusesArbiter)
+	_, hired, err := toolHireForJob(ctx, nil, hireForJobInput{JobID: posted.JobID, Seller: open, ExpiresIn: "24h", IdempotencyKey: "h1", WaitSeconds: 1})
+	require.NoError(t, err)
+	require.Equal(t, statusConfirmed, hired.Escrow.Status)
+	require.Contains(t, hired.ArbiterNote, "the job's spec stated")
+	_, job, err = toolGetJob(ctx, nil, getJobInput{JobID: posted.JobID})
+	require.NoError(t, err)
+	require.Equal(t, fair, job.Hire.Arbiter)
+}
+
 // --accept-arbiter writes terms on every offer that names none; "any"
 // leaves them out.
 func TestJobs_AcceptArbiterDefault(t *testing.T) {

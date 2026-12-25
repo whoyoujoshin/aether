@@ -101,9 +101,9 @@ test("jobs: records and seller protection are Go's", () => {
   }
   for (const [a, want] of Object.entries(v.inbox)) assert.deepEqual(jobInbox(board, a, state), want, `inbox ${a}`);
   assert.deepEqual(jobInbox(board, "aether1seller1", () => undefined).filter((i) => i.escrowId !== undefined).map((i) => i.escrow), ["unknown", "unknown", "unknown"], "unreadable escrows are listed, its settled hires too");
-  type MatchCase = { self: string; skills: string[] | null; limit: number; texts: Record<string, JobText>; want: InboxItem[]; merged: InboxItem[] };
+  type MatchCase = { self: string; skills: string[] | null; terms?: string; limit: number; texts: Record<string, JobText>; want: InboxItem[]; merged: InboxItem[] };
   for (const c of v.matching as MatchCase[]) {
-    const got = matchingJobs(board, c.self, c.skills, (j) => c.texts[j.id], c.limit);
+    const got = matchingJobs(board, c.self, c.skills, (j) => c.texts[j.id], c.limit, c.terms ?? "");
     assert.deepEqual(got, c.want, `matching ${c.self} ${c.skills}`);
     assert.deepEqual(sortInbox([...jobInbox(board, c.self, state), ...got]), c.merged, `merged ${c.self} ${c.skills}`);
   }
