@@ -1025,6 +1025,9 @@ def test_offer_names_the_arbiter_it_accepts_and_hire_wont_name_another():
             return lambda h: {"status": "open"}
 
     as_seller = JobTools(Client(), seller, HiredBoard(), lambda a, n: (None, [0, n]), lambda e, n: None, Asset())
+    item = next(x for x in as_seller.job_inbox(no_matches=True)["items"] if x["kind"] == "deliver")
+    assert item["termsBroken"] == f"your offer accepts arbiter {fair} or none, but the hire names {other}", item
+    assert "termsBroken" in item["next"]
     delivered = as_seller.deliver_job(jid, "x")
     assert delivered["error"]["code"] == "JOB_SELLER_UNPROTECTED", delivered
     assert ": the buyer hired past it." in delivered["error"]["message"] and "Your offer accepts arbiter" in delivered["error"]["message"]

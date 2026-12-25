@@ -1385,6 +1385,9 @@ type jobInboxItemDTO struct {
 	// ArbiterWarnings: on a deliver item, the warnings in the record of the
 	// arbiter the hire names (not the network's own arbiter).
 	ArbiterWarnings []jobs.ArbiterWarning `json:"arbiterWarnings,omitempty" jsonschema:"on a deliver item: signs in the hire's arbiter's record that it may be the buyer's own account; read them before you deliver"`
+	// TermsBroken: on a deliver item, the hire names an arbiter this
+	// seller's own offer didn't accept.
+	TermsBroken string `json:"termsBroken,omitempty" jsonschema:"on a deliver item: the hire names an arbiter your own offer didn't accept (its arbiterTerms); the buyer hired past them"`
 }
 
 type jobInboxOutput struct {
@@ -1517,6 +1520,10 @@ func inboxFor(ctx context.Context, self string, matches bool) (jobInboxOutput, e
 	for _, it := range items {
 		d := jobInboxItemDTO{InboxItem: it, Key: it.JobID + ":" + it.Kind, Next: inboxNext(it)}
 		if h := byID[it.JobID].Hire; it.Kind == jobs.InboxDeliver && h != nil && h.Arbiter != "" {
+			if o := byID[it.JobID].OfferOf(self); o != nil && o.ArbiterTerms != "" && !o.AcceptsArbiter(h.Arbiter) {
+				d.TermsBroken = "your offer " + termsText(o.ArbiterTerms) + ", but the hire names " + h.Arbiter
+				d.Next += "; the buyer hired past your offer's arbiter terms (termsBroken)"
+			}
 			if _, known := jobs.KnownArbiterOf(chainID, h.Arbiter); !known {
 				w, ok := arbiterWarned[h.Arbiter]
 				if !ok {
