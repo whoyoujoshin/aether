@@ -115,9 +115,12 @@ report "| Started (in this order) | Power back | Tip 20 s later |"
 report "|---|---|---|"
 back=0
 for n in pub s1 s2 v2 v3 v4 lon; do
-  start $n; is_validator $n && back=$(python3 -c "print(round($back+float('$(grep -o " $n [0-9.]*%" $S/powers.before | grep -o '[0-9.]*' || echo 0)'),1))")
+  start $n
+  if is_validator $n; then
+    pw=$(tr ' ' '\n' < $S/powers.before | grep -A1 -x "$n" | tail -1 | tr -d '%'); back=$(python3 -c "print(round($back+${pw:-0},1))")
+  fi
   sleep 20
-  report "| $n | $back% | $(tip) |"
+  report "| $n | $back% | $(tipof $n) |"
 done 2>/dev/null
 wait_blocks 15 120
 report ""

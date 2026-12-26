@@ -24,11 +24,13 @@
 #
 #   scripts/rc/chaos/run.sh third-offline      # about 70 minutes
 . "$(dirname "$0")/../lib.sh"
-TC=${TC_OFF:-300ms}; EPOCH=${EPOCH_OFF:-60}
+TC=${TC_OFF:-300ms}; EPOCH=${EPOCH_OFF:-60}; DIFF=${DIFF_OFF:-5000}
 chaos_init third-offline
 NODES="big b c d"
 VALIDATORS="big:40 b:30 c:22 d:8"
-LINKS="big>b big>c big>d b>c b>d c>d"
+# every pair lists the other as a persistent peer, so a node that comes back
+# after a long outage is dialled at once (see the reconnect scenario)
+LINKS="big>b big>c big>d b>c b>d c>d b>big c>big d>big c>b d>b d>c"
 TIPNODES="big b"
 net_build; start_all
 wait_height 3 90 || { echo "FAIL: no blocks"; exit 1; }
@@ -45,7 +47,7 @@ offline() { # node label blocks: stop node (its miner goes on through b), then w
   wait_blocks $3 3600
   local h1; h1=$(tip)
   report '```'
-  report "$(awk -v n=$n '{print}' $S/boundaries.txt | sed 's/^/boundary /' | awk 'NR%2==1 || NR<8')"
+  report "$(sed 's/^/boundary /' $S/boundaries.txt)"
   report '```'
   report ""
   report "$(blocks $((h0+2)) $((h1-1)))"
@@ -57,8 +59,21 @@ offline() { # node label blocks: stop node (its miner goes on through b), then w
 mine_stop d; mine d $(duty 8) b; sleep 3
 stop d
 offline d "1. Under the cap (d), miner still mining." $(( 721 + 3 * EPOCH ))
-start d; t0=$(date +%s); h=$(wait_signs d 600) && report "d started again: its precommit was in the commit of block $h, $(( $(date +%s) - t0 )) s later; powers $(vals | sed 's/^height [0-9]*: //')."
-wait_blocks $(( 2 * EPOCH )) 900
+back() { # node: start it, report when it signs, then the boundaries until it holds its share again
+  local n=$1 t0 h
+  : > $S/boundaries.txt
+  report ""
+  report "$n started again at height $(tip)."
+  start $n; t0=$(date +%s)
+  if h=$(wait_signs $n 900); then report "Its precommit was in the commit of block $h, $(( $(date +%s) - t0 )) s after the start."; else report "It did not sign within 900 s."; fi
+  wait_blocks $(( 5 * EPOCH )) 900
+  report '```'
+  report "$(sed 's/^/boundary /' $S/boundaries.txt)"
+  report '```'
+  report ""
+  report "$(blocks $(( $(tip) - 2 * EPOCH )) $(( $(tip) - 1 )))"
+}
+back d
 
 # 2. c: over the cap, under a third; miner still mining.
 mine_stop c; mine c $(duty 22) b; sleep 3
@@ -74,9 +89,7 @@ wait_blocks $(( 6 * EPOCH )) 1800
 report '```'
 report "$(sed 's/^/boundary /' $S/boundaries.txt)"
 report '```'
-start c; mine c $(duty 22)
-for i in $(seq 1 90); do sleep 10; python3 -c "import sys; sys.exit(0 if float('$(powerof c)' or 0)>=10 else 1)" && break; done
-report "c and its miner started again; powers $(vals | sed 's/^height [0-9]*: //')."
+mine c $(duty 22) b; back c
 
 # 4. big: over a third.
 for i in $(seq 1 60); do python3 -c "import sys; sys.exit(0 if float('$(powerof big)' or 0)>34 else 1)" && break; sleep 10; done

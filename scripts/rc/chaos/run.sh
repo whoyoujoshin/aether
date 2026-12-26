@@ -22,7 +22,14 @@ case "${1:-}" in
     echo "Scenarios:"
     for f in "$D"/scenarios/*.sh; do printf "  %-16s %s\n" "$(basename $f .sh)" "$(sed -n '2p' $f | sed 's/^# //')"; done
     exit 0;;
-  stop) . "$D/lib.sh"; chaos_stop_all; exit 0;;
+  stop) # the scenario shells of this work dir first (a scenario left running would
+        # go on acting on whatever is started there next), then their processes
+        for p in /proc/[0-9]*; do
+          [ "${p#/proc/}" = $$ ] && continue
+          tr '\0' '\n' < $p/cmdline 2>/dev/null | grep -q "^$D/scenarios/" || continue
+          tr '\0' '\n' < $p/environ 2>/dev/null | grep -qx "CHAOS_WORK=$CHAOS_WORK" && kill ${p#/proc/} 2>/dev/null
+        done
+        . "$D/lib.sh"; chaos_stop_all; exit 0;;
   all) rc=0; for f in "$D"/scenarios/*.sh; do "$0" "$(basename $f .sh)" || rc=1; done; exit $rc;;
 esac
 f="$D/scenarios/$1.sh"
