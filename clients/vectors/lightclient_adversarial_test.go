@@ -247,7 +247,11 @@ func lcCloneExist(t *testing.T, p *ics23.ExistenceProof) *ics23.ExistenceProof {
 // as a node's abci_query answer. simple changes the app-hash step.
 func lcHandProof(t *testing.T, name string, key, value []byte, proof *ics23.CommitmentProof, storeRoot []byte, simple func(*ics23.ExistenceProof)) (lcProof, abci.ResponseQuery) {
 	sibling := sha256.Sum256([]byte("another store's root"))
-	up := &ics23.ExistenceProof{Key: []byte(lcHandStore), Value: storeRoot, Leaf: ics23.TendermintSpec.LeafSpec,
+	// A copy of the spec's leaf: a case that changes it must not change
+	// the spec every later proof in this process is checked against.
+	leaf := *ics23.TendermintSpec.LeafSpec
+	leaf.Prefix = append([]byte{}, leaf.Prefix...)
+	up := &ics23.ExistenceProof{Key: []byte(lcHandStore), Value: storeRoot, Leaf: &leaf,
 		Path: []*ics23.InnerOp{{Hash: ics23.HashOp_SHA256, Prefix: []byte{1}, Suffix: sibling[:]}}}
 	if simple != nil {
 		simple(up)

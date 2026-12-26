@@ -457,7 +457,7 @@ func (b *rcBuilt) block(h int64, specs []rcTxSpec) {
 
 func (b *rcBuilt) commitHash(h int64) []byte {
 	if h == b.ms.LastCommitID().Version {
-		b.commits[h] = b.ms.LastCommitID().Hash
+		b.commits[h] = append([]byte{}, b.ms.LastCommitID().Hash...)
 	}
 	require.NotNil(b.t, b.commits[h], "commit %d", h)
 	return b.commits[h]
