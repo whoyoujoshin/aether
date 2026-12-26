@@ -14,8 +14,10 @@
 // ML-DSA-44 key and its rotation record are proven against the app hash
 // with ICS-23 proofs. The node is only ever a source of data to check.
 
+import { sha256 } from "@noble/hashes/sha2.js";
+import { base64 } from "@scure/base";
 import { Writer, first, readFields, text } from "./proto.js";
-import { Rpc } from "./rpc.js";
+import { Rpc, RpcError } from "./rpc.js";
 import { addressBytes } from "./keys.js";
 import { decodeAccountPubKey, decodeRotation, type Rotation } from "./rotation.js";
 import { DENOM } from "./amount.js";
@@ -25,6 +27,12 @@ import {
   LightClientError, concatBytes, equalBytes, fromHex, headerExpired, headerHash, parseLightBlock, parseValidators, toHex,
   validateLightBlock, validatorsHash, verifyCommitLight, verifyLightBlock, type LightBlock,
 } from "./tendermint.js";
+import { decodeMsgResponses, decodeTxBody, parseBlockResults, parseTxProof, resultsHash, verifyTxProof } from "./txProof.js";
+import {
+  verifyBond, verifyEscrow, verifyEscrowCreated, verifyEscrowSettlement, verifyJobOutcome, verifyNotarization, verifyPayment,
+  type CreatedEscrow, type JobOutcomeEvidence, type NotarizationOptions, type NotaryReceipt, type PaymentWanted, type ReceiptSource, type StateSnapshot,
+  type VerifiedBond, type VerifiedEscrowState, type VerifiedJobOutcome, type VerifiedNotarization, type VerifiedPayment, type VerifiedSettlement, type VerifiedTx,
+} from "./receipts.js";
 
 /** Where a light client gets blocks and proofs: a node, never trusted. */
 export interface LightProvider {
@@ -34,6 +42,14 @@ export interface LightProvider {
   lightBlock(height: number): Promise<LightBlock>;
   /** The value under key in a module's store at height, with its proof. */
   storeProof(store: string, key: Uint8Array, height: number): Promise<StoreProof>;
+  /**
+   * The node's answer to /tx with prove=true for the transaction with this
+   * hash (upper-case hex), as the RPC returns it; undefined when the node
+   * says it has none. Needed for verifyTx and what builds on it.
+   */
+  txProof?(hash: string): Promise<unknown | undefined>;
+  /** The node's answer to /block_results at height, as the RPC returns it. */
+  blockResults?(height: number): Promise<unknown>;
 }
 
 /** A node's CometBFT RPC as a provider: /commit, /validators and abci_query with prove=true. */
@@ -64,6 +80,19 @@ export class RpcLightProvider implements LightProvider {
   async storeProof(store: string, key: Uint8Array, height: number): Promise<StoreProof> {
     const r = await this.rpc.call<{ response: unknown }>("abci_query", { path: `/store/${store}/key`, data: toHex(key), height: String(height), prove: true });
     return parseStoreProof(r.response);
+  }
+
+  async txProof(hash: string): Promise<unknown | undefined> {
+    try {
+      return await this.rpc.call<unknown>("tx", { hash: base64.encode(fromHex(hash)), prove: true });
+    } catch (e) {
+      if (e instanceof RpcError && /not found/i.test(e.message)) return undefined;
+      throw e;
+    }
+  }
+
+  blockResults(height: number): Promise<unknown> {
+    return this.rpc.call<unknown>("block_results", { height: String(height) });
   }
 }
 
@@ -177,7 +206,7 @@ export function decodeStoredRotation(value: Uint8Array): VerifiedRotation {
   return rest;
 }
 
-export class LightClient {
+export class LightClient implements ReceiptSource {
   readonly chainId: string;
   readonly provider: LightProvider;
   private readonly trustingPeriodSeconds: number;
@@ -279,6 +308,15 @@ export class LightClient {
    * reader for. The proof is of the state at the height below that header.
    */
   async provenValue(store: string, key: Uint8Array): Promise<Uint8Array> {
+    return (await this.stateSnapshot()).get(store, key);
+  }
+
+  /**
+   * The state one block below the node's newest block, once that block is
+   * verified: every value read from one snapshot is proven against the
+   * same app hash, so they are of the same block.
+   */
+  async stateSnapshot(): Promise<StateSnapshot> {
     const tip = await this.verified(await this.provider.latestHeight());
     if (tip.header.height < 2) throw new LightClientError("no_state_yet", "the chain has no block above the first yet");
     if (this.maxHeaderAgeSeconds !== undefined && Number(tip.header.time / 1_000_000_000n) + this.maxHeaderAgeSeconds < this.clock()) {
@@ -286,10 +324,110 @@ export class LightClient {
     }
     // The app hash in a header is the state after the block before it.
     const at = tip.header.height - 1;
-    const proof = await this.provider.storeProof(store, key, at);
-    if (proof.height !== at) throw new LightClientError("wrong_height", `asked for a proof at ${at}, got one at ${proof.height}`);
-    verifyStoreProof(tip.header.appHash, store, key, proof);
-    return proof.value;
+    return {
+      height: at,
+      get: async (store: string, key: Uint8Array): Promise<Uint8Array> => {
+        const proof = await this.provider.storeProof(store, key, at);
+        if (proof.height !== at) throw new LightClientError("wrong_height", `asked for a proof at ${at}, got one at ${proof.height}`);
+        verifyStoreProof(tip.header.appHash, store, key, proof);
+        return proof.value;
+      },
+    };
+  }
+
+  // ---- transactions and what they prove (docs/VERIFIED-RECEIPTS.md)
+
+  /**
+   * Proves the transaction with this hash is in a block and what its
+   * result was. The node's Merkle proof is checked against the data hash
+   * of the verified header at the transaction's height; the block's
+   * results (of which the proof's index picks one) against the
+   * last-results hash of the verified header one above. Headers commit to
+   * a result's code, data and gas only: events and logs are not proven,
+   * and not returned.
+   *
+   * Throws a LightClientError: "tx_not_found" (the node says it has none;
+   * a node can withhold), "result_not_final" (the transaction is in the
+   * node's newest block: its result is in no header yet, ask again a block
+   * later), "tx_hash_mismatch", "data_hash_mismatch", "invalid_tx_proof",
+   * "wrong_height", "results_count_mismatch", "results_hash_mismatch", or
+   * whatever the headers were refused for.
+   */
+  async verifyTx(hash: string): Promise<VerifiedTx> {
+    const want = fromHex(hash);
+    if (want.length !== 32) throw new Error("a transaction hash is 32 bytes of hex");
+    const p = this.provider;
+    if (!p.txProof || !p.blockResults) throw new Error("this light client's provider can't fetch transaction proofs (txProof, blockResults)");
+    const raw = await p.txProof(toHex(want));
+    if (raw === undefined || raw === null) throw new LightClientError("tx_not_found", `the node has no transaction ${toHex(want)}`);
+    const proof = parseTxProof(raw);
+    if (!equalBytes(sha256(proof.tx), want)) throw new LightClientError("tx_hash_mismatch", "the node answered with another transaction");
+    if (proof.height + 1 > (await p.latestHeight())) {
+      throw new LightClientError("result_not_final", `the transaction is in the node's newest block (${proof.height}): its result is proven by the next block's header`);
+    }
+    const block = await this.verified(proof.height);
+    const next = await this.verified(proof.height + 1);
+    verifyTxProof(block.header.dataHash, proof);
+    const results = parseBlockResults(await p.blockResults(proof.height));
+    if (results.height !== proof.height) throw new LightClientError("wrong_height", `asked for the results of block ${proof.height}, got those of ${results.height}`);
+    // The proof alone doesn't fix how many transactions the block has (the
+    // last of five proves like the second of two); the results do, and
+    // the next header fixes the results.
+    if (BigInt(results.results.length) !== proof.total) {
+      throw new LightClientError("results_count_mismatch", `the proof is of a block of ${proof.total} transactions, the results are of ${results.results.length}`);
+    }
+    if (!equalBytes(resultsHash(results.results), next.header.lastResultsHash)) {
+      throw new LightClientError("results_hash_mismatch", `the results the node gave for block ${proof.height} are not the ones the next header names`);
+    }
+    const result = results.results[Number(proof.index)];
+    const body = decodeTxBody(proof.tx);
+    return {
+      hash: toHex(want), height: proof.height, index: Number(proof.index), time: Number(block.header.time / 1_000_000_000n),
+      code: result.code, data: result.data, gasWanted: result.gasWanted, gasUsed: result.gasUsed,
+      tx: proof.tx, memo: body.memo, timeoutHeight: body.timeoutHeight, messages: body.messages,
+      responses: result.code === 0 && result.data.length > 0 ? decodeMsgResponses(result.data) : [],
+    };
+  }
+
+  /**
+   * Proves the transaction txHash paid want.to at least want.amount (with
+   * want.memo, from want.from, when given): what a seller needs before it
+   * serves. Throws a ReceiptError ("tx_failed", "no_payment",
+   * "memo_mismatch", "underpaid") when the transaction is real and isn't
+   * that payment, a LightClientError when the node's evidence doesn't hold.
+   */
+  verifyPayment(txHash: string, want: PaymentWanted): Promise<VerifiedPayment> {
+    return verifyPayment(this, txHash, want);
+  }
+
+  /** Checks a notary receipt (docs/NOTARY.md): its path, and its anchoring transaction proven in a block. */
+  verifyNotarization(receipt: NotaryReceipt | string, opts?: NotarizationOptions): Promise<VerifiedNotarization> {
+    return verifyNotarization(this, receipt, opts);
+  }
+
+  /** An escrow as the chain's state holds it now, proven: open with its terms, or gone. */
+  verifyEscrow(id: bigint | number): Promise<VerifiedEscrowState> {
+    return verifyEscrow(this, id);
+  }
+
+  /** The escrows the transaction txHash made, each with the id the chain gave it. */
+  verifyEscrowCreated(txHash: string): Promise<CreatedEscrow[]> {
+    return verifyEscrowCreated(this, txHash);
+  }
+
+  /** How the transaction txHash settled escrow id: released or refunded, and by whom. */
+  verifyEscrowSettlement(txHash: string, id: bigint | number): Promise<VerifiedSettlement> {
+    return verifyEscrowSettlement(this, txHash, id);
+  }
+
+  /** A job board hire and how it ended, from the hire's transaction and either its settling transaction or the chain's state. */
+  verifyJobOutcome(evidence: JobOutcomeEvidence): Promise<VerifiedJobOutcome> {
+    return verifyJobOutcome(this, evidence);
+  }
+
+  /** A seller's bond as the chain holds it now, proven. */
+  verifyBond(id: bigint | number, seller?: string): Promise<VerifiedBond> {
+    return verifyBond(this, id, seller);
   }
 
   // ---- headers

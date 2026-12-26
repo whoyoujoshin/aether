@@ -23,6 +23,17 @@ export {
 } from "./tendermint.js";
 export type { LightBlock, Header as BlockHeader, Commit, CommitSig, Validator, BlockId, VerifyOptions } from "./tendermint.js";
 export { verifyStoreProof, parseStoreProof } from "./ics23.js";
+export { parseTxProof, verifyTxProof, parseBlockResults, encodeResult, resultsHash, decodeTxBody, decodeMsgResponses } from "./txProof.js";
+export type { TxInclusionProof, ExecResult, TxMessage } from "./txProof.js";
+export {
+  ReceiptError, paymentIn, sendsIn, verifyPayment, verifyNotarization, notaryLeaf, notaryRootFromPath, parseNotaryMemo, notaryProofProblem, notaryAnchorProblem,
+  KNOWN_NOTARIES, NOTARY_MEMO_PREFIX, verifyEscrow, verifyEscrowCreated, verifyEscrowSettlement, escrowsCreatedIn, settlementIn, escrowStoreKey, ESCROW_NEXT_ID_KEY,
+  verifyJobOutcome, verifyBond,
+} from "./receipts.js";
+export type {
+  VerifiedTx, ReceiptSource, StateSnapshot, PaymentWanted, VerifiedPayment, NotaryReceipt, NotarizationOptions, VerifiedNotarization, VerifiedEscrowState,
+  CreatedEscrow, VerifiedSettlement, JobOutcomeEvidence, JobOutcome, VerifiedJobOutcome, VerifiedBond,
+} from "./receipts.js";
 export type { StoreProof, ProofOp } from "./ics23.js";
 export {
   MSG_SUBMIT_POW_TYPE_URL, MERKLE_ROOT, headerBytes, nonceOffset, setNonce, powHash, headerId, target, targetHex, meets, belowTarget, headerFor, msgSubmitPoW,

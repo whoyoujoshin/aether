@@ -1312,7 +1312,7 @@ func buildReceipts(t *testing.T) rcVectors {
 	}
 	inc("a header whose data hash was changed to fit a made-up transaction list", "pay2", withTx(forgedHeader(3, func(h *types.Header) {
 		h.DataHash = types.Txs{b.txs[3][1], b.txs[3][0]}.Hash()
-	}), "pay2", rcEditTx(t, tx("pay2"), func(rt *ctypes.ResultTx) { rt.Proof = types.Txs{b.txs[3][1], b.txs[3][0]}.Proof(0) })), "invalid_commit")
+	}), "pay2", rcEditTx(t, tx("pay2"), func(rt *ctypes.ResultTx) { rt.Proof = types.Txs{b.txs[3][1], b.txs[3][0]}.Proof(0) })), "header_hash_mismatch")
 	{
 		s := forgedHeader(4, func(h *types.Header) {
 			r := *b.res[3][4]
@@ -1324,7 +1324,7 @@ func buildReceipts(t *testing.T) rcVectors {
 			r.Code, r.Codespace, r.Log = 0, "", ""
 			br.TxsResults[4] = &r
 		})).BlockResults
-		inc("the next header's results hash changed to fit a forged result", "payFailed", s, "invalid_commit")
+		inc("the next header's results hash changed to fit a forged result", "payFailed", s, "header_hash_mismatch")
 	}
 
 	// ---- payments
