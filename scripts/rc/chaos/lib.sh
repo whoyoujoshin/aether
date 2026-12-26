@@ -31,7 +31,7 @@ BIN=$CHAOS_WORK/bin
 PX=127.0.0.1:28999
 TC=${TC:-1s}; EPOCH=${EPOCH:-20}; DIFF=${DIFF:-20000}; CHAIN=${CHAIN:-aether-rc-chaos}; FUND=${FUND:-}
 PRICE=0.0001uaeth
-declare -A NODE_BIN NODE_ENV NODE_CG NODE_IDX
+declare -A NODE_BIN NODE_ENV NODE_CG NODE_CGSTALL NODE_IDX
 
 say() { echo "[$(date -u +%H:%M:%S)] $*"; }
 
@@ -76,7 +76,7 @@ chaos_stop_all() { # every process whose binary lives under the work dir, and th
       exe=$(readlink $p/exe 2>/dev/null) || continue
       case $exe in "$CHAOS_WORK"/*) kill -CONT ${p#/proc/} 2>/dev/null; kill -$sig ${p#/proc/} 2>/dev/null;; esac
     done
-    for p in "$CHAOS_WORK"/*/pid/sampler; do [ -f "$p" ] && kill -$sig "$(cat $p)" 2>/dev/null; done
+    for p in "$CHAOS_WORK"/*/pid/sampler "$CHAOS_WORK"/*/pid/boundary_log "$CHAOS_WORK"/*/pid/supervise-*; do [ -f "$p" ] && kill -$sig "$(cat $p)" 2>/dev/null; done
     sleep 1
   done
   local d
@@ -206,12 +206,18 @@ px_reset() { curl -s -m 5 "http://$PX/reset" >/dev/null; }
 # start NODE: in its memory cgroup if NODE_CG[node] (bytes) is set (cgroup
 # v1 memory.limit_in_bytes, the hard cap systemd's MemoryMax sets), with
 # NODE_ENV[node] in its environment and NODE_BIN[node] as its binary.
+# At the cap the kernel kills the process, as with MemoryMax and no swap;
+# with NODE_CGSTALL[node]=yes it stops the process there instead until
+# memory is freed (memory.oom_control), which is how a node behaves that
+# is squeezed by MemoryHigh or is swapping: alive, sockets open, not
+# running.
 start() {
   local n=$1 bin=${NODE_BIN[$1]:-$B} cg=${NODE_CG[$1]:-} pre=""
   if [ -n "$cg" ]; then
     local d=/sys/fs/cgroup/memory/aether-chaos/$n
     mkdir -p $d && echo $cg > $d/memory.limit_in_bytes
     [ -f $d/memory.memsw.limit_in_bytes ] && echo $cg > $d/memory.memsw.limit_in_bytes 2>/dev/null
+    echo $([ "${NODE_CGSTALL[$n]:-}" = yes ] && echo 1 || echo 0) > $d/memory.oom_control
     pre="echo \$\$ > $d/cgroup.procs;"
   fi
   HOME=$S/$n nohup env ${NODE_ENV[$n]:-} bash -c "$pre exec $bin start --home $(home $n)" >> $S/log/$n.log 2>&1 &
@@ -277,10 +283,13 @@ sampler_stop() { kill "$(cat $S/pid/sampler 2>/dev/null)" 2>/dev/null; }
 stalls() { python3 $CHAOS_DIR/measure.py stalls $S/samples.csv "$@"; }
 now() { date +%s.%N | cut -c1-13; }
 
-# mine NODE DUTY [THREADS]: NODE's operator mines to its miner account through its own node.
+# mine NODE DUTY [VIA]: NODE's operator mines to its miner account, through
+# its own node or, with VIA, through another node (a miner that keeps
+# working while its validator is down).
 mine() {
+  local via=${3:-$1}
   HOME=$S/$1 nohup $BIN/powminer --miner $(cat $S/miner.$1) --from miner --keyring-backend test --chain-id $CHAIN \
-    --rpc http://127.0.0.1:$(rpcp $1) --grpc 127.0.0.1:$(grpcp $1) --auto-submit --loop --fees 0uaeth --duty $2 --threads ${3:-1} >> $S/log/miner-$1.log 2>&1 &
+    --rpc http://127.0.0.1:$(rpcp $via) --grpc 127.0.0.1:$(grpcp $via) --auto-submit --loop --fees 0uaeth --duty $2 >> $S/log/miner-$1.log 2>&1 &
   echo $! > $S/pid/miner-$1
 }
 mine_stop() { kill "$(cat $S/pid/miner-$1 2>/dev/null)" 2>/dev/null; }
@@ -323,6 +332,18 @@ seat_settle() {
   say "powers ($([ $ok = yes ] && echo settled || echo 'NOT settled, carrying on')): $(vals)"
 }
 
+# seat_freeze: stop every miner. Once the 3-epoch window holds no seat
+# work nobody qualifies, and the seat rule then leaves the set as it is
+# (computeSeats reports no change), so the powers stay where they are for
+# the rest of the scenario, whatever the faults do to the miners.
+seat_freeze() {
+  local f; for f in $S/pid/miner-*; do [ -f "$f" ] && kill "$(cat $f)" 2>/dev/null; done
+  local e0=$(( $(tip) / EPOCH ))
+  while [ $(( $(tip) / EPOCH )) -lt $(( e0 + 4 )) ]; do sleep 2; done
+  local a b; a=$(vals | sed 's/^height [0-9]*: //'); wait_blocks $EPOCH 600; b=$(vals | sed 's/^height [0-9]*: //')
+  say "powers frozen: $b$([ "$a" = "$b" ] || echo "  (WARNING: still moving, were $a)")"
+}
+
 # next_block_after [seconds]: seconds until the tip passes what it is now.
 next_block_after() {
   local t0 h0; t0=$(date +%s.%N); h0=$(tip)
@@ -332,8 +353,36 @@ next_block_after() {
   done; echo "none in ${1:-300}"; return 1
 }
 
+# supervise NODE: restart NODE 5 s after it dies, as a unit with
+# Restart=on-failure and RestartSec=5 does; restarts are counted in
+# $S/restarts.NODE. supervise_stop NODE ends it.
+supervise() {
+  local n=$1; echo 0 > $S/restarts.$n
+  ( while sleep 1; do
+      alive $n && continue
+      sleep 5; start $n; echo $(( $(cat $S/restarts.$n) + 1 )) > $S/restarts.$n
+    done ) &
+  echo $! > $S/pid/supervise-$n
+}
+supervise_stop() { kill "$(cat $S/pid/supervise-$1 2>/dev/null)" 2>/dev/null; rm -f $S/pid/supervise-$1; }
+oom_kills() { awk '/^oom_kill / {print $2}' /sys/fs/cgroup/memory/aether-chaos/$1/memory.oom_control 2>/dev/null || echo 0; }
+under_oom() { awk '/^under_oom/ {print $2}' /sys/fs/cgroup/memory/aether-chaos/$1/memory.oom_control 2>/dev/null || echo 0; }
+
+# boundary_log: until killed, one line in $S/boundaries.txt per epoch
+# boundary passed: the height and every validator's share of the power.
+boundary_log() {
+  ( last=-1
+    while sleep 2; do
+      t=$(tip); [ "$t" -gt 0 ] || continue
+      e=$(( t / EPOCH ))
+      [ $e -ne $last ] && { last=$e; echo "$(date -u +%H:%M:%S) $(vals)" >> $S/boundaries.txt; }
+    done ) &
+  echo $! > $S/pid/boundary_log
+}
+boundary_log_stop() { kill "$(cat $S/pid/boundary_log 2>/dev/null)" 2>/dev/null; }
+
 chaos_done() {
-  sampler_stop
+  sampler_stop; boundary_log_stop
   if [ "${CHAOS_KEEP:-}" = yes ]; then
     say "left running (CHAOS_KEEP=yes); stop with: scripts/rc/chaos/run.sh stop"
   else

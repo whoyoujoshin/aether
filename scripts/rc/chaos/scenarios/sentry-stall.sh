@@ -12,7 +12,8 @@
 #
 # Here: lon (about 44%) behind sentries s1 and s2, three other validators
 # (v2, v3, v4) that peer with each other and with both sentries, and a
-# public node behind s1 only. Part 1 replays the stall with lon's link to
+# public node behind s1 only. Once the powers have settled every miner
+# stops, so they stay put through the faults. Part 1 replays the stall with lon's link to
 # s2 cut (one sentry) and then with both; the stall is a frozen process
 # (SIGSTOP: sockets stay open, nothing answers), 8 s of delay on every
 # link of s1, or s1's links cut. Part 2 measures how long a node takes to
@@ -30,20 +31,21 @@ LINKS="lon>s1 lon>s2 v2>s1 v3>s1 v4>s1 v2>s2 v3>s2 v4>s2 v2>v3 v3>v4 v2>v4 s1>s2
 TIPNODES="v2 lon v3"
 net_build; start_all
 wait_height 3 90 || { echo "FAIL: no blocks"; exit 1; }
-seat_settle "$VALIDATORS"
+TOL=5 seat_settle "$VALIDATORS"
+seat_freeze
 sampler 1
 
 report "### Part 1: the sentry stalls for $FAULT_S s"
 report ""
 report "Powers when the faults began: $(vals | sed 's/^height [0-9]*: //')."
 report ""
-report "| Sentries lon can reach | Fault on s1 | Blocks made during the fault | Longest gap between blocks (s) | First block after the fault ended (s) | Blocks decided after round 0 | lon's precommits: commit / nil / absent | Public node behind s1: most blocks behind |"
-report "|---|---|---|---|---|---|---|---|"
+report "| Sentries lon can reach | lon's share | Fault on s1 | Blocks made during the fault | Longest gap between blocks (s) | First block after the fault ended (s) | Blocks decided after round 0 | lon's precommits: commit / nil / absent | Public node behind s1: most blocks behind |"
+report "|---|---|---|---|---|---|---|---|---|"
 
 phase() { # topology label start stop
   local h0 h1 rec t0 t1
   wait_blocks 10 120
-  h0=$(tip); t0=$(now)
+  h0=$(tip); t0=$(now); local p; p=$(powerof lon)
   say "--- $1, $2: fault on (tip $h0)"
   eval "$3"; sleep $FAULT_S; h1=$(tip)
   say "    fault off (tip $h1)"
@@ -51,7 +53,7 @@ phase() { # topology label start stop
   wait_blocks 12 300; t1=$(now)
   local j; j=$(python3 $CHAOS_DIR/measure.py blocks $(anyrpc "$TIPNODES") $h0 $(( $(tip) - 1 )) $S/names.json --json)
   local lag; lag=$(stalls --from $t0 --to $t1 | awk '/^  pub / {print $4}')
-  report "| $1 | $2 | $((h1-h0)) | $(echo "$j" | python3 -c 'import json,sys;j=json.load(sys.stdin);d=j["validators"]["lon"];print("%s | REC | %d (highest round %d) | %d / %d / %d"%(j["max_gap_s"],j["late_round_blocks"],j["max_round"],d["commit"],d["nil"],d["absent"]))' | sed "s/REC/$rec/") | $lag |"
+  report "| $1 | $p% | $2 | $((h1-h0)) | $(echo "$j" | python3 -c 'import json,sys;j=json.load(sys.stdin);d=j["validators"]["lon"];print("%s | REC | %d (highest round %d) | %d / %d / %d"%(j["max_gap_s"],j["late_round_blocks"],j["max_round"],d["commit"],d["nil"],d["absent"]))' | sed "s/REC/$rec/") | $lag |"
 }
 
 px "link=lon>s2&down=1"; sleep 5
