@@ -25,7 +25,7 @@
 #
 #   scripts/rc/chaos/run.sh clock-skew      # about 35 minutes
 . "$(dirname "$0")/../lib.sh"
-BLOCKS=${BLOCKS:-40}; ROW_S=${ROW_S:-100}
+BLOCKS=${BLOCKS:-40}; ROW_S=${ROW_S:-100}; PARTS=" ${PARTS:-1 2 3} "   # PARTS="2 3" runs only those
 chaos_init clock-skew
 
 GOV=go$(awk '$1 == "go" { print $2; exit }' "$REPO/go.mod")
@@ -102,6 +102,7 @@ settle_clock() { # put NODE back on the real clock and wait until blocks are reg
   local i; for i in $(seq 1 90); do d=$(drift); [ "${d#[-+]}" -le 5 ] 2>/dev/null && wait_blocks 5 60 && return 0; sleep 10; done; return 1
 }
 
+if [[ "$PARTS" == *" 1 "* ]]; then
 report "### Part 1: four equal validators and a full node"
 report ""
 NODES="v1 v2 v3 v4 full"; VALIDATORS="v1:25 v2:25 v3:25 v4:25"
@@ -117,6 +118,7 @@ settle_clock full
 report ""
 report "App hashes: $(apphashes $(( $(tip) - 2 )))"
 chaos_stop_all; for n in $NODES; do rm -rf "$S/$n"; done
+fi
 
 part() { # title validators links tipnodes via tol rows...
   report ""; report "### $1"; report ""
@@ -124,12 +126,13 @@ part() { # title validators links tipnodes via tol rows...
   EPOCH=40; NODES=$2; VALIDATORS=$3; LINKS=$4; TIPNODES=$5
   net_build; start_all
   wait_height 3 90 || { echo "FAIL: no blocks"; exit 1; }
-  MINE_VIA=$6 TOL=${8:-6} SETTLE_TRIES=80 seat_settle "$VALIDATORS"
+  MINE_VIA=$6 TOL=${8:-6} SETTLE_TRIES=80 TOTAL_DUTY=${TOTAL_DUTY:-0.6} seat_settle "$VALIDATORS"
   thead
 }
 S0=$S
+if [[ "$PARTS" == *" 2 "* ]]; then
 part "Part 2: the skewed validator holds over half the power" "big a b" "big:60 a:20 b:20" "big>a big>b a>b" "a b" a majority
-for sk in 0s 30s 50s 90s; do row big $sk; done
+for sk in 0s 30s 50s 90s; do wait_power big 51 66 30; row big $sk; done
 settle_clock big; wait_power big 51 66 2>/dev/null
 row big 10m
 settle_clock big
@@ -138,7 +141,9 @@ settle_clock big
 report ""
 report "App hashes: $(apphashes $(( $(tip) - 2 )))"
 chaos_stop_all; for n in $NODES; do rm -rf "$S/$n"; done
+fi
 
+if [[ "$PARTS" == *" 3 "* ]]; then
 part "Part 3: the skewed validator holds over two thirds" "big a" "big:80 a:20" "big>a" "a" a twothirds 9
 wait_power big 68 95 2>/dev/null
 TIPNODES="big"
@@ -151,5 +156,6 @@ report ""
 report "big back on the real clock, 100 s later: big at height $(tipof big), a at height $(tipof a) (process $(alive a && echo up || echo exited)), chain time minus real time $(TIPNODES=big drift) s."
 stop a; start a; sleep 30
 report "a restarted: a at height $(tipof a), big at $(tipof big)."
+fi
 S=$S0
 chaos_done

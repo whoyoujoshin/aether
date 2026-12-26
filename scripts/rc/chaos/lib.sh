@@ -165,6 +165,7 @@ if fund:
     bal=g['app_state']['bank'].setdefault('balances',[])
     for a in open(fund).read().split():
         bal.append({"address":a,"coins":[{"denom":"uaeth","amount":"1000000000000"}]})
+        g['app_state'].setdefault('auth',{}).setdefault('accounts',[]).append({"@type":"/cosmos.auth.v1beta1.BaseAccount","address":a,"pub_key":None,"account_number":"0","sequence":"0"})
     bal.sort(key=lambda b:b["address"])
     g['app_state']['bank']['supply']=[]
 json.dump(g,open(p,'w'),indent=1)

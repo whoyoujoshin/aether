@@ -26,8 +26,8 @@ case "${1:-}" in
         # go on acting on whatever is started there next), then their processes
         for p in /proc/[0-9]*; do
           [ "${p#/proc/}" = $$ ] && continue
-          tr '\0' '\n' < $p/cmdline 2>/dev/null | grep -q "^$D/scenarios/" || continue
-          tr '\0' '\n' < $p/environ 2>/dev/null | grep -qx "CHAOS_WORK=$CHAOS_WORK" && kill ${p#/proc/} 2>/dev/null
+          { tr '\0' '\n' < $p/cmdline; } 2>/dev/null | grep -q "^$D/scenarios/" || continue
+          { tr '\0' '\n' < $p/environ; } 2>/dev/null | grep -qx "CHAOS_WORK=$CHAOS_WORK" && kill ${p#/proc/} 2>/dev/null
         done
         . "$D/lib.sh"; chaos_stop_all; exit 0;;
   all) rc=0; for f in "$D"/scenarios/*.sh; do "$0" "$(basename $f .sh)" || rc=1; done; exit $rc;;

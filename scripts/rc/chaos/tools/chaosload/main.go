@@ -42,12 +42,13 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	_ "github.com/whoyoujoshin/aether/app" // sets the aether bech32 prefix
+	"github.com/whoyoujoshin/aether/app" // sets the aether bech32 prefix
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
 func main() {
+	app.SetAddressPrefixes()
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: chaosload keys|spam|flood [flags]")
 		os.Exit(2)
