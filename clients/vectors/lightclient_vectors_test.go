@@ -327,6 +327,8 @@ type lcBlockOpts struct {
 	next     map[int]int64                // default: the schedule at h+1
 	time     time.Time                    // default: base + 6 s per block
 	appHash  []byte                       // default: sha256("app <h>")
+	dataHash []byte                       // default: sha256("data <h>")
+	results  []byte                       // the last results hash; default: sha256("results <h>")
 	flags    map[int]cmtproto.BlockIDFlag // by validator number; default: commit
 	lastID   types.BlockID                // default: the chain's block at h-1
 	noLastID bool
@@ -383,6 +385,12 @@ func (s *lcSyn) make(h int64, o lcBlockOpts) *types.LightBlock {
 		o.protocol = 11
 	}
 	sum := func(text string) []byte { x := sha256.Sum256([]byte(fmt.Sprintf("%s %d", text, h))); return x[:] }
+	if o.dataHash == nil {
+		o.dataHash = sum("data")
+	}
+	if o.results == nil {
+		o.results = sum("results")
+	}
 	header := &types.Header{
 		Version:            cmtversion.Consensus{Block: o.protocol},
 		ChainID:            o.chainID,
@@ -390,12 +398,12 @@ func (s *lcSyn) make(h int64, o lcBlockOpts) *types.LightBlock {
 		Time:               o.time,
 		LastBlockID:        o.lastID,
 		LastCommitHash:     sum("last commit"),
-		DataHash:           sum("data"),
+		DataHash:           o.dataHash,
 		ValidatorsHash:     vals.Hash(),
 		NextValidatorsHash: next.Hash(),
 		ConsensusHash:      sum("consensus"),
 		AppHash:            o.appHash,
-		LastResultsHash:    sum("results"),
+		LastResultsHash:    o.results,
 		EvidenceHash:       sum("evidence"),
 		ProposerAddress:    vals.Validators[0].Address,
 	}
