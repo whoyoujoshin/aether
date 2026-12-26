@@ -16,6 +16,12 @@
 // X-Aether-Signature is hex HMAC-SHA256(secret, body).
 //
 //	go run ./cmd/minerwatch --address aether1... --webhook https://example.com/hook --low-balance "5 AETH"
+//
+// PoW submission searches follow AETHER_HISTORY_GRPC the same way the
+// explorer, hosted MCP and job board do: wallet.NewClient sends them to
+// historyd when that variable is set, and falls back to the node's
+// bounded search if historyd can't answer. Unset, nothing changes
+// (docs/HISTORY-INDEXER.md).
 package main
 
 import (
@@ -57,6 +63,13 @@ type source interface {
 }
 
 type chainSource struct{ c *wallet.Client }
+
+// newChainClient is a wallet client on the node. wallet.NewClient reads
+// AETHER_HISTORY_GRPC, so PoW submission searches go to historyd when
+// that is set (docs/HISTORY-INDEXER.md).
+func newChainClient(grpcEndpoint string) (*wallet.Client, error) {
+	return wallet.NewClient(grpcEndpoint)
+}
 
 func (s chainSource) LatestHeight(context.Context) (int64, error) { return s.c.GetLatestHeight() }
 
@@ -303,7 +316,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("--state: %v", err)
 	}
-	client, err := wallet.NewClient(*grpcEndpoint)
+	client, err := newChainClient(*grpcEndpoint)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -155,7 +155,9 @@ It holds no key. `aetherd` doesn't import it.
 ### 4. The wallet side
 
 With `AETHER_HISTORY_GRPC=<private IP>:9095` in a service's environment, `wallet.NewClient`
-also connects to historyd and sends the wide searches there:
+also connects to historyd and sends the wide searches there. The explorer, hosted MCP,
+job board, `agentservices` (`/address` report), `paywall` and `minerwatch` all open
+their chain client that way, so setting the variable is enough:
 
 - an address's history (`GetTransactionHistory`), recent transactions, PoW submissions:
   one newest-first search instead of height slabs;

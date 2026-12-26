@@ -54,6 +54,7 @@ jobs:
           go vet ./history/ ./cmd/historyd/
           go test ./history/ -count=1 -timeout 10m -v
           go test ./wallet/ -count=1 -timeout 10m -run 'History|RecentTxs|WalkRecent|PoWSubmissions'
+          go test ./cmd/agentservices/ ./cmd/minerwatch/ ./cmd/paywall/ -count=1 -timeout 10m -run 'HistoryGRPC'
       - name: Test the analytics indexer
         env:
           GOTOOLCHAIN: go1.26.10

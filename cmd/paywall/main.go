@@ -57,6 +57,11 @@
 // --base-network base-sepolia): the buyer signs an EIP-3009 authorization,
 // and a facilitator (Coinbase's, with --cdp-key-file) settles it once the
 // upstream has answered successfully. A buyer then needs no AETH.
+//
+// The wallet client follows AETHER_HISTORY_GRPC the same way the
+// explorer, hosted MCP and job board do (docs/HISTORY-INDEXER.md).
+// Payment checks look a transaction up by hash (GetTx) and stay on
+// --grpc; unset, nothing changes.
 package main
 
 import (
@@ -91,6 +96,13 @@ import (
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x402"
 )
+
+// newChainClient is a wallet client on the node. wallet.NewClient reads
+// AETHER_HISTORY_GRPC (docs/HISTORY-INDEXER.md). Payment checks look a
+// transaction up by hash and stay on this node.
+func newChainClient(grpcEndpoint string) (*wallet.Client, error) {
+	return wallet.NewClient(grpcEndpoint)
+}
 
 func main() {
 	app.SetAddressPrefixes()
@@ -210,7 +222,7 @@ func main() {
 		}
 		return v
 	}
-	client, err := wallet.NewClient(*grpcEndpoint)
+	client, err := newChainClient(*grpcEndpoint)
 	if err != nil {
 		log.Fatalf("failed to connect to %s: %v", *grpcEndpoint, err)
 	}
