@@ -128,9 +128,11 @@ newer trusted header.
   header older than you accept. It is off by default, because the chain's
   blocks stop when its validators do.
 - **Not that an answer is complete or present.** A node can refuse to
-  answer. A transaction's inclusion, history, events, fees, the service
-  directory and the job board are not proven here; only single keys of the
-  state are.
+  answer. History, events, fees, the service directory and the job board's
+  listings are not proven; single keys of the state are, and so is a
+  transaction's inclusion and result, with the payments, notarizations,
+  escrows, hires and bonds that follow from it
+  ([VERIFIED-RECEIPTS.md](VERIFIED-RECEIPTS.md)).
 - **Some zero balances can't be proven.** A proof of absence names the keys
   next to the missing one, and ICS-23 can't verify a neighbour whose value
   is empty. `x/bank` keeps such keys (its denom index) right after the
