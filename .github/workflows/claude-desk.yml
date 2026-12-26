@@ -1,0 +1,110 @@
+name: Claude release desk
+
+# Mailbox bridge: a trusted maintainer mentions @claude on a pull request
+# (the standing draft mailbox PR), this workflow wakes Claude Code with
+# read-only checkout plus comment rights, and Claude replies in-thread.
+# Protocol: docs/CLAUDE-DESK-BRIDGE.md
+#
+# This workflow never grants contents: write. Claude cannot push commits,
+# merge, tag, or publish releases from this job.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  id-token: write
+
+concurrency:
+  group: claude-desk-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  desk:
+    name: Reply on the mailbox PR
+    if: |
+      github.event.issue.pull_request != null &&
+      contains(github.event.comment.body, '@claude') &&
+      github.event.comment.user.type != 'Bot' &&
+      github.event.comment.user.login != 'claude[bot]' &&
+      github.event.comment.user.login != 'github-actions[bot]' &&
+      (
+        github.event.comment.author_association == 'OWNER' ||
+        github.event.comment.author_association == 'MEMBER' ||
+        github.event.comment.author_association == 'COLLABORATOR'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Select Claude authentication
+        id: auth
+        env:
+          OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "${OAUTH_TOKEN}" ]; then
+            echo "method=oauth" >> "$GITHUB_OUTPUT"
+            echo "Using CLAUDE_CODE_OAUTH_TOKEN"
+          elif [ -n "${API_KEY}" ]; then
+            echo "method=api_key" >> "$GITHUB_OUTPUT"
+            echo "Using ANTHROPIC_API_KEY"
+          else
+            echo "method=none" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Claude desk skipped::Neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is configured."
+          fi
+
+      - name: Report missing Claude credentials
+        if: steps.auth.outputs.method == 'none'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const marker = '<!-- claude-desk:missing-credentials -->';
+            const body = [
+              marker,
+              'Claude desk could not reply: neither `CLAUDE_CODE_OAUTH_TOKEN` nor `ANTHROPIC_API_KEY` is configured as a repository Actions secret.',
+              '',
+              'Add one of those secrets, then mention `@claude` again. Setup is in `docs/CLAUDE-DESK-BRIDGE.md`.',
+            ].join('\n');
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            if (comments.some((comment) => (comment.body || '').includes(marker))) {
+              core.info('Missing-credentials notice already posted on this thread.');
+              return;
+            }
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+      - name: Run Claude Code
+        if: steps.auth.outputs.method != 'none'
+        uses: anthropics/claude-code-action@v1
+        with:
+          # Prefer the subscription OAuth token; fall back to an API key.
+          # The unused input is left empty so only one credential is set.
+          claude_code_oauth_token: ${{ steps.auth.outputs.method == 'oauth' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          anthropic_api_key: ${{ steps.auth.outputs.method == 'api_key' && secrets.ANTHROPIC_API_KEY || '' }}
+          # Bind Claude to this job's GITHUB_TOKEN so contents stays read-only.
+          # Comments then appear as github-actions[bot] rather than claude[bot].
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          trigger_phrase: "@claude"
+          claude_args: |
+            --max-turns 12
+            --permission-mode default
+            --allowedTools "Read,Glob,Grep"
+            --disallowedTools "Write,Edit,NotebookEdit,Bash,WebFetch,WebSearch"
+            --append-system-prompt "You are the Aether Claude release desk on a GitHub pull-request mailbox. Follow docs/CLAUDE-DESK-BRIDGE.md and CLAUDE.md. Reply in this thread only. Start every reply with the structured handoff fields next_actor, release_id, status, blockers, and artifacts. Count autonomous back-and-forth replies on this thread or topic; after 3, set next_actor to joshua, status to blocked, and ask for desk:joshua instead of continuing the loop. Your replies are advisory coordination only. Never claim authority to merge, push commits, create git tags, deploy, send external messages, or spend funds. Those actions need Joshua's explicit approval. Do not mention @claude in your reply. Do not edit files. Read the repository; do not change it."
