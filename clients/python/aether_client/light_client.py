@@ -13,6 +13,8 @@ rotation record are proven against the app hash with ICS-23 proofs. The node
 is only ever a source of data to check.
 """
 
+import base64
+import hashlib
 import re
 import time
 from dataclasses import dataclass
@@ -24,10 +26,15 @@ from .keys import address_bytes
 from .networks import DEFAULT_NETWORK
 from .proto import Writer, first
 from .rotation import PendingRecovery, PendingRotation, decode_account_pubkey, decode_rotation
-from .rpc import Rpc
+from .rpc import Rpc, RpcError
 from .tendermint import (LightBlock, LightClientError, from_hex, header_expired, header_hash, parse_light_block,
                          parse_validators, to_hex, validate_light_block, validators_hash, verify_commit_light,
                          verify_light_block)
+
+from .tx_proof import (decode_msg_responses, decode_tx_body, parse_block_results, parse_tx_proof, results_hash,
+                       verify_tx_proof)
+from . import verified_receipts as _receipts
+from .verified_receipts import VerifiedTx
 
 DEFAULT_TRUSTING_PERIOD_SECONDS = 24 * 3600
 DEFAULT_MAX_CLOCK_DRIFT_SECONDS = 10
@@ -68,6 +75,33 @@ class RpcLightProvider:
         """The value under key in a module's store at height, with its proof."""
         r = self.rpc.call("abci_query", {"path": f"/store/{store}/key", "data": to_hex(key), "height": str(height), "prove": True})
         return parse_store_proof(r.get("response") if isinstance(r, dict) else None)
+
+    def tx_proof(self, tx_hash: str):
+        """The node's answer to /tx with prove=true for the transaction with
+        this hash (hex), as the RPC returns it; None when the node says it has
+        none. Needed for verify_tx and what builds on it."""
+        try:
+            return self.rpc.call("tx", {"hash": base64.b64encode(bytes.fromhex(tx_hash)).decode(), "prove": True})
+        except RpcError as e:
+            if re.search("not found", str(e), re.IGNORECASE):
+                return None
+            raise
+
+    def block_results(self, height: int):
+        """The node's answer to /block_results at height, as the RPC returns it."""
+        return self.rpc.call("block_results", {"height": str(height)})
+
+
+@dataclass
+class StateSnapshot:
+    """The state at one height, each value read from it proven against the
+    same verified header: so they are of the same block."""
+    height: int
+    _get: Callable[[str, bytes], bytes]
+
+    def get(self, store: str, key: bytes) -> bytes:
+        """The value under key in a module's store (empty when the key holds nothing), proven."""
+        return self._get(store, key)
 
 
 @dataclass
@@ -251,17 +285,115 @@ class LightClient:
         """The value under key in a module's store, proven against the newest
         header (empty when the key holds nothing): for state this client has no
         reader for. The proof is of the state at the height below that header."""
+        return self.state_snapshot().get(store, key)
+
+    def state_snapshot(self) -> StateSnapshot:
+        """The state one block below the node's newest block, once that block
+        is verified: every value read from one snapshot is proven against the
+        same app hash, so they are of the same block."""
         tip = self._verified(self.provider.latest_height())
         if tip.header.height < 2:
             raise LightClientError("no_state_yet", "the chain has no block above the first yet")
         if self._max_age is not None and tip.header.time // 1_000_000_000 + self._max_age < self._clock():
             raise LightClientError("stale_header", f"the node's newest block ({tip.header.height}) is older than {self._max_age} s")
         at = tip.header.height - 1  # the app hash in a header is the state after the block before it
-        proof = self.provider.store_proof(store, key, at)
-        if proof.height != at:
-            raise LightClientError("wrong_height", f"asked for a proof at {at}, got one at {proof.height}")
-        verify_store_proof(tip.header.app_hash, store, key, proof)
-        return proof.value
+
+        def get(store: str, key: bytes) -> bytes:
+            proof = self.provider.store_proof(store, key, at)
+            if proof.height != at:
+                raise LightClientError("wrong_height", f"asked for a proof at {at}, got one at {proof.height}")
+            verify_store_proof(tip.header.app_hash, store, key, proof)
+            return proof.value
+
+        return StateSnapshot(at, get)
+
+    # ---- transactions and what they prove (docs/VERIFIED-RECEIPTS.md)
+
+    def verify_tx(self, tx_hash: str) -> VerifiedTx:
+        """Proves the transaction with this hash is in a block and what its
+        result was. The node's Merkle proof is checked against the data hash of
+        the verified header at the transaction's height; the block's results
+        (of which the proof's index picks one) against the last-results hash of
+        the verified header one above. Headers commit to a result's code, data
+        and gas only: events and logs are not proven, and not returned.
+
+        Raises a LightClientError: "tx_not_found" (the node says it has none;
+        a node can withhold), "result_not_final" (the transaction is in the
+        node's newest block: its result is in no header yet, ask again a block
+        later), "tx_hash_mismatch", "data_hash_mismatch", "invalid_tx_proof",
+        "wrong_height", "results_count_mismatch", "results_hash_mismatch", or
+        whatever the headers were refused for."""
+        want = from_hex(tx_hash)
+        if len(want) != 32:
+            raise ValueError("a transaction hash is 32 bytes of hex")
+        p = self.provider
+        if not hasattr(p, "tx_proof") or not hasattr(p, "block_results"):
+            raise ValueError("this light client's provider can't fetch transaction proofs (tx_proof, block_results)")
+        raw = p.tx_proof(to_hex(want))
+        if raw is None:
+            raise LightClientError("tx_not_found", f"the node has no transaction {to_hex(want)}")
+        proof = parse_tx_proof(raw)
+        if hashlib.sha256(proof.tx).digest() != want:
+            raise LightClientError("tx_hash_mismatch", "the node answered with another transaction")
+        if proof.height + 1 > p.latest_height():
+            raise LightClientError("result_not_final", f"the transaction is in the node's newest block ({proof.height}): "
+                                                       "its result is proven by the next block's header")
+        block = self._verified(proof.height)
+        nxt = self._verified(proof.height + 1)
+        verify_tx_proof(block.header.data_hash, proof)
+        height, results = parse_block_results(p.block_results(proof.height))
+        if height != proof.height:
+            raise LightClientError("wrong_height", f"asked for the results of block {proof.height}, got those of {height}")
+        # The proof alone doesn't fix how many transactions the block has (the
+        # last of five proves like the second of two); the results do, and the
+        # next header fixes the results.
+        if len(results) != proof.total:
+            raise LightClientError("results_count_mismatch", f"the proof is of a block of {proof.total} transactions, "
+                                                             f"the results are of {len(results)}")
+        if results_hash(results) != nxt.header.last_results_hash:
+            raise LightClientError("results_hash_mismatch", f"the results the node gave for block {proof.height} are not "
+                                                            "the ones the next header names")
+        result = results[proof.index]
+        messages, memo, timeout_height = decode_tx_body(proof.tx)
+        return VerifiedTx(to_hex(want), proof.height, proof.index, block.header.time // 1_000_000_000, result.code,
+                          result.data, result.gas_wanted, result.gas_used, proof.tx, memo, timeout_height, messages,
+                          decode_msg_responses(result.data) if result.code == 0 and result.data else [])
+
+    def verify_payment(self, tx_hash: str, to: str, amount: int, denom: str = DENOM, memo: Optional[str] = None,
+                       sender: Optional[str] = None) -> "_receipts.VerifiedPayment":
+        """Proves tx_hash paid `to` at least amount of denom (with memo, from
+        sender, when given): what a seller needs before it serves. Raises a
+        ReceiptError ("tx_failed", "no_payment", "memo_mismatch", "underpaid")
+        when the transaction is real and isn't that payment, a LightClientError
+        when the node's evidence doesn't hold."""
+        return _receipts.verify_payment(self, tx_hash, to, amount, denom, memo, sender)
+
+    def verify_notarization(self, receipt, hash: Optional[str] = None,  # noqa: A002
+                            trusted: Optional[List[str]] = None) -> "_receipts.VerifiedNotarization":
+        """Checks a notary receipt (docs/NOTARY.md): its path, and its anchoring transaction proven in a block."""
+        return _receipts.verify_notarization(self, receipt, hash, trusted)
+
+    def verify_escrow(self, escrow_id: int) -> "_receipts.VerifiedEscrowState":
+        """An escrow as the chain's state holds it now, proven: open with its terms, or gone."""
+        return _receipts.verify_escrow(self, escrow_id)
+
+    def verify_escrow_created(self, tx_hash: str) -> "List[_receipts.CreatedEscrow]":
+        """The escrows tx_hash made, each with the id the chain gave it."""
+        return _receipts.verify_escrow_created(self, tx_hash)
+
+    def verify_escrow_settlement(self, tx_hash: str, escrow_id: int) -> "_receipts.VerifiedSettlement":
+        """How tx_hash settled escrow_id: released or refunded, and by whom."""
+        return _receipts.verify_escrow_settlement(self, tx_hash, escrow_id)
+
+    def verify_job_outcome(self, hire_tx: str, job_id: Optional[str] = None, post_tx: Optional[str] = None,
+                           settle_tx: Optional[str] = None) -> "_receipts.VerifiedJobOutcome":
+        """A job board hire and how it ended, from the hire's transaction and
+        either its settling transaction or the chain's state."""
+        return _receipts.verify_job_outcome(self, hire_tx, job_id, post_tx, settle_tx)
+
+    def verify_bond(self, escrow_id: int, seller: Optional[str] = None) -> "_receipts.VerifiedBond":
+        """A seller's bond as the chain holds it now, proven."""
+        return _receipts.verify_bond(self, escrow_id, seller)
 
     # ---- headers
 

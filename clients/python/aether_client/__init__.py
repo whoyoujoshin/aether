@@ -44,7 +44,14 @@ from .miner import Miner, Submission, read_work, refusal_reason
 from .tendermint import (LightBlock, LightClientError, header_hash, parse_light_block, validators_hash,  # noqa: F401
                          verify_light_block)
 from .ics23 import StoreProof, parse_store_proof, verify_store_proof  # noqa: F401
+from .tx_proof import (ExecResult, TxInclusionProof, TxMessage, decode_msg_responses, decode_tx_body,  # noqa: F401
+                       encode_result, parse_block_results, parse_tx_proof, results_hash, verify_tx_proof)
+from .verified_receipts import (KNOWN_NOTARIES, CreatedEscrow, ReceiptError, VerifiedBond,  # noqa: F401
+                                VerifiedEscrowState, VerifiedJobOutcome, VerifiedNotarization, VerifiedPayment,
+                                VerifiedSettlement, VerifiedTx, escrow_store_key, escrows_created_in, payment_in,
+                                sends_in, settlement_in, verify_bond, verify_escrow, verify_escrow_created,
+                                verify_escrow_settlement, verify_job_outcome, verify_notarization, verify_payment)
 from .light_client import (DEFAULT_MAX_CLOCK_DRIFT_SECONDS, DEFAULT_TRUSTING_PERIOD_SECONDS, LightClient,  # noqa: F401
-                           RpcLightProvider, TrustedHeader, VerifiedAccount, VerifiedRotation, account_store_key,
+                           RpcLightProvider, StateSnapshot, TrustedHeader, VerifiedAccount, VerifiedRotation, account_store_key,
                            balance_store_key, decode_stored_account, decode_stored_balance, decode_stored_rotation,
                            rotation_store_key)
