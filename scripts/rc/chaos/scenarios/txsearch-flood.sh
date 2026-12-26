@@ -88,11 +88,12 @@ CAP=$(( CAP_MIB * 1024 * 1024 ))
 G70=$(( CAP_MIB * 69 / 100 ))MiB
 
 restart_pub "" no ""
+flood_row pub "no cap, no GOMEMLIMIT" "GetTxsEvent, every bank send" grpc "message.action='/cosmos.bank.v1beta1.MsgSend'"
+if [ "${ROWS:-all}" = all ]; then
+restart_pub "" no ""
 flood_row pub "no cap, no GOMEMLIMIT" "tx.height>0, 1 worker" rpc "tx.height>0" 1
 restart_pub "" no ""
 flood_row pub "no cap, no GOMEMLIMIT" "tx.height>0" rpc "tx.height>0"
-restart_pub "" no ""
-flood_row pub "no cap, no GOMEMLIMIT" "GetTxsEvent, every transfer to the fee collector" grpc "transfer.recipient='$FEECOL'"
 restart_pub "" no ""
 flood_row pub "no cap, no GOMEMLIMIT" "GetTxsEvent, one of the 16 senders" grpc "message.sender='$ACC0'"
 restart_pub "" no ""
@@ -109,6 +110,8 @@ restart_pub $CAP no $G70
 flood_row pub "cap, killed at it, Restart=on-failure, GOMEMLIMIT = 69% of cap (pub's regime since 12-20)" "tx.height>0" rpc "tx.height>0" $C yes
 restart_pub $CAP no $G70
 flood_row pub "same" "tx.height>0, 2 workers" rpc "tx.height>0" 2 yes
+fi
+
 # Caddy in front, with the rules Tokyo's Caddy has had since 12-21: 403 on
 # /tx_search and /block_search of the RPC and on GetTxsEvent of the gRPC.
 CADDY=${CADDY:-$(command -v caddy)}
@@ -136,14 +139,16 @@ CEOF
   cp "$CADDY" $BIN/caddy 2>/dev/null
   nohup $BIN/caddy run --config $S/Caddyfile --adapter caddyfile > $S/log/caddy.log 2>&1 &
   echo $! > $S/pid/caddy; sleep 2
+  [ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:$CR/health)" = 200 ] || { echo "FAIL: caddy did not start (see $S/log/caddy.log)"; exit 1; }
   restart_pub $CAP no $G70
   VIA_RPC=http://127.0.0.1:$CR flood_row pub "same, behind Caddy with a 403 on /tx_search and /block_search" "tx.height>0" rpc "tx.height>0" $C yes
   restart_pub $CAP no $G70
-  VIA_GRPC=127.0.0.1:$CG flood_row pub "same, behind Caddy with a 403 on GetTxsEvent" "GetTxsEvent, every transfer to the fee collector" grpc "transfer.recipient='$FEECOL'" $C yes
+  VIA_GRPC=127.0.0.1:$CG flood_row pub "same, behind Caddy with a 403 on GetTxsEvent" "GetTxsEvent, every bank send" grpc "message.action='/cosmos.bank.v1beta1.MsgSend'" $C yes
   kill "$(cat $S/pid/caddy)" 2>/dev/null
 else
   say "no caddy binary (set CADDY=/path/to/caddy): skipping the rows behind Caddy"
 fi
+if [ "${ROWS:-all}" = all ]; then
 supervise_stop pub; stop pub; cfg pub tx_index indexer '"null"'
 restart_pub $CAP no $G70
 flood_row pub "same, [tx_index] indexer = \"null\"" "tx.height>0" rpc "tx.height>0" $C yes
@@ -171,6 +176,7 @@ sentry_row "cap, the node stops at it, no GOMEMLIMIT (Tokyo main on 12-17: GOMEM
 sentry_row "cap, killed at it, Restart=on-failure, GOMEMLIMIT = 69% of cap" $CAP no $G70
 stop s1; kill9 s1 2>/dev/null; cfg s1 tx_index indexer '"null"'
 sentry_row "same, [tx_index] indexer = \"null\" on the sentry" $CAP no $G70
+fi
 report ""
 report "App hashes: $(apphashes $(( $(tip) - 2 )))"
 chaos_done
