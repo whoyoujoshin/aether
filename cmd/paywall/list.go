@@ -71,7 +71,7 @@ func listService(args []string) {
 		fmt.Printf("Manifest OK: %q, paid to %s.\n", m.Name, m.PayTo)
 	}
 
-	c, err := wallet.NewClient(*grpcEndpoint)
+	c, err := newChainClient(*grpcEndpoint)
 	if err != nil {
 		log.Fatal(err)
 	}

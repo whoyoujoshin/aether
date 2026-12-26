@@ -27,6 +27,12 @@
 //
 // It must be reachable only through the paywalls (bind it to loopback),
 // or callers can skip paying. See docs/PAID-SERVICES.md for the rollout.
+//
+// Wide searches (the /address report's recent transactions) follow
+// AETHER_HISTORY_GRPC the same way the explorer, hosted MCP and job
+// board do: wallet.NewClient sends them to historyd when that variable
+// is set, and falls back to the node's bounded search if historyd
+// can't answer. Unset, nothing changes (docs/HISTORY-INDEXER.md).
 package main
 
 import (
@@ -71,6 +77,13 @@ type server struct {
 	inference *inferenceService
 }
 
+// newChainClient is a wallet client on the node. wallet.NewClient reads
+// AETHER_HISTORY_GRPC, so /address history searches go to historyd when
+// that is set (docs/HISTORY-INDEXER.md).
+func newChainClient(grpcEndpoint string) (*wallet.Client, error) {
+	return wallet.NewClient(grpcEndpoint)
+}
+
 func main() {
 	app.SetAddressPrefixes()
 	listen := flag.String("listen", "127.0.0.1:8500", "address to serve on; keep it on loopback, behind the paywalls")
@@ -97,7 +110,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	client, err := wallet.NewClient(*grpcEndpoint)
+	client, err := newChainClient(*grpcEndpoint)
 	if err != nil {
 		log.Fatalf("connecting to %s: %v", *grpcEndpoint, err)
 	}

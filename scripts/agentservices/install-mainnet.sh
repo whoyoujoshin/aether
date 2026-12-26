@@ -15,7 +15,10 @@
 # PAY_TO is the payee's address (its key stays on the payee's own
 # machine). GRPC is the node the services read and check payments
 # through: on Tokyo, the public RPC node's gRPC, never the node that peers
-# with the validator. It doesn't touch aetherd, Caddy or anything else,
+# with the validator. HISTORY_GRPC, if set, is written as
+# Environment=AETHER_HISTORY_GRPC=... on the agentservices and paywall
+# units, so wide searches go to historyd (docs/HISTORY-INDEXER.md);
+# empty leaves those units as they are. It doesn't touch aetherd, Caddy or anything else,
 # and checks each service answers through its paywall: /help 200, an
 # unpaid request 402 with the x402 v2 header, and the manifest naming
 # PAY_TO.
@@ -88,6 +91,7 @@ PREBUILT=${PREBUILT:?set PREBUILT to a folder from scripts/prebuild.sh: this scr
 PAY_TO=${PAY_TO:?set PAY_TO to the payee address}
 GRPC=${GRPC:?set GRPC to the gRPC endpoint of the node the services read (not the validator-facing node)}
 CHAIN_ID=${CHAIN_ID:-aether-1}
+HISTORY_GRPC=${HISTORY_GRPC:-}
 PUBLIC=${PUBLIC:-https://explorer.aethchain.org/svc}
 BIN_DIR=${BIN_DIR:-/opt/aether/bin}
 SVC_USER=${SVC_USER:-aether-svc}
@@ -221,6 +225,9 @@ MemoryMax=$1
 Restart=always
 RestartSec=2
 EOF
+  if [ -n "$HISTORY_GRPC" ]; then
+    echo "Environment=AETHER_HISTORY_GRPC=$HISTORY_GRPC"
+  fi
 }
 
 if [ "$BAZAAR" = yes ] && ls "$BAZAAR_SRC"/*.json >/dev/null 2>&1; then
