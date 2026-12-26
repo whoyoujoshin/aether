@@ -21,7 +21,7 @@
 #
 #   scripts/rc/chaos/run.sh swap-halt      # about 30 minutes
 . "$(dirname "$0")/../lib.sh"
-EPOCH=${EPOCH_SWAP:-40}
+EPOCH=${EPOCH_SWAP:-40}; DIFF=${DIFF_SWAP:-5000}   # more finds an epoch: steadier shares
 chaos_init swap-halt
 (cd "$REPO" && GOTOOLCHAIN=go$(awk '$1 == "go" { print $2; exit }' go.mod) CGO_ENABLED=0 GOFLAGS=-mod=readonly go build -trimpath -buildvcs=false \
   -ldflags="-buildid= -X github.com/cosmos/cosmos-sdk/version.Version=chaos-v2" -o $BIN/aetherd-v2 ./cmd/aetherd) || exit 1
@@ -96,7 +96,6 @@ report ""
 report "### 3. halt-height"
 report ""
 wait_blocks 10 120
-vals > $S/powers.before
 HH=$(( $(tip) + 80 ))
 for n in $NODES; do appcfg $n "" halt-height $HH; stop $n; start $n; sleep 6; done
 say "halt-height $HH set on every node (tip $(tip))"
@@ -108,6 +107,10 @@ done
 report "halt-height $HH on every node (set by a rolling restart). At H: $(for n in $NODES; do printf '%s %s (last block %s); ' $n "$(alive $n && echo 'process up' || echo exited)" "$(tipof $n)"; done)"
 report ""
 report "Log at the halt: \`$(grep -h -m1 -o 'halt per configuration[^"]*' $S/log/v3.log | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-120)\`; CONSENSUS FAILURE lines: $(cat $S/log/*.log | grep -c 'CONSENSUS FAILURE')."
+# the powers of the set that must come back: read from a halted node, whose RPC still answers
+vals > $S/powers.before
+report ""
+report "Powers at the halt: $(sed 's/^height [0-9]*: //' $S/powers.before)."
 for n in $NODES; do alive $n && stop $n; done
 for n in $NODES; do appcfg $n "" halt-height 0; done
 report ""

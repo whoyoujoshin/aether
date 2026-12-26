@@ -312,7 +312,10 @@ mine_and_register() { # "node:duty ..." : every operator mines, then registers f
   for e in $1; do
     n=${e%%:*}
     local i; for i in $(seq 1 200); do [ "$(bal $(cat $S/miner.$n))" -gt 1000 ] && break; sleep 2; done
-    say "$n: balance $(bal $(cat $S/miner.$n)), $(register $n)"
+    # the miner signs from the same account, so a find can take the
+    # sequence the registration was signed with: try again
+    local r t; for t in 1 2 3 4 5 6 7 8; do r=$(register $n); [[ "$r" == "register code 0"* ]] && break; sleep 3; done
+    say "$n: balance $(bal $(cat $S/miner.$n)), $r"
   done
 }
 seatwork() { HOME=$S/${NODES%% *} $B q pow seat-work --node tcp://127.0.0.1:$(anyrpc) -o json 2>/dev/null; }

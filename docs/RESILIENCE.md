@@ -30,10 +30,10 @@ has the table.
 
 | # | Change | Would have helped | Measured |
 |---|---|---|---|
-| 1 | **Two private peers for every private node, on different hosts** (London has had this since 12-17; the public RPC node still has one) | 12-17: 24 min with no blocks. 12-19: seven hours of every public endpoint down | One sentry stalled for 90 s: 0 blocks. Two sentries, same stall: 56 blocks, none late, every signature in ([1](#1-a-sentry-that-stalls)) |
-| 2 | **Make private links mutual**: each sentry lists the nodes behind it as `persistent_peers` (and `private_peer_ids`, `unconditional_peer_ids`) | 12-17 and 12-19: the public node didn't find Tokyo main again for 8 and 13+ minutes after it was back, and was restarted by hand | One-way: reconnected 708 s after the sentry returned. Mutual: 3 s. `persistent_peers_max_dial_period` did nothing ([2](#2-finding-a-sentry-again)) |
+| 1 | **Two private peers for every private node, on different hosts** (London has had this since 12-17; the public RPC node, as far as the notes say, still has one) | 12-17: 24 min with no blocks. 12-19: seven hours of every public endpoint down | One sentry stalled for 90 s: 0 blocks. Two sentries, same stall: 56 blocks, none late, every signature in ([1](#1-a-sentry-that-stalls)) |
+| 2 | **Make private links mutual**: each sentry lists the nodes behind it as `persistent_peers` (and `private_peer_ids`, `unconditional_peer_ids`) | 12-17 and 12-19: the public node didn't find Tokyo main again for 8 and 13+ minutes after it was back, and was restarted by hand | One-way: reconnected 709 s after the sentry returned. Mutual: 3 s. `persistent_peers_max_dial_period` did nothing ([2](#2-finding-a-sentry-again)) |
 | 3 | **Whole-history searches never reach a node that matters**: no public route to `tx_search`, `block_search` or `GetTxsEvent`; the node behind the public endpoints is not a sentry; `MemoryMax` with `GOMEMLIMIT` well under it and `Restart=on-failure` so it dies and returns instead of stalling | 12-19 (likely), 12-20 and 12-21 stalls; the testnet seed's 10-19 and 10-22 halts | Eight whole-history searches at once on a node capped at 1.5 GB: stopped at the cap, it never came back; killed and restarted at the cap, it was at the tip 8 to 9 s after the flood. On a sentry: the validator behind it signed 3 of 38 blocks; with the sentry's index off, 44 of 44 ([5](#5-whole-history-searches)) |
-| 4 | **`double_sign_check_height = 0` on any validator that can hold a third** (London) | Every London restart: 70 s to 1 min 50 s of exits; 12-06: did not start at all | Under a third: 3 exits, 33 s. Over a third: 12 exits in 90 s and never started ([6](#6-a-rolling-swap-double_sign_check_height-and-halt-height)) |
+| 4 | **`double_sign_check_height = 0` on any validator that can hold a third** (London) | Every London restart: 70 s to 1 min 50 s of exits; 12-06: did not start at all | Under a third: 3 exits, 34 s. Over a third: 12 exits in 90 s and never started ([6](#6-a-rolling-swap-double_sign_check_height-and-halt-height)) |
 | 5 | **An offline validator stops its miner too** (operator guidance, and say it in the alert) | The slow-block periods after the downtime cap; peer-1's and vencibo's absences | 25% validator offline with its miner on: never removed, block time 0.62 → 1.71 s for as long as it lasted. Miner off: out of the set in three epochs, blocks normal ([3](#3-a-validator-goes-offline)) |
 | 6 | **Alerts on the earliest signs**: `n_peers` below expected for 2 min; block age from two vantage points that share no path; missed signatures over 10% of 100 blocks; a node's clock offset over 5 s | Each December incident was noticed late (12-19: seven hours, by morning) | Every replayed stall showed first as a peer count or as two views of the tip disagreeing ([1](#1-a-sentry-that-stalls), [2](#2-finding-a-sentry-again)) |
 | 7 | **Clocks checked on every node** (chrony, alert on offset) | Nothing yet. From v1.0.28 a node over 60 s slow stops, and a dominant validator with a fast clock stops everyone else | 70 s slow: signed nothing, `CONSENSUS FAILURE`. Over two thirds and 90 s fast: every other node stopped until restarted ([8](#8-clock-skew)) |
@@ -48,13 +48,15 @@ supervisor with an alert, and the halt-recovery kit as the last resort.
 
 ### Settings, by node
 
-Tested here unless marked.
+Measured here unless marked "not measured".
 
 **A private validator (London).** `config.toml`: two `persistent_peers`
 on different hosts, `pex = false`, `double_sign_check_height = 0`,
-`timeout_commit = "5s"`, `[mempool] size = 20000`. Unit:
+`timeout_commit = "5s"`, `[mempool] size = 20000` (not measured: the
+default never filled here). Unit:
 `Restart=on-failure`, `RestartSec=5`, `GOMEMLIMIT` about 75% of
-`MemoryMax` (London's 5,000 MiB under 6,800 M is right). Alerts on
+`MemoryMax` (London's 5,000 MiB under 6,800 M; not measured, a devnet's
+state is too small to load a validator's heap). Alerts on
 London itself: `n_peers < 2`, own precommit absent, clock offset.
 
 **A sentry (Tokyo main, sync4).** `persistent_peers` lists the private
@@ -166,14 +168,17 @@ running), 8 s of delay on each of its links, and its links cut. First
 with `lon` on both sentries, then with `lon` on `s1` alone.
 `timeout_commit` is 1 s.
 
-| Sentries lon can reach | lon's share | Fault on s1 | Blocks made during the fault | Longest gap between blocks (s) | First block after the fault ended (s) | Blocks decided after round 0 | lon's precommits: commit / nil / absent | Public node behind s1: most blocks behind |
-|---|---|---|---|---|---|---|---|---|
-| two (s1, s2) | 46.6% | process frozen | 56 | 1.9 | 1.0 | 0 | 69 / 0 / 0 | 56 |
-| two (s1, s2) | 46.4% | 8 s delay on every link | 56 | 1.8 | 0.7 | 0 | 69 / 0 / 0 | 58 |
-| two (s1, s2) | 46.1% | links cut | 57 | 1.9 | 1.2 | 0 | 70 / 0 / 0 | 67 |
-| one (s1) | 35.3% | process frozen | 0 | 93.5 | 3.3 | 1 (round 1) | 13 / 0 / 0 | 1 |
-| one (s1) | 35.3% | 8 s delay on every link | 0 | 100.4 | 9.9 | 1 (round 3) | 13 / 0 / 0 | 0 |
-| one (s1) | 36.3% | links cut | 0 | 97.0 | 6.9 | 1 (round 1) | 13 / 0 / 0 | 1 |
+| Sentries lon can reach | lon's share | Fault on s1 | Blocks made during the fault | Longest gap between blocks (s) | First block after the fault ended (s) | Blocks decided after round 0 | lon's precommits: commit / nil / absent | Public node behind s1: most blocks behind | chainwatch alerts (s after the fault began) |
+|---|---|---|---|---|---|---|---|---|---|
+| two (s1, s2) | 42.2% | process frozen | 56 | 1.8 | 1.0 | 0 | 69 / 0 / 0 | 56 | `node_behind` pub +18 |
+| two (s1, s2) | 41.8% | 8 s delay on every link | 56 | 1.8 | 0.7 | 0 | 69 / 0 / 0 | 57 | `node_behind` pub +22 |
+| two (s1, s2) | 44.1% | links cut | 56 | 1.9 | 0.6 | 0 | 69 / 0 / 0 | 57 | `node_behind` pub +21 |
+| one (s1) | 41.1% | process frozen | 0 | 97.2 | 6.0 | 1 (round 1) | 13 / 0 / 0 | 1 | `tip_stalled` +31, `tip_resumed` +96 |
+| one (s1) | 41.1% | 8 s delay on every link | 0 | 100.9 | 10.7 | 1 (round 3) | 13 / 0 / 0 | 1 | `tip_stalled` +29, `tip_resumed` +99 |
+| one (s1) | 39.5% | links cut | 0 | 96.5 | 6.1 | 1 (round 1) | 13 / 0 / 0 | 1 | `tip_stalled` +33, `tip_resumed` +98 |
+
+`cmd/chainwatch` watched `lon`, `v3` and `pub` (5 s polls, stall after
+30 s, behind after 10 blocks; aether-1's runs at 30 s polls).
 
 All seven nodes had the same app hash afterwards.
 
@@ -183,18 +188,23 @@ All seven nodes had the same app hash afterwards.
   the sentry stops the chain for as long as it lasts, whichever way it
   stalls. Nothing is removed and nothing is signed late: there are simply
   no blocks. This is 12-17.
-- With two sentries the same three faults cost nothing: 56 or 57 blocks
+- With two sentries the same three faults cost nothing: 56 blocks
   in 90 s, no block later than 1.9 s, every block decided in round 0, and
   `lon` signed every one. This is 12-19, and it is the whole fix.
-- Recovery after a 90 s stall is quick (3 to 10 s) and needs no restart:
+- Recovery after a 90 s stall is quick (6 to 11 s) and needs no restart:
   the round number had only reached 1 to 3, because rounds don't climb
   while neither side holds two thirds. The 8 s delay was the slowest to
   recover, since the stale traffic queued behind the delay arrives first.
 - A public node whose only peer is the stalled sentry stops with it and
-  shows the old height while the chain moves on (56 to 67 blocks behind
+  shows the old height while the chain moves on (56 to 57 blocks behind
   here; seven hours on 12-19). An alert that reads the chain through that
   node or that sentry can't see the difference between "the chain
   stopped" and "my view of it stopped".
+- chainwatch told the two cases apart when it watched nodes on
+  different paths: `node_behind` for the public node within 18 to 22 s
+  while the chain went on, `tip_stalled` at its 30 s threshold when it
+  really stopped. Watching only nodes behind the stalled sentry, both
+  look the same.
 
 **Recommendations.**
 
@@ -554,57 +564,67 @@ London's `double_sign_check_height = 10` made it exit and restart for
 70 s (12-11), 1 min 50 s (12-19) and 1 min 45 s (12-22); on 12-06, alone
 in the set, it refused to start at all until the setting was 0.
 
-**Replayed** (`run.sh swap-halt`): `lon` (private, two sentries, about
-40%), three other validators, a public node. The second binary is the
-same source with a different version string.
+**Replayed** (`run.sh swap-halt`): `lon` (private, two sentries, mining
+for about 40%), three other validators, a public node. The second binary
+is the same source with a different version string. `timeout_commit` is
+1 s.
 
 Rolling swap in aether-1's order (stop, replace, start, wait until it
 signs):
 
 | Node | Its share | Down for (s) | Blocks made while it was down | Longest gap between blocks around its swap (s) | Signing (or at the tip) again after start (s) |
 |---|---|---|---|---|---|
-| pub | - | 5.6 | 3 | 1.7 | 5.5 |
-| s1 | - | 5.6 | 3 | 1.7 | 4.8 |
-| s2 | - | 5.8 | 3 | 1.8 | 5.1 |
-| v2 | 21.8% | 5.7 | 3 | 5.9 | 8.4 |
-| v3 | 19.1% | 5.7 | 3 | 6.1 | 7.9 |
-| v4 | 15.4% | 5.8 | 3 | 4.3 | 8.3 |
-| lon | 42.3% | 5.7 | 0 | 8.6 | 3.9 |
+| pub | - | 5.7 | 3 | 1.7 | 4.8 |
+| s1 | - | 5.7 | 3 | 1.8 | 3.6 |
+| s2 | - | 5.7 | 4 | 1.5 | 4.8 |
+| v2 | 25.0% | 5.7 | 1 | 6.0 | 4.7 |
+| v3 | 22.4% | 5.7 | 3 | 6.2 | 7.9 |
+| v4 | 22.4% | 5.7 | 0 | 5.9 | 4.9 |
+| lon | 31.3% | 5.7 | 1 | 5.8 | 6.8 |
+
+(`lon` had drifted under a third by its turn, so blocks went on. In an
+earlier run it held 42.3% at its swap: no block while it was down, an
+8.6 s gap, signing 3.9 s after its start.)
 
 `double_sign_check_height`, the validator restarted under a supervisor
 that starts it again 5 s after it exits (`Restart=on-failure`):
 
 | Validator | Its share | double_sign_check_height | Times it exited and was restarted | Signing again after (s) |
 |---|---|---|---|---|
-| v2 | 22.7% | 0 | 0 | 7 |
-| v2 | 22.7% | 10 | 3 | 33 |
-| lon | 38.9% | 0 | 0 | 6 |
-| lon | 38.9% | 10 | 12 | never (stopped after 90 s) |
+| v2 | 21.6% | 0 | 0 | 5 |
+| v2 | 21.6% | 10 | 3 | 34 |
+| lon | 33.8% | 0 | 0 | 6 |
+| lon | 33.8% | 10 | 12 | never (stopped after 90 s; no block was made) |
 
-`halt-height` on every node, then a restart in aether-1's order:
+`lon`'s log: `found signature from the same key height=577`. Set back to
+0 and started, the next block came 2.0 s later.
+
+`halt-height` on every node, then a restart in aether-1's order. Powers
+at the halt: lon 33.8%, v2 21.0%, v3 23.9%, v4 21.3%.
 
 | Started (in this order) | Power back | Tip 20 s later |
 |---|---|---|
-| pub, s1, s2 | 0% | 351 |
-| v2 | 22.7% | 351 |
-| v3 | 42.1% | 351 |
-| v4 | 61.2% | 351 |
-| lon | 100% | 361 |
+| pub, s1, s2 | 0% | 668 |
+| v2 | 21.0% | 668 |
+| v3 | 44.9% | 668 |
+| v4 | 66.2% | 668 |
+| lon | 100% | 680 |
 
 Every node logged `CONSENSUS FAILURE!!!` with "halt per configuration
-height 351" and its process stayed up, as in the 2026-11-06 drill. App
-hashes matched after each part.
+height 668" and its process stayed up, as in the 2026-11-06 drill; the
+chain was stopped for 139.9 s in all. App hashes matched after each
+part.
 
 **What it shows.**
 
 - A swap of a validator under a third costs one or two slow blocks (a
-  round lost when it was the proposer): 4 to 6 s at 1 s blocks, so
+  round lost when it was the proposer): about 6 s at 1 s blocks, so
   about 10 s on aether-1. A swap of the validator over a third stops
   blocks for exactly as long as it is down.
 - `double_sign_check_height = 10` makes a validator refuse to start
   while any of the last 10 blocks carries its signature. Under a third,
   other validators make those 10 blocks without it and it starts on the
-  third or fourth try (33 s here at 1 s blocks; 70 to 110 s on aether-1
+  third or fourth try (34 s here at 1 s blocks; 70 to 110 s on aether-1
   at 5 to 6 s blocks, the same ten blocks). **Over a third it never
   starts**: no blocks are made without it, so its own signatures never
   leave the window. A supervisor restarts it for ever. That is 12-06,
@@ -613,7 +633,8 @@ hashes matched after each part.
   against a second copy of the key already signing elsewhere, and it
   costs a minute or two of missed signatures on every restart.
 - After a halt-height stop, blocks come back only when over two thirds
-  of the power has started; 61.2% waited.
+  of the power has started: 66.2% waited, and 66.2% is not over two
+  thirds.
 
 **Recommendations.**
 
