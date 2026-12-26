@@ -89,12 +89,12 @@ report ""
 report "### Part 2: the skewed validator holds over half the power"
 report ""
 S0=$S; S=$S/majority; mkdir -p $S/pid $S/log; cp $S0/aetherd-skew $S/aetherd-skew
+EPOCH=40
 NODES="big a b"; VALIDATORS="big:60 a:20 b:20"
 LINKS="big>a big>b a>b"; TIPNODES="a b"
 net_build; start_all
 wait_height 3 90 || { echo "FAIL: no blocks"; exit 1; }
-TOL=6 seat_settle "$VALIDATORS"
-seat_freeze
+MINE_VIA=a TOL=6 seat_settle "$VALIDATORS"
 thead
 skew_rows big 0s 30s 10m 0s -10m 0s
 report ""

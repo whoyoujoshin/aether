@@ -18,9 +18,11 @@
 # Knobs (set before net_build): TC (timeout_commit, "1s"), EPOCH (pow
 # epoch length, 20), DIFF (native difficulty, 20000), FUND (file of
 # addresses to fund in genesis), CHAIN (chain ID, aether-rc-chaos).
-# Ports: node i (in NODES order) has p2p 27006+10i, RPC 27007+10i, ABCI
-# 27008+10i, gRPC 29000+10i, REST 21007+10i; link k listens on 28001+k;
-# the proxy's control is 127.0.0.1:28999.
+# Ports, all on 127.0.0.1, in one block of 1,000 from 20000 + PORT_OFF:
+# node i (in NODES order) has p2p +6+10i, RPC +7+10i, ABCI +8+10i, gRPC
+# +300+i, REST +400+i; link k listens on +500+k; the proxy's control is
+# +999. PORT_OFF (a multiple of 1000) moves the block, so devnets can run
+# side by side.
 #
 # Nothing here reaches outside 127.0.0.1.
 set -u
@@ -28,7 +30,9 @@ CHAOS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$CHAOS_DIR/../../.." && pwd)
 CHAOS_WORK=${CHAOS_WORK:-${TMPDIR:-/tmp}/aether-chaos}
 BIN=$CHAOS_WORK/bin
-PX=127.0.0.1:28999
+PORT_OFF=${PORT_OFF:-0}   # a multiple of 1000 (up to 11000), so devnets can run side by side
+port_base() { echo $((20000 + PORT_OFF)); }
+PX=127.0.0.1:$(( $(port_base) + 999 ))
 TC=${TC:-1s}; EPOCH=${EPOCH:-20}; DIFF=${DIFF:-20000}; CHAIN=${CHAIN:-aether-rc-chaos}; FUND=${FUND:-}
 PRICE=0.0001uaeth
 declare -A NODE_BIN NODE_ENV NODE_CG NODE_CGSTALL NODE_IDX
@@ -80,7 +84,7 @@ chaos_stop_all() { # every process whose binary lives under the work dir, and th
     sleep 1
   done
   local d
-  for d in /sys/fs/cgroup/memory/aether-chaos/*/; do [ -d "$d" ] && rmdir "$d" 2>/dev/null; done
+  for d in /sys/fs/cgroup/memory/aether-chaos$PORT_OFF/*/; do [ -d "$d" ] && rmdir "$d" 2>/dev/null; done
   return 0
 }
 
@@ -97,10 +101,10 @@ chaos_init() { # scenario
 report() { echo "$*" | tee -a "$REPORT"; }
 
 idx() { echo "${NODE_IDX[$1]}"; }
-p2pp() { echo $((27006 + 10 * $(idx $1))); }
-rpcp() { echo $((27007 + 10 * $(idx $1))); }
-grpcp() { echo $((29000 + 10 * $(idx $1))); }
-restp() { echo $((21007 + 10 * $(idx $1))); }
+p2pp() { echo $(( $(port_base) + 6 + 10 * $(idx $1) )); }
+rpcp() { echo $(( $(port_base) + 7 + 10 * $(idx $1) )); }
+grpcp() { echo $(( $(port_base) + 300 + $(idx $1) )); }
+restp() { echo $(( $(port_base) + 400 + $(idx $1) )); }
 home() { echo "$S/$1/.aether"; }
 is_validator() { [[ " $VALIDATORS " == *" $1:"* ]]; }
 
@@ -184,14 +188,14 @@ PYEOF
       a=${l%%>*}; b=${l##*>}
       [ "$a" = "$n" ] || continue
       k=0; local m; for m in $LINKS; do [ "$m" = "$l" ] && break; k=$((k+1)); done
-      peers="$peers,$(cat $S/id.$b)@127.0.0.1:$((28001 + k))"
+      peers="$peers,$(cat $S/id.$b)@127.0.0.1:$(( $(port_base) + 500 + k ))"
     done
     cfg $n p2p persistent_peers "\"${peers#,}\""
   done
   k=0
   for l in $LINKS; do
     b=${l##*>}
-    links+=(-link "$l=127.0.0.1:$((28001 + k))>127.0.0.1:$(p2pp $b)"); k=$((k+1))
+    links+=(-link "$l=127.0.0.1:$(( $(port_base) + 500 + k ))>127.0.0.1:$(p2pp $b)"); k=$((k+1))
   done
   nohup $BIN/chaosproxy -control $PX "${links[@]}" > $S/log/proxy.log 2>&1 &
   echo $! > $S/pid/proxy
@@ -214,7 +218,7 @@ px_reset() { curl -s -m 5 "http://$PX/reset" >/dev/null; }
 start() {
   local n=$1 bin=${NODE_BIN[$1]:-$B} cg=${NODE_CG[$1]:-} pre=""
   if [ -n "$cg" ]; then
-    local d=/sys/fs/cgroup/memory/aether-chaos/$n
+    local d=/sys/fs/cgroup/memory/aether-chaos$PORT_OFF/$n
     mkdir -p $d && echo $cg > $d/memory.limit_in_bytes
     [ -f $d/memory.memsw.limit_in_bytes ] && echo $cg > $d/memory.memsw.limit_in_bytes 2>/dev/null
     echo $([ "${NODE_CGSTALL[$n]:-}" = yes ] && echo 1 || echo 0) > $d/memory.oom_control
@@ -303,7 +307,7 @@ except Exception as e: print("register: not json")'
 }
 mine_and_register() { # "node:duty ..." : every operator mines, then registers from its first reward
   local e n
-  for e in $1; do mine ${e%%:*} ${e##*:}; done
+  for e in $1; do mine ${e%%:*} ${e##*:} ${MINE_VIA:-}; done
   for e in $1; do
     n=${e%%:*}
     local i; for i in $(seq 1 200); do [ "$(bal $(cat $S/miner.$n))" -gt 1000 ] && break; sleep 2; done
@@ -318,6 +322,10 @@ seatwork() { HOME=$S/${NODES%% *} $B q pow seat-work --node tcp://127.0.0.1:$(an
 # registers its key, with duty in proportion to the share wanted
 # (TOTAL_DUTY cores in all), and we wait until the seat rule has moved each
 # power to within TOL points of its target (10 points an epoch at most).
+# The miners go on mining for the rest of the scenario, so the powers keep
+# following work as on aether-1; with MINE_VIA=node they all submit
+# through that node, which a scenario picks as one it never faults, so a
+# fault on a validator doesn't also take its seat work away.
 seat_settle() {
   local e n duties="" tol=${TOL:-7} i ok
   for e in $1; do duties="$duties ${e%%:*}:$(python3 -c "print(round(${e##*:}/100*${TOTAL_DUTY:-1.0},3))")"; done
@@ -330,6 +338,18 @@ seat_settle() {
     [ $ok = yes ] && break
   done
   say "powers ($([ $ok = yes ] && echo settled || echo 'NOT settled, carrying on')): $(vals)"
+}
+
+# wait_power NODE LO HI [tries]: until NODE's share is within LO..HI
+# percent (checked every 10 s). Powers follow mining and wander a few
+# points an epoch; a phase that needs "over a third" waits for it.
+wait_power() {
+  local i
+  for i in $(seq 1 ${4:-90}); do
+    python3 -c "import sys; p=float('$(powerof $1)' or -1); sys.exit(0 if $2<=p<=$3 else 1)" && return 0
+    sleep 10
+  done
+  say "WARNING: $1 holds $(powerof $1)%, not within $2..$3"; return 1
 }
 
 # seat_freeze: stop every miner. Once the 3-epoch window holds no seat
@@ -365,8 +385,8 @@ supervise() {
   echo $! > $S/pid/supervise-$n
 }
 supervise_stop() { kill "$(cat $S/pid/supervise-$1 2>/dev/null)" 2>/dev/null; rm -f $S/pid/supervise-$1; }
-oom_kills() { awk '/^oom_kill / {print $2}' /sys/fs/cgroup/memory/aether-chaos/$1/memory.oom_control 2>/dev/null || echo 0; }
-under_oom() { awk '/^under_oom/ {print $2}' /sys/fs/cgroup/memory/aether-chaos/$1/memory.oom_control 2>/dev/null || echo 0; }
+oom_kills() { awk '/^oom_kill / {print $2}' /sys/fs/cgroup/memory/aether-chaos$PORT_OFF/$1/memory.oom_control 2>/dev/null || echo 0; }
+under_oom() { awk '/^under_oom/ {print $2}' /sys/fs/cgroup/memory/aether-chaos$PORT_OFF/$1/memory.oom_control 2>/dev/null || echo 0; }
 
 # boundary_log: until killed, one line in $S/boundaries.txt per epoch
 # boundary passed: the height and every validator's share of the power.

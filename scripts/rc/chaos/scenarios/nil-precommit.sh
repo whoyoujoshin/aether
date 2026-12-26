@@ -20,6 +20,7 @@
 . "$(dirname "$0")/../lib.sh"
 BLOCKS=${BLOCKS:-80}
 TC=${TC_NIL:-2s}
+EPOCH=${EPOCH_NIL:-30}
 chaos_init nil-precommit
 NODES="big s1 a b"
 VALIDATORS="big:60 a:20 b:20"
@@ -28,7 +29,7 @@ TIPNODES="s1 a"
 net_build; start_all
 wait_height 3 90 || { echo "FAIL: no blocks"; exit 1; }
 px "link=a>big&down=1"; px "link=b>big&down=1"
-TOL=6 seat_settle "$VALIDATORS"
+MINE_VIA=b TOL=6 seat_settle "$VALIDATORS"
 
 report "| big's share of the power | Variant | Blocks | Mean block time (s) | a: commit / nil / absent | b: commit / nil / absent | Blocks decided after round 0 |"
 report "|---|---|---|---|---|---|---|"
@@ -46,9 +47,9 @@ row "default config, through the sentry (control: big under 2/3)"
 
 say "raising big's duty until it holds over 2/3"
 mine_stop big; mine_stop a; mine_stop b; sleep 1
-mine big 0.9; mine a 0.08; mine b 0.08
+mine big 0.9 b; mine a 0.08 b; mine b 0.08 b
 for i in $(seq 1 90); do sleep 10; python3 -c "import sys; sys.exit(0 if float('$(powerof big)' or 0)>=72 else 1)" && break; done
-seat_freeze
+say "powers: $(vals)"
 row "default config, through the sentry"
 px "node=a&delay=100"
 row "100 ms of delay on a's links"

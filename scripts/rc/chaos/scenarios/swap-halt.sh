@@ -21,6 +21,7 @@
 #
 #   scripts/rc/chaos/run.sh swap-halt      # about 30 minutes
 . "$(dirname "$0")/../lib.sh"
+EPOCH=${EPOCH_SWAP:-40}
 chaos_init swap-halt
 (cd "$REPO" && GOTOOLCHAIN=go$(awk '$1 == "go" { print $2; exit }' go.mod) CGO_ENABLED=0 GOFLAGS=-mod=readonly go build -trimpath -buildvcs=false \
   -ldflags="-buildid= -X github.com/cosmos/cosmos-sdk/version.Version=chaos-v2" -o $BIN/aetherd-v2 ./cmd/aetherd) || exit 1
@@ -33,8 +34,7 @@ net_build
 for n in $NODES; do cp $BIN/aetherd $S/aetherd-$n; NODE_BIN[$n]=$S/aetherd-$n; done
 start_all
 wait_height 3 90 || { echo "FAIL: no blocks"; exit 1; }
-TOL=6 seat_settle "$VALIDATORS"
-seat_freeze
+MINE_VIA=v3 TOL=6 seat_settle "$VALIDATORS"
 sampler 1
 
 report "### 1. Rolling swap, aether-1's order"
