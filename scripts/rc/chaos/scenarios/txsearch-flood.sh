@@ -27,12 +27,21 @@ LINKS="v1>s1 v2>s1 v3>s1 v4>s1 v2>v3 v3>v4 v2>v4 pub>s1 pub>v2"
 TIPNODES="v2 v3"
 $BIN/chaosload keys -dir $S/spamkeys -n 16 > $S/fund.txt
 FUND=$S/fund.txt
-net_build; start_all
+net_build
+# The first third of the history is written with CometBFT's default
+# mempool (5,000 transactions), the rest with 20,000 (what aether-1's
+# operators set): a full mempool refuses every new transaction.
+for n in $NODES; do cfg $n mempool size 5000; done
+start_all
 wait_height 3 90 || { echo "FAIL: no blocks"; exit 1; }
 
 say "writing a history of $TXS transactions"
 t0=$(date +%s)
-$BIN/chaosload spam -dir $S/spamkeys -grpc 127.0.0.1:$(grpcp v2) -chain-id $CHAIN -total $TXS 2>&1 | tail -3
+m1=$($BIN/chaosload spam -dir $S/spamkeys -grpc 127.0.0.1:$(grpcp v2) -chain-id $CHAIN -total $((TXS/3)) 2>&1 | tail -1)
+say "mempool 5000: $m1"
+for n in $NODES; do cfg $n mempool size 20000; stop $n; start $n; sleep 6; done
+m2=$($BIN/chaosload spam -dir $S/spamkeys -grpc 127.0.0.1:$(grpcp v2) -chain-id $CHAIN -total $((TXS*2/3)) 2>&1 | tail -1)
+say "mempool 20000: $m2"
 for i in $(seq 1 120); do [ "$(curl -s -m 2 127.0.0.1:$(rpcp v2)/num_unconfirmed_txs | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["n_txs"])')" = 0 ] && break; sleep 2; done
 total=$(curl -s -m 60 "127.0.0.1:$(rpcp v2)/tx_search?query=%22tx.height%3E0%22&per_page=1" | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["total_count"])')
 say "history: $total transactions in $(tip) blocks, written in $(( $(date +%s) - t0 )) s; data dir of pub $(du -sm $(home pub)/data | cut -f1) MB"
@@ -40,6 +49,8 @@ FEECOL=$(HOME=$S/v2 $B q auth module-account fee_collector --node tcp://127.0.0.
 ACC0=$(head -1 $S/fund.txt)
 sampler 1
 
+report "Writing the history (16 senders, each sending as fast as the node takes them): with \`[mempool] size = 5000\` (CometBFT's default) $m1; with 20000, $m2."
+report ""
 report "History: $total transactions. Each row: pub restarted under the regime, then $FLOOD_S s of searches from $C workers (unless the row says otherwise). The cap is a memory cgroup of $CAP_MIB MiB (what MemoryMax sets); this machine has no swap."
 report ""
 report "| Regime on the searched node | Search | Searches answered / failed | Median / slowest answer (s) | Peak memory (MiB) | Most blocks behind | /status unanswered (s of ${FLOOD_S}) | Killed and restarted | Caught up again after (s) |"
@@ -59,7 +70,7 @@ flood_row() { # node regime-label search-label mode query [workers] [supervised 
   [ "${7:-no}" = yes ] && supervise $n
   t0=$(now)
   if [ $5 = slab ]; then local h; h=$(tip); q="tx.height>=$((h-120)) AND tx.height<=$h"; else q=$5; fi
-  if [ $4 = rpc ]; then tgt=http://127.0.0.1:$(rpcp $n); else tgt=127.0.0.1:$(grpcp $n); fi
+  if [ $4 = rpc ]; then tgt=${VIA_RPC:-http://127.0.0.1:$(rpcp $n)}; else tgt=${VIA_GRPC:-127.0.0.1:$(grpcp $n)}; fi
   f=$($BIN/chaosload flood -mode $4 -target $tgt -query "$q" -c $c -duration ${FLOOD_S}s -timeout 90s | tail -1)
   t1=$(now)
   # recovery: until the node is within one block of the others again
@@ -98,6 +109,41 @@ restart_pub $CAP no $G70
 flood_row pub "cap, killed at it, Restart=on-failure, GOMEMLIMIT = 69% of cap (pub's regime since 12-20)" "tx.height>0" rpc "tx.height>0" $C yes
 restart_pub $CAP no $G70
 flood_row pub "same" "tx.height>0, 2 workers" rpc "tx.height>0" 2 yes
+# Caddy in front, with the rules Tokyo's Caddy has had since 12-21: 403 on
+# /tx_search and /block_search of the RPC and on GetTxsEvent of the gRPC.
+CADDY=${CADDY:-$(command -v caddy)}
+if [ -n "$CADDY" ] && [ -x "$CADDY" ]; then
+  CR=$(( $(port_base) + 480 )); CG=$(( $(port_base) + 481 ))
+  cat > $S/Caddyfile <<CEOF
+{
+	admin off
+	auto_https off
+	servers {
+		protocols h1 h2c
+	}
+}
+http://127.0.0.1:$CR {
+	@search path /tx_search /block_search
+	respond @search 403
+	reverse_proxy 127.0.0.1:$(rpcp pub)
+}
+http://127.0.0.1:$CG {
+	@txsearch path /cosmos.tx.v1beta1.Service/GetTxsEvent
+	respond @txsearch 403
+	reverse_proxy h2c://127.0.0.1:$(grpcp pub)
+}
+CEOF
+  cp "$CADDY" $BIN/caddy 2>/dev/null
+  nohup $BIN/caddy run --config $S/Caddyfile --adapter caddyfile > $S/log/caddy.log 2>&1 &
+  echo $! > $S/pid/caddy; sleep 2
+  restart_pub $CAP no $G70
+  VIA_RPC=http://127.0.0.1:$CR flood_row pub "same, behind Caddy with a 403 on /tx_search and /block_search" "tx.height>0" rpc "tx.height>0" $C yes
+  restart_pub $CAP no $G70
+  VIA_GRPC=127.0.0.1:$CG flood_row pub "same, behind Caddy with a 403 on GetTxsEvent" "GetTxsEvent, every transfer to the fee collector" grpc "transfer.recipient='$FEECOL'" $C yes
+  kill "$(cat $S/pid/caddy)" 2>/dev/null
+else
+  say "no caddy binary (set CADDY=/path/to/caddy): skipping the rows behind Caddy"
+fi
 supervise_stop pub; stop pub; cfg pub tx_index indexer '"null"'
 restart_pub $CAP no $G70
 flood_row pub "same, [tx_index] indexer = \"null\"" "tx.height>0" rpc "tx.height>0" $C yes
