@@ -23,7 +23,7 @@ interface Proof {
   result?: { exists: boolean; amount?: string; typeUrl?: string; pubKey?: string; accountNumber?: string; sequence?: string; nonce?: string; recoveryNonce?: string; pendingPubKey?: string; pendingHeight?: string };
 }
 
-const chains: Record<string, Chain> = { synthetic: file.synthetic, devnet: file.devnet };
+const chains: Record<string, Chain> = { synthetic: file.synthetic, solo: file.solo, devnet: file.devnet };
 const light = (b: RawBlock): LightBlock => parseLightBlock(b.commit, b.validators);
 const blocksOf = (c: Chain): Map<number, LightBlock> => new Map(c.blocks.map((b) => [b.height, light(b)]));
 

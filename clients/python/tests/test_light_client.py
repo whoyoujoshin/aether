@@ -15,7 +15,7 @@ from aether_client import (AetherClient, LightClient, LightClientError, account_
 from aether_client.tendermint import parse_time, to_hex, total_power, vote_sign_bytes
 
 FILE = json.loads((pathlib.Path(__file__).resolve().parents[2] / "testdata" / "lightclient.json").read_text())
-CHAINS = {"synthetic": FILE["synthetic"], "devnet": FILE["devnet"]}
+CHAINS = {"synthetic": FILE["synthetic"], "solo": FILE["solo"], "devnet": FILE["devnet"]}
 PROOFS = FILE["proofs"]
 
 

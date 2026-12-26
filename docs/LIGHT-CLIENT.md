@@ -169,6 +169,15 @@ proofs.
   blocks that must be refused: a changed signature, under two thirds of the
   power, nil votes passed off as commits, a changed app hash or time, a
   fork signed by validators nobody trusts, an expired trusted header.
+- **A chain that starts with one validator:** 20 blocks, the first 8 signed
+  by one validator alone (as `aether-1` at launch), then a second entering
+  at 10% and gaining 10 points every four blocks. CometBFT checks a commit
+  of one entry signature first, and a commit of two or more power first, so
+  the same forgery can be refused for a different reason; the 25 cases here
+  are the one-entry path's: the lone signature changed, a byte long or
+  short, missing, given twice, a nil vote relabelled, another address, a
+  fork by a lone stranger, and skipping into and out of the one-validator
+  set.
 - **A recorded devnet:** `scripts/rc/light-client.sh` runs three validators
   on an `aether-rc-light` chain with 20-block epochs; one of them enters
   the set and gains power epoch by epoch while the others fall. Its real
@@ -229,9 +238,10 @@ counted.
 
 Not done: the check against `aether-1` itself. `rpc.aethchain.org` wasn't
 reachable from where the review ran, so the live half rests on
-`scripts/rc/light-client.sh` and the recorded devnet. A set with a single
-validator (as `aether-1` had at launch) isn't in the vectors; CometBFT
-checks such a commit signature first, and the clients do the same.
+`scripts/rc/light-client.sh` and the recorded devnet. The differential run
+draws a one-validator set only as a fork off the larger chain; a chain
+that is one validator from its first block is in the fixed vectors
+(added 2026-12-26; both clients passed them unchanged).
 
 ```bash
 go test ./clients/vectors                      # the vectors match the Go code

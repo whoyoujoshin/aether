@@ -171,6 +171,7 @@ type lcProofResult struct {
 type lcVectors struct {
 	Note      string    `json:"note"`
 	Synthetic lcChain   `json:"synthetic"`
+	Solo      lcChain   `json:"solo"`
 	Devnet    lcChain   `json:"devnet"`
 	Proofs    []lcProof `json:"proofs"`
 	Ed25519   []lcSig   `json:"ed25519"`
@@ -280,6 +281,9 @@ type lcSyn struct {
 	keys   map[int]ed25519.PrivKey
 	base   time.Time
 	blocks map[int64]*types.LightBlock
+	// Which chain: its ID and who validates at each height.
+	chainID  string
+	schedule func(h int64) map[int]int64
 }
 
 func (s *lcSyn) key(i int) ed25519.PrivKey {
@@ -351,13 +355,13 @@ func (s *lcSyn) numberOf(addr []byte) int {
 
 func (s *lcSyn) make(h int64, o lcBlockOpts) *types.LightBlock {
 	if o.chainID == "" {
-		o.chainID = lcSynChainID
+		o.chainID = s.chainID
 	}
 	if o.powers == nil {
-		o.powers = lcSchedule(h)
+		o.powers = s.schedule(h)
 	}
 	if o.next == nil {
-		o.next = lcSchedule(h + 1)
+		o.next = s.schedule(h + 1)
 	}
 	if o.time.IsZero() {
 		o.time = s.base.Add(time.Duration(h) * 6 * time.Second)
@@ -430,7 +434,8 @@ func lcCopy(t *testing.T, lb *types.LightBlock) *types.LightBlock { return lcEnc
 const lcSynLast = 40
 
 func newLCSyn(t *testing.T) *lcSyn {
-	s := &lcSyn{t: t, keys: map[int]ed25519.PrivKey{}, base: time.Date(2026, 12, 5, 6, 0, 0, 0, time.UTC), blocks: map[int64]*types.LightBlock{}}
+	s := &lcSyn{t: t, keys: map[int]ed25519.PrivKey{}, base: time.Date(2026, 12, 5, 6, 0, 0, 0, time.UTC), blocks: map[int64]*types.LightBlock{},
+		chainID: lcSynChainID, schedule: lcSchedule}
 	for i := 1; i <= 8; i++ {
 		s.key(i)
 	}
@@ -590,6 +595,136 @@ func buildLCSynthetic(t *testing.T) lcChain {
 	scenario("the node serves the block at 40 with a signature changed", 5, 40, map[string]string{"40": "the block at 40 with a signature changed"}, "bad_signature")
 	scenario("backwards: the node serves another block at 25", 30, 22, map[string]string{"25": "an unsigned block at 25 with another app hash"}, "header_hash_mismatch")
 	return chain
+}
+
+// ---- a chain that starts with one validator
+
+const (
+	lcSoloChainID = "aether-rc-lightsolo"
+	lcSoloLast    = 20
+)
+
+// One validator alone, as aether-1 at launch, then a second entering at
+// 10% and gaining 10 points every four blocks.
+func lcSoloSchedule(h int64) map[int]int64 {
+	switch {
+	case h <= 8:
+		return map[int]int64{1: 100}
+	case h <= 12:
+		return map[int]int64{1: 90, 2: 10}
+	case h <= 16:
+		return map[int]int64{1: 80, 2: 20}
+	}
+	return map[int]int64{1: 70, 2: 30}
+}
+
+// buildLCSolo is a chain whose first blocks carry one signature each.
+// CometBFT checks such a commit one signature at a time, the signature
+// before the power it adds; a commit of two or more goes through its
+// batch path, power first. The cases here are the single path's.
+func buildLCSolo(t *testing.T) lcChain {
+	s := newLCSyn(t)
+	s.chainID, s.schedule = lcSoloChainID, lcSoloSchedule
+	chain := lcChain{
+		ChainID: lcSoloChainID,
+		Note: "Built by CometBFT's own types from fixed keys. Validators by number and power: heights 1-8 {1:100}; 9-12 {1:90, 2:10}; 13-16 {1:80, 2:20}; 17-20 {1:70, 2:30}. " +
+			"Blocks are 6 s apart. A commit of one entry is checked signature first; of two or more, power first.",
+	}
+	for h := int64(1); h <= lcSoloLast; h++ {
+		lb := s.make(h, lcBlockOpts{})
+		s.blocks[h] = lb
+		chain.Blocks = append(chain.Blocks, lcEncode(t, lb))
+		chain.Hashes = append(chain.Hashes, lcHashesOf(lb, lcSoloChainID, true))
+	}
+	now := s.base.Add(time.Hour).Unix()
+	add := func(name string, trusted, height int64, forged *types.LightBlock, expect string, tweak func(*lcCase)) {
+		c := lcCase{Name: name, Trusted: trusted, Height: height, Now: now, TrustingPeriodSeconds: int64(lcPeriod / time.Second), MaxClockDriftSeconds: int64(lcDrift / time.Second), Expect: expect}
+		if forged != nil {
+			b := lcEncode(t, forged)
+			c.Block = &b
+		}
+		if tweak != nil {
+			tweak(&c)
+		}
+		chain.Cases = append(chain.Cases, c)
+	}
+	scenario := func(name string, trust, target int64, overrides map[string]string, expect string) {
+		chain.Scenarios = append(chain.Scenarios, lcScenario{Name: name, Trust: trust, Target: target, Now: now, TrustingPeriodSeconds: int64(lcPeriod / time.Second), Overrides: overrides, Expect: expect})
+	}
+	nilFlag, absent := cmtproto.BlockIDFlagNil, cmtproto.BlockIDFlagAbsent
+	change := func(h int64, f func(lb *types.LightBlock)) *types.LightBlock {
+		lb := lcCopy(t, s.blocks[h])
+		f(lb)
+		return lb
+	}
+	sig := func(lb *types.LightBlock) *types.CommitSig { return &lb.Commit.Signatures[0] }
+
+	// What the chain itself holds.
+	add("the next block, signed by the one validator", 3, 4, nil, "ok", nil)
+	add("skipping within the one-validator set", 2, 8, nil, "ok", nil)
+	add("across the boundary where a second validator enters", 8, 9, nil, "ok", nil)
+	add("skipping from the one-validator set to the two-validator one", 4, 20, nil, "ok", nil)
+	add("the trusted header is older than the trusting period", 3, 4, nil, "trust_expired", func(c *lcCase) {
+		c.Now = s.blocks[3].Time.Add(lcPeriod).Unix() + 1
+	})
+
+	// The one signature.
+	add("the one signature with a bit changed", 3, 4, change(4, func(lb *types.LightBlock) { sig(lb).Signature[7] ^= 0x01 }), "bad_signature", nil)
+	add("the one signature a byte too long (read, unlike an unread entry of a larger commit)", 3, 4,
+		change(4, func(lb *types.LightBlock) { sig(lb).Signature = append(sig(lb).Signature, 0) }), "bad_signature", nil)
+	add("the one signature a byte too short", 3, 4, change(4, func(lb *types.LightBlock) { sig(lb).Signature = sig(lb).Signature[:63] }), "bad_signature", nil)
+	add("the one signature missing", 3, 4, change(4, func(lb *types.LightBlock) { sig(lb).Signature = nil }), "invalid_commit", nil)
+	add("the one signature's timestamp moved by a nanosecond", 3, 4,
+		change(4, func(lb *types.LightBlock) { sig(lb).Timestamp = sig(lb).Timestamp.Add(time.Nanosecond) }), "bad_signature", nil)
+	add("the commit's round changed", 3, 4, change(4, func(lb *types.LightBlock) { lb.Commit.Round = 1 }), "bad_signature", nil)
+	add("the one validator precommits nil: nothing commits the block", 3, 4,
+		s.make(4, lcBlockOpts{flags: map[int]cmtproto.BlockIDFlag{1: nilFlag}}), "insufficient_voting_power", nil)
+	add("the one validator's nil precommit relabelled as a commit", 3, 4,
+		change0(t, s.make(4, lcBlockOpts{flags: map[int]cmtproto.BlockIDFlag{1: nilFlag}}), func(lb *types.LightBlock) { sig(lb).BlockIDFlag = types.BlockIDFlagCommit }), "bad_signature", nil)
+	add("the one validator absent", 3, 4, s.make(4, lcBlockOpts{flags: map[int]cmtproto.BlockIDFlag{1: absent}}), "insufficient_voting_power", nil)
+	add("the one signature given twice", 3, 4,
+		change(4, func(lb *types.LightBlock) {
+			lb.Commit.Signatures = append(lb.Commit.Signatures, lb.Commit.Signatures[0])
+		}), "invalid_commit", nil)
+	add("the one signature attributed to another address", 3, 4,
+		change(4, func(lb *types.LightBlock) { sig(lb).ValidatorAddress = s.key(7).PubKey().Address() }), "invalid_commit", nil)
+	add("a block signed for another chain ID", 3, 4, s.make(4, lcBlockOpts{chainID: "aether-rc-elsewhere"}), "chain_id_mismatch", nil)
+	add("the app hash changed after signing", 3, 4, change(4, func(lb *types.LightBlock) { lb.Header.AppHash = bytes.Repeat([]byte{0xAA}, 32) }), "header_hash_mismatch", nil)
+
+	// Skipping to a one-entry commit: the signature is read before any
+	// power is counted, so a broken one refuses the block outright.
+	add("skipping to a block whose one signature is broken", 3, 6, change(6, func(lb *types.LightBlock) { sig(lb).Signature[7] ^= 0x01 }), "bad_signature", nil)
+	add("skipping to a block whose round was changed", 3, 6, change(6, func(lb *types.LightBlock) { lb.Commit.Round = 1 }), "bad_signature", nil)
+	// Skipping from one validator to a two-entry commit goes the batch way:
+	// the trusted validator's entry is gathered, its power is enough, and
+	// only then is its broken signature found.
+	add("skipping to a two-validator block with the trusted validator's signature broken", 4, 12,
+		change(12, func(lb *types.LightBlock) { lb.Commit.Signatures[0].Signature[7] ^= 0x01 }), "bad_signature", nil)
+	add("skipping to a two-validator block where the trusted validator precommits nil", 4, 12,
+		s.make(12, lcBlockOpts{flags: map[int]cmtproto.BlockIDFlag{1: nilFlag}}), "insufficient_trust", nil)
+
+	// Forks by a lone stranger.
+	stranger := map[int]int64{7: 100}
+	add("the next block signed by one validator the trusted header doesn't name", 3, 4,
+		s.make(4, lcBlockOpts{powers: stranger, next: stranger}), "next_validators_mismatch", nil)
+	fork6 := s.make(6, lcBlockOpts{powers: stranger, next: stranger})
+	add("a fork at 6 by one validator nobody trusts", 3, 6, fork6, "insufficient_trust", nil)
+	add("a fork at 6 by one validator nobody trusts, its signature also broken (never read: it isn't trusted)", 3, 6,
+		change0(t, fork6, func(lb *types.LightBlock) { sig(lb).Signature[7] ^= 0x01 }), "insufficient_trust", nil)
+
+	scenario("follow the chain from 1 to 20, through the second validator's entry", 1, 20, nil, "ok")
+	scenario("the next block", 3, 4, nil, "ok")
+	scenario("backwards from 12 to 2, by the hash each header keeps of the one before", 12, 2, nil, "ok")
+	scenario("the node serves a fork at 6 by one validator nobody trusts", 1, 6, map[string]string{"6": "a fork at 6 by one validator nobody trusts"}, "next_validators_mismatch")
+	scenario("the node serves the block at 6 with its one signature broken", 1, 6, map[string]string{"6": "skipping to a block whose one signature is broken"}, "bad_signature")
+	return chain
+}
+
+// change0 copies a block that isn't the chain's own and changes the copy.
+func change0(t *testing.T, lb *types.LightBlock, f func(lb *types.LightBlock)) *types.LightBlock {
+	c := lcCopy(t, lb)
+	f(c)
+	return c
 }
 
 // ---- recording a devnet
@@ -1031,6 +1166,7 @@ func buildLightClient(t *testing.T, existing *lcVectors) lcVectors {
 			"Every 'expect' is what the chain's own Go code answers: CometBFT's light verifier and light client, and the SDK store's ICS-23 proof runtime; every 'valid' under ed25519 is what CometBFT's ed25519 verification answers. " +
 			"A proof at height H is checked against the app hash in the header at H+1. Regenerate: go test ./clients/vectors -update-vectors; record the devnet again: RECORD=yes scripts/rc/light-client.sh.",
 		Synthetic: buildLCSynthetic(t),
+		Solo:      buildLCSolo(t),
 	}
 	chainID, raw := existing.Devnet.ChainID, existing.Devnet.Blocks
 	var recorded []lcProof
@@ -1061,6 +1197,7 @@ func TestLightClientVectors(t *testing.T) {
 	}
 	v := buildLightClient(t, &existing)
 	checkLCChain(t, v.Synthetic)
+	checkLCChain(t, v.Solo)
 	checkLCChain(t, v.Devnet)
 	got, err := json.Marshal(v)
 	require.NoError(t, err)
