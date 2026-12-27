@@ -13,7 +13,7 @@ import re
 from typing import Callable, List, Optional, Tuple
 
 from .amount import AETH, format_aeth, format_amount, parse_amount
-from .jobs import JOB_BOARD_ADDRESS
+from .jobs import JOB_BOARD_ADDRESS, offer_accepts_arbiter
 
 BOND_TERMS_PREFIX = "bond:"
 BOND_MIN_SECONDS = 7 * 24 * 3600  # the shortest lock the tools offer
@@ -169,4 +169,25 @@ def check_hire(board: List[dict], job_id: str, escrow_id: int, seller: str, hire
     if hire_uaeth > price:
         return [{"code": "above_offer", "message": f"the hire ({format_aeth(hire_uaeth)} AETH) is more than the "
                                                    f"seller's offer ({offer['price']})"}]
+    return []
+
+
+def check_arbiter_hire(board: List[dict], job_id: str, escrow_id: int, seller: str, hire_uaeth: int,
+                       arbiter: str) -> List[dict]:
+    """check_hire for the arbiter the hire names, about to settle it (Go's jobs.CheckArbiterHire): besides check_hire's
+    problems, the seller's offer on the job must accept that arbiter (its arbiterTerms: absent for any, "none", or up
+    to two addresses). A seller whose offer doesn't accept the arbiter never took on a hire naming it, and a refund
+    would be paid from bonds it posted for other jobs. Addresses are compared as written, so another spelling of the
+    arbiter's address is refused too."""
+    problems = check_hire(board, job_id, escrow_id, seller, hire_uaeth)
+    if problems:
+        return problems
+    job = next((j for j in board if j.get("id") == job_id), None) or {}
+    for o in job.get("offers") or []:
+        if o.get("seller") != seller or offer_accepts_arbiter(o, arbiter):
+            continue
+        terms = o.get("arbiterTerms", "")
+        accepts = "no arbiter" if terms == "none" else "only the arbiter(s) " + ", ".join(terms.split(","))
+        return [{"code": "arbiter_not_accepted", "message": f"the seller's offer on job {job_id} accepts {accepts}, "
+                                                            f"not this arbiter ({arbiter})"}]
     return []

@@ -105,6 +105,9 @@ func toolWithdrawPrepaid(ctx context.Context, _ *mcp.CallToolRequest, in withdra
 	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > maxIdempotencyKeyLength {
 		return nil, withdrawPrepaidOutput{}, newError(codeInvalidArgument, fmt.Sprintf("idempotencyKey is required (1-%d characters) so a retried call can't withdraw twice", maxIdempotencyKeyLength))
 	}
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return nil, withdrawPrepaidOutput{}, err
+	}
 	body := paywall.WithdrawalRequest{Amount: "all"}
 	var wantAsset wallet.Asset
 	if a := strings.TrimSpace(in.Amount); a != "" && !strings.EqualFold(a, "all") {

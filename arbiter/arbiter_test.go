@@ -162,7 +162,7 @@ func newWorld(t *testing.T, spec jobs.Spec, delivered bool) *world {
 		t.Fatal(err)
 	}
 	w.svc = &service{chain: w.chain, board: w.board, texts: w.texts, judge: w.judge, store: st,
-		now: func() time.Time { return w.now }, maxJudgeBytes: 64 << 10, maxModelDay: 40, confirmWait: 3 * time.Second}
+		now: func() time.Time { return w.now }, maxJudgeBytes: 64 << 10, maxModelDay: 40, maxUnruledDay: defaultUnruledAsksPerDay, confirmWait: 3 * time.Second}
 	return w
 }
 

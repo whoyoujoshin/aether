@@ -67,6 +67,14 @@ func proposeBlock(t *testing.T, chain *ibctesting.TestChain, source HelicaseSour
 	return prep, decideBlock(t, chain, prep.Txs)
 }
 
+// forgetForTest empties the node's memory of committed and executed
+// relay transactions, as a restart does.
+func (s *helicaseState) forgetForTest() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.committed, s.done, s.order = nil, nil, nil
+}
+
 // decideBlock has the validators accept, execute and commit a block of
 // txs at the next height, as proposed by someone else.
 func decideBlock(t *testing.T, chain *ibctesting.TestChain, txs [][]byte) *abci.ResponseFinalizeBlock {
@@ -208,8 +216,19 @@ func testHelicaseRelays(t *testing.T, opts ...func(*baseapp.BaseApp)) {
 	prep, _ := proposeBlock(t, chainA, fixedHelicaseSource{last})
 	require.Empty(t, prep.Txs, "a relay transaction already committed must not be proposed again")
 
-	// Another validator's proposal can still carry it: a no-op, not a
-	// failure and not a second voucher.
+	// A validator that saw it execute votes against another proposer's
+	// block carrying it again (see App.FinalizeBlock).
+	proc, err := appA.ProcessProposal(&abci.RequestProcessProposal{
+		Height: appA.LastBlockHeight() + 1, Time: chainA.CurrentHeader.Time, Txs: [][]byte{last},
+		NextValidatorsHash: chainA.NextVals.Hash(), ProposerAddress: chainA.CurrentHeader.ProposerAddress,
+	})
+	require.NoError(t, err)
+	require.Equal(t, abci.ResponseProcessProposal_REJECT, proc.Status, "a relay transaction that already executed must not be accepted again")
+
+	// A validator that didn't see it (it restarted since, or runs an
+	// older binary) accepts, and the block executes as it always has: a
+	// no-op, not a failure and not a second voucher.
+	appA.helicase.forgetForTest()
 	dup := decideBlock(t, chainA, [][]byte{last})
 	require.Len(t, dup.TxResults, 1)
 	require.Zero(t, dup.TxResults[0].Code, dup.TxResults[0].Log)
@@ -352,7 +371,10 @@ func TestHelicaseProposalChecks(t *testing.T) {
 		return &clienttypes.MsgUpdateClient{ClientId: "07-tendermint-0", Signer: signer}
 	}
 
-	valid := build(HelicaseMemo, HelicaseTxGas, update(helicase))
+	// A relay transaction a proposer would include: its message passes
+	// its own basic checks (a client update with no client message, as
+	// in the bad ones below, doesn't).
+	valid := build(HelicaseMemo, HelicaseTxGas, wellFormedRecv())
 	require.Equal(t, abci.ResponseProcessProposal_ACCEPT, process(valid))
 
 	for name, bad := range map[string][]byte{
@@ -365,10 +387,13 @@ func TestHelicaseProposalChecks(t *testing.T) {
 		require.Equal(t, abci.ResponseProcessProposal_REJECT, process(valid, bad), name)
 	}
 
+	// One more than the limit, each different: the same one twice is
+	// refused for that alone.
 	many := make([][]byte, helicaseMaxTxsPerBlock+1)
 	for i := range many {
-		many[i] = valid
+		many[i] = build(HelicaseMemo, HelicaseTxGas+uint64(i), wellFormedRecv())
 	}
+	require.Equal(t, abci.ResponseProcessProposal_REJECT, process(valid, valid), "the same relay transaction twice")
 	require.Equal(t, abci.ResponseProcessProposal_ACCEPT, process(many[:helicaseMaxTxsPerBlock]...))
 	require.Equal(t, abci.ResponseProcessProposal_REJECT, process(many...))
 

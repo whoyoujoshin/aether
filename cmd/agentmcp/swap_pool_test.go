@@ -35,7 +35,8 @@ func TestSwap_PreviewQuotesWithoutSigning(t *testing.T) {
 
 func TestSwap_BuyUSDCForAETH(t *testing.T) {
 	fake, _ := setupPoolSwap(t)
-	in := swapInput{From: "usdc", To: "aeth", Amount: "1 USDC", IdempotencyKey: "swap-buy-1", WaitSeconds: 20}
+	// What the preview showed for 1 USDC: 0.992 AETH, 982,080 uaeth at 1%.
+	in := swapInput{From: "usdc", To: "aeth", Amount: "1 USDC", MinOutput: "982080", IdempotencyKey: "swap-buy-1", WaitSeconds: 20}
 	_, out, err := toolSwap(context.Background(), nil, in)
 	require.NoError(t, err)
 	require.Equal(t, poolStatusArrived, out.Status, "%+v", out)
@@ -88,7 +89,7 @@ func TestSwap_FreshQuoteRefusesAMovedPrice(t *testing.T) {
 	fake, _ := setupPoolSwap(t)
 	fake.worseAfter = 1
 	fake.worseBps = 900
-	_, out, err := toolSwap(context.Background(), nil, swapInput{From: "USDC", To: "AETH", Amount: "1 USDC", IdempotencyKey: "moved", WaitSeconds: 5})
+	_, out, err := toolSwap(context.Background(), nil, swapInput{From: "USDC", To: "AETH", Amount: "1 USDC", MinOutput: "982080", IdempotencyKey: "moved", WaitSeconds: 5})
 	require.NoError(t, err)
 	require.Equal(t, poolStatusFailed, out.Status, "%+v", out)
 	require.Contains(t, out.Error, "fresh quote")

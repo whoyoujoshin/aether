@@ -87,6 +87,9 @@ type agentState struct {
 	Approvals map[string]*approvalRequest `json:"approvals,omitempty"`
 	// PoolTrades are swap, buy_aeth and sell_aeth trades, by idempotency key.
 	PoolTrades map[string]*poolTrade `json:"poolTrades,omitempty"`
+	// PullAllowances are the aether-pull allowances this agent granted
+	// and counted against the daily limit, by grantee (pull.go).
+	PullAllowances map[string]*pullAllowance `json:"pullAllowances,omitempty"`
 }
 
 // stateMu serializes every read-modify-write of the state file, and
@@ -177,6 +180,11 @@ func (st *agentState) prune(now time.Time) {
 	for key, rec := range st.Fetches {
 		if rec.CreatedAt.Before(now.Add(-idempotencyRetention)) {
 			delete(st.Fetches, key)
+		}
+	}
+	for grantee, pa := range st.PullAllowances {
+		if !pa.Expires.After(now) {
+			delete(st.PullAllowances, grantee)
 		}
 	}
 }

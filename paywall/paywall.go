@@ -47,6 +47,12 @@ type Config struct {
 	// Store.
 	Secret []byte
 	Store  RedeemedStore
+	// ServedTx, if set, holds the record that a transaction bought
+	// something here (served_tx.go). Every paywall paid to the same
+	// address must share one, and it must never forget. Unset, the
+	// records go where the exact scheme's do (Exact.Redeemed), else in
+	// Store, else in memory.
+	ServedTx RedeemedStore
 
 	// Lookup fetches a transaction by hash, returning an error wrapping
 	// wallet.ErrTransactionNotFound if it isn't in a block.
@@ -107,9 +113,16 @@ type Paywall struct {
 	secret []byte
 	store  RedeemedStore
 
+	// txs holds the served-tx records (served_tx.go): one per on-chain
+	// transaction that bought a response, whichever scheme presented it.
+	txs RedeemedStore
+
 	withdrawMu sync.Mutex
-	pull       *pullState
-	exact      exactState
+	// depositOwner names this paywall's prepaid ledger in the served-tx
+	// record of a deposit it credits.
+	depositOwner string
+	pull         *pullState
+	exact        exactState
 }
 
 func New(cfg Config) (*Paywall, error) {
@@ -160,6 +173,28 @@ func New(cfg Config) (*Paywall, error) {
 	if cfg.Exact != nil && cfg.Exact.Settler == nil {
 		return nil, errors.New("exact needs a settler")
 	}
+	// Where the served-tx records go is decided before the exact store is
+	// defaulted: a store the caller configured is one it may share with
+	// other paywalls, and the records must be shared wherever it is.
+	txs := cfg.Store
+	if cfg.Exact != nil && cfg.Exact.Redeemed != nil {
+		txs = cfg.Exact.Redeemed
+	}
+	if cfg.ServedTx != nil {
+		txs = cfg.ServedTx
+	}
+	if txs == nil {
+		txs = newPermanentStore()
+	}
+	if cfg.Exact != nil && cfg.Exact.Redeemed == nil {
+		// Served exact payments must be remembered for as long as the
+		// settler's claims are: a settled claim answers a retry "settled"
+		// for ever (MemoryClaims never forgets), so a store that forgets a
+		// key after the invoice TTL would serve the same payment again.
+		exact := *cfg.Exact
+		exact.Redeemed = newPermanentStore()
+		cfg.Exact = &exact
+	}
 	if cfg.Upto != nil {
 		if cfg.Upto.Engine == nil || cfg.Upto.Engine.Store == nil {
 			return nil, errors.New("upto needs an engine with a voucher store")
@@ -199,7 +234,7 @@ func New(cfg Config) (*Paywall, error) {
 			return nil, fmt.Errorf("offer-receipts wouldn't verify: %w", err)
 		}
 	}
-	p := &Paywall{cfg: cfg, secret: cfg.Secret, store: cfg.Store, pull: newPullState()}
+	p := &Paywall{cfg: cfg, secret: cfg.Secret, store: cfg.Store, txs: txs, pull: newPullState()}
 	if p.secret == nil {
 		p.secret = make([]byte, 32)
 		if _, err := rand.Read(p.secret); err != nil {
@@ -208,6 +243,15 @@ func New(cfg Config) (*Paywall, error) {
 	}
 	if p.store == nil {
 		p.store = NewMemoryStore()
+	}
+	if cfg.Prepaid != nil {
+		// A ledger with no name of its own is named by its service: its
+		// own deposits can still be named again, at the cost of telling
+		// it apart from another ledger given the same service name.
+		p.depositOwner = "prepaid:" + cfg.Prepaid.Service + ":"
+		if id, ok := cfg.Prepaid.Ledger.(interface{ LedgerID() string }); ok {
+			p.depositOwner += id.LedgerID()
+		}
 	}
 	return p, nil
 }
@@ -296,6 +340,13 @@ func (p *Paywall) Middleware(next http.Handler) http.Handler {
 			p.paymentRequired(w, r, ErrAlreadyRedeemed, "this invoice has already been used for a response", "")
 			return
 		}
+		// One transaction buys one response, whichever scheme presents it:
+		// the exact scheme claims the same record (served_tx.go).
+		if !p.claimTx(txHash) {
+			p.store.Release(invoiceID)
+			p.paymentRequired(w, r, ErrAlreadyRedeemed, "this transaction has already been used for a response", "")
+			return
+		}
 
 		settlement, _ := EncodeHeader(SettlementResponse{Success: true, Transaction: txHash, Network: p.cfg.Network, Payer: payer})
 		w.Header().Set(HeaderPaymentResponse, settlement)
@@ -306,6 +357,7 @@ func (p *Paywall) Middleware(next http.Handler) http.Handler {
 		if status := p.serveReceipted(w, r, next, bought); paymentUnserved(status) {
 			// The server failed, or a mandate refused the payer after
 			// the payment was checked: let the same payment be used again.
+			p.releaseTx(txHash)
 			p.store.Release(invoiceID)
 		}
 	})
@@ -524,6 +576,7 @@ func (s *statusRecorder) Flush() {
 type MemoryStore struct {
 	mu        sync.Mutex
 	until     map[string]time.Time
+	owners    map[string]string // key -> who redeemed it (RedeemAs)
 	lastPrune time.Time
 	now       func() time.Time
 }
@@ -540,6 +593,7 @@ func (m *MemoryStore) Redeem(invoice string, until time.Time) bool {
 		for k, t := range m.until {
 			if now.After(t) {
 				delete(m.until, k)
+				delete(m.owners, k)
 			}
 		}
 		m.lastPrune = now
@@ -551,8 +605,61 @@ func (m *MemoryStore) Redeem(invoice string, until time.Time) bool {
 	return true
 }
 
+// RedeemAs is Redeem for owner, who may redeem its own key again.
+func (m *MemoryStore) RedeemAs(key, owner string, until time.Time) bool {
+	if m.Redeem(key, until) {
+		m.mu.Lock()
+		if m.owners == nil {
+			m.owners = map[string]string{}
+		}
+		m.owners[key] = owner
+		m.mu.Unlock()
+		return true
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, used := m.until[key]
+	return used && owner != "" && m.owners[key] == owner
+}
+
 func (m *MemoryStore) Release(invoice string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.until, invoice)
+	delete(m.owners, invoice)
+}
+
+// permanentStore is an in-process RedeemedStore that never forgets.
+type permanentStore struct {
+	mu   sync.Mutex
+	used map[string]string // key -> its owner ("" for a plain Redeem)
+}
+
+func newPermanentStore() *permanentStore { return &permanentStore{used: map[string]string{}} }
+
+func (s *permanentStore) Redeem(key string, _ time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.used[key]; ok {
+		return false
+	}
+	s.used[key] = ""
+	return true
+}
+
+// RedeemAs is Redeem for owner, who may redeem its own key again.
+func (s *permanentStore) RedeemAs(key, owner string, _ time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if held, ok := s.used[key]; ok {
+		return owner != "" && held == owner
+	}
+	s.used[key] = owner
+	return true
+}
+
+func (s *permanentStore) Release(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.used, key)
 }

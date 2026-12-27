@@ -296,7 +296,7 @@ func (s *Server) baseOnlyGate(ep Endpoint, next http.Handler) http.Handler {
 		}
 		id := "evm:" + req.Network + ":" + strings.ToLower(checked.Authorization.From) + ":" + strings.ToLower(checked.Authorization.Nonce)
 		before, _ := strconv.ParseInt(checked.Authorization.ValidBefore, 10, 64)
-		if !s.store.Redeem(id, time.Unix(before, 0).Add(time.Hour)) {
+		if !s.store.Redeem(id, x402.EVMRedeemedUntil(before)) {
 			s.writeBase402(w, r, ep, paywall.ErrAlreadyRedeemed, "this payment has already been used for a response")
 			return
 		}

@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	txtypes "github.com/cosmos/cosmos-sdk/types/tx"
+
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x402"
 )
@@ -194,6 +196,16 @@ func (p *Paywall) serveExactDecoded(w http.ResponseWriter, r *http.Request, pay 
 		p.paymentRequired(w, r, x402.ReasonNetwork, msg, "")
 		return
 	}
+	// An exact payment carries no memo. The exact scheme never reads the
+	// memo, and every other scheme here is keyed on it (aether-memo's
+	// invoice hash, a prepaid deposit's "prepaid:<service>:<address>"):
+	// a send settled here as an exact payment and carrying such a memo
+	// would be accepted a second time there, at this paywall or at any
+	// other paid to the same address.
+	if exactTxMemo(pay) != "" {
+		p.paymentRequired(w, r, x402.ReasonTransaction, "an exact payment's transaction must have an empty memo", "")
+		return
+	}
 	req := p.exactRequirement()
 	if hash := exactTxHash(pay); hash != "" {
 		req = x402.WithSettlementID(req, ExactSettlementID(p.cfg.Exact.Service, hash))
@@ -251,6 +263,14 @@ func (p *Paywall) serveExactPaid(w http.ResponseWriter, r *http.Request, next ht
 		p.paymentRequired(w, r, ErrAlreadyRedeemed, "this payment has already been used for a response", "")
 		return
 	}
+	// One transaction buys one response, at whichever paywall and under
+	// whichever scheme: the memo scheme claims the same record, and so
+	// does every other paywall sharing the store (served_tx.go).
+	if !p.claimTx(hash) {
+		store.Release(key)
+		p.paymentRequired(w, r, ErrAlreadyRedeemed, "this transaction has already been used for a response", "")
+		return
+	}
 	settlement, _ := EncodeHeader(x402.SettleResponse{Success: true, Payer: payer, Transaction: hash, Network: p.exactNetwork(), Amount: p.cfg.Price.String()})
 	w.Header().Set(HeaderPaymentResponseV2, settlement)
 	bought := paidRequest{scheme: x402.SchemeExact, payer: payer, payment: hash}
@@ -258,7 +278,10 @@ func (p *Paywall) serveExactPaid(w http.ResponseWriter, r *http.Request, next ht
 		bought.body = readForReceipt(r)
 	}
 	if status := p.serveReceipted(w, r, next, bought); paymentUnserved(status) {
-		store.Release(key) // the server failed, or a mandate refused the payer
+		// The server failed, or a mandate refused the payer: both records
+		// go, so the same payment can be presented again.
+		p.releaseTx(hash)
+		store.Release(key)
 	}
 }
 
@@ -318,6 +341,25 @@ func exactTxHash(pay x402.PaymentPayload) string {
 		return ""
 	}
 	return x402.TxHash(bz)
+}
+
+// exactTxMemo is the memo of the transaction an exact payload carries
+// ("" if it carries none, or doesn't decode: the settler refuses that).
+func exactTxMemo(pay x402.PaymentPayload) string {
+	var ep x402.ExactPayload
+	if json.Unmarshal(pay.Payload, &ep) != nil {
+		return ""
+	}
+	bz, err := base64.StdEncoding.DecodeString(ep.Transaction)
+	if err != nil {
+		return ""
+	}
+	var raw txtypes.TxRaw
+	var body txtypes.TxBody
+	if raw.Unmarshal(bz) != nil || body.Unmarshal(raw.BodyBytes) != nil {
+		return ""
+	}
+	return body.Memo
 }
 
 // Settlement is who paid for a request and with which transaction, from

@@ -81,12 +81,13 @@ mine() { # op duty
 }
 register() { # op
   local op=$1
-  local cmd; cmd=$($S/bin/validatorkeygen --miner $(cat $S/m$op) --home $S/$op/.aether --chain-id $CID --fees 200uaeth | grep '^aetherd tx pow register')
+  local cmd; cmd=$($S/bin/validatorkeygen --miner $(cat $S/m$op) --home $S/$op/.aether --chain-id $CID --fees 200uaeth --keyring-backend test | grep '^aetherd tx pow register')
   cmd=${cmd#aetherd }
   HOME=$S/$op $B ${cmd} --node tcp://127.0.0.1:$(rpcp $op) --gas 400000 -o json 2>&1 | python3 -c 'import json,sys
 try: r=json.loads(sys.stdin.read()); print("register code", r.get("code"), r.get("raw_log","")[:120])
 except Exception as e: print("register: not json")'
 }
+DEPOSIT=5000000
 bal() { HOME=$S/a $B q bank balances $1 --node tcp://localhost:26657 -o json 2>/dev/null | python3 -c 'import json,sys;b=json.load(sys.stdin)["balances"];print(next((x["amount"] for x in b if x["denom"]=="uaeth"),"0"))'; }
 # propose: a 1 uaeth treasury spend from the founder; prints the CheckTx/DeliverTx code and log.
 # The founder's powminer signs its finds from the same account, so a find
@@ -95,7 +96,7 @@ bal() { HOME=$S/a $B q bank balances $1 --node tcp://localhost:26657 -o json 2>/
 propose() {
   local r i
   for i in 1 2 3 4 5; do
-    r=$(HOME=$S/a $B tx governance submit-proposal $MA 1 0 --from miner --chain-id $CID --keyring-backend test --home $S/a/.aether \
+    r=$(HOME=$S/a $B tx governance submit-proposal $MA 1 $DEPOSIT --from miner --chain-id $CID --keyring-backend test --home $S/a/.aether \
       --node tcp://localhost:26657 --fees 200uaeth --gas 400000 -y -o json 2>&1)
     case $r in *"account sequence mismatch"*) echo "sequence race with the founder's miner, retrying ($i)"; sleep 3;; *) break;; esac
   done
@@ -110,17 +111,28 @@ r=json.load(sys.stdin); print("code", r.get("code"), r.get("raw_log","")[:200])'
 
 # The founder mines and takes its genesis seat over.
 mine a 0.25
-for i in $(seq 1 120); do [ "$(bal $MA)" -gt 1000 ] && break; sleep 2; done
-echo "founder balance $(bal $MA)"; register a
-sleep 10
+# A proposal carries an initial deposit, and one find (4.25 AETH) is less than
+# it. The founder mines the deposit before it registers: once its miner holds
+# a seat, its rewards fill the validator bond (up to the 1,000 AETH floor)
+# instead of its balance. A refused proposal takes no deposit, so it keeps it.
+for i in $(seq 1 300); do [ "$(bal $MA)" -gt $((DEPOSIT + 100000)) ] && break; sleep 2; done
+echo "founder balance $(bal $MA)"
+[ "$(bal $MA)" -gt $((DEPOSIT + 100000)) ] || { echo "FAIL the founder didn't mine the deposit in 10 minutes"; exit 1; }
+register a
 echo "tip $(tip): $(vals)"
 echo "--- a treasury spend with the founder alone (expect governance code 13, the spread lock)"
 propose
 
 # Three miners join: the founder opens each account, then each registers and mines.
 for op in b c d; do
-  HOME=$S/a $B tx bank send miner $(cat $S/m$op) 1000000uaeth --chain-id $CID --keyring-backend test --home $S/a/.aether --node tcp://localhost:26657 --fees 200uaeth --gas 400000 -y -o json >/dev/null 2>&1
-  sleep 6; echo "$op account opened: $(bal $(cat $S/m$op)) uaeth"
+  # The founder's miner signs from the same account, so the send can lose the
+  # sequence to a find: send again until the account exists.
+  for i in 1 2 3 4 5 6; do
+    HOME=$S/a $B tx bank send miner $(cat $S/m$op) 10000uaeth --chain-id $CID --keyring-backend test --home $S/a/.aether --node tcp://localhost:26657 --fees 200uaeth --gas 400000 -y -o json >/dev/null 2>&1
+    sleep 6; [ "$(bal $(cat $S/m$op))" -gt 0 ] && break
+  done
+  echo "$op account opened: $(bal $(cat $S/m$op)) uaeth"
+  [ "$(bal $(cat $S/m$op))" -gt 0 ] || { echo "FAIL: $op's account was never opened"; exit 1; }
   register $op
   mine $op 0.25
 done
@@ -140,6 +152,19 @@ for i in $(seq 1 60); do
   sleep 20; echo "tip $(tip): $(vals)"
   [ "$(spread)" = yes ] && break
 done
+echo "founder balance $(bal $MA)"
+[ "$(spread)" = yes ] || { echo "FAIL: the set never spread (four validators, none over a third)"; exit 1; }
 echo "--- a treasury spend once the set is spread (expect code 0)"
-sleep 4; propose
+# Epochs are 20 blocks here, so a boundary can move the set between the look
+# above and the proposal's block. If the lock refuses and the set is spread
+# when we look again, that was the boundary: try again.
+for i in 1 2 3 4; do
+  r=$(propose)
+  case $(echo "$r" | tail -1) in
+    "code 13"*) echo "set moved at a boundary, retrying ($i): $r"
+      for j in $(seq 1 30); do sleep 10; [ "$(spread)" = yes ] && break; done;;
+    *) break;;
+  esac
+done
+echo "$r"
 echo "The devnet keeps running; stop it with: pkill -f \"$S/bin/\""

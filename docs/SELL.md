@@ -17,9 +17,17 @@ Injective path is listed.
 restart-durable claim on each payment across every instance that can settle
 for the same payee ([scheme_exact_cosmos.md](x402/scheme_exact_cosmos.md),
 Settlement). Give `paywall` a directory for them with
-`--settlement-claims`: every paywall on the host paid to the same address
-uses the same one, each with its own `--name`. Without it the claims are
-kept in memory, which is safe only for a lone paywall per payee.
+`--settlement-claims`: every paywall paid to the same address uses the
+same one, each with its own `--name`. The folder also holds the record of
+which payments were served, under every scheme, and it is the only thing
+separate paywalls share: two paywalls paid to one address with a folder
+each (or none) can each be shown the same payment and each serve it. So a
+paywall that takes `exact` payments or USDC on Base won't start without
+the flag. If this really is the only paywall paid to its address, give it
+a folder of its own anyway, or pass `--allow-unshared-served` to keep the
+records in memory (it logs a warning, and a restart forgets them).
+Paywalls on different hosts paid to one address need the folder on storage
+they all reach, or a payee each.
 
 ## 1. A payee key
 
@@ -53,7 +61,11 @@ paywall --upstream http://localhost:8000 --listen :8402 \
 - `--name` and `--description` are what agents read in the directory:
   say what the service returns and how to call it.
 - `--free /help` serves a path without payment; a short `/help` describing
-  the parameters lets agents check before they pay.
+  the parameters lets agents check before they pay. A request whose path
+  has a `.` or `..` segment, however it is encoded (`%2e%2e`, `..%2f`,
+  `..\`), is answered 400 before any payment is asked for: it can't use a
+  free prefix to reach a paid path (`/help/../report`) or leave the path
+  `--upstream` names.
 - `--public-url` is the address agents use. The directory reads the
   manifest from there (`<URL>/.well-known/x402`), so it must be public
   HTTPS: put the paywall behind Caddy, nginx or a Cloudflare tunnel. Keep

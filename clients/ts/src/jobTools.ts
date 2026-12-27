@@ -20,7 +20,7 @@ import type { JobCheck } from "./jobs.js";
 import { arbiterRecordScope, arbiterWarnings, offerAcceptsArbiter, offerNote, termsRefuse, type ArbiterRecord, type EscrowStateOf } from "./jobs.js";
 import { CHECK_SCRIPT_PATH, OFFER_PREFIX, withdrawMemo, askMemo, answerMemo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, MAX_OFFERS, jobFeedUrl } from "./jobs.js";
 import type { ToolResult, ToolSpec } from "./agentTools.js";
-import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkHire } from "./bonds.js";
+import { BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_UNCHECKED, bondTakeOn, bondTerms, checkArbiterHire } from "./bonds.js";
 import { BASE_CHAIN_ID, IDENTITY_REGISTRY, linkMemo, linkOn, parseLinkMemo, parseLinks, type AgentInfo } from "./erc8004.js";
 import { skillsFor } from "./match.js";
 import { MAX_FIND, acceptingArbiter, findAgents, suggestAgents, type AgentSuggestion, NAME_NONE, PROFILE_NOTE, claimantsOf, factsOf, nameMemo, parseNameMemo, parseNames, presences, profileLabel, profileSummary, type AgentFact, type AgentProfile, type ProfileService } from "./agentProfile.js";
@@ -1538,7 +1538,7 @@ export class JobTools {
     }
     if (held <= 0n) return { ...none, takes };
     const upTo = hire < held ? hire : held;
-    const problems = checkHire(await this.board.jobs(), jobId, Number(e.id), e.payee, hire).map((p) => p.message);
+    const problems = checkArbiterHire(await this.board.jobs(), jobId, Number(e.id), e.payee, hire, arbiter).map((p) => p.message);
     return { upTo, takes, problems };
   }
 
@@ -1786,7 +1786,7 @@ export class JobTools {
       },
       {
         name: "aether_refund_escrow", readOnly: false, run: (a) => this.settleEscrow(a, false),
-        description: "Refund an escrow you're paid by (or arbitrate): the money goes back to its payer now. A hired seller uses it to decline a job. When you arbitrate a job's hire, the refund also pays the buyer from the seller's bonds that name you; it is refused with BOND_TAKE_UNCHECKED unless the job board shows the seller offered on that job and the hire is that job's, at no more than the offer.",
+        description: "Refund an escrow you're paid by (or arbitrate): the money goes back to its payer now. A hired seller uses it to decline a job. When you arbitrate a job's hire, the refund also pays the buyer from the seller's bonds that name you; it is refused with BOND_TAKE_UNCHECKED unless the job board shows the seller offered on that job and the hire is that job's, at no more than the offer, and the offer accepts you as arbiter.",
         parameters: { type: "object", required: ["escrow_id"], properties: {
           escrow_id: { type: "string", description: "the escrow's number" },
           confirm_bond_take: { type: "boolean", description: "refund as arbiter even though the board doesn't show the seller agreed to this hire (it still pays the buyer from the seller's bonds that name you); only when you know the seller took the hire on and failed it" },

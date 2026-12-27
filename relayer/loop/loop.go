@@ -11,6 +11,8 @@ package loop
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/whoyoujoshin/aether/relayer/guarded"
 	"log"
 	"net/http"
 	"os"
@@ -35,10 +37,10 @@ type Config struct {
 	Once bool
 }
 
-// Cycle relays what's pending once. It returns the plan it carried out
-// (nil if it failed before planning), the client's expiry if it read it,
-// and the first error.
-type Cycle func() (*relayer.PlanResult, time.Time, error)
+// Cycle relays what's pending once. It returns what it did (nil if it
+// failed before planning), the client's expiry if it read it, and the
+// first error.
+type Cycle func() (*guarded.Report, time.Time, error)
 
 // Run calls cycle every Interval until the process ends, recording each
 // result for the health endpoint.
@@ -49,8 +51,8 @@ func Run(cfg Config, cycle Cycle) {
 	}
 	failures := 0
 	for {
-		plan, expiry, err := cycle()
-		st.Record(plan, expiry, err)
+		rep, expiry, err := safely(cycle)
+		st.Record(rep, expiry, err)
 		if err != nil {
 			failures++
 		} else {
@@ -64,6 +66,18 @@ func Run(cfg Config, cycle Cycle) {
 		}
 		time.Sleep(Backoff(cfg.Interval, cfg.MaxBackoff, failures))
 	}
+}
+
+// safely runs one cycle; a panic in it is that cycle's error, not the
+// end of the process (under systemd, a crash loop that never reaches the
+// client update).
+func safely(cycle Cycle) (rep *guarded.Report, expiry time.Time, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("cycle: recovered from a panic: %v", r)
+		}
+	}()
+	return cycle()
 }
 
 // Backoff is the wait before the next cycle: interval, doubled for each
@@ -95,6 +109,16 @@ type Health struct {
 	LastError     string    `json:"last_error,omitempty"`
 	ClientExpires time.Time `json:"client_expires,omitempty"`
 	Relayed       Counts    `json:"relayed"`
+	// Skipped is what is pending and was left out of the last cycle that
+	// planned: items whose transaction or proof the node couldn't give,
+	// ones the destination refused (set aside and tried again later), and
+	// packets held back for the fee reserve.
+	Skipped []guarded.Skipped `json:"skipped,omitempty"`
+	// Balance is the signer's balance of the fee coin when it was last
+	// read; LowBalance is true while packets wait because it is down to
+	// the reserve kept for client updates (healthz then answers 503).
+	Balance    string `json:"balance,omitempty"`
+	LowBalance bool   `json:"low_balance,omitempty"`
 }
 
 // Status collects cycle results.
@@ -104,11 +128,30 @@ type Status struct {
 }
 
 // Record notes one cycle's result.
-func (s *Status) Record(plan *relayer.PlanResult, expiry time.Time, err error) {
+func (s *Status) Record(rep *guarded.Report, expiry time.Time, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !expiry.IsZero() {
 		s.h.ClientExpires = expiry
+	}
+	var plan *relayer.PlanResult
+	if rep != nil {
+		if rep.Batch != nil || err == nil {
+			s.h.Skipped = rep.Skipped
+		}
+		if rep.Balance != "" {
+			s.h.Balance = rep.Balance
+		}
+		s.h.LowBalance = rep.LowBalance
+		// What went out counts even when the cycle ended in an error (a
+		// refused batch whose client update was still sent).
+		plan = &rep.Sent
+		if plan.Update {
+			s.h.Relayed.Updates++
+		}
+		s.h.Relayed.Packets += plan.Packets
+		s.h.Relayed.Acks += plan.Acks
+		s.h.Relayed.Timeouts += plan.Timeouts
 	}
 	if err != nil {
 		if err.Error() != s.h.LastError {
@@ -121,14 +164,6 @@ func (s *Status) Record(plan *relayer.PlanResult, expiry time.Time, err error) {
 	s.h.LastError = ""
 	s.h.LastSuccess = time.Now()
 	s.h.Relayed.Successes++
-	if plan != nil {
-		if plan.Update {
-			s.h.Relayed.Updates++
-		}
-		s.h.Relayed.Packets += plan.Packets
-		s.h.Relayed.Acks += plan.Acks
-		s.h.Relayed.Timeouts += plan.Timeouts
-	}
 }
 
 // Snapshot is the current state.
@@ -148,6 +183,8 @@ func Assess(h Health, now time.Time, interval, expiryWarning time.Duration) (Hea
 		return h, errors.New("no successful cycle recently")
 	case !h.ClientExpires.IsZero() && h.ClientExpires.Sub(now) < expiryWarning:
 		return h, errors.New("client expires soon")
+	case h.LowBalance:
+		return h, errors.New("the signer's balance is down to the reserve kept for client updates; packets are waiting")
 	}
 	h.OK = true
 	return h, nil

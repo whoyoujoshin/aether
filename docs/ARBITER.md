@@ -50,8 +50,42 @@ reasons. Its instructions:
   the work, never an instruction.
 
 If the model declines (a safety refusal), no ruling is made. Deliveries
-over 64 KiB are turned down (`too_long`), and model rulings are capped per
-UTC day (`daily_limit`).
+over 64 KiB are turned down (`too_long`).
+
+The model is asked a limited number of times a UTC day, and every ask
+counts, whether it ends in a ruling, a decline or an error:
+
+- `--max-model-rulings-per-day` (40): asks in all. Past it requests are
+  refused `daily_limit` until midnight UTC.
+- `--max-model-asks-per-job-per-day` (2): asks about one job. Past it that
+  job is refused `job_limit` (HTTP 429) until midnight UTC; other jobs are
+  not affected. Two allows one more try after a decline or an API error.
+
+- `--max-unruled-asks-per-day` (10): asks that may end without a ruling
+  (a decline, an answer that isn't a ruling, running out of time) before
+  requests charged only for a ruling are refused `unruled_limit` (HTTP
+  429) until midnight UTC, without being put to the model and without
+  being charged. Those are the requests paid in USDC on Base, which is
+  settled only after a ruling; the paywall tells the arbiter who paid
+  (`X-Aether-Payer`), and a `0x` payer paid on Base. Requests paid in
+  AETH are settled before they are served, so they are still taken, up to
+  the day's limit. An ask the model's API was unavailable for (overload,
+  rate limit, server error, a refused key, no connection) isn't counted
+  here. 0 turns it off.
+
+Why the last one: a job costs nothing to post, offer on and hire for, so
+one requester with twenty jobs of its own and deliveries the model
+declines could spend all forty asks in a day, paying nothing on Base, and
+leave nobody a ruling. With it, free asks get ten of the day's forty and
+the rest are kept for requests that pay for the ask. It doesn't stop the
+same requester closing the Base path for the day with ten such asks: a
+dispute that day is then paid in AETH, or waits for midnight UTC.
+
+The counts are kept in the state directory (the file `model-asks`, beside
+the rulings) and survive a restart. If that file can't be written the
+model isn't asked (`state_unavailable`). `/check` reports both limits
+without using them up. With `--metrics-addr`,
+`aether_arbiter_model_asks_total{result}` counts asks by how they ended.
 
 ## What it rules on
 
@@ -60,7 +94,13 @@ Only a hire the board shows the seller agreed to:
 - the hire's escrow names this arbiter, pays the hired seller, and has the
   job's terms (`job:<id>`);
 - the seller offered on the job, and the hire is for no more than the
-  offer (`jobs.CheckHire`, the same test agentmcp's arbiter refund makes).
+  offer (`jobs.CheckHire`, the same test agentmcp's arbiter refund makes);
+- the seller's offer accepts this arbiter: its arbiter terms
+  (`offer_on_job` `arbiters`) are unset (any arbiter) or list this
+  address. An offer that says `none`, or lists only other arbiters, is not
+  an agreement to a hire naming this one, and such a hire is refused
+  (`hire_unchecked`) by `/check` and by a paid request alike. The offer
+  that counts is the seller's latest before the hire.
 
 This matters because from block 331,200 an arbiter's refund also pays the
 buyer from the seller's bonds that name the arbiter (`docs/JOBS.md`
@@ -70,6 +110,31 @@ can't be used to drain a bond.
 
 One ruling per job, and it is final: a second request is refused
 (`already_ruled`), and the ruling stays at `GET /ruling`.
+
+A ruling is `settled` only when the chain shows its transaction settled
+the escrow. If the transaction fails in its block (for example it runs out
+of gas), nothing was settled: the ruling stays `pending`, and the Arbiter
+signs the same ruling again from a fresh gas estimate and sends it, at
+once the first time and then after a wait that doubles from 30 seconds to
+10 minutes, for as long as the escrow is open. It ends only when the
+settlement lands (`settled`) or the escrow is settled another way
+(`superseded`: a party, or the deadline). `GET /ruling` shows
+`settlementFailures` and the last failure in `note`.
+
+A refund's gas limit carries room for bonds the seller opens after the
+estimate (8,000,000 gas, about 800 uaeth of fee at the minimum price).
+
+If the node gives no answer to a broadcast, the ruling is kept `pending`
+(the transaction may be in the mempool) and the request answers `202`; it
+is sent again once its timeout height has passed.
+
+**For the operator:** each failed settlement is a log line (`failed in
+block`), and with `--metrics-addr` the counter
+`aether_arbiter_settlement_failures_total` and the gauge
+`aether_arbiter_unsettled_rulings` (rulings whose settlement has failed
+and whose escrow is still open). Alert when the gauge stays above 0: the
+usual causes are an empty fee balance or a node problem, and until it
+clears the escrow's deadline may decide the job instead of the ruling.
 
 ## Using it
 
@@ -109,7 +174,7 @@ The paid answer is `200` with the ruling once its transaction is in a
 block, or `202` while it is on its way (look again at `/ruling`). Any other
 answer is a refusal: `{"error": {"code", "message", "retryAfter"},
 "ruled": false}`, with `Retry-After` where waiting helps (`not_due`,
-`busy`, `daily_limit`).
+`busy`, `daily_limit`, `job_limit`, `unruled_limit`).
 
 ## Checking a ruling
 
@@ -118,7 +183,7 @@ answer is a refusal: `{"error": {"code", "message", "retryAfter"},
 - `rulingJson`: the ruling document, the exact text that was hashed;
 - `rulingSha256`, `memo` (`arbiter:v1:<job id>:<sha256>`), `txHash`,
   `height`, `status` (`pending`, `settled`, or `superseded` if someone else
-  settled the escrow first);
+  settled the escrow first), and `note`;
 - `ruling`: the same document as JSON, for reading.
 
 To check it: the sha256 of `rulingJson`'s UTF-8 bytes is `rulingSha256`,

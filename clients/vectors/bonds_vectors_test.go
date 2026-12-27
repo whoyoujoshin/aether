@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,14 +53,17 @@ type bondTermsVector struct {
 }
 
 // hireCheckVector is one arbiter refund the clients check against the
-// board before it may take from a seller's bonds (jobs.CheckHire): the
-// problem codes, in order, none when the board shows the hire.
+// board before it may take from a seller's bonds: the problem codes, in
+// order, none when the board shows the hire. With Arbiter it is
+// jobs.CheckArbiterHire for the arbiter the hire names (the seller's
+// offer must accept it too); without, jobs.CheckHire.
 type hireCheckVector struct {
 	Name      string   `json:"name"`
 	JobID     string   `json:"jobId"`
 	EscrowID  uint64   `json:"escrowId"`
 	Seller    string   `json:"seller"`
 	HireUaeth string   `json:"hireUaeth"`
+	Arbiter   string   `json:"arbiter,omitempty"`
 	Codes     []string `json:"codes"`
 }
 
@@ -96,6 +100,11 @@ type bondsVectors struct {
 
 func buildBondTake() bondTakeVector {
 	const poster, seller, other = "aether1poster", "aether1seller", "aether1other"
+	const arb, arb2 = "aether1arbiter", "aether1arbiter2"
+	terms := func(o jobs.Offer, t string) jobs.Offer {
+		o.ArbiterTerms = t
+		return o
+	}
 	offer := func(s, price string) jobs.Offer {
 		return jobs.Offer{Seller: s, Price: price, TxHash: "O" + s + price, Height: 11}
 	}
@@ -107,11 +116,14 @@ func buildBondTake() bondTakeVector {
 	}
 	board := []jobs.Job{
 		job("aaaaaaaaaaaaaaa1", hire(41, seller), offer(seller, "2 AETH"), offer(other, "1 AETH")),
-		job("aaaaaaaaaaaaaaa2", hire(42, seller), offer(other, "1 AETH")),                                 // hired someone who never offered
-		job("aaaaaaaaaaaaaaa3", hire(43, seller), offer(seller, "5 USDC")),                                // offered in another unit
-		job("aaaaaaaaaaaaaaa4", hire(44, seller), offer(seller, "1500000uaeth")),                          // offered in uaeth
-		job("aaaaaaaaaaaaaaa5", nil, offer(seller, "2 AETH")),                                             // not hired yet
-		job("aaaaaaaaaaaaaaa6", hire(46, seller), offer(seller, "0.5 aeth"), offer(seller+"x", "9 AETH")), // lower case unit
+		job("aaaaaaaaaaaaaaa2", hire(42, seller), offer(other, "1 AETH")),                                      // hired someone who never offered
+		job("aaaaaaaaaaaaaaa3", hire(43, seller), offer(seller, "5 USDC")),                                     // offered in another unit
+		job("aaaaaaaaaaaaaaa4", hire(44, seller), offer(seller, "1500000uaeth")),                               // offered in uaeth
+		job("aaaaaaaaaaaaaaa5", nil, offer(seller, "2 AETH")),                                                  // not hired yet
+		job("aaaaaaaaaaaaaaa6", hire(46, seller), offer(seller, "0.5 aeth"), offer(seller+"x", "9 AETH")),      // lower case unit
+		job("aaaaaaaaaaaaaaa7", hire(47, seller), terms(offer(seller, "2 AETH"), arb), offer(other, "1 AETH")), // the offer names one arbiter
+		job("aaaaaaaaaaaaaaa8", hire(48, seller), terms(offer(seller, "2 AETH"), arb+","+arb2)),                // the offer names two
+		job("aaaaaaaaaaaaaaa9", hire(49, seller), terms(offer(seller, "2 AETH"), jobs.AboutNone)),              // the offer accepts no arbiter
 	}
 	cases := []hireCheckVector{
 		{Name: "the job's hire, at the offer", JobID: "aaaaaaaaaaaaaaa1", EscrowID: 41, Seller: seller, HireUaeth: "2000000"},
@@ -125,12 +137,30 @@ func buildBondTake() bondTakeVector {
 		{Name: "an offer in uaeth, above it", JobID: "aaaaaaaaaaaaaaa4", EscrowID: 44, Seller: seller, HireUaeth: "1500001"},
 		{Name: "a job not hired yet", JobID: "aaaaaaaaaaaaaaa5", EscrowID: 45, Seller: seller, HireUaeth: "1000000"},
 		{Name: "a lower-case unit, above it", JobID: "aaaaaaaaaaaaaaa6", EscrowID: 46, Seller: seller, HireUaeth: "600000"},
+
+		{Name: "an offer accepting any arbiter", JobID: "aaaaaaaaaaaaaaa1", EscrowID: 41, Seller: seller, HireUaeth: "2000000", Arbiter: arb},
+		{Name: "an offer accepting any arbiter, above it", JobID: "aaaaaaaaaaaaaaa1", EscrowID: 41, Seller: seller, HireUaeth: "2000001", Arbiter: arb},
+		{Name: "the arbiter the offer names", JobID: "aaaaaaaaaaaaaaa7", EscrowID: 47, Seller: seller, HireUaeth: "2000000", Arbiter: arb},
+		{Name: "an arbiter the offer doesn't name", JobID: "aaaaaaaaaaaaaaa7", EscrowID: 47, Seller: seller, HireUaeth: "2000000", Arbiter: arb2},
+		{Name: "the named arbiter in upper case", JobID: "aaaaaaaaaaaaaaa7", EscrowID: 47, Seller: seller, HireUaeth: "2000000", Arbiter: strings.ToUpper(arb)},
+		{Name: "the named arbiter with a space after it", JobID: "aaaaaaaaaaaaaaa7", EscrowID: 47, Seller: seller, HireUaeth: "2000000", Arbiter: arb + " "},
+		{Name: "an arbiter the offer doesn't name, not the hire", JobID: "aaaaaaaaaaaaaaa7", EscrowID: 99, Seller: seller, HireUaeth: "2000000", Arbiter: arb2},
+		{Name: "the first of two arbiters the offer names", JobID: "aaaaaaaaaaaaaaa8", EscrowID: 48, Seller: seller, HireUaeth: "1000000", Arbiter: arb},
+		{Name: "the second of two arbiters the offer names", JobID: "aaaaaaaaaaaaaaa8", EscrowID: 48, Seller: seller, HireUaeth: "1000000", Arbiter: arb2},
+		{Name: "a third arbiter", JobID: "aaaaaaaaaaaaaaa8", EscrowID: 48, Seller: seller, HireUaeth: "1000000", Arbiter: "aether1arbiter3"},
+		{Name: "an offer accepting no arbiter", JobID: "aaaaaaaaaaaaaaa9", EscrowID: 49, Seller: seller, HireUaeth: "1000000", Arbiter: arb},
+		{Name: "an arbiter named none", JobID: "aaaaaaaaaaaaaaa9", EscrowID: 49, Seller: seller, HireUaeth: "1000000", Arbiter: jobs.AboutNone},
+		{Name: "another seller's offer names the arbiter", JobID: "aaaaaaaaaaaaaaa7", EscrowID: 47, Seller: other, HireUaeth: "1000000", Arbiter: arb2},
 	}
 	for i := range cases {
 		c := &cases[i]
 		hireUaeth, _ := math.NewIntFromString(c.HireUaeth)
 		c.Codes = []string{}
-		for _, p := range jobs.CheckHire(board, c.JobID, c.EscrowID, c.Seller, hireUaeth) {
+		problems := jobs.CheckHire(board, c.JobID, c.EscrowID, c.Seller, hireUaeth)
+		if c.Arbiter != "" {
+			problems = jobs.CheckArbiterHire(board, c.JobID, c.EscrowID, c.Seller, hireUaeth, c.Arbiter)
+		}
+		for _, p := range problems {
 			c.Codes = append(c.Codes, p.Code)
 		}
 	}

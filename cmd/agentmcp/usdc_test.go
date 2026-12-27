@@ -363,5 +363,5 @@ func TestUSDC_PullGrantsAUSDCAllowance(t *testing.T) {
 	require.Len(t, f.broadcasts, 1, "no transaction per request")
 	aeth, spentUSDC := usdcSpent(t)
 	require.Equal(t, "0", aeth)
-	require.Equal(t, "0.04", spentUSDC, "each request counts against USDC's budget")
+	require.Equal(t, "0.1", spentUSDC, "the allowance counts against USDC's budget when it is granted; requests under it don't count again")
 }

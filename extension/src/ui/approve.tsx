@@ -96,7 +96,8 @@ function App() {
         setError((e as Error).message);
       }
     })();
-    // Keeps the background worker awake while you decide: Chrome stops idle ones.
+    // Keeps the background worker awake while you decide: Chrome stops idle
+    // ones. It doesn't count as use for the auto-lock: only your answer does.
     const t = setInterval(() => void call({ op: "pending", id }).catch(() => {}), 20_000);
     return () => clearInterval(t);
   }, []);
@@ -112,6 +113,13 @@ function App() {
       setTimeout(() => window.close(), 1200);
     } catch (e) {
       setError((e as Error).message);
+      // The wallet may have locked itself while this window waited (waiting
+      // here doesn't count as use): show the password field if so.
+      try {
+        setS(await call<WalletState>({ op: "state" }));
+      } catch {
+        /* the first error is the one to show */
+      }
     } finally {
       setBusy(false);
     }

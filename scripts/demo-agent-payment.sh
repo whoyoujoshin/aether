@@ -70,6 +70,7 @@ echo "==> starting the seller: cmd/paywall offering aether-pull"
   --pull-credit "$ALLOWANCE" \
   --pull-collect-every 10s \
   --keyring-dir "$WORK/sellerhome" --keyring-backend test \
+  --settlement-claims "$WORK/claims" \
   --name "Fun Fact API (demo)" --description "A random fun fact per request -- scripts/demo-agent-payment.sh" \
   > "$OUT_DIR/paywall.log" 2>&1 &
 sleep 2

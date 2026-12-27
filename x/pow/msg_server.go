@@ -66,6 +66,10 @@ func (k msgServer) RegisterValidatorPubkey(goCtx context.Context, msg *MsgRegist
 		}
 	}
 
+	// A removal scheduled for this miner earlier in this block stays on
+	// the key it held (removal_key.go).
+	k.Keeper.keepRemovalOnOldKey(ctx, minerAddr, msg.ConsensusPubkey)
+
 	// A real, live-flagged gap (Gitty, Section 3 item 1): this handler
 	// never emitted any abci.ValidatorUpdate, so an active miner
 	// rotating consensus keys left their OLD key's real CometBFT

@@ -398,6 +398,9 @@ func toolPostJob(ctx context.Context, _ *mcp.CallToolRequest, in postJobInput) (
 	if in.IdempotencyKey == "" {
 		return nil, jobActionOutput{}, newError(codeInvalidArgument, "idempotencyKey is required")
 	}
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return nil, jobActionOutput{}, err
+	}
 	sp := jobs.Spec{Title: in.Title, Description: in.Description, Budget: in.Budget, DeliverWithin: in.DeliverWithin, OpenFor: strings.TrimSpace(in.OpenFor), Tags: in.Tags}
 	switch a := strings.TrimSpace(in.Arbiter); {
 	case strings.EqualFold(a, "known"):
@@ -1113,6 +1116,9 @@ func toolHireForJob(ctx context.Context, _ *mcp.CallToolRequest, in hireForJobIn
 	var out hireForJobOutput
 	if in.IdempotencyKey == "" {
 		return nil, out, newError(codeInvalidArgument, "idempotencyKey is required")
+	}
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return nil, out, err
 	}
 	if in.OnExpiry == "" {
 		in.OnExpiry = "release"
@@ -2178,6 +2184,9 @@ func toolRepostJob(ctx context.Context, _ *mcp.CallToolRequest, in repostJobInpu
 	var out repostJobOutput
 	if in.IdempotencyKey == "" {
 		return nil, out, newError(codeInvalidArgument, "idempotencyKey is required")
+	}
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return nil, out, err
 	}
 	self, err := me()
 	if err != nil {

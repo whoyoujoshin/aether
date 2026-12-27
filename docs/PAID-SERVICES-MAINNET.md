@@ -77,7 +77,12 @@ main node that is London's only peer, so service load can't slow block
 relay (Gitty to confirm the port).
 
 **Settlement claims:** every paywall runs with `--settlement-claims
-/var/lib/aether-svc/claims` (the units' shared state directory). The five
+/var/lib/aether-svc/claims` (the units' shared state directory): the five
+services', the notary's and the arbiter's, which `install-mainnet.sh`
+checks before it starts them. They must all name that one folder. It is
+the only thing the separate paywall processes share, and a paywall with a
+folder of its own, or none, could be shown a payment another has served
+and serve it again; `paywall` refuses to start without the flag. They
 share one payee, so an x402 `exact` payment settles for one of them only,
 and a buyer's retry after a restart gets its outcome instead of a second
 broadcast ([the spec's Settlement](x402/scheme_exact_cosmos.md)). Which

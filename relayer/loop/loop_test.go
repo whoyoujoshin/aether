@@ -2,6 +2,7 @@ package loop
 
 import (
 	"errors"
+	"github.com/whoyoujoshin/aether/relayer/guarded"
 	"testing"
 	"time"
 
@@ -34,13 +35,13 @@ func TestAssess(t *testing.T) {
 
 func TestStatusRecord(t *testing.T) {
 	var st Status
-	st.Record(&relayer.PlanResult{Update: true, Packets: 2, Acks: 1}, time.Time{}, nil)
+	st.Record(&guarded.Report{Sent: relayer.PlanResult{Update: true, Packets: 2, Acks: 1}}, time.Time{}, nil)
 	st.Record(nil, time.Time{}, errors.New("rpc down"))
 	h := st.Snapshot()
 	require.Equal(t, Counts{Updates: 1, Packets: 2, Acks: 1, Successes: 1, Failures: 1}, h.Relayed)
 	require.Equal(t, "rpc down", h.LastError)
 
-	st.Record(&relayer.PlanResult{}, time.Time{}, nil)
+	st.Record(&guarded.Report{}, time.Time{}, nil)
 	require.Empty(t, st.Snapshot().LastError, "a successful cycle clears the error")
 }
 

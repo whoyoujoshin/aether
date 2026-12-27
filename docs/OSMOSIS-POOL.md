@@ -265,12 +265,19 @@ Two parts, in this order:
    of filling it badly.
 
    **`swap_aeth`** (agentmcp, the local wallet) does this. Given an AETH
-   `amount` and an `idempotencyKey`, it:
-   - **quotes first**, as `quote_swap` does. It refuses with
+   `amount`, a `minOutput` and an `idempotencyKey`, it:
+   - **takes the minimum from its caller**: `minOutput`, in uosmo, as
+     `quote_swap` showed it (`minOutput.uosmo`). A swap without one is
+     refused (`MIN_OUTPUT_REQUIRED`) with nothing signed; `slippagePercent`
+     alone no longer makes one. The memo carries exactly that number, the
+     owner's approval request names it, and the same `idempotencyKey`
+     can't be used again with another;
+   - **quotes first**, as `quote_swap` does, only to refuse: with
      `SWAP_COST_TOO_HIGH` if fees and price impact exceed `maxCostPercent`
-     (default 3), and takes `minOutput` as the quote less `slippagePercent`
-     (default 1). An explicit `minOutput` in uosmo can replace that, and
-     then the swap works without a quote;
+     (default 3), and with `SLIPPAGE_EXCEEDED` if the estimate is already
+     under `minOutput`. It never lowers the minimum to fit the new quote.
+     If the quote source can't be reached the swap still goes: the
+     contract holds it to `minOutput`;
    - **checks the limits and the owner's approval**, the same as
      `send_aeth`. It isn't available in grant mode: a bank-send grant
      doesn't cap an IBC transfer;
@@ -293,7 +300,7 @@ Two parts, in this order:
      keeps following the same swap and never sends a second one.
 
    **`swap_from_test_wallet`** does the same from a hosted test wallet.
-   It checks the same quote, `minOutput` and `maxCostPercent`, but has no
+   It needs the same `minOutput` and checks the same quote and `maxCostPercent`, but has no
    owner limits: the wallet's balance is its only limit. Test wallets
    have no idempotency keys, so a swap still in flight is followed up by
    passing its `txHash`, which must be one that wallet sent.

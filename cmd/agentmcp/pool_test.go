@@ -194,7 +194,8 @@ func TestPool_BuyAeth(t *testing.T) {
 	require.Equal(t, addr, acct.Address)
 	require.Equal(t, "10", acct.USDC.Amount)
 
-	in := poolTradeInput{Amount: "2.5 USDC", IdempotencyKey: "buy-1", WaitSeconds: 20}
+	// What quote_aeth_usdc showed for 2.5 USDC: 2.48 AETH, 2,455,200 uaeth at 1%.
+	in := poolTradeInput{Amount: "2.5 USDC", MinOutput: "2455200", IdempotencyKey: "buy-1", WaitSeconds: 20}
 	_, out, err := toolBuyAeth(context.Background(), nil, in)
 	require.NoError(t, err)
 	require.Equal(t, poolStatusArrived, out.Status, "%+v", out)
@@ -210,12 +211,12 @@ func TestPool_BuyAeth(t *testing.T) {
 	require.Len(t, fake.txs, 2, "a retry under the same key traded again")
 
 	// The 2.5 USDC counts: another 5 would pass the 6 USDC a day.
-	_, _, err = toolBuyAeth(context.Background(), nil, poolTradeInput{Amount: "5 USDC", IdempotencyKey: "buy-2"})
+	_, _, err = toolBuyAeth(context.Background(), nil, poolTradeInput{Amount: "5 USDC", MinOutput: "4910400", IdempotencyKey: "buy-2"})
 	require.Equal(t, codeDailyLimit, err.(*agentError).Code, "%v", err)
-	_, _, err = toolBuyAeth(context.Background(), nil, poolTradeInput{Amount: "5.5 USDC", IdempotencyKey: "buy-3"})
+	_, _, err = toolBuyAeth(context.Background(), nil, poolTradeInput{Amount: "5.5 USDC", MinOutput: "5401440", IdempotencyKey: "buy-3"})
 	require.Equal(t, codePerTxLimit, err.(*agentError).Code, "%v", err)
 	// Too costly is refused before anything is signed.
-	_, _, err = toolBuyAeth(context.Background(), nil, poolTradeInput{Amount: "1 USDC", IdempotencyKey: "buy-4", MaxCostPercent: 0.5})
+	_, _, err = toolBuyAeth(context.Background(), nil, poolTradeInput{Amount: "1 USDC", MinOutput: "982080", IdempotencyKey: "buy-4", MaxCostPercent: 0.5})
 	require.Equal(t, codePoolCost, err.(*agentError).Code, "%v", err)
 	// Another trade under a used key is a conflict.
 	_, _, err = toolBuyAeth(context.Background(), nil, poolTradeInput{Amount: "1 USDC", IdempotencyKey: "buy-1"})
@@ -241,13 +242,13 @@ func TestPool_SellFromOsmosis(t *testing.T) {
 	fake.balances = fake.balances.Add(sdk.NewInt64Coin(fake.cfg.AETHDenom(), 100_000_000))
 	c := newOsmoClient()
 
-	held := &poolTrade{Kind: "sell", Status: poolStatusOnOsmosis, Amount: "100000000", Slippage: 1, MaxCost: 0.5, OsmoAddr: addr, CreatedAt: time.Now()}
+	held := &poolTrade{Kind: "sell", Status: poolStatusOnOsmosis, Amount: "100000000", MinOut: "98208000", Floor: "98208000", Slippage: 1, MaxCost: 0.5, OsmoAddr: addr, CreatedAt: time.Now()}
 	advanceTrade(context.Background(), c, kr, "sell-held", held, time.Now().Add(10*time.Second))
 	require.Equal(t, poolStatusHeld, held.Status)
 	require.Contains(t, held.Error, "maxCostPercent")
 	require.Empty(t, fake.txs)
 
-	t2 := &poolTrade{Kind: "sell", Status: poolStatusOnOsmosis, Amount: "100000000", Slippage: 1, MaxCost: 5, OsmoAddr: addr, CreatedAt: time.Now()}
+	t2 := &poolTrade{Kind: "sell", Status: poolStatusOnOsmosis, Amount: "100000000", MinOut: "98208000", Floor: "98208000", Slippage: 1, MaxCost: 5, OsmoAddr: addr, CreatedAt: time.Now()}
 	advanceTrade(context.Background(), c, kr, "sell-1", t2, time.Now().Add(10*time.Second))
 	require.Equal(t, poolStatusSold, t2.Status, "%+v", t2)
 	require.Equal(t, "99200000", t2.Got)

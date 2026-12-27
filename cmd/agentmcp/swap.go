@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
-	"strings"
 	"time"
 
 	"cosmossdk.io/math"
@@ -20,7 +19,8 @@ import (
 // and get the OSMO back on Aether (docs/OSMOSIS-POOL.md). It sends AETH
 // over the Osmosis channel to contracts/aether-swap with a memo; on
 // Osmosis, ibc-hooks runs the contract, which swaps in the pool and
-// sends the OSMO back to this agent. If the swap can't clear minOutput,
+// sends the OSMO back to this agent. minOutput is the caller's, from the
+// quote it was shown (swap_floor.go). If the swap can't clear minOutput,
 // or anything else fails before the OSMO leaves, Osmosis acknowledges
 // the transfer with an error and Aether refunds the AETH.
 //
@@ -64,7 +64,7 @@ type swapParams struct {
 	Settled    string `json:"settled,omitempty"`   // swapped / refunded, once known
 	Error      string `json:"error,omitempty"`     // why it was refunded
 	AckTxHash  string `json:"ackTxHash,omitempty"` // the acknowledgement or timeout on Aether
-	Explicit   bool   `json:"explicit,omitempty"`  // minOutput was given, not from a quote
+	Explicit   bool   `json:"explicit,omitempty"`  // minOutput was the caller's, not from a quote at send time (always, since floors are required)
 }
 
 // swapChain is what swap_aeth needs beyond chain.
@@ -87,8 +87,8 @@ func (g grpcChain) sentPacketOutcome(ch string, seq uint64) (*wallet.PacketOutco
 
 type swapAethInput struct {
 	Amount          string  `json:"amount" jsonschema:"the AETH to swap, with its unit: \"1 AETH\" or \"1000000uaeth\""`
-	SlippagePercent float64 `json:"slippagePercent,omitempty" jsonschema:"how far below the quote the swap may fill (default 1, at most 50); minOutput is the quote less this"`
-	MinOutput       string  `json:"minOutput,omitempty" jsonschema:"instead of slippagePercent: the least OSMO to accept, in uosmo (e.g. from quote_swap's minOutput)"`
+	SlippagePercent float64 `json:"slippagePercent,omitempty" jsonschema:"no longer sets the minimum: give minOutput. Kept so older calls still parse"`
+	MinOutput       string  `json:"minOutput,omitempty" jsonschema:"required for a new swap: the least OSMO to accept, in uosmo, as quote_swap showed it to you (its minOutput.uosmo, e.g. \"382882\"). The swap is signed with exactly this, and refused, with nothing signed, if a fresh quote is already under it"`
 	MaxCostPercent  float64 `json:"maxCostPercent,omitempty" jsonschema:"refuse if the quote's fees and price impact together exceed this (default 3). The pool is small: a large swap moves its price"`
 	IdempotencyKey  string  `json:"idempotencyKey" jsonschema:"unique ID for this swap. Retrying with the same key never swaps twice: it follows up the same transfer. Use a new key only for a new swap"`
 	WaitSeconds     int     `json:"waitSeconds,omitempty" jsonschema:"how long to wait for the swap to finish (default 90, max 300); a swap takes about 25 seconds"`
@@ -138,6 +138,9 @@ func swapAeth(ctx context.Context, in swapAethInput) (swapAethOutput, error) {
 	if in.IdempotencyKey == "" {
 		return out, newError(codeInvalidArgument, "idempotencyKey is required")
 	}
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return out, err
+	}
 	a, amount, err := parseAssetAmount(in.Amount)
 	if err != nil {
 		return out, err
@@ -148,14 +151,10 @@ func swapAeth(ctx context.Context, in swapAethInput) (swapAethOutput, error) {
 	if !amount.IsPositive() {
 		return out, newError(codeInvalidAmount, "amount must be more than zero")
 	}
-	var explicitMin math.Int
-	if in.MinOutput != "" {
-		s := strings.TrimSuffix(strings.TrimSpace(in.MinOutput), "uosmo")
-		v, ok := math.NewIntFromString(s)
-		if !ok || !v.IsPositive() {
-			return out, newError(codeInvalidAmount, fmt.Sprintf("minOutput must be a positive number of uosmo, e.g. \"382882\"; got %q", in.MinOutput))
-		}
-		explicitMin = v
+	// The floor: what the caller was shown and asks for (swap_floor.go).
+	floor, err := parseMinOutput(in.MinOutput, "uosmo")
+	if err != nil {
+		return out, err
 	}
 	if in.MaxCostPercent < 0 || in.MaxCostPercent > 100 {
 		return out, newError(codeInvalidArgument, "maxCostPercent must be between 0 and 100")
@@ -182,7 +181,7 @@ func swapAeth(ctx context.Context, in swapAethInput) (swapAethOutput, error) {
 	rec, replay := st.Sends[in.IdempotencyKey]
 	stateMu.Unlock()
 	if replay {
-		if rec.Kind != sendKindSwap || rec.Amount != amount.String() || rec.Swap == nil || (in.MinOutput != "" && rec.Swap.MinOutput != explicitMin.String()) {
+		if rec.Kind != sendKindSwap || rec.Amount != amount.String() || rec.Swap == nil || (!floor.IsNil() && rec.Swap.MinOutput != floor.String()) {
 			e := newError(codeIdempotencyConflict, fmt.Sprintf("idempotencyKey %q was already used for something else; use a new key for a new swap", in.IdempotencyKey))
 			e.TxHash = rec.TxHash
 			return out, e
@@ -204,7 +203,10 @@ func swapAeth(ctx context.Context, in swapAethInput) (swapAethOutput, error) {
 		if err := checkLimits(st, wallet.AETH, amount); err != nil {
 			return out, err
 		}
-		minOut, quote, err := swapMinOutput(ctx, in.Amount, in.SlippagePercent, in.MinOutput, in.MaxCostPercent)
+		if floor.IsNil() {
+			return out, minOutputRequired("uosmo", "quote_swap")
+		}
+		minOut, quote, err := swapMinOutput(ctx, in.Amount, in.SlippagePercent, floor, in.MaxCostPercent)
 		out.Quote = quote
 		if err != nil {
 			return out, err
@@ -213,7 +215,7 @@ func swapAeth(ctx context.Context, in swapAethInput) (swapAethOutput, error) {
 			return out, err
 		}
 		var sendErr error
-		rec, sendErr = signSwap(c, in, amount, contract, minOut, in.MinOutput != "", &out)
+		rec, sendErr = signSwap(c, in, amount, contract, minOut, true, &out)
 		if sendErr != nil || rec == nil {
 			if sendErr != nil && rec != nil {
 				if ae, ok := sendErr.(*agentError); ok {
@@ -237,6 +239,8 @@ func swapAeth(ctx context.Context, in swapAethInput) (swapAethOutput, error) {
 
 // signSwap checks the limits and approval, then signs, records and sends
 // the transfer. A nil record with a nil error means it waits for the owner.
+// minOut is the caller's floor: the approval request names it, and the
+// memo carries exactly it.
 func signSwap(c chain, in swapAethInput, amount math.Int, contract string, minOut math.Int, explicit bool, out *swapAethOutput) (*sendRecord, error) {
 	stateMu.Lock()
 	defer stateMu.Unlock()

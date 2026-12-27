@@ -43,6 +43,7 @@ http
     if (u.pathname.startsWith("/api/")) return res.writeHead(404, { "content-type": "application/json" }), res.end('{"error":"not in this test"}');
     let f = join(dist, u.pathname);
     if (!existsSync(f) || statSync(f).isDirectory()) f = join(dist, "index.html");
+    if (!existsSync(f)) return res.writeHead(404), res.end("not found"); // no built frontend given: only the test page
     res.writeHead(200, { "content-type": types[extname(f)] ?? "application/octet-stream" });
     res.end(readFileSync(f));
   })

@@ -200,6 +200,9 @@ func toolCreateEscrow(ctx context.Context, _ *mcp.CallToolRequest, in createEscr
 	if in.IdempotencyKey == "" {
 		return nil, out, newError(codeInvalidArgument, "idempotencyKey is required")
 	}
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return nil, out, err
+	}
 	if _, err := sdk.AccAddressFromBech32(in.Payee); err != nil {
 		return nil, out, newError(codeInvalidAddress, fmt.Sprintf("payee %q: %v", in.Payee, err))
 	}

@@ -20,6 +20,8 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/whoyoujoshin/aether/relayer/dstplan"
+	"github.com/whoyoujoshin/aether/relayer/guarded"
 	"log"
 	"os"
 	"time"
@@ -54,6 +56,8 @@ func main() {
 		maxWait  = flag.Duration("max-backoff", 10*time.Minute, "after failed cycles, wait up to this long between tries (the wait doubles from --interval with each failure in a row), so an expired client or a refusing RPC isn't hammered")
 		refresh  = flag.Duration("refresh-after", time.Hour, "update the other chain's client of Aether at least this often, even with no packets: a transfer to Aether with a relative timeout (1,000 Aether blocks by default, ~1.5 h) counts from that client's latest height")
 		maxMsgs  = flag.Int("max-msgs", 20, "most packets, acknowledgements and timeouts per transaction")
+		maxGas   = flag.Uint64("max-gas", guarded.DefaultMaxGas, "most gas one transaction may be signed for: the gas limit, and so the fee, comes from the node's simulation, and nothing is signed above this")
+		reserve  = flag.Int("fee-reserve-updates", 72, "keep this many client updates' fees back: once the signer's balance is down to that, only client updates are sent and packets wait (healthz then answers 503); 0 keeps nothing back")
 		expiryAt = flag.Duration("expiry-warning", 24*time.Hour, "report unhealthy when the client expires sooner than this")
 		listen   = flag.String("listen", "127.0.0.1:8095", "health endpoint address; empty disables it")
 		once     = flag.Bool("once", false, "run one cycle and exit")
@@ -92,30 +96,39 @@ func main() {
 		log.Fatal(err)
 	}
 	cparty.Factory = cparty.Factory.WithSimulateAndExecute(true).WithGasAdjustment(*gasAdjustment)
+	// Every request to either node is bounded in time and in the size of
+	// its answer.
+	if err := guarded.Bound(aether, *aetherRPC, ""); err != nil {
+		log.Fatal(err)
+	}
+	if err := guarded.Bound(cparty, *cpartyRPC, *cpartyGRPC); err != nil {
+		log.Fatal(err)
+	}
 	log.Printf("relaying aether -> %s over %s as %s", *cpartyChainID, *clientID, cparty.FromAddrStr)
 
+	r := &guarded.Runner{Src: aether, Dst: cparty, ClientID: *clientID, MaxMsgs: *maxMsgs, RefreshAfter: *refresh,
+		MaxGas: *maxGas, ReserveUpdates: *reserve, Logf: log.Printf}
+	r.PlanFunc = dstplan.For(r)
+	dstplan.LogSends(r, log.Printf)
 	loop.Run(loop.Config{Interval: *interval, MaxBackoff: *maxWait, ExpiryWarning: *expiryAt, Listen: *listen, Once: *once},
-		func() (*relayer.PlanResult, time.Time, error) {
-			return cycle(aether, cparty, *clientID, *maxMsgs, *refresh)
-		})
+		func() (*guarded.Report, time.Time, error) { return cycle(r) })
 }
 
-// cycle relays what's pending once: up to maxMsgs packets,
+// cycle relays what's pending once: up to --max-msgs packets,
 // acknowledgements and timeouts in one transaction, behind a client
-// update.
-func cycle(aether, cparty *relayer.Chain, clientID string, maxMsgs int, refreshAfter time.Duration) (*relayer.PlanResult, time.Time, error) {
-	plan, err := relayer.Plan(aether, cparty, clientID, cparty.FromAddrStr, maxMsgs, refreshAfter)
-	if err == nil && plan.Any() {
-		if _, err = cparty.SignAndBroadcast(plan.Msgs...); err == nil {
-			log.Printf("relayed onto %s at proof height %s: %d packets, %d acknowledgements, %d timeouts (client update: %v)",
-				cparty.ChainID, plan.ProofHeight, plan.Packets, plan.Acks, plan.Timeouts, plan.Update)
-		}
+// update (guarded.Runner: a message the other chain refuses is set
+// aside, and the client update goes out regardless).
+func cycle(r *guarded.Runner) (*guarded.Report, time.Time, error) {
+	rep, err := r.Cycle()
+	if s := rep.Sent; s.Update || s.Packets+s.Acks+s.Timeouts > 0 {
+		log.Printf("relayed onto %s at proof height %s: %d packets, %d acknowledgements, %d timeouts (client update: %v)",
+			r.Dst.ChainID, s.ProofHeight, s.Packets, s.Acks, s.Timeouts, s.Update)
 	}
-	expiry, expErr := relayer.ClientExpiry(cparty, clientID)
+	expiry, expErr := relayer.ClientExpiry(r.Dst, r.ClientID)
 	if err == nil {
 		err = expErr
 	}
-	return plan, expiry, err
+	return rep, expiry, err
 }
 
 // copyKey moves the relayer's key into an encrypted keyring

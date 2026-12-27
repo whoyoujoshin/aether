@@ -57,7 +57,7 @@ ALL=$OUT/paywalls
 while IFS='|' read -r name port price title desc payee; do
   p=$((port + OFFSET))
   run "paywall-$name" "$BIN/paywall" --listen 127.0.0.1:$p --upstream http://127.0.0.1:$UP/$name --pay-to "$payee" --price "$price" \
-    --grpc "$GRPC" --chain-id "$CHAIN_ID" --name "$title" --description "$desc" --free /help --public-url http://127.0.0.1:$p $USDC
+    --grpc "$GRPC" --chain-id "$CHAIN_ID" --name "$title" --description "$desc" --free /help --public-url http://127.0.0.1:$p --settlement-claims "$OUT/claims" $USDC
 done < "$ALL"
 while IFS='|' read -r name port _; do wait_for "http://127.0.0.1:$((port + OFFSET))/help"; done < "$ALL"
 echo "== Paywalls up"

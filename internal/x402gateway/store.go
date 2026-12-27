@@ -230,7 +230,7 @@ func (s *Store) Prune(now time.Time, callRetention time.Duration) error {
 	if _, err := s.db.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`DELETE FROM redeemed WHERE until < ? AND id NOT LIKE 'exact:%'`, now.Unix()); err != nil {
+	if _, err := s.db.Exec(`DELETE FROM redeemed WHERE until < ? AND id NOT LIKE 'exact:%' AND id NOT LIKE 'served-tx:%'`, now.Unix()); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`DELETE FROM calls WHERE at < ?`, now.Add(-callRetention).Unix())
@@ -611,10 +611,11 @@ func (s *Store) scanLastCall(query, endpointID string) (Call, error) {
 // after a restart is still refused.
 func (s *Store) Redeem(id string, until time.Time) bool {
 	now := time.Now().Unix()
-	// exact: keys name an on-chain payment that stays valid after the
-	// invoice TTL. Dropping them would let the same payment be served again.
-	_, _ = s.db.Exec(`DELETE FROM redeemed WHERE until < ? AND id NOT LIKE 'exact:%'`, now)
-	if strings.HasPrefix(id, "exact:") {
+	// exact: and served-tx: keys name an on-chain payment that stays valid
+	// after the invoice TTL. Dropping them would let the same payment be
+	// served again.
+	_, _ = s.db.Exec(`DELETE FROM redeemed WHERE until < ? AND id NOT LIKE 'exact:%' AND id NOT LIKE 'served-tx:%'`, now)
+	if strings.HasPrefix(id, "exact:") || strings.HasPrefix(id, "served-tx:") {
 		until = time.Unix(1<<62, 0)
 	}
 	_, err := s.db.Exec(`INSERT INTO redeemed(id, until) VALUES(?,?)`, id, until.Unix())

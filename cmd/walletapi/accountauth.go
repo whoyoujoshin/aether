@@ -31,7 +31,7 @@ func handleAccountAuth(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("missing 'name' query parameter"))
 		return
 	}
-	wal, err := newWallet()
+	wal, err := readWallet() // a read: not use for the auto-lock
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

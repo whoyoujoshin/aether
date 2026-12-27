@@ -61,8 +61,16 @@ func osmoDir() string { return filepath.Join(keyringDir, "osmosis") }
 
 // osmoKeyring opens the Osmosis key's keyring as openWallet opens the
 // Aether one: with the typed password, the service's passphrase file, or
-// unencrypted where the wallet itself is.
-func osmoKeyring() (keyring.Keyring, error) {
+// unencrypted where the wallet itself is. Like openWallet it counts as
+// use for the auto-lock; readOsmoKeyring is for a request that only
+// reads.
+func osmoKeyring() (keyring.Keyring, error) { return osmoKeyringFor(true) }
+
+// readOsmoKeyring is osmoKeyring for GET /api/osmosis, which the window
+// polls every 20 to 60 seconds: it doesn't count as use.
+func readOsmoKeyring() (keyring.Keyring, error) { return osmoKeyringFor(false) }
+
+func osmoKeyringFor(use bool) (keyring.Keyring, error) {
 	if !encrypted() {
 		return osmo.OpenTest(osmoDir())
 	}
@@ -77,9 +85,9 @@ func osmoKeyring() (keyring.Keyring, error) {
 	if pass == "" {
 		return nil, errLocked
 	}
-	passMu.Lock()
-	lastUse = time.Now()
-	passMu.Unlock()
+	if use {
+		used()
+	}
 	return osmo.Open(osmoDir(), pass)
 }
 
@@ -109,7 +117,7 @@ func handleOsmosis(w http.ResponseWriter, r *http.Request) {
 	if !requireOsmo(w) {
 		return
 	}
-	kr, err := osmoKeyring()
+	kr, err := readOsmoKeyring() // polled: not use
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -211,7 +219,73 @@ func minOut(est sdkmath.Int, slippagePercent float64) sdkmath.Int {
 	return est.MulRaw(10_000 - bps).QuoRaw(10_000)
 }
 
-// GET /api/osmosis/quote?usdc=<micro USDC>[&slippage=1] -> {aeth, min}
+// The floor (audit3 WAL-1). The window shows a quote and "at least N";
+// N has to reach the signer. Before this, Buy and Sell asked the Osmosis
+// REST node again inside the job and signed 99% of whatever it answered,
+// so a lying node (or, for a sell, a trader who moved the pool while the
+// AETH was on its way) set the minimum. Now every swap request names the
+// minimum its user was shown (minAeth for a buy, minUsdc for a sell):
+//
+//   - a request without one, or with one that isn't a positive whole
+//     number in base 10, is refused. There is no fallback to the node's
+//     estimate: the window and walletapi ship in one installer, so a
+//     window that doesn't send the floor is not a case to serve;
+//   - if Osmosis's estimate at trade time is under the floor, nothing is
+//     signed;
+//   - the signed token_out_min_amount is the larger of the floor and the
+//     fresh estimate less slippage, so never under the floor.
+
+// parseMicro reads a positive whole number of base units, strictly in
+// base 10 (sdkmath.NewIntFromString guesses the base from a prefix, so
+// "0x10" would be 16 and "010" 8). what names the field in the error.
+func parseMicro(s, what string) (sdkmath.Int, error) {
+	if s == "" {
+		return sdkmath.Int{}, fmt.Errorf("%s is missing", what)
+	}
+	if len(s) > 40 {
+		return sdkmath.Int{}, fmt.Errorf("%s: too long to be an amount", what)
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return sdkmath.Int{}, fmt.Errorf("%s: %q isn't a whole number of base units", what, s)
+		}
+	}
+	n, ok := sdkmath.NewIntFromString(strings.TrimLeft(s, "0"))
+	if !ok || !n.IsPositive() {
+		return sdkmath.Int{}, fmt.Errorf("%s: must be more than zero", what)
+	}
+	return n, nil
+}
+
+// errUnderFloor is a swap not made because Osmosis now pays less than the
+// user was shown.
+var errUnderFloor = errors.New("under the minimum you were shown")
+
+// swapMinimum is the token_out_min_amount to sign: never under floor (what
+// the user was shown), and nothing at all when Osmosis's fresh estimate
+// est is already under it. unit names the output for the error ("uaeth").
+func swapMinimum(est, floor sdkmath.Int, slippage float64, unit string) (sdkmath.Int, error) {
+	if floor.IsNil() || !floor.IsPositive() {
+		return sdkmath.Int{}, errors.New("no minimum was given for this swap: nothing was signed")
+	}
+	if est.IsNil() || est.LT(floor) {
+		got := "nothing"
+		if !est.IsNil() {
+			got = est.String() + " " + unit
+		}
+		return sdkmath.Int{}, fmt.Errorf("Osmosis now estimates %s, %w (%s %s): nothing was signed. Ask for a new quote", got, errUnderFloor, floor, unit)
+	}
+	min := minOut(est, slippage)
+	if min.LT(floor) {
+		min = floor
+	}
+	return min, nil
+}
+
+// GET /api/osmosis/quote?usdc=<micro USDC>[&slippage=1] -> {usdc, aeth,
+// min, minAeth}; ?aeth=<uaeth> -> {aeth, usdc, min, minUsdc}. min (also
+// under the name the buy or sell request takes it by) is what the window
+// shows as "at least" and sends back with the trade.
 func handleOsmosisQuote(w http.ResponseWriter, r *http.Request) {
 	if !requireOsmo(w) {
 		return
@@ -236,7 +310,8 @@ func handleOsmosisQuote(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadGateway, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"aeth": aeth.String(), "usdc": est.String(), "min": minOut(est, slip).String()})
+		min := minOut(est, slip).String()
+		writeJSON(w, http.StatusOK, map[string]string{"aeth": aeth.String(), "usdc": est.String(), "min": min, "minUsdc": min})
 		return
 	}
 	usdc, ok := sdkmath.NewIntFromString(r.URL.Query().Get("usdc"))
@@ -249,7 +324,8 @@ func handleOsmosisQuote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"usdc": usdc.String(), "aeth": est.String(), "min": minOut(est, slip).String()})
+	min := minOut(est, slip).String()
+	writeJSON(w, http.StatusOK, map[string]string{"usdc": usdc.String(), "aeth": est.String(), "min": min, "minAeth": min})
 }
 
 // --- buying: a job that swaps, sends home and follows the packet ---
@@ -294,14 +370,18 @@ var (
 	buyBusy bool
 )
 
-// POST /api/osmosis/buy {"usdc": "<micro>", "to": "<account name>", "slippage": 1}
-// -> {id}: the job's progress is GET /api/osmosis/buy/status?id=.
+// POST /api/osmosis/buy {"usdc": "<micro>", "to": "<account name>",
+// "minAeth": "<uaeth>", "slippage": 1} -> {id}: the job's progress is
+// GET /api/osmosis/buy/status?id=. minAeth is the minimum the window
+// showed (the quote's min) and is required: see swapMinimum.
 func handleOsmosisBuy(w http.ResponseWriter, r *http.Request) {
 	startOsmoJob(w, r, false)
 }
 
 // POST /api/osmosis/send-home {"to": "<account name>"}: sends all the AETH
 // the Osmosis account holds home (after a buy whose send didn't arrive).
+// No swap, so no minimum: it moves the same AETH to the wallet's own
+// account.
 func handleOsmosisSendHome(w http.ResponseWriter, r *http.Request) {
 	startOsmoJob(w, r, true)
 }
@@ -317,16 +397,24 @@ func startOsmoJob(w http.ResponseWriter, r *http.Request, homeOnly bool) {
 	var req struct {
 		USDC     string  `json:"usdc"`
 		To       string  `json:"to"`
+		MinAETH  string  `json:"minAeth"`
 		Slippage float64 `json:"slippage"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	usdc, ok := sdkmath.NewIntFromString(req.USDC)
-	if !homeOnly && (!ok || !usdc.IsPositive()) {
-		writeError(w, http.StatusBadRequest, errors.New("usdc: an amount in millionths of a USDC"))
-		return
+	var usdc, floor sdkmath.Int
+	if !homeOnly {
+		var err error
+		if usdc, err = parseMicro(req.USDC, "usdc (an amount in millionths of a USDC)"); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if floor, err = parseMicro(req.MinAETH, "minAeth (the least AETH, in uaeth, the quote showed)"); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	if req.Slippage == 0 {
 		req.Slippage = defaultSlippage
@@ -357,6 +445,18 @@ func startOsmoJob(w http.ResponseWriter, r *http.Request, homeOnly bool) {
 		return
 	}
 	buyBusy = true
+	buyMu.Unlock()
+	if !homeOnly {
+		// Refuse now, with the reason, what the job would refuse anyway.
+		if err := floorStillMet(r.Context(), sdkCoin(osmoCfg.USDC, usdc), osmoCfg.AETHDenom(), floor, req.Slippage, "uaeth"); err != nil {
+			buyMu.Lock()
+			buyBusy = false
+			buyMu.Unlock()
+			writeError(w, floorStatus(err), err)
+			return
+		}
+	}
+	buyMu.Lock()
 	id := newJobID()
 	job := &buyJob{ID: id, Kind: "buy", Status: "quoting", To: to.Address, StartedAt: time.Now().Unix()}
 	if !homeOnly {
@@ -369,9 +469,31 @@ func startOsmoJob(w http.ResponseWriter, r *http.Request, homeOnly bool) {
 		defer func() { buyMu.Lock(); buyBusy = false; buyMu.Unlock() }()
 		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
 		defer cancel()
-		runBuy(ctx, osmoClient(), kr, job, usdc, req.Slippage, homeOnly)
+		runBuy(ctx, osmoClient(), kr, job, usdc, floor, req.Slippage, homeOnly)
 	}()
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+// floorStillMet asks Osmosis what in buys now and answers an error if that
+// is under floor: the check a swap job makes again just before signing,
+// made first where the caller can still be told at once (and, for a sell,
+// before any AETH leaves Aether).
+func floorStillMet(ctx context.Context, in sdk.Coin, outDenom string, floor sdkmath.Int, slippage float64, unit string) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	est, err := osmoClient().Quote(ctx, in, outDenom)
+	if err != nil {
+		return err
+	}
+	_, err = swapMinimum(est, floor, slippage, unit)
+	return err
+}
+
+func floorStatus(err error) int {
+	if errors.Is(err, errUnderFloor) {
+		return http.StatusConflict
+	}
+	return http.StatusBadGateway
 }
 
 func newJobID() string {
@@ -381,7 +503,9 @@ func newJobID() string {
 }
 
 // runBuy is one buy: quote, swap, send the AETH home, follow the packet.
-func runBuy(ctx context.Context, c *osmo.Client, kr keyring.Keyring, job *buyJob, usdc sdkmath.Int, slippage float64, homeOnly bool) {
+// floor is the least AETH the user was shown; the swap is never signed
+// for less (swapMinimum).
+func runBuy(ctx context.Context, c *osmo.Client, kr keyring.Keyring, job *buyJob, usdc, floor sdkmath.Int, slippage float64, homeOnly bool) {
 	fail := func(err error) { job.set(func(j *buyJob) { j.Status, j.Error = "failed", err.Error() }) }
 	var aeth sdkmath.Int
 	if homeOnly {
@@ -401,7 +525,11 @@ func runBuy(ctx context.Context, c *osmo.Client, kr keyring.Keyring, job *buyJob
 			fail(err)
 			return
 		}
-		min := minOut(est, slippage)
+		min, err := swapMinimum(est, floor, slippage, "uaeth")
+		if err != nil {
+			fail(fmt.Errorf("%w (your USDC is untouched)", err))
+			return
+		}
 		job.set(func(j *buyJob) { j.Status, j.MinAETH = "swapping", min.String() })
 		r, out, err := c.Swap(ctx, kr, usdc, min)
 		if err != nil {
@@ -451,11 +579,14 @@ func runBuy(ctx context.Context, c *osmo.Client, kr keyring.Keyring, job *buyJob
 
 // --- selling: send AETH to the Osmosis account, then swap it for USDC ---
 
-// POST /api/osmosis/sell {"aeth": "<uaeth>", "from": "<account name>", "slippage": 1}
-// sends AETH from an Aether account to the wallet's Osmosis account over
-// the channel, then sells it in the pool; the USDC stays in the Osmosis
-// account (Withdraw takes it elsewhere). {"waiting": true} instead sells
-// the AETH already waiting in the Osmosis account. Progress at
+// POST /api/osmosis/sell {"aeth": "<uaeth>", "from": "<account name>",
+// "minUsdc": "<micro USDC>", "slippage": 1} sends AETH from an Aether
+// account to the wallet's Osmosis account over the channel, then sells it
+// in the pool; the USDC stays in the Osmosis account (Withdraw takes it
+// elsewhere). {"waiting": true, "aeth", "minUsdc"} instead sells that much
+// of the AETH already waiting in the Osmosis account. minUsdc is the
+// minimum the window showed for aeth (the quote's min) and is required
+// either way, as is aeth: the floor belongs to one amount. Progress at
 // GET /api/osmosis/buy/status?id=.
 func handleOsmosisSell(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -468,6 +599,7 @@ func handleOsmosisSell(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		AETH     string  `json:"aeth"`
 		From     string  `json:"from"`
+		MinUSDC  string  `json:"minUsdc"`
 		Slippage float64 `json:"slippage"`
 		Waiting  bool    `json:"waiting"`
 	}
@@ -475,9 +607,14 @@ func handleOsmosisSell(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	aeth, ok := sdkmath.NewIntFromString(req.AETH)
-	if !req.Waiting && (!ok || !aeth.IsPositive()) {
-		writeError(w, http.StatusBadRequest, errors.New("aeth: an amount in uaeth"))
+	aeth, err := parseMicro(req.AETH, "aeth (an amount in uaeth)")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	floor, err := parseMicro(req.MinUSDC, "minUsdc (the least USDC, in millionths, the quote showed)")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	if req.Slippage == 0 {
@@ -511,12 +648,22 @@ func handleOsmosisSell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	buyBusy = true
+	buyMu.Unlock()
+	// Before any AETH leaves Aether: if Osmosis already pays less than
+	// the user was shown, refuse here rather than strand the AETH on
+	// Osmosis with a swap that won't be signed.
+	if err := floorStillMet(r.Context(), sdkCoin(osmoCfg.AETHDenom(), aeth), osmoCfg.USDC, floor, req.Slippage, "millionths of a USDC"); err != nil {
+		buyMu.Lock()
+		buyBusy = false
+		buyMu.Unlock()
+		writeError(w, floorStatus(err), err)
+		return
+	}
+	buyMu.Lock()
 	id := newJobID()
-	job := &buyJob{ID: id, Kind: "sell", Status: "sending", To: osmoAddr, StartedAt: time.Now().Unix()}
+	job := &buyJob{ID: id, Kind: "sell", Status: "sending", To: osmoAddr, AETH: aeth.String(), StartedAt: time.Now().Unix()}
 	if req.Waiting {
 		job.Status = "swapping"
-	} else {
-		job.AETH = aeth.String()
 	}
 	buyJobs[id] = job
 	buyMu.Unlock()
@@ -525,13 +672,17 @@ func handleOsmosisSell(w http.ResponseWriter, r *http.Request) {
 		defer func() { buyMu.Lock(); buyBusy = false; buyMu.Unlock() }()
 		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
 		defer cancel()
-		runSell(ctx, osmoClient(), kr, job, req.From, osmoAddr, aeth, req.Slippage, req.Waiting)
+		runSell(ctx, osmoClient(), kr, job, req.From, osmoAddr, aeth, floor, req.Slippage, req.Waiting)
 	}()
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
 }
 
 // runSell is one sell: send the AETH over, follow the packet, swap.
-func runSell(ctx context.Context, c *osmo.Client, kr keyring.Keyring, job *buyJob, from, osmoAddr string, aeth sdkmath.Int, slippage float64, waiting bool) {
+// floor is the least USDC the user was shown for aeth; the swap is never
+// signed for less (swapMinimum). The pool can move while the AETH is on
+// its way (the transfer is public before the swap), which is what the
+// floor is for: the AETH then waits in the Osmosis account.
+func runSell(ctx context.Context, c *osmo.Client, kr keyring.Keyring, job *buyJob, from, osmoAddr string, aeth, floor sdkmath.Int, slippage float64, waiting bool) {
 	fail := func(err error) { job.set(func(j *buyJob) { j.Status, j.Error = "failed", err.Error() }) }
 	if waiting {
 		held, err := c.Balances(ctx, osmoAddr)
@@ -539,11 +690,10 @@ func runSell(ctx context.Context, c *osmo.Client, kr keyring.Keyring, job *buyJo
 			fail(err)
 			return
 		}
-		if aeth = held.AmountOf(c.Cfg.AETHDenom()); !aeth.IsPositive() {
-			fail(errors.New("the Osmosis account holds no AETH to sell"))
+		if have := held.AmountOf(c.Cfg.AETHDenom()); have.LT(aeth) {
+			fail(fmt.Errorf("the Osmosis account holds %s AETH, less than the %s to sell: nothing was signed", wallet.FormatAeth(have), wallet.FormatAeth(aeth)))
 			return
 		}
-		job.set(func(j *buyJob) { j.AETH = aeth.String() })
 	} else {
 		hash, code, rawLog, _, err := sendToOsmosis(ctx, from, osmoAddr, aeth)
 		if err != nil {
@@ -564,7 +714,11 @@ func runSell(ctx context.Context, c *osmo.Client, kr keyring.Keyring, job *buyJo
 		fail(fmt.Errorf("%w (the AETH is in the Osmosis account: Sell waiting AETH tries again, Send home brings it back)", err))
 		return
 	}
-	min := minOut(est, slippage)
+	min, err := swapMinimum(est, floor, slippage, "millionths of a USDC")
+	if err != nil {
+		fail(fmt.Errorf("%w (the AETH is in the Osmosis account: Sell waiting AETH asks for a new quote, Send home brings it back)", err))
+		return
+	}
 	job.set(func(j *buyJob) { j.Status, j.MinUSDC = "swapping", min.String() })
 	r, out, err := c.Sell(ctx, kr, aeth, min)
 	if err != nil {
@@ -593,6 +747,17 @@ func waitArrived(ctx context.Context, c *osmo.Client, job *buyJob, hash, osmoAdd
 		if seq == 0 {
 			if seq, err = client.SentPacketSequence(ctx, hash, osmosisChannel); err != nil {
 				seq = 0
+				// In a block but with no packet: the chain took the
+				// transaction and then refused the transfer (CheckTx had
+				// passed, so sendToOsmosis saw code 0). Without this the
+				// sale read "in flight" for 40 minutes and held the
+				// one-job-at-a-time lock all that while.
+				if !errors.Is(err, wallet.ErrTransactionNotFound) {
+					if e := refusedInBlock(client.GetTransactionByHash, hash); e != nil {
+						job.set(func(j *buyJob) { j.Status, j.Error = "failed", e.Error() })
+						return e
+					}
+				}
 				continue // not in a block yet
 			}
 			job.set(func(j *buyJob) { j.Sequence = seq })
@@ -623,6 +788,17 @@ func waitArrived(ctx context.Context, c *osmo.Client, job *buyJob, hash, osmoAdd
 	e := errors.New("still on its way to Osmosis after 40 minutes")
 	job.set(func(j *buyJob) { j.Status, j.Error = "failed", e.Error() })
 	return e
+}
+
+// refusedInBlock is the error for a transfer whose transaction is in a
+// block and failed there (the channel is closed, the balance was spent in
+// between): nil while it can't be read or if it succeeded.
+func refusedInBlock(lookup func(hash string) (*wallet.TransactionDetail, error), hash string) error {
+	d, err := lookup(hash)
+	if err != nil || d == nil || d.Code == 0 {
+		return nil
+	}
+	return fmt.Errorf("Aether refused the transfer in its block: %s (code %d). The AETH is still in your Aether account, less the fee", d.RawLog, d.Code)
 }
 
 // GET /api/osmosis/buy/status?id=

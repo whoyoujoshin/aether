@@ -24,6 +24,12 @@ type record struct {
 	Height  int64  `json:"height,omitempty"`
 	Status  string `json:"status"`
 	Note    string `json:"note,omitempty"`
+	// Failures counts this ruling's settling transactions that failed in
+	// their block; FailedTx is the last of them while nothing newer has
+	// been signed, and RetryAt (RFC 3339) is when the next may be.
+	Failures int    `json:"settlementFailures,omitempty"`
+	FailedTx string `json:"failedTx,omitempty"`
+	RetryAt  string `json:"retryAt,omitempty"`
 
 	ruling Ruling
 	tx     signedTx // the signed transaction, while pending in this process
@@ -34,7 +40,29 @@ type store struct {
 
 	mu   sync.Mutex
 	jobs map[string]*record
+	asks modelAsks
 }
+
+// modelAsks counts the times the model was asked on one UTC day, in all
+// and per job: every ask, whether it ended in a ruling, a refusal by the
+// model or an error. It is one file in the state directory (asksFile),
+// written durably before each ask, so a restart doesn't reset the day.
+type modelAsks struct {
+	Day   string         `json:"day"` // 2006-01-02, UTC
+	Total int            `json:"total"`
+	Jobs  map[string]int `json:"jobs"`
+	// How the asks ended, counted after each: Ruled with a judgment,
+	// Excused when the model's API was unavailable (nothing the job's
+	// parties wrote could cause that). The rest, Total - Ruled - Excused,
+	// ended without a ruling: the model declined, its answer wasn't a
+	// ruling, it ran out of time, or the process died during the ask.
+	Ruled   int `json:"ruled,omitempty"`
+	Excused int `json:"excused,omitempty"`
+}
+
+// asksFile is the counter's file name. It has no .json suffix: every
+// *.json in the state directory is a ruling.
+const asksFile = "model-asks"
 
 func openStore(dir string) (*store, error) {
 	s := &store{dir: dir, jobs: map[string]*record{}}
@@ -43,6 +71,13 @@ func openStore(dir string) (*store, error) {
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		return nil, err
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, asksFile)); err == nil {
+		if err := json.Unmarshal(b, &s.asks); err != nil {
+			return nil, fmt.Errorf("%s: %w (it counts today's model asks; fix or delete it)", asksFile, err)
+		}
+	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
 	for _, e := range entries {
@@ -94,6 +129,18 @@ func (s *store) put(rec *record) error {
 	if err != nil {
 		return err
 	}
+	if err := s.writeFile(path, b); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.jobs[rec.ruling.JobID] = rec
+	s.mu.Unlock()
+	return nil
+}
+
+// writeFile writes b at path durably: a temporary file, fsynced, renamed
+// over, and the directory fsynced.
+func (s *store) writeFile(path string, b []byte) error {
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -117,10 +164,106 @@ func (s *store) put(rec *record) error {
 		_ = d.Sync()
 		d.Close()
 	}
-	s.mu.Lock()
-	s.jobs[rec.ruling.JobID] = rec
-	s.mu.Unlock()
 	return nil
+}
+
+func utcDay(t time.Time) string { return t.UTC().Format("2006-01-02") }
+
+// modelAsksOn is how often the model was asked on day's UTC date, in all
+// and for job.
+func (s *store) modelAsksOn(day time.Time, job string) (total, forJob int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.asks.Day != utcDay(day) {
+		return 0, 0
+	}
+	return s.asks.Total, s.asks.Jobs[job]
+}
+
+// countModelAsk records one ask of the model about job on day's UTC
+// date, durably, before the model is called. On an error nothing is
+// counted and the caller must not ask.
+func (s *store) countModelAsk(day time.Time, job string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := modelAsks{Day: utcDay(day), Jobs: map[string]int{}}
+	if s.asks.Day == next.Day {
+		next.Total, next.Ruled, next.Excused = s.asks.Total, s.asks.Ruled, s.asks.Excused
+		for k, v := range s.asks.Jobs {
+			next.Jobs[k] = v
+		}
+	}
+	next.Total++
+	next.Jobs[job]++
+	b, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := s.writeFile(filepath.Join(s.dir, asksFile), b); err != nil {
+		return err
+	}
+	s.asks = next
+	return nil
+}
+
+// How an ask of the model ended, for countModelOutcome.
+const (
+	askRuled   = "ruled"
+	askExcused = "excused"
+)
+
+// countModelOutcome records how an ask counted on day ended. An ask whose
+// outcome isn't recorded (it ended without a ruling, or the write failed)
+// stays counted as one that ended without a ruling.
+func (s *store) countModelOutcome(day time.Time, outcome string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.asks.Day != utcDay(day) {
+		return nil // the day turned during the ask: yesterday's counts are gone
+	}
+	next := s.asks
+	next.Jobs = map[string]int{}
+	for k, v := range s.asks.Jobs {
+		next.Jobs[k] = v
+	}
+	switch outcome {
+	case askRuled:
+		next.Ruled++
+	case askExcused:
+		next.Excused++
+	default:
+		return nil
+	}
+	b, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := s.writeFile(filepath.Join(s.dir, asksFile), b); err != nil {
+		return err
+	}
+	s.asks = next
+	return nil
+}
+
+// unruledAsksOn is how many of day's asks ended without a ruling, not
+// counting those the model's API was unavailable for. rulings is how many
+// model rulings are stored for the day: it stands in for the count of
+// ruled asks where that is lower (a counter file written before outcomes
+// were counted).
+func (s *store) unruledAsksOn(day time.Time, rulings int) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.asks.Day != utcDay(day) {
+		return 0
+	}
+	ruled := s.asks.Ruled
+	if rulings > ruled {
+		ruled = rulings
+	}
+	if n := s.asks.Total - ruled - s.asks.Excused; n > 0 {
+		return n
+	}
+	return 0
 }
 
 func (s *store) remove(rec *record) error {
@@ -155,6 +298,20 @@ func (s *store) pending() []*record {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ruling.DecidedAt < out[j].ruling.DecidedAt })
 	return out
+}
+
+// unsettled counts the pending records whose settlement has failed in a
+// block at least once.
+func (s *store) unsettled() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, r := range s.jobs {
+		if r.Status == statusPending && r.Failures > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // all is every record, newest first.

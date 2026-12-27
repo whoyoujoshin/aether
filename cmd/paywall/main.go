@@ -4,7 +4,16 @@
 // paid ones to --upstream.
 //
 //	go run ./cmd/paywall --upstream http://localhost:8000 --pay-to aether1... \
-//	    --price "0.01 AETH" --grpc localhost:9090 --chain-id aether-1
+//	    --price "0.01 AETH" --grpc localhost:9090 --chain-id aether-1 \
+//	    --settlement-claims /var/lib/paywall/claims
+//
+// --settlement-claims is the folder of settlement claims and of the
+// record of which payments were served. Every paywall paid to the same
+// address must be given the same folder: that is the only thing separate
+// paywall processes share, and without it one payment can buy a response
+// from each of them. A paywall offering the exact scheme or USDC on Base
+// won't start without it; --allow-unshared-served says this is the only
+// paywall paid to its address.
 //
 // With --prepaid-ledger it also offers the aether-prepaid scheme: an
 // agent deposits once and pays per request by signature, with no block
@@ -144,7 +153,8 @@ func main() {
 	feeSponsorMaxGas := flag.Uint64("fee-sponsor-max-gas", 0, "largest sponsored gas limit (default 400000 when --fee-granter is set)")
 	feeSponsorPerPayer := flag.Int("fee-sponsor-per-payer", 0, "sponsored payments one payer may make a minute (default 10; -1 turns the per-payer limit off)")
 	feeSponsorBurst := flag.Int("fee-sponsor-burst", 0, "sponsored payments a payer may make at once before --fee-sponsor-per-payer applies (default 5)")
-	settlementClaims := flag.String("settlement-claims", "", "directory of exact settlement claims (docs/x402/scheme_exact_cosmos.md, Settlement), shared by every paywall on this host paid to the same address: a payment settles for one of them only, and a retry after a restart reconciles instead of re-broadcasting. Empty keeps claims in memory, which is safe only for a lone paywall")
+	settlementClaims := flag.String("settlement-claims", "", "directory of exact settlement claims (docs/x402/scheme_exact_cosmos.md, Settlement) and of the record of which payments were served, shared by every paywall paid to the same address (--pay-to or --base-pay-to): a payment settles for one of them only and buys one response among them, and a retry after a restart reconciles instead of re-broadcasting. Required while the exact scheme or USDC on Base is offered, unless --allow-unshared-served")
+	allowUnshared := flag.Bool("allow-unshared-served", false, "start without --settlement-claims, keeping settlement claims and the record of served payments in this process only. Safe only when no other paywall, on this host or another, is paid to the same --pay-to or --base-pay-to: with one, a single payment can buy a response from each")
 	baseUSDCPrice := flag.String("base-usdc-price", "", `also accept USDC on Base at this price per request, e.g. "0.001" (x402 v2 exact scheme, EIP-3009, settled by --base-facilitator; buyers need no AETH). Needs --base-pay-to`)
 	basePayTo := flag.String("base-pay-to", "", "0x address that receives the USDC on Base (with --base-usdc-price)")
 	baseAgent := flag.String("base-erc8004-agent", "", `the seller's ERC-8004 agent as chainId:agentId (e.g. "8453:1237117"), named in the Base offer's extra.erc8004 so payee checks (ERC-8478) can confirm --base-pay-to is that agent's wallet (with --base-usdc-price)`)
@@ -195,6 +205,11 @@ func main() {
 	if err != nil || target.Scheme == "" || target.Host == "" {
 		log.Fatalf("invalid --upstream %q", *upstream)
 	}
+	if warning, err := checkServedSharing(*settlementClaims, *allowUnshared, *exact, *baseUSDCPrice != "", *payTo, *basePayTo); err != nil {
+		log.Fatal(err)
+	} else if warning != "" {
+		log.Print(warning)
+	}
 	assets, err := wallet.NewAssetsFor(*usdc)
 	if err != nil {
 		log.Fatalf("invalid USDC setting: %v", err)
@@ -241,9 +256,12 @@ func main() {
 	// buys one response among paywalls paid to the same address.
 	var redeemed paywall.RedeemedStore
 	if *settlementClaims != "" {
-		if redeemed, err = paywall.OpenFileRedeemed(filepath.Join(*settlementClaims, "served")); err != nil {
+		if redeemed, err = openServed(*settlementClaims); err != nil {
 			log.Fatal(err)
 		}
+		// Every scheme's record that a transaction bought something goes
+		// there too, whether or not this paywall offers the exact scheme.
+		cfg.ServedTx = redeemed
 	}
 	if *exact {
 		sponsor, err := x402.ParseFeeSponsorship(*feeGranter, *feeSponsorMaxFee, *feeSponsorMaxGas, *feeSponsorPerPayer, *feeSponsorBurst)
@@ -258,8 +276,6 @@ func main() {
 				log.Fatal(err)
 			}
 			fac.Claims = claims
-		} else {
-			log.Printf("paywall: exact settlement claims are in memory (no --settlement-claims): another paywall paid to %s could settle the same payment, and a restart forgets them", *payTo)
 		}
 		// The service names this paywall's settlements, so a retry here
 		// reconciles and another paywall's settlement of the same payment
@@ -509,6 +525,43 @@ func main() {
 	log.Fatal(srv.ListenAndServe())
 }
 
+// openServed opens the record of served payments kept beside the
+// settlement claims in dir: the same folder for every paywall paid to one
+// address.
+func openServed(claimsDir string) (*paywall.FileRedeemed, error) {
+	return paywall.OpenFileRedeemed(filepath.Join(claimsDir, "served"))
+}
+
+// checkServedSharing decides whether a paywall may start with the
+// --settlement-claims and --allow-unshared-served it was given.
+//
+// One payment buys one response only among paywalls that share the record
+// of what was served, and separate processes share it through one
+// --settlement-claims folder and nothing else. Without it, a signed exact
+// payment shown to two paywalls with one payee and price is settled by
+// both (each takes the other's broadcast for its own), and a Base
+// authorization, which is settled after the response, is served by each
+// paywall it is shown to. So a paywall offering either refuses to start
+// without the folder, unless its operator says no other paywall is paid
+// to the same address. The memo scheme alone needs none: an invoice is
+// signed with this process's secret and a transaction carries one memo.
+func checkServedSharing(claimsDir string, allowUnshared, exact, base bool, payTo, basePayTo string) (warning string, err error) {
+	if claimsDir != "" || (!exact && !base) {
+		return "", nil
+	}
+	payees := payTo
+	if base && basePayTo != "" {
+		payees += " or " + basePayTo
+	}
+	if !allowUnshared {
+		return "", fmt.Errorf("--settlement-claims is required: without it this paywall alone would know which payments it served, and one payment could buy a response from every paywall paid to %s. "+
+			"Give every paywall paid to that address the same folder (a new one of its own if this is the only one), e.g. --settlement-claims /var/lib/paywall/claims; "+
+			"or pass --allow-unshared-served if no other paywall, on this host or any other, is paid to it (or --exact=false without --base-usdc-price: the memo scheme needs no folder)", payees)
+	}
+	return fmt.Sprintf("paywall: WARNING: --allow-unshared-served: settlement claims and the record of served payments are in this process only. "+
+		"If any other paywall is paid to %s, one payment can buy a response from each; give them all one --settlement-claims folder instead. A restart forgets the claims", payees), nil
+}
+
 func openKeyring(dir, backend, flagName string) *wallet.Wallet {
 	if dir == "" {
 		log.Fatalf("%s needs --keyring-dir", flagName)
@@ -604,10 +657,32 @@ func newProxy(target *url.URL) *httputil.ReverseProxy {
 
 func newHandler(upstream, paid http.Handler, freePrefixes []string, manifest, withdraw, refund, approve http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// First, before anything is set on the request: the headers the
+		// buyer's Connection header lists go now, with Connection itself,
+		// or the proxy would remove them after the paywall has set its own.
+		paywall.DropConnectionHeaders(r.Header)
 		// Only the paywall may say who paid, and whose mandate it checked.
 		r.Header.Del(headerPayer)
 		r.Header.Del(headerPaymentTx)
 		r.Header.Del(paywall.HeaderMandateOwner)
+		// The path is checked once, before anything is decided by it:
+		// which requests are free, what an invoice is issued for, and
+		// what the upstream is sent. A "." or ".." segment, in any
+		// spelling, is refused before a payment is asked for or looked
+		// at: under a --free prefix it would reach a paid path for
+		// nothing at an upstream that resolves it ("/help/../report"),
+		// and under the paid root a path beside --upstream's own
+		// ("/../other") at this paywall's price. Empty segments are
+		// dropped, and then the upstream is sent the checked path's own
+		// encoding, never bytes left over from the buyer's request line.
+		clean, ok := paywall.CleanUpstreamPath(r.URL.Path)
+		if !ok {
+			http.Error(w, "invalid path", http.StatusBadRequest)
+			return
+		}
+		if clean != r.URL.Path {
+			r.URL.Path, r.URL.RawPath = clean, ""
+		}
 		switch r.URL.Path {
 		case paywall.ManifestPath:
 			manifest.ServeHTTP(w, r)

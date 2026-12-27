@@ -133,20 +133,28 @@ beside your Aether accounts:
    address, with a little OSMO (0.1 is plenty) for Osmosis's fees.
    Without OSMO the fee is taken in USDC where Osmosis accepts USDC for
    fees.
-3. Enter an amount. The app shows Osmosis's own estimate, then swaps in
-   the pool, refusing to fill more than 1% under it (a refused swap
-   keeps your USDC), and sends the AETH to the account you're viewing
-   over the IBC channel. It arrives in under a minute.
+3. Enter an amount. The app shows Osmosis's own estimate and the least
+   it will accept (1% under it), then swaps in the pool and sends the
+   AETH to the account you're viewing over the IBC channel. It arrives
+   in under a minute. The minimum you were shown is what gets signed:
+   the window sends it with the trade (`minAeth`; `minUsdc` for a sale),
+   and if Osmosis's estimate at trade time is under it nothing is signed
+   and your USDC stays. walletapi refuses a buy or sell request that
+   names no minimum, so a window older than this walletapi can't trade
+   (the two ship in one installer).
 
 **Sell AETH** (the same screen's other tab, or **Swap**) goes the other
 way: it sends AETH from the account you're viewing to the Osmosis
 account over IBC, waits for it to arrive, then sells it in the pool for
-USDC, at most 1% under Osmosis's estimate. The USDC stays in the Osmosis
+USDC, never for less than the minimum you were shown. The pool can move
+while the AETH is on its way; if it then pays less than that minimum,
+nothing is sold and the AETH waits. The USDC stays in the Osmosis
 account (Withdraw sends it to an exchange or another wallet). Osmosis
 takes its swap fee in OSMO or USDC, never AETH, so the Osmosis account
 needs a little of either before a first sale. If the sale fails after the
-AETH arrived, it waits in the Osmosis account: **Sell waiting AETH** tries
-again and **Send waiting AETH home** brings it back.
+AETH arrived, it waits in the Osmosis account: **Sell waiting AETH** asks
+for a new quote, shows its minimum and sells for no less, and **Send
+waiting AETH home** brings it back.
 
 If the transfer home doesn't arrive (it times out after 30 minutes and
 the AETH comes back to the Osmosis account), **Send waiting AETH home**
@@ -157,6 +165,19 @@ the rest when the password changes. walletapi talks to Osmosis over its
 public REST endpoints (`--osmosis-rest`); the pool, USDC denom and
 channel are `--osmosis-pool`, `--osmosis-usdc` and
 `--osmosis-counterparty-channel`.
+
+**Fee ceiling on Osmosis.** The fee of each Osmosis transaction (swap,
+send home, withdraw) is worked out from what the Osmosis node says: its
+base fee, the gas it simulates and, when the account has no OSMO, its
+spot price for USDC. So that a wrong or dishonest node can't have the
+wallet sign away the account's balance as fee, a fee above **2 OSMO**,
+or above **1 USDC** when it is paid in USDC, is refused before anything
+is signed, as is an answer that isn't a usable number. A normal fee is a
+few thousandths of an OSMO. The two ceilings are placeholders for the
+project owner to set: `DefaultMaxFeeUosmo` and `DefaultMaxFeeUSDC` in
+`osmo/osmo.go` (with `MaxGas`, the most gas one transaction may ask
+for). `agentmcp`'s pool trades sign through the same code and get the
+same ceilings.
 
 ## Updates
 
@@ -254,7 +275,11 @@ this since it only needs to run once per logo change.
   re-encrypted under the new one and checked before the old keyring is
   replaced), locks now, and locks after 5 min, 15 min (the default), an
   hour or never unused; a running miner counts as use, and locking stops
-  it.
+  it. "Used" means something was done: a request that acts (send, sign,
+  create, start the miner) or typing and clicking in the window, which
+  the window reports to `POST /api/keyring/activity`. Reading doesn't
+  count: the window's own timers (balances, the Osmosis account, the
+  account list) no longer keep an unattended wallet unlocked.
 - Settings → Network picks aether-1's public node or one of your own
   (the public testnet was retired on 2026-12-05, so there is no network
   to choose). The choice lives in `settings.json` beside the keyring and

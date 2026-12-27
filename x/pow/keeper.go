@@ -920,16 +920,20 @@ func (k Keeper) ProcessMisbehavior(ctx sdk.Context) {
 
 		forfeited := k.GetEscrowBalance(ctx, minerAddr)
 		if !forfeited.IsZero() {
-			coins := sdk.NewCoins(sdk.NewCoin("uaeth", forfeited))
-			if err := k.bankKeeper.BurnCoins(ctx, ModuleName, coins); err != nil {
-				k.logger.Error("failed to burn forfeited escrow", "miner", minerAddr.String(), "error", err)
-			}
+			k.burnForfeited(ctx, minerAddr, sdk.NewCoins(sdk.NewCoin("uaeth", forfeited)))
 		}
 		k.ClearEscrow(ctx, minerAddr)
 
+		// Only a miner CometBFT holds is removed from its set: evidence can
+		// name a key whose miner already left (a boundary, a downtime
+		// removal, or a new consensus key), and a power-0 update for a key
+		// CometBFT doesn't hold is refused, halting every node.
+		wasActive := k.IsActiveValidator(ctx, minerAddr)
 		k.SetBanned(ctx, minerAddr)
 		k.RemoveActiveValidator(ctx, minerAddr)
-		k.MarkPendingRemoval(ctx, minerAddr)
+		if wasActive {
+			k.MarkPendingRemoval(ctx, minerAddr)
+		}
 	}
 }
 

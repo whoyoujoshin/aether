@@ -21,10 +21,14 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const repo = resolve(here, "../..");
 const [W, OUT] = process.argv.slice(2);
 mkdirSync(OUT, { recursive: true });
-const RPC = "http://127.0.0.1:26657";
+// The defaults are scripts/agentsim/devnet.sh's; e2e/devnet.sh's env.sh sets
+// the AETHER_E2E_* variables for a devnet on its own ports.
+const RPC = process.env.AETHER_E2E_RPC || "http://127.0.0.1:26657";
+const CHAIN = process.env.AETHER_E2E_CHAIN_ID || "aether-rc-sim";
+const HELLO = process.env.AETHER_E2E_HELLO_PORT || "18411";
 const { Key, AetherClient } = await import(join(repo, "clients/ts/dist/src/index.js"));
 
-const SITE = 8899;
+const SITE = Number(process.env.AETHER_E2E_SITE_PORT || 8899);
 const results = [];
 const check = (name, cond, detail = "") => {
   results.push({ name, ok: !!cond, detail });
@@ -34,7 +38,7 @@ const check = (name, cond, detail = "") => {
 
 const aetherd = (...a) =>
   execFileSync(join(W, "bin/aetherd"), [...a, "--home", join(W, "a/.aether"), "--keyring-backend", "test"], { env: { ...process.env, HOME: join(W, "a") }, encoding: "utf8" });
-const chain = new AetherClient({ rpc: RPC, chainId: "aether-rc-sim" });
+const chain = new AetherClient({ rpc: RPC, chainId: CHAIN });
 const balance = (addr) => chain.balance(addr);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -42,19 +46,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const { key: user, mnemonic } = Key.generate();
 const other = Key.generate().key;
 const payee = aetherd("keys", "show", "services", "-a").trim();
-aetherd("tx", "bank", "send", "miner", user.address, "500000uaeth", "--chain-id", "aether-rc-sim", "--node", "tcp://127.0.0.1:26657", "--gas-prices", "0.0001uaeth", "--gas", "400000", "-y");
+aetherd("tx", "bank", "send", "miner", user.address, "500000uaeth", "--chain-id", CHAIN, "--node", RPC.replace(/^http/, "tcp"), "--gas-prices", "0.0001uaeth", "--gas", "400000", "-y");
 for (let i = 0; i < 30 && (await balance(user.address)) === 0n; i++) await sleep(1000);
 check("the test account is funded on the devnet", (await balance(user.address)) === 500_000n, user.address);
 
 // --- the stand-in site ---
-const site = spawn("node", [join(here, "server.mjs"), String(SITE), join(repo, "explorer-web/dist"), payee, "hello=18411"], { stdio: "inherit" });
+const site = spawn("node", [join(here, "server.mjs"), String(SITE), join(repo, "explorer-web/dist"), payee, `hello=${HELLO}`], { stdio: "inherit" });
 await sleep(800);
 
 const ext = join(repo, "extension/dist");
 const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "aether-pay-")), {
   channel: "chromium",
   headless: true,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  // Nothing but this computer resolves: a fresh wallet names the public node
+  // until Settings moves it, and the test must not reach it.
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"],
   viewport: { width: 1200, height: 900 },
 });
 try {
@@ -92,8 +98,8 @@ try {
   await pop.getByRole("button", { name: "Settings" }).click();
   await pop.locator("input").first().fill(RPC);
   await pop.getByRole("button", { name: "Use this node" }).click();
-  await pop.locator(".chain", { hasText: "aether-rc-sim" }).waitFor();
-  check("Settings moves it to the devnet's node", true, "aether-rc-sim");
+  await pop.locator(".chain", { hasText: CHAIN }).waitFor();
+  check("Settings moves it to the devnet's node", true, CHAIN);
   await pop.getByRole("button", { name: "Wallet" }).click();
   await pop.locator(".balance", { hasText: "0.5 AETH" }).waitFor({ timeout: 15000 });
   await pop.screenshot({ path: join(OUT, "2-home.png") });
@@ -121,7 +127,7 @@ try {
   await page.goto(`http://127.0.0.1:${SITE}/test.html`);
   check("window.aether is there before the page's scripts", await page.evaluate(() => window.t.has()));
   check("it announces itself", (await page.evaluate(() => window.t.announced())) >= 1);
-  check("aether_chainId", (await page.evaluate(() => window.t.chainId())).v === "aether-rc-sim");
+  check("aether_chainId", (await page.evaluate(() => window.t.chainId())).v === CHAIN);
   check("an unconnected site sees no accounts", (await page.evaluate(() => window.t.accounts())).v.length === 0);
   const early = await page.evaluate((to) => window.t.pay(to, "0.1 AETH"), other.address);
   check("an unconnected site can't ask for payments", !early.ok && early.code === 4100, early.message);

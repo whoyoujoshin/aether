@@ -8,6 +8,7 @@ import (
 	authsigning "github.com/cosmos/cosmos-sdk/x/auth/signing"
 
 	"github.com/whoyoujoshin/aether/miner"
+	"github.com/whoyoujoshin/aether/x/pow"
 )
 
 // Which find gets a contested block (docs/AGENT-ECONOMY.md, run 3).
@@ -37,7 +38,16 @@ func (app *App) fairFindsPrepareProposal(next sdk.PrepareProposalHandler) sdk.Pr
 		if err != nil || resp == nil {
 			return resp, err
 		}
-		resp.Txs = keepLuckiestFind(app.TxDecode, resp.Txs)
+		// Only a find the block could accept competes: the hash is computed
+		// from the transaction's own fields, so a find that fails x/pow's
+		// checks (a stale or made-up header) would otherwise win the
+		// tie-break and keep every real find out of the block. A proposer
+		// doesn't trust what CheckTx accepted earlier, since the height
+		// may have moved on since.
+		resp.Txs = keepLuckiestFind(app.TxDecode, resp.Txs, func(m sdk.AccAddress, n *pow.NativeSubmission) bool {
+			_, err := app.PowKeeper.CheckNativeSubmission(ctx, m, n)
+			return err == nil
+		})
 		return resp, nil
 	}
 }
@@ -49,7 +59,11 @@ func (app *App) fairFindsPrepareProposal(next sdk.PrepareProposalHandler) sdk.Pr
 // and without the find ProcessProposal would refuse it, and with it the
 // whole block, every round (a halt; agentsim run 4). They all wait in
 // the mempool for a later block. Everything else keeps its place.
-func keepLuckiestFind(decode func([]byte) (sdk.Tx, error), txs [][]byte) [][]byte {
+//
+// valid, when set, says whether a find could be accepted by the block; a
+// find it refuses doesn't compete and keeps its place (it fails when the
+// block runs, paying its fee).
+func keepLuckiestFind(decode func([]byte) (sdk.Tx, error), txs [][]byte, valid func(sdk.AccAddress, *pow.NativeSubmission) bool) [][]byte {
 	best, finds := -1, 0
 	var bestHash []byte
 	decoded := make([]sdk.Tx, len(txs))
@@ -61,7 +75,7 @@ func keepLuckiestFind(decode func([]byte) (sdk.Tx, error), txs [][]byte) [][]byt
 		}
 		decoded[i] = tx
 		minerAddr, n := loneNativeSubmission(tx)
-		if n == nil {
+		if n == nil || (valid != nil && !valid(minerAddr, n)) {
 			continue
 		}
 		isFind[i] = true

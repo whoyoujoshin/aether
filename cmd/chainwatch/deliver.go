@@ -7,10 +7,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -83,7 +85,7 @@ func (d *deliverer) post(ctx context.Context, endpoint, name string, bz []byte, 
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bz))
 	if err != nil {
-		return err
+		return withoutURL(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Aether-Event", name)
@@ -92,7 +94,7 @@ func (d *deliverer) post(ctx context.Context, endpoint, name string, bz []byte, 
 	}
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return err
+		return withoutURL(err)
 	}
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	resp.Body.Close()
@@ -113,4 +115,15 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// withoutURL keeps only the cause of a net/http transport error. The
+// error's own text names the whole URL, and a webhook URL is a secret:
+// whoever reads it in a log can post to the channel.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("%s: %w", ue.Op, ue.Err)
+	}
+	return err
 }

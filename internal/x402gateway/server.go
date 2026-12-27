@@ -985,6 +985,14 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 	defer s.inflight.release()
 	start := time.Now()
 	s.metrics.requests.Add(1)
+	// First, before anything reads or sets a header: what the buyer's
+	// Connection header lists goes now, with Connection itself, or the
+	// proxy would remove those names after the gateway has set the
+	// seller's credential and the payer under them. The gateway passes no
+	// protocol upgrade on (it holds responses), so Upgrade goes too.
+	paywall.DropConnectionHeaders(r.Header)
+	r.Header.Del("Connection")
+	r.Header.Del("Upgrade")
 	rest := strings.TrimPrefix(r.URL.Path, "/g/")
 	slug, pathRest, _ := strings.Cut(rest, "/")
 	if slug == "" {
@@ -994,6 +1002,15 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 	ep, err := s.store.EndpointBySlug(slug)
 	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+	// The rest of the path goes to the seller's upstream, under the path
+	// the seller configured and with the seller's credential: nothing in
+	// it may climb out (cleanRestPath).
+	restPath, ok := cleanRestPath(pathRest)
+	if !ok {
+		s.metrics.rejected.Add(1)
+		http.Error(w, "invalid path: \".\" and \"..\" segments are not forwarded", http.StatusBadRequest)
 		return
 	}
 	rec := &statusCapture{ResponseWriter: w, status: http.StatusOK}
@@ -1026,7 +1043,7 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 		if rec.status == http.StatusTooManyRequests {
 			return
 		}
-		path := "/" + pathRest
+		path := restPath
 		if len(path) > callPathMax {
 			path = path[:callPathMax]
 		}
@@ -1059,10 +1076,7 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r2 := r.Clone(r.Context())
-	r2.URL.Path = "/" + pathRest
-	if r2.URL.Path == "//" {
-		r2.URL.Path = "/"
-	}
+	r2.URL.Path, r2.URL.RawPath = restPath, ""
 	r2.Header.Del(headerPayer)
 	r2.Header.Del(headerPaymentTx)
 

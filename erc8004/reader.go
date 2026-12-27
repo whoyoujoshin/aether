@@ -161,5 +161,5 @@ func NewReader(rpcURL string) *Reader {
 	if rpcURL == "" || rpcURL == "off" {
 		return nil
 	}
-	return &Reader{RPC: &RPC{URL: rpcURL}, HTTP: &http.Client{Timeout: 10 * time.Second}, ChainID: ChainBase, Reporter: AetherReporter}
+	return &Reader{RPC: &RPC{URL: rpcURL}, HTTP: registrationClient(10 * time.Second), ChainID: ChainBase, Reporter: AetherReporter}
 }

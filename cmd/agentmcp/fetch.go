@@ -68,7 +68,7 @@ type fetchPaidInput struct {
 	IdempotencyKey string `json:"idempotencyKey" jsonschema:"unique ID for this purchase. Retrying with the same key never pays twice: it resumes the same payment"`
 	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"how long to wait for the payment to confirm (default 150, max 300); blocks are ~6s apart"`
 	Prepay         string `json:"prepay,omitempty" jsonschema:"for making many requests to one service: if it offers prepaid, deposit this much (with unit, in the same asset as maxAmount, e.g. \"1 AETH\" or \"5 USDC\") whenever the balance there runs out, then pay each request instantly by signature instead of one transaction per request. The seller holds the unspent balance"`
-	PullAllowance  string `json:"pullAllowance,omitempty" jsonschema:"for making many requests to one service, preferred over prepay: if it offers aether-pull, grant it an on-chain allowance of this much (with unit, in the same asset as maxAmount, e.g. \"1 AETH\" or \"5 USDC\"; payable only to it, for 7 days, revocable) when it has none or it runs low, then pay each request instantly by signature. Nothing is deposited: the seller collects what you owe from your account in batches. Needs the agent's own funds (not grant mode); granting counts as a payment of the allowance for the owner's approval threshold"`
+	PullAllowance  string `json:"pullAllowance,omitempty" jsonschema:"for making many requests to one service, preferred over prepay: if it offers aether-pull, grant it an on-chain allowance of this much (with unit, in the same asset as maxAmount, e.g. \"1 AETH\" or \"5 USDC\"; payable only to it, for 7 days, revocable) when it has none or it runs low, then pay each request instantly by signature. Nothing is deposited: the seller collects what you owe from your account in batches. Needs the agent's own funds (not grant mode); granting counts as a payment of the allowance for the owner's approval threshold and for the rolling 24h limit (requests paid under it don't count again)"`
 }
 
 type fetchPaymentDTO struct {
@@ -274,6 +274,9 @@ func toolFetchPaid(ctx context.Context, _ *mcp.CallToolRequest, in fetchPaidInpu
 	}
 	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > maxIdempotencyKeyLength {
 		return nil, fetchPaidOutput{}, newError(codeInvalidArgument, fmt.Sprintf("idempotencyKey is required (1-%d characters) so a retried call can't pay twice", maxIdempotencyKeyLength))
+	}
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return nil, fetchPaidOutput{}, err
 	}
 	sum := sha256.Sum256([]byte(in.Body))
 	bodyHash := hex.EncodeToString(sum[:])

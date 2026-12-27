@@ -86,7 +86,10 @@ web page ──window.aether──▶ inpage script ──postMessage──▶ c
   only in memory, is cleared when the browser closes, and is visible only to
   the extension. So the service worker, which Chrome stops when idle, picks
   it up again without asking for the password. It auto-locks after 5, 15 or
-  60 minutes, or never, as on the desktop.
+  60 minutes, or never, as on the desktop. Only the person using the wallet
+  pushes the lock out: anything in the popup, and unlocking, approving or
+  rejecting in an approval window. A website's requests never do, connected
+  or not, and neither does an approval window while it waits for an answer.
 - **Keys never leave the background worker.** Pages and content scripts see
   addresses and signed results only.
 - **The popup** is the wallet itself: balances, send, receive, history, the

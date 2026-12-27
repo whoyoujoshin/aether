@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"cosmossdk.io/math"
 
@@ -58,14 +60,92 @@ type approvalRequest struct {
 }
 
 // paramsHash pins a decision to exactly this payment, asset included.
-// An AETH payment hashes as it did before other assets existed.
+//
+// An AETH request whose fields hold no newline or other control character
+// hashes as it always has: its six fields joined by newlines (so approvals
+// already waiting stay valid). That is the only request still hashed that
+// way. The old encoding added the denom as a seventh line when it wasn't
+// AETH, which is unambiguous only while no field contains a newline: with
+// one, the same bytes read two ways (key "k\n<usdc denom>" in AETH was
+// key "k" in USDC, and a memo's last line could be read as the start of
+// the key), so the owner's signature on one payment verified for another
+// (audit3 WAL-5).
+//
+// Any other request hashes paramsHashV2's encoding: a domain line, then a
+// JSON object naming every field. JSON escapes control characters, so
+// that encoding has exactly one newline, after the domain; the old one
+// has at least five. No request in one form can hash like a request in
+// the other, and two requests in the same form hash alike only when
+// every field is the same.
+//
+// A request in another asset is among them even when its fields are
+// clean. A decision signed by an agentmcp from before this change (one
+// made before the upgrade and not yet used, or by an old binary) covers
+// the old bytes, whatever request they were shown as: seven old lines
+// may have been an AETH request with a newline in its key. Six lines of
+// the old form can only ever have been the one clean AETH request, so
+// such a decision still counts for that and for nothing else; an
+// approval for another asset signed before this change is asked again.
 func (a *approvalRequest) paramsHash() string {
-	fields := []string{a.ID, a.From, a.To, a.Amount, a.Memo, a.Key}
 	if a.Denom != "" {
-		fields = append(fields, a.Denom)
+		return a.paramsHashV2()
+	}
+	fields := []string{a.ID, a.From, a.To, a.Amount, a.Memo, a.Key}
+	for _, f := range fields {
+		if hasControl(f) {
+			return a.paramsHashV2()
+		}
 	}
 	sum := sha256.Sum256([]byte(strings.Join(fields, "\n")))
 	return hex.EncodeToString(sum[:])
+}
+
+const approvalParamsDomainV2 = "aether-agentmcp-approval-params/v2"
+
+// paramsHashV2 is the unambiguous encoding: every field under its name,
+// in a fixed order, the denom always present ("" for AETH).
+func (a *approvalRequest) paramsHashV2() string {
+	bz, err := json.Marshal(struct {
+		ID     string `json:"id"`
+		From   string `json:"from"`
+		To     string `json:"to"`
+		Amount string `json:"amount"`
+		Denom  string `json:"denom"`
+		Memo   string `json:"memo"`
+		Key    string `json:"idempotencyKey"`
+	}{a.ID, a.From, a.To, a.Amount, a.Denom, a.Memo, a.Key})
+	if err != nil { // strings only: can't happen
+		panic(err)
+	}
+	sum := sha256.Sum256(append([]byte(approvalParamsDomainV2+"\n"), bz...))
+	return hex.EncodeToString(sum[:])
+}
+
+// hasControl reports whether s holds a control character (a newline, a
+// carriage return, a tab, NUL, an escape, a C1 control, a Unicode line or
+// paragraph separator) or bytes that aren't UTF-8.
+func hasControl(s string) bool {
+	if !utf8.ValidString(s) {
+		return true
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return true
+		}
+	}
+	return false
+}
+
+// checkIdempotencyKey refuses an idempotency key with a control character
+// in it. A key is an identifier the caller chooses: none needs a newline,
+// and one with a newline was how an approval for one payment could be
+// made to read as another. The tools call it where they first read the
+// key; approvalGate calls it again for every payment it sees.
+func checkIdempotencyKey(key string) error {
+	if hasControl(key) {
+		return newError(codeInvalidArgument, "idempotencyKey must not contain newlines or other control characters")
+	}
+	return nil
 }
 
 func approvalMessage(id, decision, paramsHash string) []byte {
@@ -133,6 +213,9 @@ func verifyDecision(req *approvalRequest, d decisionFile) error {
 // if the payment may be signed and sent now; otherwise out (pending) or
 // err (rejected) says why not. Caller holds stateMu.
 func approvalGate(st *agentState, agent string, in sendAethInput, asset wallet.Asset, amount math.Int) (proceed bool, out sendAethOutput, err error) {
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return false, out, err
+	}
 	l, err := limitsFor(asset)
 	if err != nil {
 		return false, out, err

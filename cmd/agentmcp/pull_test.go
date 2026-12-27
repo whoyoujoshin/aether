@@ -161,13 +161,13 @@ func TestFetchPaid_PullGrantsOnceThenPaysInstantly(t *testing.T) {
 	}
 	require.Equal(t, "0.08", out.Payment.Owed.Aeth)
 	require.Len(t, f.broadcasts, 1, "no transaction per request")
-	require.Equal(t, int64(80_000), spent(t), "each request counts against the daily budget; the allowance itself doesn't")
+	require.Equal(t, int64(100_000), spent(t), "the allowance counts against the daily budget when it is granted; requests under it don't count again")
 	require.Equal(t, int32(4), served.Load())
 
 	// Retrying a served request pays nothing more.
 	_, err = fetchPullWith(t, srv.URL+"/q", "k4", "0.1 AETH")
 	requireCode(t, err, codePaymentAlreadyRedeemed)
-	require.Equal(t, int64(80_000), spent(t))
+	require.Equal(t, int64(100_000), spent(t))
 }
 
 func TestFetchPaid_PullRenewsAnAllowanceUsedUp(t *testing.T) {

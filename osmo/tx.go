@@ -138,9 +138,13 @@ func (c *Client) send(ctx context.Context, kr keyring.Keyring, msgs []*codectype
 	if err != nil {
 		return TxResult{}, fmt.Errorf("Osmosis wouldn't run it: %w", err)
 	}
-	gas := used*14/10 + 20_000
+	gas := used*14/10 + 20_000 // used is at most MaxGas (simulate), so this can't wrap
 	fee, err := c.feeIn(ctx, gas, left)
 	if err != nil {
+		return TxResult{}, err
+	}
+	// The one place every transaction passes before it is signed.
+	if err := c.checkFee(gas, fee); err != nil {
 		return TxResult{}, err
 	}
 	authBytes, err := authInfo(gas, sdk.NewCoins(fee))
@@ -181,6 +185,10 @@ func (c *Client) Sell(ctx context.Context, kr keyring.Keyring, aeth, minUSDC sdk
 }
 
 func (c *Client) swapIn(ctx context.Context, kr keyring.Keyring, in sdk.Coin, outDenom string, minOut sdkmath.Int) (TxResult, sdkmath.Int, error) {
+	// A swap with no minimum fills at any price: never sign one.
+	if minOut.IsNil() || !minOut.IsPositive() {
+		return TxResult{}, sdkmath.Int{}, errors.New("a swap needs a minimum to accept: nothing was signed")
+	}
 	addr, err := Address(kr, c.Cfg.Prefix)
 	if err != nil {
 		return TxResult{}, sdkmath.Int{}, err

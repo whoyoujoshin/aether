@@ -9,7 +9,7 @@ import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { AetherClient, ExactAetherScheme, GasPriceAboveCeilingError, Key, MAINNET, type Fee } from "./chain";
 import * as vault from "./vault";
 import type { Sealed, VaultData } from "./vault";
-import { ERR, ProviderError, isMethod, originOf, parseSendPayment, parseX402, paymentSignature, recipientProblem, uaethOf, type X402Request } from "./requests";
+import { ERR, ProviderError, countsAsUse, isMethod, originOf, ownPageOf, parseSendPayment, parseX402, paymentSignature, recipientProblem, uaethOf, type OwnPage, type X402Request } from "./requests";
 import type { AccountInfo, Activity, Meta, PendingView, ProviderRequest, UIRequest, WalletState } from "./messages";
 
 declare const __AETHER_DEV__: boolean;
@@ -74,6 +74,11 @@ async function lock(): Promise<void> {
   await chrome.alarms.clear("autolock");
 }
 
+/**
+ * Pushes the auto-lock out: the person just used the wallet. Called only
+ * for the wallet's own windows, and in the approval window only for the
+ * person's answers (countsAsUse); never for a website's request.
+ */
 async function touch(): Promise<void> {
   if (!unlocked) return;
   const m = await getMeta();
@@ -247,8 +252,9 @@ function siteAccount(m: Meta, origin: string): AccountInfo {
 async function provider(origin: string, req: ProviderRequest): Promise<unknown> {
   if (!isMethod(req.method)) throw new ProviderError(ERR.UNSUPPORTED, `Aether Pay doesn't support ${String(req.method)}`);
   const m = await getMeta();
+  // A page's request is not the person using the wallet: it never pushes
+  // the auto-lock out, whether or not the page is connected.
   await restore();
-  await touch();
   switch (req.method) {
     case "aether_chainId":
       return m.chainId;
@@ -312,9 +318,12 @@ function nameOk(name: string): string {
   return n || "Account";
 }
 
-async function ui(req: UIRequest): Promise<unknown> {
+async function ui(req: UIRequest, from: OwnPage): Promise<unknown> {
   await restore();
-  await touch();
+  // The cases below that open the vault or change the auto-lock setting
+  // (init, unlock, settings) arm the alarm themselves, whoever asked: an
+  // open vault always has its alarm.
+  if (countsAsUse(from, req.op)) await touch();
   switch (req.op) {
     case "state":
       return state();
@@ -468,7 +477,7 @@ chrome.runtime.onMessage.addListener((msg: UIRequest | ProviderRequest, sender, 
   const run = async (): Promise<unknown> => {
     if (msg?.kind === "ui") {
       if (!sender.url?.startsWith(chrome.runtime.getURL(""))) throw new ProviderError(ERR.UNAUTHORIZED, "not from Aether Pay's own pages");
-      return ui(msg);
+      return ui(msg, ownPageOf(sender.url));
     }
     if (msg?.kind === "provider") {
       const origin = originOf(sender.origin ?? sender.url);

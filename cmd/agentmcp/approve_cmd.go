@@ -84,6 +84,17 @@ func runApprovalCommand(args []string) error {
 	if abs(*ownerDir) == abs(keyringDir) {
 		return fmt.Errorf("the approver keyring must not be the agent's keyring: the agent could then approve its own payments")
 	}
+	// The tools never record a request with a control character outside
+	// its memo; the state file is the agent's to write, though, and the
+	// lines printed here would hide one. Such a request can be rejected,
+	// not approved.
+	if cmd == "approve" {
+		for name, v := range map[string]string{"id": req.ID, "from": req.From, "to": req.To, "amount": req.Amount, "denom": req.Denom, "idempotencyKey": req.Key} {
+			if hasControl(v) {
+				return fmt.Errorf("approval %q is malformed: its %s holds a newline or other control character (%q). agentmcp never records such a request, so the state file was edited: nothing was approved", req.ID, name, v)
+			}
+		}
+	}
 	registry := codectypes.NewInterfaceRegistry()
 	mldsa.RegisterInterfaces(registry)
 	owner, err := wallet.NewWallet("aetherd", *ownerBackend, *ownerDir, codec.NewProtoCodec(registry))

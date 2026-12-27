@@ -361,3 +361,34 @@ func SignEVMAuthorization(key *secp256k1.PrivateKey, asset EVMAsset, a EVMAuthor
 	sig := append(append([]byte{}, compact[1:]...), compact[0])
 	return "0x" + hex.EncodeToString(sig), nil
 }
+
+// evmRedeemedForever is the latest time EVMRedeemedUntil returns, in Unix
+// seconds: far enough that no store ever prunes it, and small enough that
+// time.Time holds it, compares it, and gives it back from Unix() without
+// wrapping (time.Unix counts seconds from the year 1 in an int64, so a
+// value near the top of int64 becomes a time in the distant past).
+const evmRedeemedForever = int64(1) << 62
+
+// EVMRedeemedUntil is how long a seller must remember that it served an
+// EIP-3009 authorization whose validBefore is validBefore (Unix seconds):
+// an hour past it, for clocks that disagree. Until then a facilitator may
+// verify the same authorization as valid again (while its first
+// settlement is pending, say), and only the seller's record keeps it to
+// one response.
+//
+// A validBefore within an hour of the top of int64 (the token contract
+// takes any uint256, and "never expires" is written that way) has no hour
+// past it: the sum is clamped, so such a record is kept for ever instead
+// of being stored already expired. A validBefore of zero or less is an
+// authorization that has expired, which CheckEVMExact refuses; its record
+// may go at once.
+func EVMRedeemedUntil(validBefore int64) time.Time {
+	const slack = int64(time.Hour / time.Second)
+	switch {
+	case validBefore < 0:
+		validBefore = 0
+	case validBefore > evmRedeemedForever-slack:
+		return time.Unix(evmRedeemedForever, 0)
+	}
+	return time.Unix(validBefore+slack, 0)
+}

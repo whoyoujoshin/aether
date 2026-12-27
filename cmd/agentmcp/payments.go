@@ -185,6 +185,9 @@ func validateSend(in sendAethInput) (wallet.Asset, math.Int, error) {
 	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > maxIdempotencyKeyLength {
 		return wallet.Asset{}, math.Int{}, newError(codeInvalidArgument, fmt.Sprintf("idempotencyKey is required (1-%d characters) so a retried call can't pay twice", maxIdempotencyKeyLength))
 	}
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return wallet.Asset{}, math.Int{}, err
+	}
 	return asset, amount, nil
 }
 

@@ -77,7 +77,7 @@ start_notary() {
 }
 start_notary
 nohup $S/bin/paywall --listen 127.0.0.1:8516 --upstream http://127.0.0.1:8501 --pay-to $MA --price "0.0005 AETH" \
-  --grpc localhost:9090 --chain-id $CID --name "Aether notary" --free /help,/receipt,/verify > $S/paywall.log 2>&1 &
+  --grpc localhost:9090 --chain-id $CID --name "Aether notary" --free /help,/receipt,/verify --settlement-claims $S/claims > $S/paywall.log 2>&1 &
 for i in $(seq 1 30); do curl -sf localhost:8516/help >/dev/null && break; sleep 1; done
 
 echo "== 1: through the paywall"

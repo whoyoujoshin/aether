@@ -29,9 +29,18 @@ import (
 var (
 	passMu   sync.RWMutex
 	unlocked string
-	// lastUse is when the password last opened the keyring; lockAfter
-	// (--lock-after, or POST /api/keyring/lock-after) forgets it after
-	// that long unused, 0 never. A running miner counts as use.
+	// lastUse is when the wallet was last used; lockAfter (--lock-after,
+	// or POST /api/keyring/lock-after) forgets the password after that
+	// long unused, 0 never. A running miner counts as use.
+	//
+	// What counts as use (audit3 WAL-3): a request that acts (creates or
+	// recovers an account, signs, sends, starts the miner, changes a
+	// setting of the keyring) and the window reporting that its user
+	// typed or clicked (POST /api/keyring/activity). What doesn't: a
+	// request that only reads. The window reads on timers (balances, the
+	// Osmosis account, the account list), and when those counted, a
+	// wallet left open on Home or Buy never locked. openWallet and
+	// osmoKeyring count; readWallet and readOsmoKeyring don't.
 	lastUse   time.Time
 	lockAfter = 15 * time.Minute
 )
@@ -85,19 +94,58 @@ func stopMining() {
 // openWallet is this wallet's keyring: the encrypted one with the typed
 // password, or (a service, --keyring-backend file with
 // $AETHER_KEYRING_PASSPHRASE_FILE) the passphrase file, or another
-// backend as before.
-func openWallet() (*wallet.Wallet, error) {
+// backend as before. Opening it this way counts as use for the auto-lock:
+// it is for requests that act. A request that only reads uses readWallet.
+func openWallet() (*wallet.Wallet, error) { return walletFor(true) }
+
+// readWallet is openWallet for a request that only reads (the account
+// list, an account's address for a balance or permissions lookup): it
+// doesn't count as use, so the window's polling can't hold the wallet
+// unlocked.
+func readWallet() (*wallet.Wallet, error) { return walletFor(false) }
+
+func walletFor(use bool) (*wallet.Wallet, error) {
 	if encrypted() && os.Getenv(wallet.KeyringPassphraseFileEnv) == "" {
 		pass := currentPass()
 		if pass == "" {
 			return nil, errLocked
 		}
-		passMu.Lock()
-		lastUse = time.Now()
-		passMu.Unlock()
+		if use {
+			used()
+		}
 		return wallet.NewFileWallet("aetherd", keyringDir, pass, walletCodec())
 	}
 	return wallet.NewWallet("aetherd", keyringBackend, keyringDir, walletCodec())
+}
+
+// used notes that the wallet was used just now.
+func used() {
+	passMu.Lock()
+	lastUse = time.Now()
+	passMu.Unlock()
+}
+
+// POST /api/keyring/activity: the window's user typed or clicked. It
+// counts as use while the wallet is unlocked and unlocks nothing: once
+// the wallet has locked (or was never unlocked) it answers locked: true
+// and the password is needed again. Only the wallet's own window can call
+// it (the per-launch token); a timer in the window never does.
+func handleActivity(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, errors.New("use POST"))
+		return
+	}
+	if !encrypted() || os.Getenv(wallet.KeyringPassphraseFileEnv) != "" {
+		writeJSON(w, http.StatusOK, map[string]any{"locked": false})
+		return
+	}
+	// currentPass forgets the password first if it is already due.
+	if currentPass() == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"locked": true})
+		return
+	}
+	used()
+	writeJSON(w, http.StatusOK, map[string]any{"locked": false})
 }
 
 // unencryptedAccounts are the keys an earlier version left in the test

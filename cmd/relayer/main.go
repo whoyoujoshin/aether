@@ -12,6 +12,8 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/whoyoujoshin/aether/relayer/dstplan"
+	"github.com/whoyoujoshin/aether/relayer/guarded"
 	"io"
 	"log"
 	"os"
@@ -382,9 +384,12 @@ func relayOntoAether(aetherKr keyring.Keyring, aetherEnc app.EncodingConfig, cpa
 		log.Fatalf("connecting to counterparty: %v", err)
 	}
 	for round := 1; round <= 10; round++ {
-		plan, err := relayer.Plan(cparty, aether, clientID, aether.FromAddrStr, maxMsgs, 0)
+		plan, err := dstplan.Plan(cparty, aether, clientID, aether.FromAddrStr, guarded.PlanOptions{MaxMsgs: maxMsgs})
 		if err != nil {
 			log.Fatalf("relay-onto-aether: %v", err)
+		}
+		for _, s := range plan.Skipped {
+			fmt.Printf("left out: %s: %s\n", s.Item, s.Reason)
 		}
 		if plan.Packets+plan.Acks+plan.Timeouts == 0 {
 			fmt.Printf("nothing pending from the counterparty onto aether over %s (aether tip %d)\n", clientID, plan.DstTip)
@@ -396,7 +401,7 @@ func relayOntoAether(aetherKr keyring.Keyring, aetherEnc app.EncodingConfig, cpa
 			fmt.Println("dry run: nothing signed or sent")
 			return
 		}
-		if _, err := aether.SignAndBroadcast(plan.Msgs...); err != nil {
+		if _, err := guarded.Send(aether, 0, plan.Msgs...); err != nil {
 			log.Fatalf("relay-onto-aether: %v", err)
 		}
 		fmt.Printf("relayed in one transaction signed by %s\n", aether.FromAddrStr)

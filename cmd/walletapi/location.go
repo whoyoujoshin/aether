@@ -44,7 +44,7 @@ func handleLocationGet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, errors.New("this wallet has no explorer configured, so it can't publish a location"))
 		return
 	}
-	wal, err := newWallet()
+	wal, err := readWallet() // a read: not use for the auto-lock
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

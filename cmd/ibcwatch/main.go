@@ -19,10 +19,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -226,16 +228,19 @@ func truncate(s string, n int) string {
 
 // postDiscord sends text to a Discord webhook, mentioning nobody. It
 // retries a rate limit (429) and a server error once each.
-func postDiscord(c *http.Client, url, text string) error {
+// discordRetryWait is the base of the pause between tries.
+var discordRetryWait = 5 * time.Second
+
+func postDiscord(c *http.Client, webhook, text string) error {
 	body, _ := json.Marshal(map[string]any{
 		"content":          truncate(text, 1990),
 		"allowed_mentions": map[string]any{"parse": []string{}},
 	})
 	var last error
 	for attempt := 0; attempt < 3; attempt++ {
-		resp, err := c.Post(url, "application/json", bytes.NewReader(body))
+		resp, err := c.Post(webhook, "application/json", bytes.NewReader(body))
 		if err != nil {
-			last = err
+			last = withoutURL(err)
 		} else {
 			resp.Body.Close()
 			if resp.StatusCode < 300 {
@@ -246,7 +251,18 @@ func postDiscord(c *http.Client, url, text string) error {
 				return last
 			}
 		}
-		time.Sleep(time.Duration(attempt+1) * 5 * time.Second)
+		time.Sleep(time.Duration(attempt+1) * discordRetryWait)
 	}
 	return last
+}
+
+// withoutURL keeps only the cause of a net/http transport error. The
+// error's own text names the whole URL, and a webhook URL is a secret:
+// whoever reads it in a log can post to the channel.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("%s: %w", ue.Op, ue.Err)
+	}
+	return err
 }

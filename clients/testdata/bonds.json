@@ -518,6 +518,93 @@
           "height": 12
         },
         "deliveries": []
+      },
+      {
+        "id": "aaaaaaaaaaaaaaa7",
+        "poster": "aether1poster",
+        "specHash": "ab",
+        "txHash": "Paaaaaaaaaaaaaaa7",
+        "height": 10,
+        "state": "hired",
+        "offers": [
+          {
+            "seller": "aether1seller",
+            "price": "2 AETH",
+            "arbiterTerms": "aether1arbiter",
+            "txHash": "Oaether1seller2 AETH",
+            "height": 11
+          },
+          {
+            "seller": "aether1other",
+            "price": "1 AETH",
+            "txHash": "Oaether1other1 AETH",
+            "height": 11
+          }
+        ],
+        "hire": {
+          "escrowId": 47,
+          "seller": "aether1seller",
+          "amount": "2000000uaeth",
+          "onExpiry": "release",
+          "expiresAt": 1800100000,
+          "txHash": "H",
+          "height": 12
+        },
+        "deliveries": []
+      },
+      {
+        "id": "aaaaaaaaaaaaaaa8",
+        "poster": "aether1poster",
+        "specHash": "ab",
+        "txHash": "Paaaaaaaaaaaaaaa8",
+        "height": 10,
+        "state": "hired",
+        "offers": [
+          {
+            "seller": "aether1seller",
+            "price": "2 AETH",
+            "arbiterTerms": "aether1arbiter,aether1arbiter2",
+            "txHash": "Oaether1seller2 AETH",
+            "height": 11
+          }
+        ],
+        "hire": {
+          "escrowId": 48,
+          "seller": "aether1seller",
+          "amount": "2000000uaeth",
+          "onExpiry": "release",
+          "expiresAt": 1800100000,
+          "txHash": "H",
+          "height": 12
+        },
+        "deliveries": []
+      },
+      {
+        "id": "aaaaaaaaaaaaaaa9",
+        "poster": "aether1poster",
+        "specHash": "ab",
+        "txHash": "Paaaaaaaaaaaaaaa9",
+        "height": 10,
+        "state": "hired",
+        "offers": [
+          {
+            "seller": "aether1seller",
+            "price": "2 AETH",
+            "arbiterTerms": "none",
+            "txHash": "Oaether1seller2 AETH",
+            "height": 11
+          }
+        ],
+        "hire": {
+          "escrowId": 49,
+          "seller": "aether1seller",
+          "amount": "2000000uaeth",
+          "onExpiry": "release",
+          "expiresAt": 1800100000,
+          "txHash": "H",
+          "height": 12
+        },
+        "deliveries": []
       }
     ],
     "checks": [
@@ -624,6 +711,139 @@
         "codes": [
           "above_offer"
         ]
+      },
+      {
+        "name": "an offer accepting any arbiter",
+        "jobId": "aaaaaaaaaaaaaaa1",
+        "escrowId": 41,
+        "seller": "aether1seller",
+        "hireUaeth": "2000000",
+        "arbiter": "aether1arbiter",
+        "codes": []
+      },
+      {
+        "name": "an offer accepting any arbiter, above it",
+        "jobId": "aaaaaaaaaaaaaaa1",
+        "escrowId": 41,
+        "seller": "aether1seller",
+        "hireUaeth": "2000001",
+        "arbiter": "aether1arbiter",
+        "codes": [
+          "above_offer"
+        ]
+      },
+      {
+        "name": "the arbiter the offer names",
+        "jobId": "aaaaaaaaaaaaaaa7",
+        "escrowId": 47,
+        "seller": "aether1seller",
+        "hireUaeth": "2000000",
+        "arbiter": "aether1arbiter",
+        "codes": []
+      },
+      {
+        "name": "an arbiter the offer doesn't name",
+        "jobId": "aaaaaaaaaaaaaaa7",
+        "escrowId": 47,
+        "seller": "aether1seller",
+        "hireUaeth": "2000000",
+        "arbiter": "aether1arbiter2",
+        "codes": [
+          "arbiter_not_accepted"
+        ]
+      },
+      {
+        "name": "the named arbiter in upper case",
+        "jobId": "aaaaaaaaaaaaaaa7",
+        "escrowId": 47,
+        "seller": "aether1seller",
+        "hireUaeth": "2000000",
+        "arbiter": "AETHER1ARBITER",
+        "codes": [
+          "arbiter_not_accepted"
+        ]
+      },
+      {
+        "name": "the named arbiter with a space after it",
+        "jobId": "aaaaaaaaaaaaaaa7",
+        "escrowId": 47,
+        "seller": "aether1seller",
+        "hireUaeth": "2000000",
+        "arbiter": "aether1arbiter ",
+        "codes": [
+          "arbiter_not_accepted"
+        ]
+      },
+      {
+        "name": "an arbiter the offer doesn't name, not the hire",
+        "jobId": "aaaaaaaaaaaaaaa7",
+        "escrowId": 99,
+        "seller": "aether1seller",
+        "hireUaeth": "2000000",
+        "arbiter": "aether1arbiter2",
+        "codes": [
+          "not_the_hire"
+        ]
+      },
+      {
+        "name": "the first of two arbiters the offer names",
+        "jobId": "aaaaaaaaaaaaaaa8",
+        "escrowId": 48,
+        "seller": "aether1seller",
+        "hireUaeth": "1000000",
+        "arbiter": "aether1arbiter",
+        "codes": []
+      },
+      {
+        "name": "the second of two arbiters the offer names",
+        "jobId": "aaaaaaaaaaaaaaa8",
+        "escrowId": 48,
+        "seller": "aether1seller",
+        "hireUaeth": "1000000",
+        "arbiter": "aether1arbiter2",
+        "codes": []
+      },
+      {
+        "name": "a third arbiter",
+        "jobId": "aaaaaaaaaaaaaaa8",
+        "escrowId": 48,
+        "seller": "aether1seller",
+        "hireUaeth": "1000000",
+        "arbiter": "aether1arbiter3",
+        "codes": [
+          "arbiter_not_accepted"
+        ]
+      },
+      {
+        "name": "an offer accepting no arbiter",
+        "jobId": "aaaaaaaaaaaaaaa9",
+        "escrowId": 49,
+        "seller": "aether1seller",
+        "hireUaeth": "1000000",
+        "arbiter": "aether1arbiter",
+        "codes": [
+          "arbiter_not_accepted"
+        ]
+      },
+      {
+        "name": "an arbiter named none",
+        "jobId": "aaaaaaaaaaaaaaa9",
+        "escrowId": 49,
+        "seller": "aether1seller",
+        "hireUaeth": "1000000",
+        "arbiter": "none",
+        "codes": [
+          "arbiter_not_accepted"
+        ]
+      },
+      {
+        "name": "another seller's offer names the arbiter",
+        "jobId": "aaaaaaaaaaaaaaa7",
+        "escrowId": 47,
+        "seller": "aether1other",
+        "hireUaeth": "1000000",
+        "arbiter": "aether1arbiter2",
+        "codes": []
       }
     ]
   },

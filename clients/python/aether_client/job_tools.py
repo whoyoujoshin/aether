@@ -20,7 +20,7 @@ from .escrow import create_escrow_msg, escrow_created_id, get_escrow, refund_esc
 from .jobs import (CHECK_SCRIPT_PATH, JOB_BOARD_ADDRESS, MAX_DELIVERY_BYTES, MAX_INVITES, MAX_OFFERS, job_feed_url, invite_memo, invited_seller, decline_memo, declined_by, withdraw_memo, ask_memo, answer_memo, MAX_QUESTIONS, MAX_QUESTIONS_EACH, OFFER_PREFIX, job_inbox, matching_jobs, terms_refuse, sort_inbox, drop_expired, _rfc3339_seconds, JobBoard, JobBoardError, arbiter_record_of,
                    arbiter_record_scope, arbiter_warnings, buyer_record_of, offer_accepts_arbiter, offer_note, close_memo, deliver_memo, encode_spec, job_hash, job_id_of, job_terms, offer_memo,
                    post_memo, seller_protected, seller_protected_on, known_arbiter_of, default_arbiter, seller_record_of, spec_error, valid_job_id, TERMS_PREFIX)
-from .bonds import BOND_TAKE_UNCHECKED, bond_take_on, check_hire
+from .bonds import BOND_TAKE_UNCHECKED, bond_take_on, check_arbiter_hire
 from .keys import is_address
 from .tx import DEFAULT_GAS_LIMIT
 
@@ -1872,7 +1872,7 @@ class JobTools:
                 takes += 1
         if held <= 0:
             return 0, takes, []
-        problems = [p["message"] for p in check_hire(self.board.jobs(), job_id, e.id, e.payee, hire)]
+        problems = [p["message"] for p in check_arbiter_hire(self.board.jobs(), job_id, e.id, e.payee, hire, arbiter)]
         return min(hire, held), takes, problems
 
     def release_escrow(self, escrow_id: str, wait_seconds: float = 90) -> dict:
@@ -1884,7 +1884,7 @@ class JobTools:
         """Refund an escrow you're paid by (or arbitrate): the money goes back to its payer now. A hired seller uses
         it to decline a job. When you arbitrate a job's hire, the refund also pays the buyer from the seller's bonds
         that name you; it is refused with BOND_TAKE_UNCHECKED unless the job board shows the seller offered on that job
-        and the hire is that job's, at no more than the offer."""
+        and the hire is that job's, at no more than the offer, and the offer accepts you as arbiter."""
         return self._settle_escrow(escrow_id, False, wait_seconds, bool(confirm_bond_take))
 
 

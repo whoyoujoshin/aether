@@ -250,7 +250,7 @@ func FetchRegistration(ctx context.Context, client *http.Client, uri string) (*R
 			return nil, err
 		}
 		if client == nil {
-			client = &http.Client{Timeout: 20 * time.Second}
+			client = registrationClient(20 * time.Second)
 		}
 		resp, err := client.Do(req)
 		if err != nil {

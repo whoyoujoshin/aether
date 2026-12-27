@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { MAX_BOND_TAKES_LISTED, bondTakeRecordOf, bondTakes, BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_HEIGHT, BOND_TAKE_UNCHECKED, BOND_TERMS_PREFIX, JOB_BOARD_ADDRESS, bondTakeOn, checkHire, bondRecordOf, bondsOf, isBond, parseBondTerms, type EscrowCreated, type JobBoard, Key } from "../src/index.js";
+import { MAX_BOND_TAKES_LISTED, bondTakeRecordOf, bondTakes, BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_HEIGHT, BOND_TAKE_UNCHECKED, BOND_TERMS_PREFIX, JOB_BOARD_ADDRESS, bondTakeOn, checkHire, checkArbiterHire, bondRecordOf, bondsOf, isBond, parseBondTerms, type EscrowCreated, type JobBoard, Key } from "../src/index.js";
 import { JobTools } from "../src/jobTools.js";
 import { Writer } from "../src/proto.js";
 
@@ -103,8 +103,9 @@ test("bonds: aether_post_bond locks AETH to the board, refunding at the deadline
   assert.equal(sent.length, 1);
 });
 
-// clients/testdata/bonds.json's bondTake: Go's jobs.CheckHire, which
-// agentmcp's refund_escrow runs before an arbiter's refund takes a bond.
+// clients/testdata/bonds.json's bondTake: Go's jobs.CheckHire and
+// jobs.CheckArbiterHire, which agentmcp's refund_escrow runs before an
+// arbiter's refund takes a bond.
 test("bonds: checkHire and bondTakeOn match Go", () => {
   const t = v.bondTake;
   assert.equal(BOND_TAKE_UNCHECKED, t.errorCode);
@@ -115,7 +116,10 @@ test("bonds: checkHire and bondTakeOn match Go", () => {
   assert.equal(bondTakeOn("aether-testnet-1", 10_000_000), false);
   assert.equal(bondTakeOn("", 10_000_000), false);
   for (const c of t.checks) {
-    const got = checkHire(t.board, c.jobId, c.escrowId, c.seller, BigInt(c.hireUaeth));
+    // With an arbiter it is Go's jobs.CheckArbiterHire: the offer must accept it too.
+    const got = c.arbiter
+      ? checkArbiterHire(t.board, c.jobId, c.escrowId, c.seller, BigInt(c.hireUaeth), c.arbiter)
+      : checkHire(t.board, c.jobId, c.escrowId, c.seller, BigInt(c.hireUaeth));
     assert.deepEqual(got.map((p) => p.code), c.codes, c.name);
     for (const p of got) assert.ok(p.message.length > 0, c.name);
   }

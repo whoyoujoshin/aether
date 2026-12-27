@@ -84,7 +84,7 @@ mine() { # op duty
 }
 register() { # op
   local op=$1
-  local cmd; cmd=$($S/bin/validatorkeygen --miner $(cat $S/m$op) --home $S/$op/.aether --chain-id $CID --fees 200uaeth | grep '^aetherd tx pow register')
+  local cmd; cmd=$($S/bin/validatorkeygen --miner $(cat $S/m$op) --home $S/$op/.aether --chain-id $CID --fees 200uaeth --keyring-backend test | grep '^aetherd tx pow register')
   cmd=${cmd#aetherd }
   HOME=$S/$op $B ${cmd} --node tcp://127.0.0.1:$(rpcp $op) --gas 400000 -o json 2>&1 | python3 -c 'import json,sys
 try: r=json.loads(sys.stdin.read()); print("register code", r.get("code"), r.get("raw_log","")[:120])

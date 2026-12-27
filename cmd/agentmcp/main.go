@@ -823,20 +823,23 @@ func newServerFor(mainnet bool) *mcp.Server {
 		mcp.AddTool(server, annotate(&mcp.Tool{
 			Name: "swap",
 			Description: "Swap AETH and USDC in one call, in the AETH/USDC pool on Osmosis (pool 3737): USDC to AETH (the AETH comes home to this agent's Aether account) or AETH to USDC (the USDC stays in this agent's Osmosis account). " +
-				"It quotes first, refuses over the size cap (default 1 USDC or 1 AETH) or if fees and price impact would take more than maxCostPercent, and signs only if a fresh quote still clears minOutput at maxSlippageBps (default 100). " +
-				"Spends USDC under buy_aeth's limits (off until the owner sets them) or AETH under send_aeth's limits and approval. preview: true quotes and checks without signing. " +
-				"Requires an idempotencyKey unless previewing: calling again with the same key never swaps twice. Not available in grant mode. The public read-only server does not offer this tool.",
+				"Call it first with preview: true (quotes and checks without signing), then again with the minOutput that preview showed: the swap is never signed for less than the minOutput you give, and nothing is signed if a fresh quote is already under it. " +
+				"It refuses over the size cap (default 1 USDC or 1 AETH), over maxSlippageBps (default 100), or if fees and price impact would take more than maxCostPercent. " +
+				"Spends USDC under buy_aeth's limits (off until the owner sets them) or AETH under send_aeth's limits and approval. " +
+				"Requires minOutput and an idempotencyKey unless previewing: calling again with the same key never swaps twice. Not available in grant mode. The public read-only server does not offer this tool.",
 		}), coded(toolSwap))
 		mcp.AddTool(server, annotate(&mcp.Tool{
 			Name: "buy_aeth",
 			Description: "Buy AETH with USDC from this agent's Osmosis account, in the AETH/USDC pool, and send the AETH home to this agent's Aether account (a minute or two). " +
-				"It quotes first and refuses if fees and price impact would take more than maxCostPercent; the swap fills at no less than minOutput. " +
+				"Requires minOutput, the least AETH to accept (in uaeth), as quote_aeth_usdc showed it to you: the swap is never signed under it. " +
+				"It quotes again first and refuses, with nothing signed, if that quote is under minOutput or fees and price impact would take more than maxCostPercent. " +
 				"Spends USDC on Osmosis under its own limits (off until the owner sets them). Requires an idempotencyKey: calling again with the same key never buys twice, it follows the same trade.",
 		}), coded(toolBuyAeth))
 		mcp.AddTool(server, annotate(&mcp.Tool{
 			Name: "sell_aeth",
 			Description: "Sell this agent's AETH for USDC: sends the AETH to this agent's Osmosis account over IBC, then sells it in the AETH/USDC pool; the USDC stays in the Osmosis account. " +
-				"It quotes first, refuses over maxCostPercent, and quotes again before the swap (status held if the price moved too far: the AETH waits on Osmosis). " +
+				"Requires minOutput, the least USDC to accept (in millionths), as quote_aeth_usdc showed it to you: the swap is never signed under it, and the owner's approval names it. " +
+				"It quotes again first, refuses under minOutput or over maxCostPercent, and quotes once more before the swap (status held while the pool pays less than minOutput or costs too much: the AETH waits on Osmosis; call again with the same key). " +
 				"Counts against the same limits as send_aeth. Requires an idempotencyKey: calling again with the same key never sells twice. Not available in grant mode.",
 		}), coded(toolSellAeth))
 	}
@@ -845,8 +848,8 @@ func newServerFor(mainnet bool) *mcp.Server {
 		mcp.AddTool(server, annotate(&mcp.Tool{
 			Name: "swap_aeth",
 			Description: "Swap this agent's AETH for OSMO in the AETH/OSMO pool on Osmosis testnet and get the OSMO back on Aether, in about 25 seconds. " +
-				"It quotes first (as quote_swap) and refuses if fees and price impact exceed maxCostPercent; the swap fills at no less than minOutput " +
-				"(the quote less slippagePercent), or doesn't happen and the AETH is refunded. Counts against the same limits as send_aeth and requires an idempotencyKey: " +
+				"Requires minOutput, the least OSMO to accept (in uosmo), as quote_swap showed it to you: the swap is signed with exactly that, and fills at no less, or doesn't happen and the AETH is refunded. " +
+				"It quotes again first (as quote_swap) and refuses, with nothing signed, if that quote is under minOutput or fees and price impact exceed maxCostPercent. Counts against the same limits as send_aeth and requires an idempotencyKey: " +
 				"retrying with the same key never swaps twice, it keeps following the same swap. Not available in grant mode.",
 		}), coded(toolSwapAeth))
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"time"
 
 	"github.com/whoyoujoshin/aether/internal/metrics"
@@ -14,6 +15,10 @@ type arbiterMetrics struct {
 	duration *metrics.Histogram
 	rulings  *metrics.CounterVec
 	up       *metrics.Gauge
+
+	modelAsks      *metrics.CounterVec
+	settleFailures *metrics.Counter
+	unsettled      *metrics.Gauge
 }
 
 func newArbiterMetrics() *arbiterMetrics {
@@ -25,6 +30,10 @@ func newArbiterMetrics() *arbiterMetrics {
 		rulings:  r.CounterVec("aether_arbiter_rulings_total", "Rulings made, by verdict and method.", "verdict", "method"),
 		up:       r.Gauge("aether_arbiter_up", "1 while the arbiter is serving."),
 	}
+	m.modelAsks = r.CounterVec("aether_arbiter_model_asks_total", "Times the model was asked, by how it ended (ruled, declined, error).", "result")
+	m.settleFailures = r.Counter("aether_arbiter_settlement_failures_total", "Settling transactions that failed in their block (each is signed again while the escrow is open).")
+	m.unsettled = r.Gauge("aether_arbiter_unsettled_rulings", "Rulings whose settlement failed in a block and whose escrow is still open. Alert when this stays above 0.")
+	m.unsettled.Set(0)
 	m.up.Set(1)
 	return m
 }
@@ -51,4 +60,32 @@ func (m *arbiterMetrics) observeRuling(verdict, method string) {
 		return
 	}
 	m.rulings.Inc(metrics.SanitizeLabel(verdict, 32), metrics.SanitizeLabel(method, 32))
+}
+
+func (m *arbiterMetrics) observeSettlementFailure() {
+	if m == nil {
+		return
+	}
+	m.settleFailures.Inc()
+}
+
+func (m *arbiterMetrics) setUnsettled(n int) {
+	if m == nil {
+		return
+	}
+	m.unsettled.Set(float64(n))
+}
+
+func (m *arbiterMetrics) observeModelAsk(err error) {
+	if m == nil {
+		return
+	}
+	switch {
+	case err == nil:
+		m.modelAsks.Inc("ruled")
+	case errors.Is(err, errDeclined):
+		m.modelAsks.Inc("declined")
+	default:
+		m.modelAsks.Inc("error")
+	}
 }

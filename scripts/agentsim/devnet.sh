@@ -100,7 +100,7 @@ $S/bin/agentservices --listen 127.0.0.1:18500 --grpc localhost:9090 > $S/agentse
 grep -v '^#' scripts/agentservices/services.txt | grep . | awk -F'|' '$3 !~ /USDC/' | while IFS='|' read -r name port price title desc; do
   p=$((port + 10000))
   $S/bin/paywall --listen 127.0.0.1:$p --upstream http://127.0.0.1:18500/$name --pay-to $PAYEE --price "$price" \
-    --grpc localhost:9090 --chain-id $CID --name "$title" --description "$desc" --free /help --public-url http://127.0.0.1:$p > $S/paywall-$name.log 2>&1 &
+    --grpc localhost:9090 --chain-id $CID --name "$title" --description "$desc" --free /help --public-url http://127.0.0.1:$p --settlement-claims $S/claims > $S/paywall-$name.log 2>&1 &
 done
 # The job board's host: it stores job texts a memo on chain names.
 $S/bin/jobboard --listen 127.0.0.1:18404 --grpc localhost:9090 --dir $S/jobs > $S/jobboard.log 2>&1 &

@@ -89,3 +89,30 @@ WORK=/tmp/aether-agentsim ROLES=miner=1 DURATION=60m bash scripts/agentsim/devne
 (cd clients/ts && npm ci && npm run build) && (cd explorer-web && npm ci && npm run build)
 cd extension && npm run build:dev && node e2e/run.mjs /tmp/aether-agentsim /tmp/aether-pay-e2e
 ```
+
+**Beside other devnets,** `e2e/devnet.sh` starts a smaller one on its own
+ports (36xxx by default, `PORT_BASE` to move them; `AETHERD=<path>` uses a
+built `aetherd`), with only what these tests need, and writes `env.sh` for
+them. Every test's browser resolves nothing but this computer.
+
+```sh
+WORK=/tmp/aether-ext-e2e bash extension/e2e/devnet.sh && . /tmp/aether-ext-e2e/env.sh   # from the repo root
+cd extension && npm run build:dev
+node e2e/run.mjs /tmp/aether-ext-e2e /tmp/aether-pay-e2e        # the 28 checks above
+node e2e/lock.mjs /tmp/aether-ext-e2e /tmp/aether-pay-lock      # the auto-lock: about 5 minutes
+node e2e/approval.mjs /tmp/aether-ext-e2e /tmp/aether-pay-appr  # an approval pays what its window showed
+WORK=/tmp/aether-ext-e2e bash e2e/devnet.sh stop
+```
+
+- **`e2e/lock.mjs`** watches the real `chrome.alarms` alarm and the vault key
+  in session storage. A page asking four times a second, a payment left
+  waiting, and an approval window left open must not move the lock; a click
+  in the popup must. After the lock, the open approval window refuses
+  Approve, asks for the password, and then pays. It uses a 1-minute lock
+  written to the extension's storage (`AETHER_E2E_LOCK_MINUTES=5` picks
+  "5 minutes" in Settings instead). To see that it tells the two apart, run
+  it against a build from before that rule with
+  `AETHER_E2E_EXT=<its dist> AETHER_E2E_EXPECT=stays-unlocked`.
+- **`e2e/approval.mjs`** has a page ask for two payments at once from an
+  account holding AETH and a second denom, approves one, and reads the
+  transaction and every balance back from the chain.

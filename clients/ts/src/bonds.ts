@@ -13,7 +13,7 @@
 
 import { AETH, formatAeth, formatAmount, parseAmount } from "./amount.js";
 import type { EscrowCreated } from "./escrow.js";
-import { JOB_BOARD_ADDRESS, type Job } from "./jobs.js";
+import { JOB_BOARD_ADDRESS, offerAcceptsArbiter, type Job } from "./jobs.js";
 
 export const BOND_TERMS_PREFIX = "bond:";
 /** The shortest lock the tools offer (7 days), and x/escrow's longest (365 days), in seconds. */
@@ -130,7 +130,7 @@ export function bondTakeOn(chainId: string, height: number): boolean {
   return chainId.startsWith("aether-rc-") && height >= 1;
 }
 
-export interface HireProblem { code: "no_job" | "not_the_hire" | "no_offer" | "offer_not_aeth" | "above_offer"; message: string }
+export interface HireProblem { code: "no_job" | "not_the_hire" | "no_offer" | "offer_not_aeth" | "above_offer" | "arbiter_not_accepted"; message: string }
 
 /**
  * What the board doesn't show about escrow escrowId as job jobId's hire
@@ -155,5 +155,25 @@ export function checkHire(board: Job[], jobId: string, escrowId: number, seller:
     return [{ code: "offer_not_aeth", message: `the seller's offer (${offer.price}) isn't in AETH, so the hire can't be checked against it` }];
   }
   if (hireUaeth > price) return [{ code: "above_offer", message: `the hire (${formatAeth(hireUaeth)} AETH) is more than the seller's offer (${offer.price})` }];
+  return [];
+}
+
+/**
+ * checkHire for the arbiter the hire names, about to settle it (Go's
+ * jobs.CheckArbiterHire): besides checkHire's problems, the seller's offer
+ * on the job must accept that arbiter (its arbiterTerms: absent for any,
+ * "none", or up to two addresses). A seller whose offer doesn't accept the
+ * arbiter never took on a hire naming it, and a refund would be paid from
+ * bonds it posted for other jobs. Addresses are compared as written, so
+ * another spelling of the arbiter's address is refused too.
+ */
+export function checkArbiterHire(board: Job[], jobId: string, escrowId: number, seller: string, hireUaeth: bigint, arbiter: string): HireProblem[] {
+  const problems = checkHire(board, jobId, escrowId, seller, hireUaeth);
+  if (problems.length > 0) return problems;
+  for (const o of board.find((j) => j.id === jobId)?.offers ?? []) {
+    if (o.seller !== seller || offerAcceptsArbiter(o, arbiter)) continue;
+    const accepts = o.arbiterTerms === "none" ? "no arbiter" : `only the arbiter(s) ${o.arbiterTerms!.split(",").join(", ")}`;
+    return [{ code: "arbiter_not_accepted", message: `the seller's offer on job ${jobId} accepts ${accepts}, not this arbiter (${arbiter})` }];
+  }
   return [];
 }

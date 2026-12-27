@@ -16,19 +16,21 @@
 #   step 5  ibcwatch -once on both clients
 #   step 6  AETH out and back, relayed only by outbound and inbound;
 #           USDC from the counterparty refused by the inflow cap and
-#           refunded there
+#           refunded there; Aether Pay's Send (walletapi) out, acked
+#   step 7  inbound stopped: relayer -relay-onto-aether (dry run, then
+#           for real) and relayer -update-client, signed on Aether
 #
 #   scripts/rc/injective-path.sh
 #
 # Uses ports 26656-26658, 9090 (Aether), 26556-26558, 9080 (counterparty),
-# 18097 and 18098 (health). Stop leftovers with: pkill -f "$WORK/bin/"
+# 18097 and 18098 (health), 18491 (walletapi). Stop leftovers with: pkill -f "$WORK/bin/"
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 S=${WORK:-${TMPDIR:-/tmp}/aether-injective-path}
 pkill -f "$S/bin/" 2>/dev/null; sleep 1
 rm -rf "${S:?}"; mkdir -p $S/bin
 cd "$REPO"
-for c in aetherd rcgenesis powminer counterpartyd relayer outbound inbound ibcwatch balancecheck; do
+for c in aetherd rcgenesis powminer counterpartyd relayer outbound inbound ibcwatch balancecheck walletapi; do
   go build -o $S/bin/$c ./cmd/$c || { echo "FAIL build $c"; exit 1; }
 done
 fail() { echo "FAIL: $*"; exit 1; }
@@ -235,4 +237,59 @@ echo "   0.1 AETH sent home with -send arrived on Aether after ${i}s"
 grep -c "relayed" $S/inbound.log >/dev/null && echo "   inbound: $(grep -c 'relayed' $S/inbound.log) relay lines; outbound: $(grep -c 'relayed' $S/outbound.log) relay lines"
 for p in 18097 18098; do curl -s 127.0.0.1:$p/healthz | python3 -c 'import json,sys;d=json.load(sys.stdin);r=d.get("relayed",{});print("   healthz", sys.argv[1], "ok" if d.get("ok") else "NOT OK: "+str(d.get("last_error")), r)' $p 2>/dev/null; done
 for p in 18097 18098; do curl -s 127.0.0.1:$p/healthz | grep -q '"ok":true' || fail "health $p not ok"; done
+echo "== step 6: Aether Pay's Send to the other chain (walletapi /api/ibc/send), relayed by outbound and inbound"
+PAYTOKEN=devnet-wallet-token; PAYAPI=http://127.0.0.1:18491
+AETHER_WALLET_TOKEN=$PAYTOKEN $S/bin/walletapi --keyring-dir $S/pay --keyring-backend test --grpc localhost:9090 --rpc http://localhost:26657 \
+  --chain-id $ACID --explorer "" --osmosis-channel $ACH --osmosis-prefix cparty --port 18491 > $S/walletapi.log 2>&1 &
+papi() { local m=$1 p=$2; shift 2; curl -s -m 60 -X $m -H "X-Wallet-Token: $PAYTOKEN" -H 'Content-Type: application/json' "$PAYAPI$p" "$@"; }
+pget() { python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get(sys.argv[1], ""))
+except Exception: print("")' "$1"; }
+for i in $(seq 1 30); do [ "$(curl -s -o /dev/null -w '%{http_code}' $PAYAPI/api/version)" != 000 ] && break; sleep 1; done
+PAYADDR=$(papi POST /api/accounts/create -d '{"name":"pay"}' | pget address)
+[ -n "$PAYADDR" ] || { tail -5 $S/walletapi.log; fail "walletapi made no account"; }
+HOME=$S/a $B tx bank send miner $PAYADDR 1000000uaeth --chain-id $ACID $KR --home $AH --node tcp://localhost:26657 --gas-prices $PRICE --gas 400000 -y >/dev/null 2>&1
+for i in $(seq 1 20); do [ "$(abal $PAYADDR uaeth)" = 1000000 ] && break; sleep 1; done
+[ "$(abal $PAYADDR uaeth)" = 1000000 ] || fail "walletapi's account wasn't funded"
+vbefore=$(cbal $UA $VOUCHER)
+r=$(papi POST /api/ibc/send -d "{\"from\":\"pay\",\"to\":\"$UA\",\"amount\":\"200000\"}")
+PAYTX=$(echo "$r" | pget tx_hash)
+[ -n "$PAYTX" ] || fail "walletapi /api/ibc/send: $(echo "$r" | cut -c1-300)"
+for i in $(seq 1 90); do st=$(papi GET "/api/ibc/status?tx=$PAYTX" | pget status); [ "$st" = acked ] && break; sleep 1; done
+[ "$st" = acked ] || fail "walletapi's send was never acknowledged (status: $st)"
+[ "$(cbal $UA $VOUCHER)" = "$(( vbefore + 200000 ))" ] || fail "walletapi's 0.2 AETH didn't arrive on $CCID"
+echo "   0.2 AETH from $PAYADDR arrived on $CCID and was acknowledged on Aether after ${i}s ($PAYTX)"
+r=$(papi POST /api/ibc/send -d "{\"from\":\"pay\",\"to\":\"$MA\",\"amount\":\"1000\"}")
+echo "$r" | grep -qi "cparty1" || fail "walletapi sent to an address of the wrong chain: $(echo "$r" | cut -c1-200)"
+echo "   a recipient with Aether's prefix is refused before signing"
+pkill -f "$S/bin/walletapi"
+
+echo "== step 7: with inbound stopped, the relayer's one-shot modes (docs/INJECTIVE-MAINNET.md, If something goes wrong)"
+# What an operator runs by hand when inbound or Helicase is down: both
+# sign on Aether from the relayer's encrypted keyring, in a fresh process.
+pkill -f "$S/bin/inbound"; sleep 2
+OFLAGS="$RFLAGS -aether-key relayer-inj -aether-home $S/keys/aether -cparty-bech32-prefix cparty -keyring-backend file
+  -aether-keyring-passphrase-file $PASS -cparty-keyring-passphrase-file $PASS"
+before=$(abal $MA uaeth)
+HOME=$S/c $C tx ibc-transfer transfer transfer $CCHAN $MA 300000$VOUCHER --chain-id $CCID $KR --home $CH --node tcp://localhost:26557 \
+  --from user --gas-prices $CPRICE -y >/dev/null 2>&1 || fail "send home for the one-shot relay"
+sleep 8
+[ "$(abal $MA uaeth)" = "$before" ] || fail "the transfer arrived with inbound stopped: something else relays onto Aether"
+$R $OFLAGS -relay-onto-aether $AETHER_CLIENT -relay-dry-run > $S/relay-dry.txt 2>&1 || { cat $S/relay-dry.txt; fail "-relay-onto-aether -relay-dry-run"; }
+cat $S/relay-dry.txt
+grep -q "1 packets" $S/relay-dry.txt || fail "the dry run didn't find the one pending packet"
+grep -q "dry run: nothing signed or sent" $S/relay-dry.txt || fail "the dry run didn't say it sent nothing"
+[ "$(abal $MA uaeth)" = "$before" ] || fail "the dry run relayed"
+$R $OFLAGS -relay-onto-aether $AETHER_CLIENT > $S/relay-onto.txt 2>&1 || { cat $S/relay-onto.txt; fail "-relay-onto-aether"; }
+cat $S/relay-onto.txt
+grep -q "relayed in one transaction signed by $AR" $S/relay-onto.txt || fail "-relay-onto-aether didn't relay as $AR"
+for i in $(seq 1 30); do [ "$(abal $MA uaeth)" = "$(( before + 300000 ))" ] && break; sleep 1; done
+[ "$(abal $MA uaeth)" = "$(( before + 300000 ))" ] || fail "0.3 AETH relayed by hand didn't arrive"
+echo "   0.3 AETH arrived, relayed by -relay-onto-aether alone"
+sleep 5
+$R $OFLAGS -update-client $AETHER_CLIENT > $S/update-client.txt 2>&1 || { cat $S/update-client.txt; fail "-update-client"; }
+cat $S/update-client.txt
+grep -q "$AETHER_CLIENT is at the counterparty's tip" $S/update-client.txt || fail "-update-client didn't reach the tip"
+grep -qE "$AETHER_CLIENT: [0-9]+ -> [0-9]+" $S/update-client.txt || fail "-update-client sent no update"
+pkill -f "$S/bin/"
 echo "PASS: injective path rehearsal ($S)"

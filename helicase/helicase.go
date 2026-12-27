@@ -22,6 +22,7 @@ package helicase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -29,8 +30,10 @@ import (
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 
 	"github.com/whoyoujoshin/aether/relayer"
+	"github.com/whoyoujoshin/aether/relayer/guarded"
 )
 
 // Config is one path Helicase relays in from.
@@ -47,12 +50,20 @@ type Config struct {
 	Interval time.Duration
 	// RefreshAfter is how stale Aether's client of the other chain may get
 	// on a quiet channel before Helicase updates it anyway
-	// (relayer.Plan). Zero means DefaultRefreshAfter.
+	// (guarded.PlanBatch). Zero means DefaultRefreshAfter.
 	RefreshAfter time.Duration
 	// MaxMsgs caps the packets, acknowledgements and timeouts per cycle.
 	// Zero means maxMsgsPerCycle; with several paths, Split divides it.
 	MaxMsgs int
+	// Signer is the address relay messages name while they are planned
+	// (each is checked with its own ValidateBasic, which wants one).
+	// Empty means Signer(), the address app.EncodeHelicaseTx gives them.
+	Signer string
 }
+
+// Signer is the address every relay message names: the "helicase" module
+// address (app.HelicaseAddress), which has no key.
+func Signer() string { return authtypes.NewModuleAddress("helicase").String() }
 
 // DefaultRefreshAfter keeps Aether's view of the other chain within a
 // few minutes of its tip. A transfer from Aether with a relative timeout
@@ -80,10 +91,15 @@ type Worker struct {
 	aether *relayer.Chain
 	cparty *relayer.Chain
 
+	// plan computes one cycle's messages; guarded.PlanBatch unless a
+	// test replaces it.
+	plan func() (*guarded.Batch, error)
+
 	mu        sync.Mutex
 	batch     [][]byte
 	batchTip  int64 // Aether's committed height when batch was computed
 	lastError string
+	lastSkips string
 }
 
 // New connects to both chains. encode builds a relay transaction
@@ -114,6 +130,18 @@ func New(cfg Config, cdc codec.Codec, txConfig client.TxConfig, encode func(clie
 	if err != nil {
 		return nil, err
 	}
+	// Everything the other chain's node answers is untrusted, and this
+	// runs inside the node: bound every request to it in time and size.
+	// This node's own RPC gets the same bounds.
+	if err := guarded.Bound(aether, cfg.AetherRPC, ""); err != nil {
+		return nil, err
+	}
+	if err := guarded.Bound(cparty, cfg.CounterpartyRPC, ""); err != nil {
+		return nil, err
+	}
+	if cfg.Signer == "" {
+		cfg.Signer = Signer()
+	}
 	return &Worker{
 		cfg: cfg, txConfig: txConfig, encode: encode,
 		logger: logger.With("module", "helicase", "client", cfg.ClientID),
@@ -132,13 +160,16 @@ func (w *Worker) RelayTxs(height int64) [][]byte {
 	return w.batch
 }
 
-// Run cycles until ctx ends.
+// Run cycles until ctx ends. Nothing a cycle does can end the node: a
+// panic in one (the other chain's node answered with something the code
+// under it can't handle) is logged, the batch is dropped, and the next
+// cycle runs as usual.
 func (w *Worker) Run(ctx context.Context) {
 	w.logger.Info("helicase started", "counterparty", w.cfg.CounterpartyRPC)
 	ticker := time.NewTicker(w.cfg.Interval)
 	defer ticker.Stop()
 	for {
-		w.runCycle()
+		w.safeCycle()
 		select {
 		case <-ctx.Done():
 			return
@@ -147,31 +178,70 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
-func (w *Worker) runCycle() {
-	plan, err := relayer.Plan(w.cparty, w.aether, w.cfg.ClientID, "", w.cfg.MaxMsgs, w.cfg.RefreshAfter)
-	if err != nil {
-		w.mu.Lock()
-		repeat := err.Error() == w.lastError
-		w.lastError = err.Error()
-		w.batch = nil
-		w.mu.Unlock()
-		if !repeat {
-			w.logger.Error("helicase cycle failed", "err", err)
+// safeCycle is runCycle behind a recover.
+func (w *Worker) safeCycle() {
+	defer func() {
+		if r := recover(); r != nil {
+			w.fail(fmt.Errorf("recovered from a panic: %v", r))
 		}
+	}()
+	w.runCycle()
+}
+
+// fail drops the batch and logs err, once while it repeats.
+func (w *Worker) fail(err error) {
+	w.mu.Lock()
+	repeat := err.Error() == w.lastError
+	w.lastError = err.Error()
+	w.batch = nil
+	w.mu.Unlock()
+	if !repeat {
+		w.logger.Error("helicase cycle failed", "err", err)
+	}
+}
+
+func (w *Worker) runCycle() {
+	planFn := w.plan
+	if planFn == nil {
+		planFn = func() (*guarded.Batch, error) {
+			return guarded.PlanBatch(w.cparty, w.aether, w.cfg.ClientID, w.cfg.Signer,
+				guarded.PlanOptions{MaxMsgs: w.cfg.MaxMsgs, RefreshAfter: w.cfg.RefreshAfter})
+		}
+	}
+	plan, err := planFn()
+	if err != nil {
+		w.fail(err)
+		return
+	}
+	if plan == nil {
+		w.fail(errors.New("the planner returned nothing"))
 		return
 	}
 	var batch [][]byte
 	for _, msg := range plan.Msgs {
 		bz, err := w.encode(w.txConfig, msg)
 		if err != nil {
+			// Leave this one out; the others don't depend on it (the
+			// client update is first, and without it nothing is proposed).
 			w.logger.Error("helicase: encoding a relay transaction", "msg", sdk.MsgTypeURL(msg), "err", err)
-			return
+			if len(batch) == 0 && plan.Update {
+				w.fail(fmt.Errorf("encoding the client update: %w", err))
+				return
+			}
+			continue
 		}
 		batch = append(batch, bz)
 	}
+	skips := fmt.Sprint(plan.Skipped)
 	w.mu.Lock()
-	w.batch, w.batchTip, w.lastError = batch, plan.DstTip, ""
+	newSkips := skips != w.lastSkips
+	w.batch, w.batchTip, w.lastError, w.lastSkips = batch, plan.DstTip, "", skips
 	w.mu.Unlock()
+	if newSkips {
+		for _, s := range plan.Skipped {
+			w.logger.Error("helicase: left out of this cycle", "item", s.Item.String(), "reason", s.Reason)
+		}
+	}
 	if plan.Any() {
 		w.logger.Info("helicase: relay transactions ready", "aether_tip", plan.DstTip, "proof_height", plan.ProofHeight,
 			"packets", plan.Packets, "acks", plan.Acks, "timeouts", plan.Timeouts)

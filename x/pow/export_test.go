@@ -34,3 +34,14 @@ func SetNilSignedHeightForTest(t interface{ Cleanup(func()) }, h int64) {
 	nilSignedHeight = h
 	t.Cleanup(func() { nilSignedHeight = old })
 }
+
+// SetValidatorPowerForTest records a's voting power, as a boundary does.
+func (k Keeper) SetValidatorPowerForTest(ctx sdk.Context, a sdk.AccAddress, power int64) {
+	k.setValidatorPower(ctx, a, power)
+}
+
+// KeepRemovalOnOldKeyForTest is RegisterValidatorPubkey's check for a
+// removal pending from this block.
+func (k Keeper) KeepRemovalOnOldKeyForTest(ctx sdk.Context, a sdk.AccAddress, newPubkey []byte) {
+	k.keepRemovalOnOldKey(ctx, a, newPubkey)
+}

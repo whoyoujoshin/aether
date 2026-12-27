@@ -20,9 +20,10 @@ import (
 // hire delivers nothing, and an honest arbiter asked to refund it would
 // pay the "buyer" from the bond. So before an arbiter refunds a hire whose
 // seller has bonds naming it, refund_escrow checks the job board: the
-// escrow is that job's hire, the seller offered on the job before it, and
-// the hire is no more than the seller's offer in AETH (jobs.CheckHire, which
-// the TS and Python clients follow through clients/testdata/bonds.json).
+// escrow is that job's hire, the seller offered on the job before it, the
+// hire is no more than the seller's offer in AETH, and that offer accepts
+// this arbiter (jobs.CheckArbiterHire, which the TS and Python clients
+// follow through clients/testdata/bonds.json).
 // Anything else is refused with codeBondTakeUnchecked until the arbiter
 // passes confirmBondTake.
 
@@ -76,7 +77,7 @@ func bondTakeCheck(c chain, e *escrow.Escrow, arbiter string) (upTo math.Int, ta
 	if err != nil {
 		return upTo, takes, nil, err
 	}
-	for _, p := range jobs.CheckHire(board, jobID, e.Id, e.Payee, hire) {
+	for _, p := range jobs.CheckArbiterHire(board, jobID, e.Id, e.Payee, hire, arbiter) {
 		problems = append(problems, p.Message)
 	}
 	return upTo, takes, problems, nil

@@ -94,7 +94,9 @@ func main() {
 	jobCheckSecret := flag.String("job-check-secret-file", "", "file holding the HMAC secret shared with jobcheckd (or systemd credential jobcheck-hmac)")
 	jobCheckPub := flag.String("job-check-pubkey", "", "hex Ed25519 public key jobcheckd signs verdicts with")
 	maxJudge := flag.Int("max-delivery-bytes", 64<<10, "longest delivery the model judges")
-	maxModelDay := flag.Int("max-model-rulings-per-day", 40, "model rulings a UTC day (0: no limit)")
+	maxModelDay := flag.Int("max-model-rulings-per-day", 40, "times the model is asked in a UTC day, whether or not the ask ends in a ruling (0: no limit)")
+	maxModelJobDay := flag.Int("max-model-asks-per-job-per-day", defaultModelAsksPerJobDay, "times the model is asked about one job in a UTC day (0: no limit)")
+	maxUnruledDay := flag.Int("max-unruled-asks-per-day", defaultUnruledAsksPerDay, "asks of the model in a UTC day that may end without a ruling before requests charged only for a ruling (paid in USDC on Base) are refused unruled_limit until midnight UTC; requests paid in AETH are still taken, up to --max-model-rulings-per-day (0: no limit)")
 	confirmWait := flag.Duration("confirm-wait", 30*time.Second, "how long a ruling request waits for its settlement's block before answering 202")
 	feeSetting := wallet.FeeFlags(flag.CommandLine)
 	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
@@ -122,14 +124,16 @@ func main() {
 	}
 
 	svc := &service{
-		chain:         &walletChain{w: w, c: client, key: *key, addr: acc.Address, chainID: *chainID, fee: *feeSetting},
-		board:         jobs.FromClient(func() (*wallet.Client, error) { return wallet.NewClient(*grpcEndpoint) }),
-		texts:         &hostTexts{base: strings.TrimRight(*jobBoard, "/"), http: &http.Client{Timeout: 20 * time.Second}},
-		store:         st,
-		now:           time.Now,
-		maxJudgeBytes: *maxJudge,
-		maxModelDay:   *maxModelDay,
-		confirmWait:   *confirmWait,
+		chain:          &walletChain{w: w, c: client, key: *key, addr: acc.Address, chainID: *chainID, fee: *feeSetting},
+		board:          jobs.FromClient(func() (*wallet.Client, error) { return wallet.NewClient(*grpcEndpoint) }),
+		texts:          &hostTexts{base: strings.TrimRight(*jobBoard, "/"), http: &http.Client{Timeout: 20 * time.Second}},
+		store:          st,
+		now:            time.Now,
+		maxJudgeBytes:  *maxJudge,
+		maxModelDay:    *maxModelDay,
+		maxModelJobDay: *maxModelJobDay,
+		maxUnruledDay:  *maxUnruledDay,
+		confirmWait:    *confirmWait,
 	}
 	var am *arbiterMetrics
 	if *metricsAddr != "" {
@@ -301,7 +305,46 @@ func (c *walletChain) Tx(_ context.Context, hash string) (*wallet.TransactionDet
 // probeGas is the gas limit of the transaction simulated to size a
 // settlement: a refund that takes from the seller's bonds (x/escrow
 // bonds, from BondTakeHeight) uses more the more bonds name the arbiter.
-const probeGas = 5_000_000
+// It has room for the most bonds a seller can hold (about 5.8 million
+// gas for 200); under that, a seller with enough bonds would make every
+// refund of its hires fail to simulate.
+const probeGas = maxSettleGas
+
+// A settlement's gas limit is fixed when it is signed, from one
+// simulation: used x 1.3 + 20,000. A refund gets refundBondHeadroom on
+// top. An arbiter's refund of a hire walks the seller's bonds that name
+// it (x/escrow takeBonds), about 28,500 gas a bond with the real bank,
+// and a bond of 1 uaeth is a bond; a seller may hold
+// escrow.MaxOpenPerPayer (200) open escrows and can open bonds between
+// the simulation and the refund's block. The headroom is a full set of
+// such bonds at bondGasEach, which leaves 40% over the measured figure.
+// At the minimum gas price it adds 800 uaeth to a refund's fee (8,000 at
+// the wallet's ceiling price). A release takes no bonds and gets none.
+//
+// maxSettleGas bounds the sum (the largest real case, 200 bonds already
+// in the simulation, comes to about 15.5 million); a simulation that
+// itself is over it keeps the plain rule. A refund that still runs out is
+// seen failed in its block and signed again from a fresh simulation
+// (reconcileOne).
+const (
+	bondGasEach        = 40_000
+	refundBondHeadroom = escrow.MaxOpenPerPayer * bondGasEach
+	maxSettleGas       = 20_000_000
+)
+
+func settleGasLimit(used uint64, release bool) uint64 {
+	base := used*13/10 + 20_000
+	if release {
+		return base
+	}
+	if limit := base + refundBondHeadroom; limit <= maxSettleGas {
+		return limit
+	}
+	if base > maxSettleGas {
+		return base
+	}
+	return maxSettleGas
+}
 
 func (c *walletChain) Settle(ctx context.Context, id uint64, release bool, memo string, timeout uint64) (signedTx, error) {
 	number, sequence, err := c.c.GetAccountInfo(c.addr)
@@ -323,7 +366,7 @@ func (c *walletChain) Settle(ctx context.Context, id uint64, release bool, memo 
 	if err != nil {
 		return signedTx{}, fmt.Errorf("simulating it: %w", err)
 	}
-	params.GasLimit = used*13/10 + 20_000
+	params.GasLimit = settleGasLimit(used, release)
 	fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	params.Fees, err = c.c.Fee(fctx, c.fee, params.GasLimit, wallet.BaseDenom)
 	cancel()
@@ -416,6 +459,7 @@ type rulingOut struct {
 	TxHash     string          `json:"txHash"`
 	Height     int64           `json:"height,omitempty"`
 	Note       string          `json:"note,omitempty"`
+	Failures   int             `json:"settlementFailures,omitempty"`
 	RulingURL  string          `json:"rulingUrl,omitempty"`
 	Check      string          `json:"check"`
 }
@@ -424,7 +468,7 @@ const howToCheck = "sha256 of rulingJson (its UTF-8 bytes) equals rulingSha256, 
 
 func (h *handler) out(rec *record) rulingOut {
 	o := rulingOut{Status: rec.Status, Ruling: json.RawMessage(rec.Doc), RulingJSON: rec.Doc, Hash: rec.Hash, Memo: memoFor(rec.ruling.JobID, rec.Hash),
-		TxHash: rec.TxHash, Height: rec.Height, Note: rec.Note, Check: howToCheck}
+		TxHash: rec.TxHash, Height: rec.Height, Note: rec.Note, Failures: rec.Failures, Check: howToCheck}
 	if h.publicURL != "" {
 		o.RulingURL = h.publicURL + "/ruling?" + url.Values{"job": {rec.ruling.JobID}}.Encode()
 	}
@@ -463,7 +507,7 @@ func (h *handler) ruleRequest(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, refuse(http.StatusBadRequest, "bad_request", `the body is JSON: {"jobId": "<the job's 16 hex digits>"}`))
 		return
 	}
-	rec, err := h.svc.rule(r.Context(), strings.ToLower(strings.TrimSpace(req.JobID)))
+	rec, err := h.svc.rule(withPayer(r.Context(), r.Header.Get(payerHeader)), strings.ToLower(strings.TrimSpace(req.JobID)))
 	if err != nil {
 		h.refused(w, err)
 		return
@@ -554,7 +598,8 @@ func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
 			"request":  `POST / {"jobId": "<the job's 16 hex digits>"} (paid; anyone may ask, and the ruling is the same whoever does)`,
 			"response": "200 with the ruling once its transaction is in a block, or 202 while it's on its way; any other answer means no ruling was made",
 			"before":   "GET /check?job=<id> (free) runs every test but the judgment: a payment in USDC on Base is settled only after a ruling, while a payment in AETH is settled before the request is served, so ask /check first when paying in AETH",
-			"rules":    "only on a job whose hire names this arbiter, once the job board shows the seller offered and was hired for no more than its offer; one ruling per job, final",
+			"limits":   "the model is asked a limited number of times a UTC day (daily_limit) and about one job (job_limit); once a number of the day's asks have ended without a ruling, requests paid in USDC on Base, which are charged only for a ruling, are refused unruled_limit until midnight UTC, and requests paid in AETH are still taken",
+			"rules":    "only on a job whose hire names this arbiter, once the job board shows the seller offered, its offer accepts this arbiter, and it was hired for no more than its offer; one ruling per job, final",
 		},
 		"decides": map[string]string{
 			"checked jobs": checks,

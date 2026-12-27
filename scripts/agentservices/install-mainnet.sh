@@ -399,6 +399,22 @@ WantedBy=multi-user.target
 UNIT
 done <<< "$ALL"
 
+# Every paywall is paid to $PAY_TO, so every one must name the same
+# --settlement-claims folder: it is the only thing the separate paywall
+# processes share, and one with a folder of its own (or none) could be
+# shown a payment another has served and serve it again. Checked on the
+# units as written, before any is started.
+CLAIMS=/var/lib/aether-svc/claims
+for u in "${units[@]}"; do
+  case $u in aether-svc-paywall-*) ;; *) continue ;; esac
+  n=$(grep -c -- " --settlement-claims $CLAIMS\( \|\$\)" "/etc/systemd/system/$u.service" || true)
+  m=$(grep -o -- ' --settlement-claims' "/etc/systemd/system/$u.service" | wc -l)
+  if [ "$n" != 1 ] || [ "$m" != 1 ]; then
+    echo "$u doesn't name --settlement-claims $CLAIMS exactly once: every paywall paid to $PAY_TO must share that folder. Nothing was restarted." >&2
+    exit 1
+  fi
+done
+
 systemctl daemon-reload
 for u in "${units[@]}"; do
   systemctl enable "$u" >/dev/null 2>&1

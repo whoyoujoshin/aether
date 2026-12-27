@@ -146,11 +146,12 @@ func swap(t *testing.T, in swapAethInput) (swapAethOutput, error) {
 func TestSwapAeth_SwapsAndReceivesOSMO(t *testing.T) {
 	s, agent := setupSwap(t)
 
-	out, err := swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "swap-1"})
+	// What quote_swap showed for 1 AETH: 394,472 uosmo, 390,527 at 1%.
+	out, err := swap(t, swapAethInput{Amount: "1 AETH", MinOutput: "390527", IdempotencyKey: "swap-1"})
 	require.NoError(t, err)
 	require.Equal(t, statusSwapped, out.Status, out.Message)
 	require.Equal(t, "394472", out.Received.Uosmo)
-	require.Equal(t, "390527", out.MinOutput.Uosmo) // the quote's 394,472 less 1%
+	require.Equal(t, "390527", out.MinOutput.Uosmo) // the caller's own
 	require.Equal(t, uint64(7), out.PacketSequence)
 	require.Equal(t, "ACK7", out.AckTxHash)
 	require.NotNil(t, out.Quote)
@@ -169,7 +170,7 @@ func TestSwapAeth_SwapsAndReceivesOSMO(t *testing.T) {
 	require.EqualValues(t, 1_000_000, spent(t))
 
 	// The same key follows the same swap: nothing is sent again.
-	again, err := swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "swap-1"})
+	again, err := swap(t, swapAethInput{Amount: "1 AETH", MinOutput: "390527", IdempotencyKey: "swap-1"})
 	require.NoError(t, err)
 	require.True(t, again.Replayed)
 	require.Equal(t, statusSwapped, again.Status)
@@ -178,13 +179,17 @@ func TestSwapAeth_SwapsAndReceivesOSMO(t *testing.T) {
 
 	_, err = swap(t, swapAethInput{Amount: "0.5 AETH", IdempotencyKey: "swap-1"})
 	requireCode(t, err, codeIdempotencyConflict)
+	// Nor does the same key take another minimum.
+	_, err = swap(t, swapAethInput{Amount: "1 AETH", MinOutput: "390526", IdempotencyKey: "swap-1"})
+	requireCode(t, err, codeIdempotencyConflict)
+	require.Len(t, s.transfers, 1)
 }
 
 func TestSwapAeth_RefundedBelowMinOutput(t *testing.T) {
 	s, _ := setupSwap(t)
 	s.poolOut = 380000 // the pool moved after the quote
 
-	out, err := swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "swap-low"})
+	out, err := swap(t, swapAethInput{Amount: "1 AETH", MinOutput: "390527", IdempotencyKey: "swap-low"})
 	require.NoError(t, err)
 	require.Equal(t, statusSwapRefunded, out.Status)
 	require.Contains(t, out.Error, "error handling packet")
@@ -197,7 +202,7 @@ func TestSwapAeth_InFlightThenFollowedUp(t *testing.T) {
 	s, _ := setupSwap(t)
 	s.inFlight = true
 
-	out, err := swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "swap-slow", WaitSeconds: 1})
+	out, err := swap(t, swapAethInput{Amount: "1 AETH", MinOutput: "390527", IdempotencyKey: "swap-slow", WaitSeconds: 1})
 	require.NoError(t, err)
 	require.Equal(t, statusSwapInFlight, out.Status)
 	require.Equal(t, uint64(7), out.PacketSequence)
@@ -219,13 +224,13 @@ func TestSwapAeth_Refusals(t *testing.T) {
 		o := newFakeOsmosis(t)
 		o.estimate = `{"token_out_amount":"380000"}` // 5% below spot
 		useOsmosis(t, o.URL)
-		out, err := swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "k"})
+		out, err := swap(t, swapAethInput{Amount: "1 AETH", MinOutput: "376200", IdempotencyKey: "k"})
 		requireCode(t, err, codeSwapCostTooHigh)
 		require.Equal(t, "5.00", out.Quote.CostPercent)
 		require.Empty(t, s.transfers)
 
 		// The agent may accept it knowingly.
-		out, err = swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "k2", MaxCostPercent: 6})
+		out, err = swap(t, swapAethInput{Amount: "1 AETH", MinOutput: "376200", IdempotencyKey: "k2", MaxCostPercent: 6})
 		require.NoError(t, err)
 		require.Len(t, s.transfers, 1)
 		_ = out
@@ -242,10 +247,11 @@ func TestSwapAeth_Refusals(t *testing.T) {
 		s, agent := setupSwap(t)
 		useOsmosis(t, "off")
 		_, err := swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "k"})
-		requireCode(t, err, codeSwapNotConfigured)
+		requireCode(t, err, codeMinOutputRequired)
 		require.Empty(t, s.transfers)
 
-		// With an explicit minOutput it doesn't need one.
+		// With its minOutput it doesn't need a quote: the contract on
+		// Osmosis holds the swap to it.
 		out, err := swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "k3", MinOutput: "390000uosmo"})
 		require.NoError(t, err)
 		require.Equal(t, statusSwapped, out.Status)
@@ -325,7 +331,7 @@ func sandboxSwap(t *testing.T, in swapFromTestWalletInput) (swapAethOutput, erro
 func TestSwapFromTestWallet(t *testing.T) {
 	s, token, address := setupSandboxSwap(t)
 
-	out, err := sandboxSwap(t, swapFromTestWalletInput{WalletToken: token, Amount: "1 AETH"})
+	out, err := sandboxSwap(t, swapFromTestWalletInput{WalletToken: token, Amount: "1 AETH", MinOutput: "390527"})
 	require.NoError(t, err)
 	require.Equal(t, statusSwapped, out.Status, out.Message)
 	require.Equal(t, "394472", out.Received.Uosmo)
@@ -337,7 +343,7 @@ func TestSwapFromTestWallet(t *testing.T) {
 
 	// Refunded when the pool can't clear minOutput.
 	s.poolOut = 380000
-	out, err = sandboxSwap(t, swapFromTestWalletInput{WalletToken: token, Amount: "1 AETH"})
+	out, err = sandboxSwap(t, swapFromTestWalletInput{WalletToken: token, Amount: "1 AETH", MinOutput: "390527"})
 	require.NoError(t, err)
 	require.Equal(t, statusSwapRefunded, out.Status)
 	require.NotEmpty(t, out.Error)
@@ -346,7 +352,7 @@ func TestSwapFromTestWallet(t *testing.T) {
 func TestSwapFromTestWallet_FollowUp(t *testing.T) {
 	s, token, _ := setupSandboxSwap(t)
 	s.inFlight = true
-	out, err := sandboxSwap(t, swapFromTestWalletInput{WalletToken: token, Amount: "1 AETH", WaitSeconds: 1})
+	out, err := sandboxSwap(t, swapFromTestWalletInput{WalletToken: token, Amount: "1 AETH", MinOutput: "390527", WaitSeconds: 1})
 	require.NoError(t, err)
 	require.Equal(t, statusSwapInFlight, out.Status)
 

@@ -694,6 +694,9 @@ func New(
 		if err := app.checkRotationMsgs(ctx, tx); err != nil {
 			return ctx, err
 		}
+		if err := app.checkProposalFloor(ctx, tx); err != nil {
+			return ctx, err
+		}
 		newCtx, err = pqDecorator.AnteHandle(ctx, tx, simulate, stdAnteHandler)
 		if err == nil && simulate {
 			consumeSimulatedMLDSASigGas(newCtx, tx, app.AccountKeeper.GetParams(newCtx).TxSizeCostPerByte)

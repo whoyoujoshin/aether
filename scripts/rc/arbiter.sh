@@ -130,7 +130,7 @@ start_arbiter() {
 }
 start_arbiter
 nohup $S/bin/paywall --listen 127.0.0.1:8517 --upstream http://127.0.0.1:8502 --pay-to $MA --price "0.01 AETH" \
-  --grpc localhost:9090 --chain-id $CID --name "Aether Arbiter" --free /help,/check,/ruling,/rulings > $S/paywall.log 2>&1 &
+  --grpc localhost:9090 --chain-id $CID --name "Aether Arbiter" --free /help,/check,/ruling,/rulings --settlement-claims $S/claims > $S/paywall.log 2>&1 &
 for i in $(seq 1 30); do curl -sf localhost:8517/help >/dev/null && curl -sf localhost:8404/jobs/healthz >/dev/null && break; sleep 1; done
 
 # job TITLE WITHIN: posts a job as the buyer; prints its id.

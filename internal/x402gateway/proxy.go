@@ -76,7 +76,9 @@ func (s *Server) proxyTo(ep Endpoint) http.Handler {
 	proxy.Director = func(r *http.Request) {
 		incoming := r.URL.Path
 		original(r)
-		r.URL.Path = joinURLPath(target.Path, incoming)
+		// RawPath is cleared: the upstream is sent this path's own
+		// encoding, never bytes left over from the buyer's request line.
+		r.URL.Path, r.URL.RawPath = joinURLPath(target.Path, incoming), ""
 		r.Host = target.Host
 		r.Header.Del(paywall.HeaderPayment)
 		r.Header.Del(paywall.HeaderPaymentSignature)
@@ -97,6 +99,12 @@ func (s *Server) proxyTo(ep Endpoint) http.Handler {
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// handleGateway has checked the path already; nothing reaches an
+		// upstream past this check, whoever calls the proxy.
+		if clean, ok := cleanRestPath(strings.TrimPrefix(r.URL.Path, "/")); !ok || clean != r.URL.Path {
+			http.Error(w, "invalid path", http.StatusBadRequest)
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		proxy.ServeHTTP(w, r.WithContext(ctx))
@@ -148,6 +156,15 @@ func methodAllowed(ep Endpoint, method string) bool {
 		}
 	}
 	return false
+}
+
+// cleanRestPath checks the part of a gateway request's path that goes to
+// the seller's upstream (already percent-decoded once by net/http) and
+// returns it with a leading slash and no empty segments, or false for a
+// path that could resolve outside the upstream path the seller configured.
+// The rule is paywall.CleanUpstreamPath, which cmd/paywall applies too.
+func cleanRestPath(rest string) (string, bool) {
+	return paywall.CleanUpstreamPath(rest)
 }
 
 func joinURLPath(base, incoming string) string {

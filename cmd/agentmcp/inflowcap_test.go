@@ -23,20 +23,20 @@ func TestSwapAeth_InflowCap(t *testing.T) {
 	s, _ := setupSwap(t)
 
 	s.caps = osmoCap(100_000) // the swap brings back ~394,472 uosmo
-	_, err := swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "cap-1"})
+	_, err := swap(t, swapAethInput{Amount: "1 AETH", MinOutput: "390527", IdempotencyKey: "cap-1"})
 	requireCode(t, err, codeInflowCapped)
 	require.Contains(t, err.Error(), "room for 0.1 OSMO")
 	require.Empty(t, s.transfers, "nothing sent")
 	require.Zero(t, spent(t), "nothing counted against the limits")
 
 	s.caps = wallet.InflowCaps{Active: true} // nothing listed
-	_, err = swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "cap-2"})
+	_, err = swap(t, swapAethInput{Amount: "1 AETH", MinOutput: "390527", IdempotencyKey: "cap-2"})
 	requireCode(t, err, codeInflowCapped)
 	require.Contains(t, err.Error(), "isn't on Aether's inflow allowlist")
 	require.Empty(t, s.transfers)
 
 	s.caps = osmoCap(394_472) // exactly enough room
-	out, err := swap(t, swapAethInput{Amount: "1 AETH", IdempotencyKey: "cap-3"})
+	out, err := swap(t, swapAethInput{Amount: "1 AETH", MinOutput: "390527", IdempotencyKey: "cap-3"})
 	require.NoError(t, err)
 	require.Equal(t, statusSwapped, out.Status, out.Message)
 	require.Len(t, s.transfers, 1)
@@ -45,7 +45,7 @@ func TestSwapAeth_InflowCap(t *testing.T) {
 func TestSwapFromTestWallet_InflowCap(t *testing.T) {
 	s, token, _ := setupSandboxSwap(t)
 	s.caps = osmoCap(1_000)
-	_, err := sandboxSwap(t, swapFromTestWalletInput{WalletToken: token, Amount: "1 AETH"})
+	_, err := sandboxSwap(t, swapFromTestWalletInput{WalletToken: token, Amount: "1 AETH", MinOutput: "390527"})
 	requireCode(t, err, codeInflowCapped)
 	require.Empty(t, s.transfers)
 }

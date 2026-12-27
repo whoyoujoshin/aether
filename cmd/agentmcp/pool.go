@@ -322,7 +322,8 @@ type poolTrade struct {
 	Kind      string    `json:"kind"` // buy or sell
 	Status    string    `json:"status"`
 	Amount    string    `json:"amount"`             // what's spent: millionths of USDC (buy) or uaeth (sell)
-	MinOut    string    `json:"minOut,omitempty"`   // the swap's floor
+	MinOut    string    `json:"minOut,omitempty"`   // what the swap is signed with: never under Floor
+	Floor     string    `json:"floor,omitempty"`    // the caller's minOutput (swap_floor.go); never changed once recorded
 	Got       string    `json:"got,omitempty"`      // what the swap paid
 	Slippage  float64   `json:"slippage"`           // percent
 	MaxCost   float64   `json:"maxCost"`            // percent
@@ -338,7 +339,8 @@ type poolTrade struct {
 
 type poolTradeInput struct {
 	Amount          string  `json:"amount" jsonschema:"what to spend, WITH its unit: \"5 USDC\" for buy_aeth, \"100 AETH\" for sell_aeth"`
-	SlippagePercent float64 `json:"slippagePercent,omitempty" jsonschema:"how far below Osmosis's estimate the swap may fill (default 1, at most 50)"`
+	MinOutput       string  `json:"minOutput,omitempty" jsonschema:"required for a new trade: the least to accept, in the output's smallest unit (uaeth for buy_aeth, millionths of a USDC for sell_aeth), as quote_aeth_usdc showed it to you (its minOutput.base). The swap is never signed under it, and nothing is signed if a fresh quote is already under it"`
+	SlippagePercent float64 `json:"slippagePercent,omitempty" jsonschema:"how far below a fresh estimate the swap may fill (default 1, at most 50). It can only raise the signed minimum above minOutput, never lower it"`
 	MaxCostPercent  float64 `json:"maxCostPercent,omitempty" jsonschema:"refuse if fees and price impact together would take more than this (default 5). The pool is small: a trade of a few USDC moves its price"`
 	IdempotencyKey  string  `json:"idempotencyKey" jsonschema:"unique ID for this trade. Calling again with the same key never trades twice: it follows up the same trade. Use a new key only for a new trade"`
 	WaitSeconds     int     `json:"waitSeconds,omitempty" jsonschema:"how long to follow it before answering (default 90, max 300); a trade takes a minute or two"`
@@ -417,6 +419,9 @@ func poolTradeTool(ctx context.Context, kind string, in poolTradeInput) (poolTra
 	if in.IdempotencyKey == "" {
 		return out, newError(codeInvalidArgument, "idempotencyKey is required")
 	}
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return out, err
+	}
 	if in.SlippagePercent < 0 || in.SlippagePercent > 50 {
 		return out, newError(codeInvalidArgument, "slippagePercent is between 0 and 50")
 	}
@@ -449,6 +454,11 @@ func poolTradeTool(ctx context.Context, kind string, in poolTradeInput) (poolTra
 	if err := checkSwapSizeCap(kind, amount); err != nil {
 		return out, err
 	}
+	// The floor: what the caller was shown and asks for (swap_floor.go).
+	floor, err := parseMinOutput(in.MinOutput, poolOutUnit(kind))
+	if err != nil {
+		return out, err
+	}
 	if kind == "buy" {
 		out.Spent = usdcDTO(amount)
 	} else {
@@ -467,7 +477,7 @@ func poolTradeTool(ctx context.Context, kind string, in poolTradeInput) (poolTra
 		return out, err
 	}
 	if t != nil {
-		if t.Kind != kind || t.Amount != amount.String() {
+		if t.Kind != kind || t.Amount != amount.String() || (!floor.IsNil() && t.Floor != "" && t.Floor != floor.String()) {
 			return out, newError(codeIdempotencyConflict, fmt.Sprintf("idempotencyKey %q was already used for another trade; use a new key for a new one", in.IdempotencyKey))
 		}
 		out.Replayed = true
@@ -482,7 +492,7 @@ func poolTradeTool(ctx context.Context, kind string, in poolTradeInput) (poolTra
 			saveTrade(in.IdempotencyKey, t, false)
 		}
 	} else {
-		t, err = startTrade(ctx, c, kind, in.IdempotencyKey, amount, slip, maxCost, osmoAddr, &out)
+		t, err = startTrade(ctx, c, kind, in.IdempotencyKey, amount, floor, slip, maxCost, osmoAddr, &out)
 		if err != nil || t == nil {
 			return out, err
 		}
@@ -493,8 +503,10 @@ func poolTradeTool(ctx context.Context, kind string, in poolTradeInput) (poolTra
 
 // startTrade quotes, checks the cost and the limits, and records the
 // trade (and for a sell, signs and sends the transfer). nil, nil: it
-// waits for the owner's approval (out says so).
-func startTrade(ctx context.Context, c *osmo.Client, kind, key string, amount math.Int, slip, maxCost float64, osmoAddr string, out *poolTradeOutput) (*poolTrade, error) {
+// waits for the owner's approval (out says so). floor is the caller's
+// minOutput: the trade is recorded with it, a sell's approval names it,
+// and a quote already under it starts nothing.
+func startTrade(ctx context.Context, c *osmo.Client, kind, key string, amount, floor math.Int, slip, maxCost float64, osmoAddr string, out *poolTradeOutput) (*poolTrade, error) {
 	if kind == "buy" {
 		if osmoUSDCPerTx <= 0 || osmoUSDCDaily <= 0 {
 			return nil, newError(codeAssetNotEnabled, "buy_aeth is off: its owner hasn't set --osmosis-usdc-per-tx-limit and --osmosis-usdc-daily-limit")
@@ -505,6 +517,9 @@ func startTrade(ctx context.Context, c *osmo.Client, kind, key string, amount ma
 	} else if err := checkPoolSellLimits(amount); err != nil {
 		return nil, err
 	}
+	if floor.IsNil() || !floor.IsPositive() {
+		return nil, minOutputRequired(poolOutUnitText(kind), "quote_aeth_usdc (or swap's preview)")
+	}
 	side := quoteAethUSDCInput{Side: kind, Amount: out.Spent.Base + map[string]string{"buy": "uusdc", "sell": "uaeth"}[kind], SlippagePercent: slip}
 	q, err := quotePool(ctx, c, side)
 	if err != nil {
@@ -514,7 +529,12 @@ func startTrade(ctx context.Context, c *osmo.Client, kind, key string, amount ma
 	if q.CostPercent > maxCost {
 		return nil, newError(codePoolCost, fmt.Sprintf("fees and price impact would take %.2f%%, over maxCostPercent %.2f%%: trade less, or raise maxCostPercent if that's acceptable", q.CostPercent, maxCost))
 	}
-	minOut, _ := math.NewIntFromString(q.MinOutput.Base)
+	if est, ok := math.NewIntFromString(q.Out.Base); !ok || est.LT(floor) {
+		return nil, underFloor(q.Out.Base, floor.String(), poolOutUnitText(kind))
+	}
+	// Recorded and approved at the caller's floor. The swap itself may
+	// be signed above it, never under (refreshSwapFloor).
+	minOut := floor
 	w, err := newWallet()
 	if err != nil {
 		return nil, err
@@ -523,7 +543,7 @@ func startTrade(ctx context.Context, c *osmo.Client, kind, key string, amount ma
 	if err != nil {
 		return nil, err
 	}
-	t := &poolTrade{Kind: kind, Amount: amount.String(), MinOut: minOut.String(), Slippage: slip, MaxCost: maxCost,
+	t := &poolTrade{Kind: kind, Amount: amount.String(), MinOut: minOut.String(), Floor: floor.String(), Slippage: slip, MaxCost: maxCost,
 		OsmoAddr: osmoAddr, Aether: me.Address, CreatedAt: time.Now()}
 
 	if kind == "buy" {
@@ -852,7 +872,8 @@ func poolFollowAetherPacket(t *poolTrade, save func(bool)) {
 }
 
 // poolReadyToSell sells AETH that reached the Osmosis account, at a fresh
-// quote within the trade's cost and slippage.
+// quote within the trade's cost, and never for less than the trade's
+// floor: while Osmosis pays less than that, the AETH waits (held).
 func poolReadyToSell(ctx context.Context, c *osmo.Client, t *poolTrade, save func(bool)) {
 	amount, _ := math.NewIntFromString(t.Amount)
 	held, err := c.Balances(ctx, t.OsmoAddr)
@@ -868,14 +889,32 @@ func poolReadyToSell(ctx context.Context, c *osmo.Client, t *poolTrade, save fun
 		save(false)
 		return
 	}
-	t.MinOut, t.Status, t.Error, t.Before = q.MinOutput.Base, poolStatusSwapping, "", held.AmountOf(usdcPool.AETHDenom()).String()
+	floor := tradeFloor(t)
+	if !floor.IsPositive() {
+		t.Status, t.Error = poolStatusHeld, "the AETH is on Osmosis, but this trade has no minOutput recorded, so nothing was signed: it waits there"
+		save(false)
+		return
+	}
+	if est, ok := math.NewIntFromString(q.Out.Base); !ok || est.LT(floor) {
+		t.Status, t.Error = poolStatusHeld, fmt.Sprintf("the AETH is on Osmosis, but selling now would pay %s USDC, under the minOutput you gave (%s USDC): it waits there, and nothing was signed. Call again later with the same idempotencyKey; it sells once the pool pays that much again",
+			q.Out.Amount, formatMicro(floor.BigInt()))
+		save(false)
+		return
+	}
+	minOut := floor
+	if freshMin, ok := math.NewIntFromString(q.MinOutput.Base); ok && freshMin.GT(minOut) {
+		minOut = freshMin
+	}
+	t.MinOut, t.Status, t.Error, t.Before = minOut.String(), poolStatusSwapping, "", held.AmountOf(usdcPool.AETHDenom()).String()
 	save(false)
 }
 
 // refreshSwapFloor takes a fresh quote immediately before signing and
 // refuses if that quote's output is below the trade's minOutput, or if
 // fees and impact now exceed maxCostPercent. A better fresh minOutput
-// raises the floor the swap is signed with.
+// raises what the swap is signed with; nothing here lowers it, and it is
+// never under the floor the caller gave (tradeFloor), whatever the
+// record's minOut says.
 func refreshSwapFloor(ctx context.Context, c *osmo.Client, t *poolTrade) error {
 	unit := "uusdc"
 	if t.Kind == "sell" {
@@ -890,9 +929,16 @@ func refreshSwapFloor(ctx context.Context, c *osmo.Client, t *poolTrade) error {
 		return newError(codePoolUnavailable, "Osmosis: the fresh quote had no output")
 	}
 	minOut, ok := math.NewIntFromString(t.MinOut)
-	if !ok || minOut.IsNil() {
+	if !ok || minOut.IsNil() || t.MinOut == "" {
 		minOut = math.ZeroInt()
 	}
+	if floor := tradeFloor(t); floor.GT(minOut) {
+		minOut = floor
+	}
+	if !minOut.IsPositive() {
+		return newError(codeMinOutputRequired, "this trade has no minOutput recorded, so nothing was signed: start a new trade with one")
+	}
+	t.MinOut = minOut.String()
 	if freshOut.LT(minOut) {
 		return newError(codeSlippageExceeded, fmt.Sprintf("a fresh quote would pay %s, below minOutput %s: the price moved past the slippage limit, so nothing was signed", q.Out.Amount, t.MinOut))
 	}
@@ -903,6 +949,23 @@ func refreshSwapFloor(ctx context.Context, c *osmo.Client, t *poolTrade) error {
 		t.MinOut = freshMin.String()
 	}
 	return nil
+}
+
+// poolOutUnit is the smallest unit of what a pool trade receives, as a
+// minOutput may name it after its number: a buy receives AETH, a sell
+// USDC. poolOutUnitText says it for a message.
+func poolOutUnit(kind string) string {
+	if kind == "buy" {
+		return "uaeth"
+	}
+	return "uusdc"
+}
+
+func poolOutUnitText(kind string) string {
+	if kind == "buy" {
+		return "uaeth"
+	}
+	return "millionths of a USDC"
 }
 
 func tradeErrorText(err error) string {

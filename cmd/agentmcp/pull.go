@@ -34,6 +34,59 @@ const (
 
 func pullGrantKey(grantee string) string { return "pull-grant/" + grantee }
 
+// The daily limit and allowances (audit3 WAL-6).
+//
+// An allowance is an on-chain grant the seller can draw in full, whenever
+// it likes, without this agent signing anything more. So it is counted
+// against the rolling 24 h limit when it is granted, all of it, like a
+// prepaid deposit: before, only each request's price was counted, and an
+// agent steered to N pull services could commit N times the
+// per-transaction limit in a day.
+//
+// Requests paid under an allowance counted this way are not counted
+// again: pullAllowance.Left is what remains of the counted amount, and a
+// request's price comes off it. A request this state has no counted
+// allowance for (one granted by an agentmcp from before this, or with
+// another state file), or one whose price is more than what's left, is
+// counted by itself as before.
+//
+// What the code can't know, it counts on the safe side:
+//   - a new allowance to the same grantee replaces the old one on chain;
+//     it is counted in full, and the old one's count stays in the window
+//     until it is 24 h old (the seller may have collected all of it);
+//   - an allowance the owner revokes, or one the seller never draws,
+//     stays counted until it is 24 h old: agentmcp doesn't watch for
+//     either;
+//   - an allowance whose transaction was refused or failed in its block
+//     is not counted (its count is released).
+type pullAllowance struct {
+	PayTo  string `json:"payTo"`           // the only account it pays
+	Denom  string `json:"denom,omitempty"` // "" for AETH
+	Left   int64  `json:"left"`            // of the counted amount, not yet used by requests
+	TxHash string `json:"txHash"`          // the grant; also its spend event's tag
+	// Expires is when the grant ends on chain.
+	Expires time.Time `json:"expires"`
+}
+
+// countedAllowance is the allowance to grantee that was counted against
+// the daily limit and still covers price to payTo, or nil.
+func (st *agentState) countedAllowance(grantee, payTo string, asset wallet.Asset, price math.Int, now time.Time) *pullAllowance {
+	pa := st.PullAllowances[grantee]
+	if pa == nil || pa.PayTo != payTo || pa.Denom != recordDenom(asset) || !pa.Expires.After(now) || !price.IsInt64() || pa.Left < price.Int64() {
+		return nil
+	}
+	return pa
+}
+
+// dropAllowance forgets a counted allowance whose grant didn't happen
+// (refused, or failed in its block) and releases its count.
+func (st *agentState) dropAllowance(grantee, txHash string) {
+	if pa := st.PullAllowances[grantee]; pa != nil && pa.TxHash == txHash {
+		delete(st.PullAllowances, grantee)
+	}
+	st.releaseSpend(txHash)
+}
+
 // pullGrantMemo describes an allowance in the owner's approval request.
 func pullGrantMemo(payTo string) string { return "aether-pull allowance, payable only to " + payTo }
 
@@ -73,10 +126,12 @@ func fetchPull(ctx context.Context, in fetchPaidInput, method string, req paywal
 
 	attempt := func() (*httpResult, error) {
 		// Each request is money leaving this account once it's
-		// collected: it counts against the daily limit now.
+		// collected. Under an allowance that was counted against the
+		// daily limit when it was granted, it is already counted;
+		// otherwise it counts now.
 		stateMu.Lock()
 		st, err := loadState()
-		if err == nil && !st.hasSpend(spendTag) {
+		if err == nil && !st.hasSpend(spendTag) && st.countedAllowance(req.Extra.Grantee, req.PayTo, asset, price, time.Now()) == nil {
 			err = checkLimits(st, asset, price)
 		}
 		stateMu.Unlock()
@@ -97,7 +152,15 @@ func fetchPull(ctx context.Context, in fetchPaidInput, method string, req paywal
 			stateMu.Lock()
 			st, err := loadState()
 			if err == nil && !st.hasSpend(spendTag) {
-				st.Events = append(st.Events, newSpend(time.Now(), asset, price.Int64(), spendTag))
+				now, count := time.Now(), price.Int64()
+				if pa := st.countedAllowance(req.Extra.Grantee, req.PayTo, asset, price, now); pa != nil {
+					// Part of the allowance already counted: nothing
+					// more against the limit. The zero event keeps a
+					// retry of this request from coming off it twice.
+					pa.Left -= count
+					count = 0
+				}
+				st.Events = append(st.Events, newSpend(now, asset, count, spendTag))
 				err = st.save()
 			}
 			stateMu.Unlock()
@@ -198,10 +261,14 @@ func ensurePullGrantTx(ctx context.Context, w *wallet.Wallet, agent string, req 
 			}
 			stateMu.Unlock()
 			*hash = rec.TxHash
-			return awaitPullGrant(ctx, c, rec.TxHash, timeoutSeconds, pending)
+			return awaitPullGrant(ctx, c, grantee, rec.TxHash, timeoutSeconds, pending)
 		}
 		// Settled (confirmed, then used up or replaced; or failed):
-		// a new allowance may be granted.
+		// a new allowance may be granted. One that failed in its block
+		// granted nothing: its count against the daily limit goes.
+		if stat == statusFailed {
+			st.dropAllowance(grantee, rec.TxHash)
+		}
 		delete(st.Sends, key)
 	}
 	l, err := limitsFor(asset)
@@ -209,9 +276,17 @@ func ensurePullGrantTx(ctx context.Context, w *wallet.Wallet, agent string, req 
 		stateMu.Unlock()
 		return out, false, err
 	}
-	if allowance.Int64() > l.perTx {
+	if !allowance.IsInt64() || allowance.Int64() > l.perTx {
 		stateMu.Unlock()
 		return out, false, newError(codePerTxLimit, fmt.Sprintf("a %s allowance exceeds the per-transaction limit of %s; ask for a smaller pullAllowance", asset.Format(allowance), asset.Format(math.NewInt(l.perTx))))
+	}
+	// The seller can draw all of it: it counts against the rolling 24 h
+	// limit now, in full (see pullAllowance). Checked before the owner is
+	// asked, and again here on the call that signs.
+	if now := time.Now(); st.spentInWindow(now, asset.Denom)+allowance.Int64() > l.daily {
+		err := dailyLimitError(st, now, asset, allowance.Int64())
+		stateMu.Unlock()
+		return out, false, err
 	}
 	// Granting an allowance commits up to its amount: the owner approves
 	// it like a payment of that much.
@@ -239,7 +314,8 @@ func ensurePullGrantTx(ctx context.Context, w *wallet.Wallet, agent string, req 
 		stateMu.Unlock()
 		return out, false, err
 	}
-	msg, err := wallet.SendGrantMsg(agent, grantee, sdk.NewCoins(sdk.NewCoin(asset.Denom, allowance)), []string{req.PayTo}, time.Now().Add(pullGrantDays*24*time.Hour))
+	grantExpires := time.Now().Add(pullGrantDays * 24 * time.Hour)
+	msg, err := wallet.SendGrantMsg(agent, grantee, sdk.NewCoins(sdk.NewCoin(asset.Denom, allowance)), []string{req.PayTo}, grantExpires)
 	if err != nil {
 		stateMu.Unlock()
 		return out, false, newError(codePaymentUnsupported, err.Error())
@@ -262,6 +338,14 @@ func ensurePullGrantTx(ctx context.Context, w *wallet.Wallet, agent string, req 
 		TxHash: wallet.TxHash(signed), TxBase64: base64.StdEncoding.EncodeToString(signed.Bytes), Sequence: seq, CreatedAt: time.Now()}
 	st.Sends[key] = rec
 	consumeApproval(st, gate.IdempotencyKey)
+	// Counted against the daily limit from the moment it is signed; an
+	// earlier allowance to this grantee is replaced on chain, and its own
+	// count stays until it is 24 h old.
+	st.Events = append(st.Events, newSpend(rec.CreatedAt, asset, allowance.Int64(), rec.TxHash))
+	if st.PullAllowances == nil {
+		st.PullAllowances = map[string]*pullAllowance{}
+	}
+	st.PullAllowances[grantee] = &pullAllowance{PayTo: req.PayTo, Denom: recordDenom(asset), Left: allowance.Int64(), TxHash: rec.TxHash, Expires: grantExpires}
 	// Recorded before it's broadcast: a retry re-sends these bytes.
 	if err := st.save(); err != nil {
 		stateMu.Unlock()
@@ -271,6 +355,7 @@ func ensurePullGrantTx(ctx context.Context, w *wallet.Wallet, agent string, req 
 	if err == nil && res.Code != 0 && res.Code != codeTxInMempool {
 		noteSequenceRefusal(rec.From, res.Code, res.RawLog)
 		delete(st.Sends, key)
+		st.dropAllowance(grantee, rec.TxHash) // refused: nothing was granted
 		_ = st.save()
 		stateMu.Unlock()
 		return out, false, newError(chainErrorCode(res.Codespace, res.Code, res.RawLog, codeTxRejected), "the allowance was rejected: "+res.RawLog)
@@ -287,10 +372,10 @@ func ensurePullGrantTx(ctx context.Context, w *wallet.Wallet, agent string, req 
 	}
 	notify("pull_allowance_granted", map[string]any{"grantee": grantee, "payTo": req.PayTo, "allowance": newAssetAmountDTO(asset, allowance), "txHash": rec.TxHash})
 	*hash = rec.TxHash
-	return awaitPullGrant(ctx, c, rec.TxHash, timeoutSeconds, pending)
+	return awaitPullGrant(ctx, c, grantee, rec.TxHash, timeoutSeconds, pending)
 }
 
-func awaitPullGrant(ctx context.Context, c chain, hash string, timeoutSeconds int, pending func(hash, msg string) (fetchPaidOutput, bool, error)) (fetchPaidOutput, bool, error) {
+func awaitPullGrant(ctx context.Context, c chain, grantee, hash string, timeoutSeconds int, pending func(hash, msg string) (fetchPaidOutput, bool, error)) (fetchPaidOutput, bool, error) {
 	if timeoutSeconds <= 0 {
 		timeoutSeconds = defaultFetchWait
 	}
@@ -302,6 +387,13 @@ func awaitPullGrant(ctx context.Context, c chain, hash string, timeoutSeconds in
 	case statusPending:
 		return pending(hash, "granted this service an allowance, not in a block yet. Call fetch_paid again with the same idempotencyKey to continue -- it won't grant again")
 	case statusFailed:
+		// Nothing was granted: it no longer counts against the limit.
+		stateMu.Lock()
+		if st, err := loadState(); err == nil {
+			st.dropAllowance(grantee, hash)
+			_ = st.save()
+		}
+		stateMu.Unlock()
 		e := newError(confirmed.ErrorCode, "the allowance failed on chain: "+confirmed.RawLog)
 		e.TxHash = hash
 		return fetchPaidOutput{}, false, e

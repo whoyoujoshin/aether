@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -440,6 +441,8 @@ func (p *Paywall) signReceipt(r *http.Request, paid paidRequest, status int, bod
 // serveReceipted serves next, adding a receipt when receipts are on,
 // and returns the response status.
 func (p *Paywall) serveReceipted(w http.ResponseWriter, r *http.Request, next http.Handler, paid paidRequest) int {
+	r, done := paidContext(r)
+	defer done()
 	if p.cfg.Receipts == nil && !p.offerReceiptOn() {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
@@ -456,4 +459,20 @@ func (p *Paywall) serveReceipted(w http.ResponseWriter, r *http.Request, next ht
 	next.ServeHTTP(rw, r)
 	rw.finish()
 	return rw.status
+}
+
+// paidRequestTimeout bounds a paid request once its buyer can no longer
+// end it by hanging up.
+const paidRequestTimeout = 15 * time.Minute
+
+// paidContext detaches a paid request from its client's connection: from
+// here the upstream's own answer decides whether the payment was used. A
+// buyer who hangs up while the upstream works would otherwise make the
+// proxy answer 502 to nobody, which reads as "not served": the payment
+// is released (or, on Base, never settled) although the upstream did its
+// work, and for an upstream whose work is the product (a notarized hash,
+// an arbiter's ruling) one payment, or none, buys any number of them.
+func paidContext(r *http.Request) (*http.Request, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), paidRequestTimeout)
+	return r.WithContext(ctx), cancel
 }

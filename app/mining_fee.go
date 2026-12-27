@@ -41,11 +41,17 @@ func miningFeeChecker(k pow.Keeper) func(ctx sdk.Context, tx sdk.Tx) (sdk.Coins,
 		gas := feeTx.GetGas()
 
 		if ctx.IsCheckTx() {
-			if miner, native := loneNativeSubmission(tx); native != nil && gas <= miningSubmissionMaxGas {
+			if miner, native := loneNativeSubmission(tx); native != nil {
+				// Whatever its gas or fee: a lone native submission that
+				// can't be accepted has no place in the mempool, where its
+				// claimed hash would compete in the proposer's tie-break
+				// (fair_finds.go).
 				if _, err := k.CheckNativeSubmission(ctx, miner, native); err != nil {
 					return nil, 0, err
 				}
-				return feeCoins, MiningPriority, nil
+				if gas <= miningSubmissionMaxGas {
+					return feeCoins, MiningPriority, nil
+				}
 			}
 			minGasPrices := ctx.MinGasPrices()
 			if !minGasPrices.IsZero() {

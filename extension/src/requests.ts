@@ -162,3 +162,40 @@ export function originOf(url: string | undefined): string | undefined {
     return undefined;
   }
 }
+
+/**
+ * Which of the wallet's own pages a message came from, by the sender's URL
+ * (the caller has already checked it is one of the extension's pages).
+ */
+export type OwnPage = "popup" | "approve" | "other";
+
+export function ownPageOf(url: string | undefined): OwnPage {
+  let path = "";
+  try {
+    path = new URL(url ?? "").pathname;
+  } catch {
+    return "other";
+  }
+  if (path === "/popup.html") return "popup";
+  if (path === "/approve.html") return "approve";
+  return "other";
+}
+
+/**
+ * Whether a message counts as the person using the wallet, which pushes
+ * the auto-lock out (audit3 WAL-4).
+ *
+ * The popup opens only when the person clicks the toolbar button and closes
+ * when it loses focus, so everything it asks counts. The approval window is
+ * opened by a website's request and keeps the worker awake on a timer while
+ * it waits, so there only the person's own answers count: unlocking, and
+ * approving or rejecting. A website's requests never count (the caller
+ * doesn't ask this for them): any page, connected or not, could otherwise
+ * keep the wallet unlocked by asking for the chain ID every few minutes, or
+ * by leaving an approval window open.
+ */
+export function countsAsUse(page: OwnPage, op: string): boolean {
+  if (page === "popup") return true;
+  if (page === "approve") return op === "unlock" || op === "decide";
+  return false;
+}

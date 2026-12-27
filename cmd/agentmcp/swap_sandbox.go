@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
-	"strings"
 	"time"
 
 	"cosmossdk.io/math"
@@ -25,8 +25,8 @@ const sandboxSwapMaxWait = 120 // seconds: an HTTP call shouldn't hang longer
 type swapFromTestWalletInput struct {
 	WalletToken     string  `json:"walletToken" jsonschema:"the token create_test_wallet returned"`
 	Amount          string  `json:"amount,omitempty" jsonschema:"the AETH to swap, with its unit, e.g. \"0.005 AETH\". Leave out with txHash to follow up a swap already sent"`
-	SlippagePercent float64 `json:"slippagePercent,omitempty" jsonschema:"how far below the quote the swap may fill (default 1, at most 50)"`
-	MinOutput       string  `json:"minOutput,omitempty" jsonschema:"instead of slippagePercent: the least OSMO to accept, in uosmo"`
+	SlippagePercent float64 `json:"slippagePercent,omitempty" jsonschema:"no longer sets the minimum: give minOutput. Kept so older calls still parse"`
+	MinOutput       string  `json:"minOutput,omitempty" jsonschema:"required for a new swap: the least OSMO to accept, in uosmo, as quote_swap showed it to you (its minOutput.uosmo). The swap is signed with exactly this, and refused, with nothing signed, if a fresh quote is already under it"`
 	MaxCostPercent  float64 `json:"maxCostPercent,omitempty" jsonschema:"refuse if the quote's fees and price impact exceed this (default 3)"`
 	TxHash          string  `json:"txHash,omitempty" jsonschema:"follow up a swap this wallet already sent, instead of sending one"`
 	WaitSeconds     int     `json:"waitSeconds,omitempty" jsonschema:"how long to wait for the swap to finish (default 60, max 120); a swap takes about 25 seconds"`
@@ -88,7 +88,14 @@ func swapFromTestWallet(ctx context.Context, in swapFromTestWalletInput) (swapAe
 	if a.Denom != baseDenom || !amount.IsPositive() {
 		return out, newError(codeInvalidAmount, "amount must be a positive amount of AETH, e.g. \"0.005 AETH\"")
 	}
-	minOut, quote, err := swapMinOutput(ctx, in.Amount, in.SlippagePercent, in.MinOutput, in.MaxCostPercent)
+	floor, err := parseMinOutput(in.MinOutput, "uosmo")
+	if err != nil {
+		return out, err
+	}
+	if floor.IsNil() {
+		return out, minOutputRequired("uosmo", "quote_swap")
+	}
+	minOut, quote, err := swapMinOutput(ctx, in.Amount, in.SlippagePercent, floor, in.MaxCostPercent)
 	out.Quote = quote
 	if err != nil {
 		return out, err
@@ -119,38 +126,39 @@ func swapFromTestWallet(ctx context.Context, in swapFromTestWalletInput) (swapAe
 	return trackSwap(ctx, c, sc, address, hash, before, deadline, out)
 }
 
-// swapMinOutput is the minOutput a swap is sent with: the explicit one,
-// or the quote's for slippage, refusing a quote that costs more than
-// maxCost percent. Without a quote it needs an explicit one.
-func swapMinOutput(ctx context.Context, amount string, slippage float64, explicit string, maxCost float64) (math.Int, *quoteSwapOutput, error) {
-	var min math.Int
-	if explicit != "" {
-		v, ok := math.NewIntFromString(strings.TrimSuffix(strings.TrimSpace(explicit), "uosmo"))
-		if !ok || !v.IsPositive() {
-			return min, nil, newError(codeInvalidAmount, fmt.Sprintf("minOutput must be a positive number of uosmo, e.g. \"382882\"; got %q", explicit))
-		}
-		min = v
+// swapMinOutput is the minOutput a swap is sent with: floor, the
+// caller's own (swap_floor.go), never one worked out here. It quotes to
+// refuse a swap that costs more than maxCost percent, or whose estimate
+// is already under floor; a quote source that can't be reached refuses
+// nothing, since the contract on Osmosis holds the swap to floor anyway.
+func swapMinOutput(ctx context.Context, amount string, slippage float64, floor math.Int, maxCost float64) (math.Int, *quoteSwapOutput, error) {
+	if floor.IsNil() || !floor.IsPositive() {
+		return floor, nil, minOutputRequired("uosmo", "quote_swap")
 	}
 	if maxCost == 0 {
 		maxCost = swapDefaultMaxCost
 	}
 	if maxCost < 0 || maxCost > 100 {
-		return min, nil, newError(codeInvalidArgument, "maxCostPercent must be between 0 and 100")
+		return floor, nil, newError(codeInvalidArgument, "maxCostPercent must be between 0 and 100")
+	}
+	if slippage < 0 || slippage > quoteMaxSlip {
+		return floor, nil, newError(codeInvalidArgument, fmt.Sprintf("slippagePercent must be between 0 and %g", quoteMaxSlip))
 	}
 	q, err := quoteSwap(ctx, quoteSwapInput{Amount: amount, SlippagePercent: slippage})
 	if err != nil {
-		if min.IsNil() {
-			return min, nil, err
+		var ae *agentError
+		if errors.As(err, &ae) && (ae.Code == codeInvalidAmount || ae.Code == codeInvalidArgument) {
+			return floor, nil, err
 		}
-		return min, nil, nil
+		return floor, nil, nil
 	}
 	if cost, ok := new(big.Rat).SetString(q.CostPercent); ok && cost.Cmp(new(big.Rat).SetFloat64(maxCost)) > 0 {
-		return min, &q, newError(codeSwapCostTooHigh, fmt.Sprintf("this swap would cost %s%% in fees and price impact, more than maxCostPercent %g: swap less, or raise maxCostPercent", q.CostPercent, maxCost))
+		return floor, &q, newError(codeSwapCostTooHigh, fmt.Sprintf("this swap would cost %s%% in fees and price impact, more than maxCostPercent %g: swap less, or raise maxCostPercent", q.CostPercent, maxCost))
 	}
-	if min.IsNil() {
-		min, _ = math.NewIntFromString(q.MinOutput.Uosmo)
+	if est, ok := math.NewIntFromString(q.Out.Uosmo); ok && est.LT(floor) {
+		return floor, &q, underFloor(q.Out.Uosmo, floor.String(), "uosmo")
 	}
-	return min, &q, nil
+	return floor, &q, nil
 }
 
 // trackSwap follows a sent swap until deadline. before is the sender's

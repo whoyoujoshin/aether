@@ -173,7 +173,7 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 		store = c.Redeemed
 	}
 	before, _ := strconv.ParseInt(ep.Authorization.ValidBefore, 10, 64)
-	if !store.Redeem("evm:"+id, time.Unix(before, 0).Add(time.Hour)) {
+	if !store.Redeem("evm:"+id, x402.EVMRedeemedUntil(before)) {
 		logEVM(req, payer, "refused: authorization already used")
 		p.paymentRequired(w, r, ErrAlreadyRedeemed, "this payment has already been used for a response", "")
 		return
@@ -185,6 +185,10 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 		}
 	}()
 
+	// From here the buyer hanging up changes nothing: the upstream's own
+	// answer decides, and a served request is settled (paidContext).
+	r, done := paidContext(r)
+	defer done()
 	buf := &heldResponse{header: http.Header{}, status: http.StatusOK}
 	// Payer(w) names who pays while the upstream runs; the header is
 	// replaced by the settlement's, or removed if nothing settles.

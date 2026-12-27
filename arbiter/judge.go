@@ -66,6 +66,17 @@ var judgeSchema = json.RawMessage(`{
   }
 }`)
 
+// apiUnavailable reports an API status that says the API, or this
+// arbiter's access to it, is the trouble (overload, rate limit, server
+// error, a bad or unfunded key), not the request's content.
+func apiUnavailable(status int) bool {
+	switch status {
+	case 401, 403, 429:
+		return true
+	}
+	return status >= 500
+}
+
 // judgeInput is the user turn: the spec's fields and the delivery, as
 // JSON so that neither party's text can close a section early.
 type judgeInput struct {
@@ -107,7 +118,15 @@ func (j *claudeJudge) Judge(ctx context.Context, spec jobs.Spec, delivery []byte
 	if err != nil {
 		var apiErr *anthropic.Error
 		if errors.As(err, &apiErr) {
+			if apiUnavailable(apiErr.StatusCode) {
+				return Judgment{}, fmt.Errorf("%w: the Claude API answered %d: %s", errModelUnavailable, apiErr.StatusCode, apiErr.RawJSON())
+			}
 			return Judgment{}, fmt.Errorf("the Claude API answered %d: %s", apiErr.StatusCode, apiErr.RawJSON())
+		}
+		if ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
+			// Never reached the API (DNS, connection, TLS). Running out
+			// of time is not this: a long enough answer does that.
+			return Judgment{}, fmt.Errorf("%w: %v", errModelUnavailable, err)
 		}
 		return Judgment{}, err
 	}

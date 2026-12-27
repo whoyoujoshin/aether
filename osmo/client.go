@@ -221,24 +221,76 @@ func (c *Client) ReadPool(ctx context.Context) (Pool, error) {
 	return p, nil
 }
 
-// gasPrice is the uosmo a unit of gas is priced at: Osmosis's current
-// base fee with room to rise, never under the floor.
-func (c *Client) gasPrice(ctx context.Context) *big.Rat {
-	var out struct {
-		BaseFee string `json:"base_fee"`
+// ErrFeeAboveCeiling is a fee the node's answers work out to that is over
+// this wallet's ceiling (DefaultMaxFeeUosmo, DefaultMaxFeeUSDC): nothing
+// is signed.
+var ErrFeeAboveCeiling = errors.New("fee above this wallet's ceiling")
+
+// ErrNodeAnswer is an Osmosis node's answer about fees or gas that isn't
+// a usable number (missing, zero, negative, not a number, absurdly
+// large): nothing is signed on it.
+var ErrNodeAnswer = errors.New("Osmosis's node gave an unusable answer")
+
+// nodeDecimal reads a positive decimal number a node sent ("0.0025",
+// "5"), strictly: digits with an optional fraction, no sign, exponent,
+// "Inf" or "NaN", and short enough to be a price.
+func nodeDecimal(s, what string) (*big.Rat, error) {
+	if s == "" {
+		return nil, fmt.Errorf("%w: no %s", ErrNodeAnswer, what)
 	}
-	price := big.NewRat(5, 100) // what Tokyo's relayer pays when the base fee can't be read
-	if err := c.get(ctx, "/osmosis/txfees/v1beta1/cur_eip_base_fee", &out); err == nil {
-		if f, ok := new(big.Rat).SetString(out.BaseFee); ok && f.Sign() > 0 {
-			price = f.Mul(f, big.NewRat(3, 2))
+	if len(s) > 60 {
+		return nil, fmt.Errorf("%w: %s is %d characters long", ErrNodeAnswer, what, len(s))
+	}
+	dot := false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c >= '0' && c <= '9':
+		case c == '.' && !dot && i > 0 && i < len(s)-1:
+			dot = true
+		default:
+			return nil, fmt.Errorf("%w: %s %q isn't a number", ErrNodeAnswer, what, s)
 		}
+	}
+	r, ok := new(big.Rat).SetString(s)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s %q isn't a number", ErrNodeAnswer, what, s)
+	}
+	if r.Sign() <= 0 {
+		return nil, fmt.Errorf("%w: %s %q isn't more than zero", ErrNodeAnswer, what, s)
+	}
+	return r, nil
+}
+
+// fallbackGasPrice is what Tokyo's relayer pays, used when no endpoint
+// answers the base-fee question at all.
+var fallbackGasPrice = big.NewRat(5, 100)
+
+// gasPrice is the uosmo a unit of gas is priced at: Osmosis's current
+// base fee with room to rise, never under the floor. A node that can't be
+// asked leaves the fallback price; one that answers something that isn't
+// a positive number is an error (the fee ceiling bounds an answer that is
+// merely too high).
+func (c *Client) gasPrice(ctx context.Context) (*big.Rat, error) {
+	var out struct {
+		BaseFee *string `json:"base_fee"`
+	}
+	price := new(big.Rat).Set(fallbackGasPrice)
+	if err := c.get(ctx, "/osmosis/txfees/v1beta1/cur_eip_base_fee", &out); err == nil {
+		if out.BaseFee == nil {
+			return nil, fmt.Errorf("%w: no base fee", ErrNodeAnswer)
+		}
+		f, err := nodeDecimal(*out.BaseFee, "base fee")
+		if err != nil {
+			return nil, err
+		}
+		price = f.Mul(f, big.NewRat(3, 2))
 	}
 	floor := new(big.Rat)
 	floor.SetFloat64(c.Cfg.GasPriceFloor)
 	if price.Cmp(floor) < 0 {
-		return floor
+		return floor, nil
 	}
-	return price
+	return price, nil
 }
 
 // ceilRat is r rounded up to a whole number.
@@ -250,35 +302,108 @@ func ceilRat(r *big.Rat) *big.Int {
 	return q
 }
 
+// maxFee is the ceiling for a fee paid in denom, and whether fees are
+// paid in denom at all.
+func (c *Client) maxFee(denom string) (sdkmath.Int, bool) {
+	switch denom {
+	case "uosmo":
+		if c.Cfg.MaxFeeUosmo != 0 {
+			return sdkmath.NewIntFromUint64(c.Cfg.MaxFeeUosmo), true
+		}
+		return sdkmath.NewIntFromUint64(DefaultMaxFeeUosmo), true
+	case c.Cfg.USDC:
+		if c.Cfg.MaxFeeUSDC != 0 {
+			return sdkmath.NewIntFromUint64(c.Cfg.MaxFeeUSDC), true
+		}
+		return sdkmath.NewIntFromUint64(DefaultMaxFeeUSDC), true
+	}
+	return sdkmath.Int{}, false
+}
+
+// checkFee is the last word before a transaction is signed: its fee is
+// one coin, in OSMO or the pool's USDC, more than nothing and no more
+// than the ceiling, for no more than MaxGas. Everything the node said
+// about gas and prices ends up in these two numbers.
+func (c *Client) checkFee(gas uint64, fee sdk.Coin) error {
+	if gas == 0 || gas > MaxGas {
+		return fmt.Errorf("%w: a gas limit of %d (at most %d): nothing was signed", ErrFeeAboveCeiling, gas, MaxGas)
+	}
+	max, ok := c.maxFee(fee.Denom)
+	if !ok {
+		return fmt.Errorf("%w: a fee in %s, which this wallet doesn't pay fees in: nothing was signed", ErrFeeAboveCeiling, fee.Denom)
+	}
+	if fee.Amount.IsNil() || !fee.Amount.IsPositive() {
+		return fmt.Errorf("%w: a fee of nothing: nothing was signed", ErrNodeAnswer)
+	}
+	if fee.Amount.GT(max) {
+		name := "OSMO"
+		if fee.Denom != "uosmo" {
+			name = "USDC"
+		}
+		return fmt.Errorf("Osmosis's node asks a fee of %s %s, %w of %s %s: nothing was signed", formatMicro(fee.Amount), name, ErrFeeAboveCeiling, formatMicro(max), name)
+	}
+	return nil
+}
+
 // feeIn is the fee for gas, in uosmo when the account holds enough and
 // otherwise in another token it holds that Osmosis takes for fees (USDC),
-// converted at Osmosis's own spot price with a margin.
+// converted at Osmosis's own spot price with a margin. The caller checks
+// the result against the ceiling (checkFee) before signing.
 func (c *Client) feeIn(ctx context.Context, gas uint64, held sdk.Coins) (sdk.Coin, error) {
-	uosmo := sdkmath.NewIntFromBigInt(ceilRat(new(big.Rat).Mul(new(big.Rat).SetInt64(int64(gas)), c.gasPrice(ctx))))
+	if gas == 0 || gas > MaxGas {
+		return sdk.Coin{}, fmt.Errorf("%w: a gas limit of %d (at most %d): nothing was signed", ErrFeeAboveCeiling, gas, MaxGas)
+	}
+	price, err := c.gasPrice(ctx)
+	if err != nil {
+		return sdk.Coin{}, err
+	}
+	uosmo := sdkmath.NewIntFromBigInt(ceilRat(new(big.Rat).Mul(new(big.Rat).SetUint64(gas), price)))
+	if !uosmo.IsPositive() {
+		return sdk.Coin{}, fmt.Errorf("%w: a fee of nothing", ErrNodeAnswer)
+	}
 	if held.AmountOf("uosmo").GTE(uosmo) {
 		return sdk.NewCoin("uosmo", uosmo), nil
 	}
+	// Say so here when the OSMO fee itself is over the ceiling: the
+	// account's balance isn't the problem.
+	if max, _ := c.maxFee("uosmo"); uosmo.GT(max) {
+		return sdk.Coin{}, c.checkFee(gas, sdk.Coin{Denom: "uosmo", Amount: uosmo})
+	}
 	var out struct {
-		SpotPrice string `json:"spot_price"`
+		SpotPrice *string `json:"spot_price"`
 	}
 	if err := c.get(ctx, "/osmosis/txfees/v1beta1/spot_price_by_denom?denom="+url.QueryEscape(c.Cfg.USDC), &out); err != nil {
 		return sdk.Coin{}, fmt.Errorf("the Osmosis account needs about %s OSMO for the fee (USDC isn't taken for fees: %v)", formatMicro(uosmo), err)
 	}
 	// spot_price is uosmo per unit of the fee token.
-	spot, ok := new(big.Rat).SetString(out.SpotPrice)
-	if !ok || spot.Sign() <= 0 {
-		return sdk.Coin{}, fmt.Errorf("the Osmosis account needs about %s OSMO for the fee", formatMicro(uosmo))
+	if out.SpotPrice == nil {
+		return sdk.Coin{}, fmt.Errorf("the Osmosis account needs about %s OSMO for the fee (%w: no spot price for USDC)", formatMicro(uosmo), ErrNodeAnswer)
+	}
+	spot, err := nodeDecimal(*out.SpotPrice, "spot price")
+	if err != nil {
+		return sdk.Coin{}, fmt.Errorf("the Osmosis account needs about %s OSMO for the fee (%w)", formatMicro(uosmo), err)
 	}
 	need := new(big.Rat).Quo(new(big.Rat).SetInt(uosmo.BigInt()), spot)
 	need.Mul(need, big.NewRat(5, 4))
-	fee := sdk.NewCoin(c.Cfg.USDC, sdkmath.NewIntFromBigInt(ceilRat(need)))
+	amt := ceilRat(need)
+	if amt.Sign() <= 0 {
+		amt = big.NewInt(1)
+	}
+	if amt.BitLen() > 128 {
+		return sdk.Coin{}, fmt.Errorf("%w: a USDC fee beyond counting at spot price %s: nothing was signed", ErrFeeAboveCeiling, *out.SpotPrice)
+	}
+	fee := sdk.Coin{Denom: c.Cfg.USDC, Amount: sdkmath.NewIntFromBigInt(amt)}
+	if err := c.checkFee(gas, fee); err != nil {
+		return sdk.Coin{}, err
+	}
 	if held.AmountOf(c.Cfg.USDC).LT(fee.Amount) {
 		return sdk.Coin{}, fmt.Errorf("the Osmosis account can't pay the fee: about %s OSMO or %s USDC", formatMicro(uosmo), formatMicro(fee.Amount))
 	}
 	return fee, nil
 }
 
-// simulate is the gas txBytes uses.
+// simulate is the gas txBytes uses: a whole number above zero and no more
+// than MaxGas, or an error.
 func (c *Client) simulate(ctx context.Context, txBytes []byte) (uint64, error) {
 	body, _ := json.Marshal(map[string]string{"tx_bytes": base64.StdEncoding.EncodeToString(txBytes)})
 	var out struct {
@@ -289,7 +414,14 @@ func (c *Client) simulate(ctx context.Context, txBytes []byte) (uint64, error) {
 	if err := c.do(ctx, http.MethodPost, "/cosmos/tx/v1beta1/simulate", body, &out); err != nil {
 		return 0, err
 	}
-	return strconv.ParseUint(out.GasInfo.GasUsed, 10, 64)
+	used, err := strconv.ParseUint(out.GasInfo.GasUsed, 10, 64)
+	if err != nil || used == 0 {
+		return 0, fmt.Errorf("%w: simulated gas %q", ErrNodeAnswer, out.GasInfo.GasUsed)
+	}
+	if used > MaxGas {
+		return 0, fmt.Errorf("%w: the node says it takes %d gas (at most %d): nothing was signed", ErrFeeAboveCeiling, used, MaxGas)
+	}
+	return used, nil
 }
 
 // TxResult is a transaction's outcome on Osmosis.

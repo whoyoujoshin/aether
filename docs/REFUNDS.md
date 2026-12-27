@@ -176,6 +176,7 @@ Paywall:
 ```bash
 paywall --upstream http://127.0.0.1:8000 --pay-to aether1... \
   --price "0.01 AETH" --grpc localhost:9090 --chain-id aether-1 \
+  --settlement-claims /var/lib/paywall/claims \
   --receipt-key receipts --keyring-dir /var/lib/paywall/keyring \
   --refunds --refund-ledger /var/lib/paywall/refunds.json \
   --refund-max "0.05 AETH" --refund-budget "1 AETH" \

@@ -3,6 +3,7 @@ package main
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -242,6 +243,29 @@ func ceilSeconds(d time.Duration) int {
 // anyone else are ignored, so a direct caller can't pick its own
 // identity.
 func clientIP(r *http.Request, trusted map[string]bool) string {
+	return callerKey(remoteIP(r, trusted))
+}
+
+// callerKey is the limiter identity for an IP address: an IPv4 address
+// as it is, an IPv6 address as its /64, which is what one customer is
+// given (2^64 addresses would otherwise be 2^64 callers).
+func callerKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	a = a.Unmap().WithZone("")
+	if a.Is4() || a.IsLoopback() {
+		return a.String()
+	}
+	p, err := a.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
+}
+
+func remoteIP(r *http.Request, trusted map[string]bool) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr

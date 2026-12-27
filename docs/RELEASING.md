@@ -2,6 +2,17 @@
 
 Tags are pushed by hand, so nothing reaches `@latest`, the release downloads or the MCP Registry without someone deciding to ship it. Tag when `agentmcp`, `paywall`, the clients or anything chain-facing changes; explorer and docs changes don't need a release.
 
+## 0. The release gate
+
+Before a tag, and before anything is deployed from a commit, run the release gate on that commit and keep its summary with the release notes:
+
+```bash
+git checkout <merge-commit-sha>
+bash scripts/rc/release-gate.sh --strict
+```
+
+It builds `aetherd` reproducibly (the two hashes in its summary are the ones the release must match), runs every test suite, and runs the rehearsals in `scripts/rc/`: the real binaries against devnets on that machine, about an hour and a half on 4 cores. A release whose gate hasn't passed isn't tagged. [RELEASE-GATE.md](RELEASE-GATE.md) lists the steps and which program each one exercises.
+
 ## 1. Tag
 
 From a clone, on the merge commit you're releasing, named by its full hash (never a branch name):

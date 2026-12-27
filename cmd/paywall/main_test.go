@@ -21,6 +21,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv("PAYWALL_TEST_RUN_MAIN") == "1" {
+		main() // served_sharing_test.go runs the command itself
+		return
+	}
 	app.SetAddressPrefixes()
 	os.Exit(m.Run())
 }

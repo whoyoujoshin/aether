@@ -14,7 +14,7 @@ go build -o /tmp/paywall ./cmd/paywall
 /tmp/paywall --listen 127.0.0.1:8603 --upstream http://127.0.0.1:8602 \
   --pay-to aether1... --price "0.0005 AETH" --name hello \
   --base-usdc-price 0.001 --base-pay-to 0x... --base-network base-sepolia \
-  --base-facilitator http://127.0.0.1:8601 &
+  --base-facilitator http://127.0.0.1:8601 --settlement-claims /tmp/paywall-claims &
 PAYWALL=http://127.0.0.1:8603/hello node interop.mjs
 ```
 

@@ -25,6 +25,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/whoyoujoshin/aether/relayer/dstplan"
+	"github.com/whoyoujoshin/aether/relayer/guarded"
 	"log"
 	"os"
 	"time"
@@ -59,6 +61,8 @@ func main() {
 		maxWait  = flag.Duration("max-backoff", 10*time.Minute, "after failed cycles, wait up to this long between tries (the wait doubles from --interval with each failure in a row)")
 		refresh  = flag.Duration("refresh-after", time.Hour, "update Aether's client of the other chain at least this often, even with no packets, so it never nears expiry")
 		maxMsgs  = flag.Int("max-msgs", 20, "most packets, acknowledgements and timeouts per transaction")
+		maxGas   = flag.Uint64("max-gas", guarded.DefaultMaxGas, "most gas one transaction may be signed for: the gas limit, and so the fee, comes from the node's simulation, and nothing is signed above this")
+		reserve  = flag.Int("fee-reserve-updates", 72, "keep this many client updates' fees back: once the signer's balance is down to that, only client updates are sent and packets wait (healthz then answers 503); 0 keeps nothing back")
 		gasAdj   = flag.Float64("gas-adjustment", 1.3, "multiplier on simulated gas: each transaction's gas is simulated first, so a large client update or a full batch never runs out")
 		expiryAt = flag.Duration("expiry-warning", 24*time.Hour, "report unhealthy when the client expires sooner than this")
 		listen   = flag.String("listen", "127.0.0.1:8096", "health endpoint address; empty disables it")
@@ -98,12 +102,22 @@ func main() {
 	if err != nil {
 		log.Fatalf("connecting to %s: %v", *cpartyChainID, err)
 	}
+	// Every request to either node is bounded in time and in the size of
+	// its answer.
+	if err := guarded.Bound(aether, *aetherRPC, *aetherGRPC); err != nil {
+		log.Fatalf("connecting to aether: %v", err)
+	}
+	if err := guarded.Bound(cparty, *cpartyRPC, ""); err != nil {
+		log.Fatalf("connecting to %s: %v", *cpartyChainID, err)
+	}
 	log.Printf("relaying %s -> aether over %s as %s", *cpartyChainID, *clientID, aether.FromAddrStr)
 
+	r := &guarded.Runner{Src: cparty, Dst: aether, ClientID: *clientID, MaxMsgs: *maxMsgs, RefreshAfter: *refresh,
+		MaxGas: *maxGas, ReserveUpdates: *reserve, Logf: log.Printf}
+	r.PlanFunc = dstplan.For(r)
+	dstplan.LogSends(r, log.Printf)
 	loop.Run(loop.Config{Interval: *interval, MaxBackoff: *maxWait, ExpiryWarning: *expiryAt, Listen: *listen, Once: *once},
-		func() (*relayer.PlanResult, time.Time, error) {
-			return cycle(cparty, aether, *clientID, *maxMsgs, *refresh)
-		})
+		func() (*guarded.Report, time.Time, error) { return cycle(r) })
 }
 
 // cycle relays what's pending once: up to maxMsgs packets,
@@ -117,7 +131,8 @@ const stalledAfter = 5 * time.Minute
 // errAetherStalled is a cycle skipped because Aether has stopped.
 var errAetherStalled = errors.New("aether has made no new block")
 
-func cycle(cparty, aether *relayer.Chain, clientID string, maxMsgs int, refreshAfter time.Duration) (*relayer.PlanResult, time.Time, error) {
+func cycle(r *guarded.Runner) (*guarded.Report, time.Time, error) {
+	aether := r.Dst
 	// While Aether is halted every update would fail ("header from the
 	// future"), after reading headers and validator sets from the other
 	// chain's RPC: on 2026-12-12, 2.5 hours of that got the relayer's
@@ -125,19 +140,17 @@ func cycle(cparty, aether *relayer.Chain, clientID string, maxMsgs int, refreshA
 	// cmd/outbound. Ask Aether first and wait without touching the other
 	// chain.
 	if t, err := aether.LatestBlockTime(); err == nil && time.Since(t) > stalledAfter {
-		expiry, _ := relayer.ClientExpiry(aether, clientID)
+		expiry, _ := relayer.ClientExpiry(aether, r.ClientID)
 		return nil, expiry, fmt.Errorf("%w since %s; not reading the other chain until it does", errAetherStalled, t.UTC().Format(time.RFC3339))
 	}
-	plan, err := relayer.Plan(cparty, aether, clientID, aether.FromAddrStr, maxMsgs, refreshAfter)
-	if err == nil && plan.Any() {
-		if _, err = aether.SignAndBroadcast(plan.Msgs...); err == nil {
-			log.Printf("relayed onto aether at proof height %s: %d packets, %d acknowledgements, %d timeouts (client update: %v)",
-				plan.ProofHeight, plan.Packets, plan.Acks, plan.Timeouts, plan.Update)
-		}
+	rep, err := r.Cycle()
+	if s := rep.Sent; s.Update || s.Packets+s.Acks+s.Timeouts > 0 {
+		log.Printf("relayed onto aether at proof height %s: %d packets, %d acknowledgements, %d timeouts (client update: %v)",
+			s.ProofHeight, s.Packets, s.Acks, s.Timeouts, s.Update)
 	}
-	expiry, expErr := relayer.ClientExpiry(aether, clientID)
+	expiry, expErr := relayer.ClientExpiry(aether, r.ClientID)
 	if err == nil {
 		err = expErr
 	}
-	return plan, expiry, err
+	return rep, expiry, err
 }

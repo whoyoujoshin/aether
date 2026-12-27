@@ -906,6 +906,7 @@
       const [busy, setBusy] = useState("");
       const [copied, setCopied] = useState(false);
       const [wd, setWd] = useState(null); // withdraw form {to, asset, amount}
+      const [waitQuote, setWaitQuote] = useState(null); // {aeth, usdc, min}: the quote shown before Sell waiting AETH
       const load = async () => {
         try { setInfo(await api("/api/osmosis")); setErr(""); } catch (e) { setErr(e.message); }
       };
@@ -947,17 +948,38 @@
       }
       const create = () => run("create", async () => { setCreated(await api("/api/osmosis/create", {})); });
       const recover = () => run("recover", async () => { await api("/api/osmosis/recover", { mnemonic: phrase }); setRecovering(false); setPhrase(""); await load(); });
+      // The "at least" shown under the amount is sent with the trade
+      // (minAeth / minUsdc): walletapi signs nothing that would fill for
+      // less, whatever Osmosis's node says at trade time. quoteFor is the
+      // quote on screen only if it is for the amount typed now.
+      const quoteFor = (field) => (quote && !quote.error && micro !== null && quote[field] === micro.toString() && /^[1-9]\d*$/.test(quote.min || "") ? quote : null);
+      const shownQuote = quoteFor(mode === "buy" ? "usdc" : "aeth");
       const buy = () => run("buy", async () => {
-        const d = await api("/api/osmosis/buy", { usdc: micro.toString(), to: owner.name });
-        setJob({ id: d.id, status: "quoting", usdc: micro.toString() });
+        const q = quoteFor("usdc");
+        if (!q) throw new Error("The quote isn't for this amount yet: wait for it and try again.");
+        const d = await api("/api/osmosis/buy", { usdc: q.usdc, to: owner.name, minAeth: q.min });
+        setJob({ id: d.id, status: "quoting", usdc: q.usdc });
       });
       const sell = () => run("sell", async () => {
-        const d = await api("/api/osmosis/sell", { aeth: micro.toString(), from: owner.name });
-        setJob({ id: d.id, kind: "sell", status: "sending", aeth: micro.toString() });
+        const q = quoteFor("aeth");
+        if (!q) throw new Error("The quote isn't for this amount yet: wait for it and try again.");
+        const d = await api("/api/osmosis/sell", { aeth: q.aeth, from: owner.name, minUsdc: q.min });
+        setJob({ id: d.id, kind: "sell", status: "sending", aeth: q.aeth });
+      });
+      // Sell waiting AETH: quote first, show the minimum, then sell exactly
+      // the quoted amount for no less than that.
+      const quoteWaiting = () => run("sellw", async () => {
+        const waiting = BigInt((info.balances && info.balances.aeth) || "0");
+        if (waiting <= 0n) throw new Error("No AETH is waiting in the Osmosis account.");
+        const q = await api("/api/osmosis/quote?aeth=" + waiting.toString());
+        if (q.aeth !== waiting.toString() || !/^[1-9]\d*$/.test(q.min || "")) throw new Error("Osmosis gave no usable quote: try again.");
+        setWaitQuote(q);
       });
       const sellWaiting = () => run("sellw", async () => {
-        const d = await api("/api/osmosis/sell", { waiting: true });
-        setJob({ id: d.id, kind: "sell", status: "swapping" });
+        const q = waitQuote;
+        setWaitQuote(null);
+        const d = await api("/api/osmosis/sell", { waiting: true, aeth: q.aeth, minUsdc: q.min });
+        setJob({ id: d.id, kind: "sell", status: "swapping", aeth: q.aeth });
       });
       const sendHome = () => run("home", async () => {
         const d = await api("/api/osmosis/send-home", { to: owner.name });
@@ -1015,6 +1037,22 @@
       const price = r && BigInt(r.aeth) > 0n ? (Number(r.usdc) / Number(r.aeth)).toFixed(4) : null;
       const strandedAeth = BigInt(b.aeth || "0") > 0n;
 
+      if (waitQuote && !job) {
+        return (
+          <div className="card">
+            <h2>Sell waiting AETH</h2>
+            <p className="note">
+              Sell the <b>{aeth(waitQuote.aeth, 4)} AETH</b> waiting in your Osmosis account for about <b>{usdc(waitQuote.usdc, 4)} USDC</b>,
+              at least <b>{usdc(waitQuote.min, 4)}</b>. If the pool pays less than that when the sale is made, nothing is sold and the AETH keeps waiting.
+            </p>
+            {err && <div className="banner" style={{ margin: "14px 0 0" }}>{err}</div>}
+            <div className="actions">
+              <button className="btn" disabled={!!busy} onClick={() => setWaitQuote(null)}>Cancel</button>
+              <button className="btn primary" disabled={!!busy} onClick={sellWaiting}>{busy === "sellw" ? "Starting…" : "Sell for at least " + usdc(waitQuote.min, 4) + " USDC"}</button>
+            </div>
+          </div>
+        );
+      }
       if (job && job.withdrew) {
         return (
           <div className="card">
@@ -1091,13 +1129,13 @@
             {mode === "buy" ? (
               <div className={"hint" + (amt && !amtOk ? " bad" : quote && !quote.error ? " ok" : "")}>
                 {amt && !amtOk ? (micro !== null && micro > held ? "more than the account holds" : "an amount of USDC")
-                  : quote ? (quote.error ? quote.error : "about " + aeth(quote.aeth, 4) + " AETH, at least " + aeth(quote.min, 4) + " (fails, keeping your USDC, if the pool moves more than 1%)")
+                  : quote ? (quote.error ? quote.error : "about " + aeth(quote.aeth, 4) + " AETH, at least " + aeth(quote.min, 4) + " (nothing is swapped, and your USDC stays, if the pool would pay less)")
                   : "to " + owner.name}
               </div>
             ) : (
               <div className={"hint" + (amt && !amtOk ? " bad" : quote && !quote.error ? " ok" : "")}>
                 {amt && !amtOk ? (micro !== null && micro > sellable ? "more than " + owner.name + " holds (keep 0.00004 AETH for the transfer fee)" : "an amount of AETH")
-                  : quote ? (quote.error ? quote.error : "about " + usdc(quote.usdc, 4) + " USDC, at least " + usdc(quote.min, 4) + " (fails if the pool moves more than 1%; the AETH then waits in the Osmosis account)")
+                  : quote ? (quote.error ? quote.error : "about " + usdc(quote.usdc, 4) + " USDC, at least " + usdc(quote.min, 4) + " (nothing is sold if the pool would pay less; the AETH then waits in the Osmosis account)")
                   : "from " + owner.name + ", to USDC in your Osmosis account"}
               </div>
             )}
@@ -1105,10 +1143,10 @@
             {err && <div className="banner" style={{ margin: "14px 0 0" }}>{err}</div>}
             <div className="actions">
               {strandedAeth && <button className="btn" disabled={!!busy} onClick={sendHome}>{busy === "home" ? "Sending…" : "Send waiting AETH home"}</button>}
-              {strandedAeth && mode === "sell" && feeOnOsmosis && <button className="btn" disabled={!!busy} onClick={sellWaiting}>{busy === "sellw" ? "Starting…" : "Sell waiting AETH"}</button>}
+              {strandedAeth && mode === "sell" && feeOnOsmosis && <button className="btn" disabled={!!busy} onClick={quoteWaiting}>{busy === "sellw" ? "Asking Osmosis…" : "Sell waiting AETH"}</button>}
               {mode === "buy"
-                ? <button className="btn primary" disabled={!amtOk || !quote || !!quote.error || !!busy} onClick={buy}>{busy === "buy" ? "Starting…" : "Buy AETH"}</button>
-                : <button className="btn primary" disabled={!amtOk || !quote || !!quote.error || !feeOnOsmosis || !!busy} onClick={sell}>{busy === "sell" ? "Starting…" : "Sell AETH"}</button>}
+                ? <button className="btn primary" disabled={!amtOk || !shownQuote || !!busy} onClick={buy}>{busy === "buy" ? "Starting…" : "Buy AETH"}</button>
+                : <button className="btn primary" disabled={!amtOk || !shownQuote || !feeOnOsmosis || !!busy} onClick={sell}>{busy === "sell" ? "Starting…" : "Sell AETH"}</button>}
             </div>
           </div>
           <div className="card">
@@ -1764,6 +1802,22 @@
       // Every 10 s too: if walletapi restarts (and forgets the password),
       // the window locks at once, not at the next payment.
       useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, []);
+      // The auto-lock counts use, not reading: the timers above and on
+      // Home and Buy don't keep the wallet open. Typing and clicking do,
+      // reported here at most once every 15 s (and never by a timer).
+      useEffect(() => {
+        let last = 0;
+        const active = (e) => {
+          if (e && e.isTrusted === false) return;
+          const now = Date.now();
+          if (now - last < 15000) return;
+          last = now;
+          api("/api/keyring/activity", {}).then((d) => { if (d && d.locked) load(); }).catch(() => {});
+        };
+        window.addEventListener("keydown", active, true);
+        window.addEventListener("pointerdown", active, true);
+        return () => { window.removeEventListener("keydown", active, true); window.removeEventListener("pointerdown", active, true); };
+      }, []);
       useEffect(() => {
         const relock = () => load();
         window.addEventListener("wallet-locked", relock);

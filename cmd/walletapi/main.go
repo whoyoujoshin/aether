@@ -126,7 +126,7 @@ func handleAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wal, err := newWallet()
+	wal, err := readWallet() // a read: not use for the auto-lock
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -159,7 +159,7 @@ func handleAccount(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/accounts
 func handleAccounts(w http.ResponseWriter, r *http.Request) {
-	wal, err := newWallet()
+	wal, err := readWallet() // a read: not use for the auto-lock
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -427,6 +427,7 @@ func main() {
 	http.HandleFunc("/api/keyring/unlock", withCORS(handleUnlock))
 	http.HandleFunc("/api/keyring/migrate", withCORS(handleMigrate))
 	http.HandleFunc("/api/keyring/remove-unencrypted", withCORS(handleRemoveUnencrypted))
+	http.HandleFunc("/api/keyring/activity", withCORS(handleActivity))
 	http.HandleFunc("/api/keyring/lock", withCORS(handleLock))
 	http.HandleFunc("/api/keyring/lock-after", withCORS(handleLockAfter))
 	http.HandleFunc("/api/keyring/change-password", withCORS(handleChangePassword))

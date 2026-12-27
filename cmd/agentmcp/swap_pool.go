@@ -14,13 +14,15 @@ import (
 // 3737. It quotes first, refuses over the size cap or the slippage
 // limit, then runs the same buy or sell path as buy_aeth / sell_aeth
 // (idempotency, spending caps, approval). preview returns the quote
-// and the checks without signing.
+// and the checks without signing; its minOutput is what the caller then
+// passes back as the trade's floor (swap_floor.go).
 
 type swapInput struct {
 	From            string  `json:"from" jsonschema:"what to spend: USDC or AETH"`
 	To              string  `json:"to" jsonschema:"what to receive: AETH when spending USDC, USDC when spending AETH"`
 	Amount          string  `json:"amount" jsonschema:"what to spend, WITH its unit: \"1 USDC\" or \"1 AETH\""`
-	MaxSlippageBps  int     `json:"maxSlippageBps,omitempty" jsonschema:"most the fill may slip below a fresh quote, in basis points (default and max: this server's --swap-max-slippage-bps, 100 unless the owner raised it)"`
+	MinOutput       string  `json:"minOutput,omitempty" jsonschema:"required unless preview is true: the least to accept, in the output's smallest unit (uaeth when buying AETH, millionths of a USDC when selling), as this tool's preview or quote_aeth_usdc showed it to you (minOutput.base). The swap is never signed under it, and nothing is signed if a fresh quote is already under it"`
+	MaxSlippageBps  int     `json:"maxSlippageBps,omitempty" jsonschema:"most the fill may slip below a fresh quote, in basis points (default and max: this server's --swap-max-slippage-bps, 100 unless the owner raised it). In a preview it sets the minOutput shown; in a trade it can only raise the signed minimum above minOutput, never lower it"`
 	SlippagePercent float64 `json:"slippagePercent,omitempty" jsonschema:"same limit as a percent (1 = 100 bps); don't give both this and maxSlippageBps with different values"`
 	MaxCostPercent  float64 `json:"maxCostPercent,omitempty" jsonschema:"refuse if fees and price impact together would take more than this (default 5). The pool is small: a trade of a few USDC moves its price"`
 	Preview         bool    `json:"preview,omitempty" jsonschema:"quote and check the caps without signing or broadcasting"`
@@ -72,8 +74,12 @@ func swapTool(ctx context.Context, in swapInput) (swapOutput, error) {
 	if in.IdempotencyKey == "" {
 		return out, newError(codeInvalidArgument, "idempotencyKey is required")
 	}
+	if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+		return out, err
+	}
 	trade, err := poolTradeTool(ctx, kind, poolTradeInput{
 		Amount:          in.Amount,
+		MinOutput:       in.MinOutput,
 		SlippagePercent: slip,
 		MaxCostPercent:  in.MaxCostPercent,
 		IdempotencyKey:  in.IdempotencyKey,
@@ -129,7 +135,7 @@ func previewSwap(ctx context.Context, kind string, in swapInput, slip float64) (
 	if q.CostPercent > maxCost {
 		return out, newError(codePoolCost, fmt.Sprintf("fees and price impact would take %.2f%%, over maxCostPercent %.2f%%: trade less, or raise maxCostPercent if that's acceptable", q.CostPercent, maxCost))
 	}
-	out.Message = "preview: nothing was signed. Call again with preview false and an idempotencyKey to swap."
+	out.Message = "preview: nothing was signed. To swap, call again with preview false, an idempotencyKey, and minOutput set to this preview's minOutput.base (" + min.Base + "): the swap is never signed under the minOutput you give."
 	return out, nil
 }
 

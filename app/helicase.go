@@ -106,13 +106,26 @@ type HelicaseSource interface {
 type helicaseSourceHolder struct{ HelicaseSource }
 
 // helicaseState holds the source PrepareProposal reads, which the worker
-// sets from another goroutine, and the transactions of the last few
-// committed blocks.
+// sets from another goroutine, the transactions of the last few
+// committed blocks, and the relay transactions that executed in the last
+// helicaseReplayWindow blocks. All of it is this node's own memory: it is
+// never part of consensus state, and it starts empty at each start.
 type helicaseState struct {
 	source atomic.Pointer[helicaseSourceHolder]
 
 	mu        sync.Mutex
 	committed map[[sha256.Size]byte]int64 // tx hash -> height it was committed at
+
+	// done is the relay transactions that executed with code 0, by hash,
+	// with the height they did; order is the same entries oldest first,
+	// for dropping them.
+	done  map[[sha256.Size]byte]int64
+	order []helicaseDone
+}
+
+type helicaseDone struct {
+	hash   [sha256.Size]byte
+	height int64
 }
 
 // helicaseRecentBlocks is how many blocks back a proposer remembers what
@@ -120,6 +133,15 @@ type helicaseState struct {
 // blocks after it was computed, so a batch whose transactions already
 // made it into a block can come round again; this covers that with room.
 const helicaseRecentBlocks = 10
+
+// helicaseReplayWindow is how many blocks back a node remembers the
+// relay transactions that executed, and helicaseReplayMax the most it
+// remembers (the oldest go first). About 29 hours of blocks: longer than
+// it takes anyone to notice a relayer that has stopped.
+const (
+	helicaseReplayWindow = 20_000
+	helicaseReplayMax    = 200_000
+)
 
 // noteCommitted remembers the transactions of the block at height.
 func (s *helicaseState) noteCommitted(height int64, txs [][]byte) {
@@ -146,21 +168,123 @@ func (s *helicaseState) committedAt(bz []byte) int64 {
 	return s.committed[sha256.Sum256(bz)]
 }
 
-// FinalizeBlock is BaseApp's, noting the block's transactions for
-// helicasePrepareProposal. A relay transaction has no signature and no
-// sequence, so proposing the same one again makes a transaction with the
-// same hash: executing it is a no-op, but CometBFT's transaction index
-// keeps one result per hash, so the no-op's result replaces the one that
-// delivered the packet, and cmd/outbound, which finds Aether's
-// acknowledgements by searching that index, can no longer find it. Seen
-// on a devnet with 1 s blocks, 2026-10-26. This is the proposer's own
-// memory, never consensus: validators don't check it.
+// noteDone remembers that the relay transaction bz executed with code 0
+// in the block at height.
+func (s *helicaseState) noteDone(height int64, bz []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.done == nil {
+		s.done = map[[sha256.Size]byte]int64{}
+	}
+	// Forget what is out of the window, and the oldest when full.
+	drop := 0
+	for drop < len(s.order) && (s.order[drop].height <= height-helicaseReplayWindow || len(s.order)-drop >= helicaseReplayMax) {
+		if e := s.order[drop]; s.done[e.hash] == e.height {
+			delete(s.done, e.hash)
+		}
+		drop++
+	}
+	if drop > 0 {
+		s.order = append(s.order[:0], s.order[drop:]...)
+	}
+	h := sha256.Sum256(bz)
+	if _, seen := s.done[h]; seen {
+		return // keep the first
+	}
+	s.done[h] = height
+	s.order = append(s.order, helicaseDone{hash: h, height: height})
+}
+
+// doneAt is the height at which the relay transaction with exactly these
+// bytes executed with code 0, if this node saw it in the last
+// helicaseReplayWindow blocks before height; else 0.
+func (s *helicaseState) doneAt(height int64, bz []byte) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at := s.done[sha256.Sum256(bz)]
+	if at == 0 || at >= height || at <= height-helicaseReplayWindow {
+		return 0
+	}
+	return at
+}
+
+// FinalizeBlock is BaseApp's, noting afterwards, in this node's own
+// memory, the block's transactions and which of its relay transactions
+// executed. Nothing here changes what the block does or what is
+// returned for it.
+//
+// A relay transaction has no signature and no sequence, so the same
+// bytes are valid in any block, any number of times, at no cost. Run
+// again, a transaction that delivered a packet is a no-op with code 0
+// and no events, with the same hash; CometBFT's transaction index keeps
+// one result per hash, so the no-op's result replaces the one that
+// delivered the packet, and a relayer that finds Aether's
+// acknowledgements by searching that index can no longer find it. An
+// honest proposer did this by accident on a devnet (a stale batch, 1 s
+// blocks, 2026-10-26); a dishonest one can do it on purpose. So:
+//
+//   - a proposer never proposes a relay transaction it saw committed in
+//     the last helicaseRecentBlocks blocks, or saw execute in the last
+//     helicaseReplayWindow (helicasePrepareProposal);
+//   - a validator rejects a proposal that carries the same relay
+//     transaction twice, or one it saw execute in the last
+//     helicaseReplayWindow blocks (helicaseProcessProposal).
+//
+// Only a relay transaction that executed with code 0 is remembered: one
+// that failed did nothing, and the same bytes may be right later.
+//
+// This is each node's own memory, never consensus: it is empty after a
+// restart, a node that has it votes against such a proposal and one
+// that doesn't votes for it, and a block that carries a repeat anyway
+// executes exactly as it always has. It protects while validators with
+// over a third of the power remember; the relayers don't depend on it
+// (relayer/guarded reads the event from the block's results).
 func (app *App) FinalizeBlock(req *abci.RequestFinalizeBlock) (*abci.ResponseFinalizeBlock, error) {
 	res, err := app.BaseApp.FinalizeBlock(req)
 	if err == nil {
 		app.helicase.noteCommitted(req.Height, req.Txs)
+		app.noteRelayTxsDone(req, res)
 	}
 	return res, err
+}
+
+// noteRelayTxsDone remembers the block's relay transactions that
+// executed with code 0. It reads req and res and nothing else, and a
+// panic in it is swallowed: it must never be able to fail a block.
+func (app *App) noteRelayTxsDone(req *abci.RequestFinalizeBlock, res *abci.ResponseFinalizeBlock) {
+	defer func() { _ = recover() }()
+	if res == nil || !app.helicaseActive(req.Height) {
+		return
+	}
+	for i, bz := range req.Txs {
+		if i >= len(res.TxResults) || res.TxResults[i] == nil || res.TxResults[i].Code != 0 {
+			continue
+		}
+		if tx, err := app.TxDecode(bz); err == nil && isHelicaseTx(tx) {
+			app.helicase.noteDone(req.Height, bz)
+		}
+	}
+}
+
+// relayMsgsValid runs each message's own ValidateBasic. Every validator
+// runs it on every transaction of a proposal before anything executes
+// (ProcessProposalVerifyTx, whenever the node has an app-side mempool,
+// as aetherd always does), and one failure rejects the whole proposal:
+// so a proposer must never include a relay transaction that fails it.
+func relayMsgsValid(tx sdk.Tx) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = sdkerrors.Wrapf(ErrHelicaseInvalid, "a message's basic checks panicked: %v", r)
+		}
+	}()
+	for i, msg := range tx.GetMsgs() {
+		if m, ok := msg.(sdk.HasValidateBasic); ok {
+			if err := m.ValidateBasic(); err != nil {
+				return sdkerrors.Wrapf(ErrHelicaseInvalid, "message %d (%s) fails its basic checks: %v", i, sdk.MsgTypeURL(msg), err)
+			}
+		}
+	}
+	return nil
 }
 
 // SetHelicaseSource attaches the worker whose relay transactions this
@@ -333,6 +457,7 @@ func (app *App) helicasePrepareProposal(next sdk.PrepareProposalHandler) sdk.Pre
 		}
 		var relay [][]byte
 		var used, gas int64
+		proposed := map[[sha256.Size]byte]bool{}
 		for _, bz := range holder.RelayTxs(req.Height) {
 			if len(relay) == helicaseMaxTxsPerBlock || used+int64(len(bz)) > budget {
 				break
@@ -340,11 +465,22 @@ func (app *App) helicasePrepareProposal(next sdk.PrepareProposalHandler) sdk.Pre
 			if at := app.helicase.committedAt(bz); at != 0 {
 				continue // already in block at; see FinalizeBlock
 			}
+			if app.helicase.doneAt(req.Height, bz) != 0 {
+				continue // it executed already; see FinalizeBlock
+			}
+			if h := sha256.Sum256(bz); proposed[h] {
+				continue // the same transaction twice in one batch
+			} else {
+				proposed[h] = true
+			}
 			tx, err := app.TxDecode(bz)
 			if err == nil && isHelicaseTx(tx) {
 				err = validateHelicaseTx(tx)
 			} else if err == nil {
 				err = ErrHelicaseInvalid
+			}
+			if err == nil {
+				err = relayMsgsValid(tx)
 			}
 			if err != nil {
 				app.Logger().Error("helicase: dropping an invalid relay transaction from the proposal", "err", err)
@@ -381,12 +517,14 @@ func (app *App) helicasePrepareProposal(next sdk.PrepareProposalHandler) sdk.Pre
 }
 
 // helicaseProcessProposal rejects a proposal carrying a malformed relay
-// transaction, or more than helicaseMaxTxsPerBlock of them, before
-// next's checks. Their proofs are checked when they execute.
+// transaction, more than helicaseMaxTxsPerBlock of them, the same one
+// twice, or one this node saw execute already (see FinalizeBlock),
+// before next's checks. Their proofs are checked when they execute.
 func (app *App) helicaseProcessProposal(next sdk.ProcessProposalHandler) sdk.ProcessProposalHandler {
 	return func(ctx sdk.Context, req *abci.RequestProcessProposal) (*abci.ResponseProcessProposal, error) {
 		if app.helicaseActive(req.Height) {
 			n := 0
+			seen := map[[sha256.Size]byte]bool{}
 			for _, bz := range req.Txs {
 				tx, err := app.TxDecode(bz)
 				if err != nil || !isHelicaseTx(tx) {
@@ -399,6 +537,16 @@ func (app *App) helicaseProcessProposal(next sdk.ProcessProposalHandler) sdk.Pro
 				}
 				if err := validateHelicaseTx(tx); err != nil {
 					app.Logger().Error("helicase: rejecting a proposal with an invalid relay transaction", "height", req.Height, "err", err)
+					return &abci.ResponseProcessProposal{Status: abci.ResponseProcessProposal_REJECT}, nil
+				}
+				h := sha256.Sum256(bz)
+				if seen[h] {
+					app.Logger().Error("helicase: rejecting a proposal that carries the same relay transaction twice", "height", req.Height)
+					return &abci.ResponseProcessProposal{Status: abci.ResponseProcessProposal_REJECT}, nil
+				}
+				seen[h] = true
+				if at := app.helicase.doneAt(req.Height, bz); at != 0 {
+					app.Logger().Error("helicase: rejecting a proposal that repeats a relay transaction that already executed", "height", req.Height, "executed_at", at)
 					return &abci.ResponseProcessProposal{Status: abci.ResponseProcessProposal_REJECT}, nil
 				}
 			}

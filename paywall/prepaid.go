@@ -325,14 +325,47 @@ func (p *Paywall) creditDeposit(w http.ResponseWriter, r *http.Request, txHash, 
 		refuse(ErrInsufficient, fmt.Sprintf("deposits must be at least %s to %s", p.both(p.cfg.Prepaid.MinDeposit), p.cfg.PayTo))
 		return false
 	}
+	// A deposit this ledger has credited is credited: naming it again
+	// changes nothing.
+	ledger := p.cfg.Prepaid.Ledger
+	if dc, ok := ledger.(DepositChecker); ok {
+		done, err := dc.DepositCredited(txHash)
+		if err != nil {
+			log.Printf("paywall: reading deposit %s: %v", txHash, err)
+			http.Error(w, "failed to read the deposit's record", http.StatusInternalServerError)
+			return false
+		}
+		if done {
+			return true
+		}
+	}
+	// One transaction buys one thing, under any scheme and at any paywall
+	// sharing the store: the deposit claims the transaction's record
+	// before it is credited (served_tx.go). The claim names this ledger,
+	// so a credit cut short by a crash is finished the next time the
+	// deposit is named, and no other ledger can credit it.
+	if !p.claimTxFor(txHash, p.depositOwner) {
+		refuse(ErrAlreadyRedeemed, "transaction "+txHash+" has already been used: for a response, or as a deposit at another paywall")
+		return false
+	}
 	// Credit whoever the memo names: presenting someone else's deposit
 	// only credits them.
-	if _, _, err := p.cfg.Prepaid.Ledger.Credit(txHash, beneficiary, paid); err != nil {
+	if _, _, err := ledger.Credit(txHash, beneficiary, paid); err != nil {
+		// Nothing was credited: the claim goes, so the deposit can be
+		// named again.
+		p.releaseTx(txHash)
 		log.Printf("paywall: crediting deposit %s: %v", txHash, err)
 		http.Error(w, "failed to record the deposit", http.StatusInternalServerError)
 		return false
 	}
 	return true
+}
+
+// DepositChecker is a Ledger that can say whether it has credited a
+// deposit. With one, a deposit already credited is never looked at again;
+// without, Credit's own once-per-hash rule is relied on.
+type DepositChecker interface {
+	DepositCredited(depositTx string) (bool, error)
 }
 
 const prepaidInstructions = "For many requests: deposit at least minDeposit uaeth to payTo with memo depositMemo " +

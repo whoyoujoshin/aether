@@ -1099,8 +1099,8 @@ func newSandboxServer() *mcp.Server {
 	mcp.AddTool(server, annotate(&mcp.Tool{
 		Name: "swap_from_test_wallet",
 		Description: "Swap a test wallet's AETH for OSMO in the AETH/OSMO pool on Osmosis testnet; the OSMO comes back to the wallet on Aether in about 25 seconds. " +
-			"It quotes first and refuses if fees and price impact exceed maxCostPercent; the swap fills at no less than minOutput (the quote less slippagePercent), " +
-			"or doesn't happen and the AETH is refunded. To follow up a swap still in flight, pass its txHash instead of an amount.",
+			"Requires minOutput, the least OSMO to accept (in uosmo), as quote_swap showed it to you: the swap is signed with exactly that, and fills at no less, " +
+			"or doesn't happen and the AETH is refunded. It quotes again first and refuses, with nothing signed, if that quote is under minOutput or fees and price impact exceed maxCostPercent. To follow up a swap still in flight, pass its txHash instead of an amount.",
 	}), coded(toolSwapFromTestWallet))
 	addSandboxJobTools(server)
 	return server

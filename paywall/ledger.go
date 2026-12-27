@@ -1,6 +1,9 @@
 package paywall
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +22,7 @@ import (
 type FileLedger struct {
 	mu    sync.Mutex
 	path  string // "" keeps everything in memory (tests)
+	id    string // LedgerID
 	state ledgerState
 }
 
@@ -87,8 +91,19 @@ func NewFileLedger(path string) (*FileLedger, error) {
 		Pull:        map[string]*pullRecord{}, PullRequests: map[string]chargedRequest{}, Collections: map[string]Collection{},
 	}}
 	if path == "" {
+		var name [16]byte
+		if _, err := rand.Read(name[:]); err != nil {
+			return nil, err
+		}
+		l.id = "mem-" + hex.EncodeToString(name[:])
 		return l, nil
 	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256([]byte(abs))
+	l.id = hex.EncodeToString(sum[:16])
 	bz, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return l, nil
@@ -135,6 +150,20 @@ func (l *FileLedger) Balance(account string) (math.Int, error) {
 	defer l.mu.Unlock()
 	return l.balance(account), nil
 }
+
+// DepositCredited reports whether depositTx has been credited here.
+func (l *FileLedger) DepositCredited(depositTx string) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, done := l.state.Deposits[depositTx]
+	return done, nil
+}
+
+// LedgerID names this ledger among the ledgers of paywalls sharing one
+// served-transaction store: its file's absolute path, hashed. A ledger
+// kept in memory gets a name of its own. Moving the file changes the
+// name; the deposits it has credited stay credited (DepositCredited).
+func (l *FileLedger) LedgerID() string { return l.id }
 
 func (l *FileLedger) Credit(depositTx, account string, amount math.Int) (math.Int, bool, error) {
 	l.mu.Lock()
