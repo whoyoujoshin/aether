@@ -32,8 +32,28 @@ aetherd keys add payee --keyring-backend file --keyring-dir ./payee-key
 ```
 
 It prints the address (`aether1…`) and a recovery phrase: keep the phrase.
-Fund it with a little AETH from an account you hold (aether-1 has no
-faucet); listing costs 1 uaeth plus the fee.
+
+Use a key made this way, not one from an Ethereum-style or other Cosmos
+wallet. Aether accounts are post-quantum (ML-DSA-44) with long `aether1…`
+addresses, and the chain refuses payments to the shorter addresses those
+wallets make, so nobody could pay such a payee.
+
+**Open it.** A new address has no account until something is sent to it,
+and listing needs a little AETH. aether-1 has no faucet, but its account
+opener sends 0.001 AETH, once, to any address the chain has never seen,
+after a small proof of work. `wallet` (in the same release archive) solves
+the proof of work and asks for you:
+
+```bash
+wallet open-account aether1...
+```
+
+A listing costs 1 uaeth plus a 40 uaeth fee, so the opener's 0.001 AETH
+pays for about 24 listings or delistings. Payments then arrive in the same
+account. The opener answers `account_exists` for an address that already
+has an account: open the payee first, before anything else is sent to it,
+or fund it from an account you hold instead. agentmcp's `open_account` tool
+does the same for an agent's own key.
 
 ## 2. The paywall
 
