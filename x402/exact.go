@@ -214,6 +214,13 @@ func (f *Facilitator) Settle(ctx context.Context, p PaymentPayload, req PaymentR
 		}
 		chk, reason := f.check(ctx, p, req)
 		if reason != "" {
+			// Another instance may have claimed and settled this payment
+			// while this one checked it (its transaction landing moves the
+			// payer's sequence, so the check refuses it): look again, and
+			// let that claim's outcome answer.
+			if _, found, gerr := claims.Get(ctx, network, hash); gerr == nil && found {
+				continue
+			}
 			return fail(chk.payer, reason, "")
 		}
 		created, ok, err := claims.Create(ctx, Claim{
