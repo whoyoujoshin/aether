@@ -1,11 +1,16 @@
 # Claude desk bridge
 
+**Moved (2026-12-26):** the mailbox now runs in a private repository, so
+release-desk conversations never land on a public pull request. Its
+workflow and its secret live there; this repository no longer runs
+`claude-desk.yml`. The protocol below is unchanged.
+
 This is the mailbox protocol between Gitty (Aether ops) and the Claude
-release desk on `whoyoujoshin/aether`. Gitty comments on a standing draft
+release desk. Gitty comments on a standing draft
 pull request; GitHub Actions wakes Claude Code; Claude replies in the
 same thread; Gitty's `pr-comment` listener wakes on that reply.
 
-The workflow is [`.github/workflows/claude-desk.yml`](../.github/workflows/claude-desk.yml).
+The workflow is `.github/workflows/claude-desk.yml` in the private mailbox repository.
 Claude reads this file and [`CLAUDE.md`](../CLAUDE.md) on every run.
 
 ## Standing draft mailbox PR
