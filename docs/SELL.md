@@ -8,8 +8,10 @@ straight to your address. It takes about ten minutes.
 Agents then find your service with `find_services` (the read-only
 `aether-mcp` or a local `agentmcp`, [CONNECT.md](CONNECT.md)), pay with
 standard x402 or Aether's own schemes, and get your response. aether-1 is
-the mainnet: payments are real AETH and final. USDC joins once aether-1's
-Injective path is open.
+the mainnet: payments are real AETH and final. The same paywall can also
+take USDC on Base, so agents that hold only USDC there can buy too (see
+[USDC on Base](#usdc-on-base)); USDC on Aether itself joins once aether-1's
+Injective path is listed.
 
 **Settlement claims.** The x402 `exact` spec requires a shared,
 restart-durable claim on each payment across every instance that can settle
@@ -65,8 +67,8 @@ paywall --upstream http://localhost:8000 --listen :8402 \
 - Each paid request reaches your API with `X-Aether-Payer` (who paid) and
   `X-Aether-Payment-Tx` (the payment).
 
-To charge USDC instead (on a chain with a USDC path open; aether-1's isn't
-yet), give the price in USDC and its route. On the retired testnet that was:
+To charge USDC on Aether itself instead (on a chain with a USDC path open;
+aether-1's isn't listed yet), give the price in USDC and its route. On the retired testnet that was:
 
 ```bash
   --price "0.01 USDC" --usdc-path transfer/channel-2 \
@@ -76,6 +78,55 @@ yet), give the price in USDC and its route. On the retired testnet that was:
 One paywall charges one asset; run two for both. On aether-1 every
 transaction pays a fee (0.0001 uaeth a gas, or 0.0005 in USDC once listed),
 so a buyer needs a little of one or the other.
+
+## USDC on Base
+
+Most agents that pay by x402 today hold USDC on Base. Add a second offer to
+the same paywall and they can buy without ever holding AETH; buyers pick
+whichever offer they can pay. The paywall still needs `--pay-to` and an
+AETH `--price`, because the directory entry belongs to your Aether payee.
+
+```bash
+paywall --upstream http://localhost:8000 --listen :8402 \
+  --pay-to aether1... --price "0.001 AETH" \
+  --base-usdc-price "0.005" --base-pay-to 0xYourBaseAddress \
+  --cdp-key-file ./cdp-key.json --mime-type application/json \
+  --grpc grpc.aethchain.org:443 --chain-id aether-1 \
+  --name "Weather now" --description "Current weather for a city. GET ?city=Paris" \
+  --free /help --public-url https://api.example.com/weather \
+  --settlement-claims ./x402-claims
+```
+
+- `--base-usdc-price` is in USDC per request (`"0.005"` is half a cent), and
+  `--base-pay-to` is the 0x address on Base that receives it.
+- **Settlement:** the offer is x402's `exact` scheme on `eip155:8453`. The
+  buyer signs an EIP-3009 authorization (no gas for the buyer); the paywall
+  checks it, serves your API, and only then has the facilitator settle it,
+  so a request your API fails costs the buyer nothing. Each authorization
+  buys one response.
+- **The facilitator** is Coinbase's, which pays the Base gas. It needs your
+  own Coinbase Developer Platform Secret API key: the JSON file the portal
+  downloads, kept mode 600 (`--cdp-key-file`). Before going live, run
+  `paywall check-cdp-key ./cdp-key.json`: it prints Coinbase's answer, or
+  its reason for refusing. If the key has an IP allowlist, it must include
+  every address your server connects from (IPv6 too).
+- **Try it first on Base Sepolia:** `--base-network base-sepolia` settles
+  test USDC (`0x036CbD53842c5426634e7929541eC2318f3dCF7e`) through
+  x402.org's free facilitator, with no key.
+- **Coinbase's Bazaar** (its x402 catalog) lists a service from payments its
+  facilitator settles. `--bazaar-file <file>` describes your endpoint for
+  it: method, an example request and response, `serviceName`, `tags`,
+  `iconUrl` (examples in
+  [scripts/agentservices/bazaar/](../scripts/agentservices/bazaar/)). The
+  service appears after its first settled Base payment.
+- **What your API sees:** `X-Aether-Payer` is the buyer's 0x address, and
+  the paywall logs one line per Base payment (network, amount, payer and
+  outcome).
+
+The directory shows both offers (`find_services` returns the Base one under
+`otherNetworks`), and the explorer's Services page adds "or 0.005 USDC on
+Base". Aether's own services run this way: see
+[PAID-SERVICES-MAINNET.md](PAID-SERVICES-MAINNET.md#usdc-on-base).
 
 ## 3. List it
 
