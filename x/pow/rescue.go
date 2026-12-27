@@ -86,6 +86,7 @@ func (k Keeper) applyRescue(ctx sdk.Context) {
 			continue
 		}
 		k.RemoveActiveValidator(ctx, miner)
+		k.forgetCometKey(ctx, miner) // the operators took it out of CometBFT's set themselves
 		ctx.EventManager().EmitEvent(sdk.NewEvent("halt_rescue_dropped",
 			sdk.NewAttribute("consensus", strings.ToUpper(hex.EncodeToString(cons))),
 			sdk.NewAttribute("miner", miner.String()),

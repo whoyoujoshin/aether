@@ -17,4 +17,5 @@ var (
 	ErrInvalidAuthority            = sdkerrors.Register(ModuleName, 10, "invalid authority for MsgUpdateParams")
 	ErrInvalidParamValue           = sdkerrors.Register(ModuleName, 11, "invalid parameter value in MsgUpdateParams")
 	ErrConsensusKeyInUse           = sdkerrors.Register(ModuleName, 12, "consensus key is registered to another miner account")
+	ErrLastValidator               = sdkerrors.Register(ModuleName, 13, "the only active validator can't change its consensus key")
 )

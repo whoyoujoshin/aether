@@ -600,7 +600,11 @@ func (k Keeper) ApplyDueRotations(ctx sdk.Context) {
 		if p := st.PendingRotation; p != nil && p.ApplyHeight <= ctx.BlockHeight() {
 			st.PendingRotation = nil
 			changed = true
-			k.applyRotation(ctx, account, p)
+			if k.applyRotation(ctx, account, p) && KeyChangeDropsPendingOn(ctx) {
+				// The retired key's pending recovery-set change goes with
+				// it, as it does in MsgRecoverKey (stale_pending.go).
+				k.dropStaleRecovery(ctx, account, &st)
+			}
 		}
 		if p := st.PendingRecovery; p != nil && p.ApplyHeight <= ctx.BlockHeight() {
 			st.PendingRecovery = nil
@@ -620,7 +624,7 @@ func (k Keeper) ApplyDueRotations(ctx sdk.Context) {
 	}
 }
 
-func (k Keeper) applyRotation(ctx sdk.Context, account sdk.AccAddress, p *PendingRotation) {
+func (k Keeper) applyRotation(ctx sdk.Context, account sdk.AccAddress, p *PendingRotation) bool {
 	fail := func(reason string) {
 		ctx.EventManager().EmitEvent(sdk.NewEvent(EventTypeRotationFailed,
 			sdk.NewAttribute(AttributeAccount, account.String()), sdk.NewAttribute(AttributeReason, reason)))
@@ -628,17 +632,18 @@ func (k Keeper) applyRotation(ctx sdk.Context, account sdk.AccAddress, p *Pendin
 	acc := k.ak.GetAccount(ctx, account)
 	if acc == nil {
 		fail("account not found")
-		return
+		return false
 	}
 	if err := acc.SetPubKey(&mldsa.PubKey{Key: p.NewPubkey}); err != nil {
 		fail(err.Error())
-		return
+		return false
 	}
 	k.ak.SetAccount(ctx, acc)
 	k.keyChanged(ctx, account)
 	ctx.EventManager().EmitEvent(sdk.NewEvent(EventTypeRotationApplied,
 		sdk.NewAttribute(AttributeAccount, account.String()),
 		sdk.NewAttribute(AttributeNewPubkey, pubkeyDigest(p.NewPubkey))))
+	return true
 }
 
 // IsRotationMsg: the messages that change who signs for an account.

@@ -46,6 +46,10 @@ import (
 // works unmodified, because none of it depends on how the chain's
 // genesis was constructed.
 
+// ibcTestChainDB makes the database of an IBC test chain: in memory,
+// unless a test that measures disk work swaps it.
+var ibcTestChainDB = func(*testing.T) dbm.DB { return dbm.NewMemDB() }
+
 func newIBCTestChain(t *testing.T, coord *ibctesting.Coordinator, chainID string) *ibctesting.TestChain {
 	t.Helper()
 	return newIBCTestChainWithOptions(t, coord, chainID)
@@ -91,7 +95,7 @@ func newIBCTestChainWithOptions(t *testing.T, coord *ibctesting.Coordinator, cha
 	defer func(orig int64) { ibcActivationHeight = orig }(ibcActivationHeight)
 	ibcActivationHeight = 0
 
-	app := New(log.NewNopLogger(), dbm.NewMemDB(), nil, true, nil, t.TempDir(), 0, emptyAppOptions{}, append([]func(*baseapp.BaseApp){baseapp.SetChainID(chainID)}, opts...)...).(*App)
+	app := New(log.NewNopLogger(), ibcTestChainDB(t), nil, true, nil, t.TempDir(), 0, emptyAppOptions{}, append([]func(*baseapp.BaseApp){baseapp.SetChainID(chainID)}, opts...)...).(*App)
 	require.True(t, app.ibcWired)
 
 	genesisTime := coord.CurrentTime.UTC()

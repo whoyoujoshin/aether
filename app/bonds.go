@@ -39,3 +39,20 @@ func bondTakeOn(ctx sdk.Context) bool { return gates.AfterLaunch(ctx, bondTakeHe
 // jobBoardAddress is every bond's payee: the job board's keyless address
 // (jobs.Address, held equal by a test).
 func jobBoardAddress() sdk.AccAddress { return address.Module("aether-job-board") }
+
+// BondAddressCompareHeight is the aether-1 height from which a refund
+// compares a bond's seller and arbiters with the hire's as addresses, not
+// as strings (x/escrow/bonds.go, WithBondAddressCompare): never, until a
+// release sets it, and the same height as x/pow's validator-set guard
+// (pow.ValidatorSetGuardHeight; a test holds them equal). A refund that
+// takes from a bond under one comparison and not the other pays the
+// buyer differently, so a binary without it splits at the first such
+// refund after the height.
+const BondAddressCompareHeight = gates.ConsensusHardeningHeight
+
+// bondAddressCompareHeight is what the gate reads, so tests can move it.
+var bondAddressCompareHeight = BondAddressCompareHeight
+
+func bondAddressCompareOn(ctx sdk.Context) bool {
+	return gates.Hardening(ctx, bondAddressCompareHeight)
+}

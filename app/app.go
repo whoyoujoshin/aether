@@ -549,9 +549,12 @@ func New(
 		// an instruction for x/escrow (see app/ligase.go). The inflow cap
 		// wraps both, so it sees every received transfer before Ligase
 		// acts on it (see app/inflowcap.go).
-		ibcRouter.AddRoute(ibctransfertypes.ModuleName, inflowcap.NewIBCModule(
+		// Outermost of all, escrowIndexModule records a new transfer
+		// channel's escrow address for the recipient guard
+		// (app/escrow_lookup.go).
+		ibcRouter.AddRoute(ibctransfertypes.ModuleName, escrowIndexModule{IBCModule: inflowcap.NewIBCModule(
 			ligase.NewIBCModule(transfer.NewIBCModule(app.TransferKeeper), ligaseHost{app}),
-			inflowCapHost{app}))
+			inflowCapHost{app}), app: app})
 		// nil: no custom authentication module wraps the controller --
 		// every icacontroller.IBCMiddleware callback checks "im.app !=
 		// nil" before delegating (see ibc-go's ibc_middleware.go), so
@@ -572,7 +575,7 @@ func New(
 		app.AccountAuthKeeper = accountauth.NewKeeper(appCodec, app.keys[accountauth.StoreKey], newMsgRouter(app.MsgServiceRouter())).WithAccountKeeper(app.AccountKeeper).WithBankKeeper(app.BankKeeper)
 	}
 	if escrowCutover.wire {
-		app.EscrowKeeper = escrow.NewKeeper(appCodec, app.keys[escrow.StoreKey], app.BankKeeper, logger).WithPayeeCheck(app.checkRecipient).WithBondRule(jobBoardAddress(), bondTakeOn)
+		app.EscrowKeeper = escrow.NewKeeper(appCodec, app.keys[escrow.StoreKey], app.BankKeeper, logger).WithPayeeCheck(app.checkRecipient).WithBondRule(jobBoardAddress(), bondTakeOn).WithBondAddressCompare(bondAddressCompareOn)
 	}
 	if inflowCapCutover.wire {
 		app.InflowCapKeeper = inflowcap.NewKeeper(appCodec, app.keys[inflowcap.StoreKey], app.BankKeeper, authtypes.NewModuleAddress(governance.ModuleName).String()).WithSpreadLock(app.GovernanceKeeper.CheckSpreadInflowCap)
@@ -813,6 +816,9 @@ func (app *App) BeginBlocker(ctx sdk.Context) (sdk.BeginBlock, error) {
 	if err := app.checkInflowCapActivation(ctx); err != nil {
 		return sdk.BeginBlock{}, err
 	}
+	// Once, at EscrowLookupHeight: index the transfer channels already
+	// open by escrow address (escrow_lookup.go).
+	app.indexTransferEscrows(ctx)
 	if err := app.MigrateConsensusParamsToNewStore(ctx); err != nil {
 		return sdk.BeginBlock{}, err
 	}

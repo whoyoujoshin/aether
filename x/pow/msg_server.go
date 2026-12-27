@@ -84,6 +84,18 @@ func (k msgServer) RegisterValidatorPubkey(goCtx context.Context, msg *MsgRegist
 	// the existing MarkPendingRemoval/IteratePendingRemovals pattern
 	// this module already uses for immediate equivocation-driven
 	// removal -- see module.go's EndBlock.
+	// From ValidatorSetGuardHeight the only active validator can't move
+	// to another key: its old key loses its power in this block and the
+	// new one has none until a boundary seats it, so CometBFT's set
+	// would be empty (it refuses that, and every node halts).
+	if setGuardOn(ctx) {
+		if oldPubkey, ok := k.Keeper.GetValidatorPubkey(ctx, minerAddr); ok &&
+			!bytes.Equal(oldPubkey, msg.ConsensusPubkey) && k.Keeper.onlyActiveValidator(ctx, minerAddr) {
+			return nil, sdkerrors.Wrapf(types.ErrLastValidator,
+				"miner %s is the only active validator: its old key would lose its power now and the new one has none until a boundary, leaving no validator. Change the key once another validator is active", minerAddr)
+		}
+	}
+
 	if gates.On(ctx, RotationRevocationActivationHeight) {
 		if oldPubkey, ok := k.Keeper.GetValidatorPubkey(ctx, minerAddr); ok &&
 			!bytes.Equal(oldPubkey, msg.ConsensusPubkey) &&
@@ -362,6 +374,28 @@ func (k msgServer) UpdateParams(goCtx context.Context, msg *MsgUpdateParams) (*M
 	if msg.BeaconRoundsPerBlock < 0 {
 		return nil, sdkerrors.Wrapf(types.ErrInvalidParamValue, "beacon_rounds_per_block must not be negative, got %d", msg.BeaconRoundsPerBlock)
 	}
+	// Upper bounds (GOV-2): x/pow's EndBlock runs beacon_rounds_per_block
+	// SHA-256 rounds in every block, so a huge value would keep every node
+	// from finishing a block again, and no proposal could undo it; a huge
+	// bond_cooldown overflows the escrow unlock height; the others are
+	// loop and retention sizes. From ParamBoundsHeight, like the rest
+	// of the consensus hardening release: a binary without the bounds
+	// accepts a value over one, so the two would disagree on the block
+	// that carries it.
+	for _, b := range []struct {
+		name     string
+		got, max int64
+	}{
+		{"epoch_length", msg.EpochLength, MaxEpochLength},
+		{"top_k_size", msg.TopKSize, MaxTopKSize},
+		{"bond_cooldown", msg.BondCooldown, MaxBondCooldown},
+		{"recency_window_k", msg.RecencyWindowK, MaxRecencyWindowK},
+		{"beacon_rounds_per_block", msg.BeaconRoundsPerBlock, MaxBeaconRoundsPerBlock},
+	} {
+		if paramBoundsOn(ctx) && b.got > b.max {
+			return nil, sdkerrors.Wrapf(types.ErrInvalidParamValue, "%s is at most %d, got %d", b.name, b.max, b.got)
+		}
+	}
 	// 0 keeps the merged share as it is (see the field's proto comment).
 	// Setting it is refused below MergedMiningActivationHeight, where it
 	// isn't used: that keeps every block below the height reading and
@@ -386,3 +420,35 @@ func (k msgServer) UpdateParams(goCtx context.Context, msg *MsgUpdateParams) (*M
 
 	return &MsgUpdateParamsResponse{}, nil
 }
+
+// The most MsgUpdateParams takes for each param (GOV-2).
+const (
+	MaxEpochLength          int64 = 1_000_000
+	MaxTopKSize             int64 = 1_000
+	MaxBondCooldown         int64 = 100_000_000
+	MaxRecencyWindowK       int64 = 100_000
+	MaxBeaconRoundsPerBlock int64 = 1_000_000
+)
+
+// ParamBoundsHeight is the aether-1 height the upper bounds apply from:
+// the consensus hardening release's (gates.ConsensusHardeningHeight;
+// "never" until a release sets it). Rehearsal chains (aether-rc-*) have
+// them from block 1; the retired testnet, other devnets and an empty
+// chain ID never do.
+const ParamBoundsHeight = gates.ConsensusHardeningHeight
+
+// paramBoundsHeight is what the gate reads, so tests can move it.
+var paramBoundsHeight = ParamBoundsHeight
+
+// SetParamBoundsHeightForTest moves the gate and returns a function that
+// puts it back.
+func SetParamBoundsHeightForTest(h int64) (restore func()) {
+	orig := paramBoundsHeight
+	paramBoundsHeight = h
+	return func() { paramBoundsHeight = orig }
+}
+
+// ParamBoundsOn reports whether the bounds apply to ctx's block.
+func ParamBoundsOn(ctx sdk.Context) bool { return paramBoundsOn(ctx) }
+
+func paramBoundsOn(ctx sdk.Context) bool { return gates.Hardening(ctx, paramBoundsHeight) }

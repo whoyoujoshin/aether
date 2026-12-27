@@ -172,7 +172,78 @@ func proposalKey(id uint64) []byte {
 
 func (k Keeper) SetProposal(ctx sdk.Context, proposal Proposal) {
 	bz := k.cdc.MustMarshal(&proposal)
-	ctx.KVStore(k.storeKey).Set(proposalKey(proposal.Id), bz)
+	store := ctx.KVStore(k.storeKey)
+	store.Set(proposalKey(proposal.Id), bz)
+	if proposalQueueOn(ctx) {
+		if isOpen(proposal.Status) {
+			store.Set(openProposalKey(proposal.Id), []byte{1})
+		} else {
+			store.Delete(openProposalKey(proposal.Id))
+		}
+	}
+}
+
+// ProposalQueueOn reports whether the open-proposal index, the deposit
+// floor and the size limits apply to ctx's block.
+func ProposalQueueOn(ctx sdk.Context) bool { return proposalQueueOn(ctx) }
+
+func proposalQueueOn(ctx sdk.Context) bool {
+	return gates.Hardening(ctx, proposalQueueHeight)
+}
+
+func isOpen(status ProposalStatus) bool {
+	return status == ProposalStatus_PROPOSAL_STATUS_DEPOSIT_PERIOD || status == ProposalStatus_PROPOSAL_STATUS_VOTING_PERIOD
+}
+
+func openProposalKey(id uint64) []byte {
+	return append(append([]byte{}, KeyOpenProposalPrefix...), sdk.Uint64ToBigEndian(id)...)
+}
+
+// openProposals is every proposal in its deposit or voting period, in id
+// order, read through the open index. The first call from
+// ProposalQueueHeight builds the index from the proposals already there.
+func (k Keeper) openProposals(ctx sdk.Context) []Proposal {
+	store := ctx.KVStore(k.storeKey)
+	if !store.Has(KeyOpenIndexBuilt) {
+		for _, p := range k.IterateProposals(ctx) {
+			if isOpen(p.Status) {
+				store.Set(openProposalKey(p.Id), []byte{1})
+			}
+		}
+		store.Set(KeyOpenIndexBuilt, []byte{1})
+	}
+	iterator := storetypes.KVStorePrefixIterator(store, KeyOpenProposalPrefix)
+	var ids []uint64
+	for ; iterator.Valid(); iterator.Next() {
+		ids = append(ids, sdk.BigEndianToUint64(iterator.Key()[len(KeyOpenProposalPrefix):]))
+	}
+	iterator.Close()
+	var proposals []Proposal
+	for _, id := range ids {
+		if p, ok := k.GetProposal(ctx, id); ok {
+			proposals = append(proposals, p)
+		}
+	}
+	return proposals
+}
+
+// checkSubmission is what a new proposal must meet from
+// ProposalQueueHeight: a first deposit of at least MinDeposit divided by
+// MinInitialDepositDivisor, and a bounded size.
+func (k Keeper) checkSubmission(ctx sdk.Context, deposit math.Int, amountLen, executeMsgBytes int) error {
+	if !proposalQueueOn(ctx) {
+		return nil
+	}
+	if floor := math.NewInt(k.GetMinDeposit(ctx)).QuoRaw(MinInitialDepositDivisor); deposit.LT(floor) {
+		return sdkerrors.Wrapf(ErrInvalidDeposit, "a proposal's first deposit must be at least %suaeth, got %s", floor, deposit)
+	}
+	if amountLen > MaxSpendAmountLen {
+		return sdkerrors.Wrapf(ErrInvalidAmount, "amount is %d characters, at most %d", amountLen, MaxSpendAmountLen)
+	}
+	if executeMsgBytes > MaxExecuteMsgBytes {
+		return sdkerrors.Wrapf(ErrInvalidExecuteMsg, "execute_msg is %d bytes, at most %d", executeMsgBytes, MaxExecuteMsgBytes)
+	}
+	return nil
 }
 
 func (k Keeper) GetProposal(ctx sdk.Context, id uint64) (Proposal, bool) {
@@ -275,7 +346,13 @@ func (k Keeper) ProcessProposalLifecycle(ctx sdk.Context) {
 	now := ctx.BlockTime().Unix()
 	quorumThreshold := k.computeQuorumThreshold(ctx)
 
-	for _, proposal := range k.IterateProposals(ctx) {
+	var proposals []Proposal
+	if proposalQueueOn(ctx) {
+		proposals = k.openProposals(ctx)
+	} else {
+		proposals = k.IterateProposals(ctx)
+	}
+	for _, proposal := range proposals {
 		switch proposal.Status {
 		case ProposalStatus_PROPOSAL_STATUS_DEPOSIT_PERIOD:
 			if now > proposal.DepositEndTime {

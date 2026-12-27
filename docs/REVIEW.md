@@ -90,30 +90,54 @@ needs counters the chain doesn't keep. Every mint is a block reward in
 `x/pow` and every burn is a forfeited bond or a governance deposit, so the
 review should read those three places.
 
-### Replaying the testnet
+### Replaying history
 
-`scripts/replay/replay-testnet.sh` syncs a fresh full node from the
-testnet's genesis with one build, checking the invariants as it goes, and
-stops at the first of:
+`scripts/replay/replay.sh` syncs a fresh full node from a chain's genesis
+with one build, checking the invariants as it goes, and stops at the
+first of:
 
 - `RESULT invariant <h> ...`: an invariant broke at block h;
 - `RESULT apphash <h> ...`: this build executed block h differently from
-  the chain (nondeterminism, or a gate at the wrong height);
+  the chain (nondeterminism, a rule changed without a height, or a gate
+  at the wrong height);
+- `RESULT matches <h>`: it reached the tip of the node it replays from
+  (`SOURCE_RPC`) with every block executed as the chain recorded it;
 - `RESULT target <h>`: it reached `TARGET` with nothing broken.
 
-At each height that adds a store it restarts the node once, as operators
-did. Checked on a local devnet (2026-11-04): a replay to its target with
-the invariants checked every block, a build broken on purpose at block 10
-reported as `RESULT invariant 10: treasury-ledger-backed`, and a build
-writing one extra value at block 8 reported as `RESULT apphash 8`. Not yet
-run against the testnet's history: that needs a workstation or spare server
-with the chain's ~6 GB of blocks, a peer that serves them from genesis, and
-days of CPU. Never run it on a validator.
+The chain is aether-1 by default (`mainnet/genesis.json`, its sha256
+checked); `replay-testnet.sh` is the same for the retired testnet. The
+replaying node dials only the peers it is given: no seeds, no address
+exchange. Every block it executes is checked against the chain's next
+header, app hash and results hash both, so a difference in gas shows as
+well as one in state.
+
+It is best fed from a copy, not from a live node:
+`scripts/replay/serve-copy.sh` makes a node home around a copy of a full
+node's data directory, with its own keys, listening on localhost only
+and dialing nobody, and serves the blocks to the replay next to it.
 
 ```bash
-BIN=./aetherd PEERS=dfa6aae4b7bfd5b0eb1e22fabbae3e83a475b938@157.245.252.221:26656 \
-  EVERY=100 bash scripts/replay/replay-testnet.sh
+BIN=./aetherd-live DATA=/path/to/copied/data bash scripts/replay/serve-copy.sh &
+BIN=./aetherd-new PEERS=<id>@127.0.0.1:46656 SOURCE_RPC=http://127.0.0.1:46657 \
+  EVERY=100 bash scripts/replay/replay.sh
 ```
+
+Never run either on a validator. A release that changes consensus rules
+behind a height is replayed over aether-1's whole history before it is
+tagged: it must end `RESULT matches`.
+
+Checked on local devnets: a replay to its target with the invariants
+checked every block, a build broken on purpose at block 10 reported as
+`RESULT invariant 10: treasury-ledger-backed`, a build writing one extra
+value at block 8 reported as `RESULT apphash 8` (2026-11-04);
+and, with `serve-copy.sh` feeding it a copy of a devnet's data in
+which three of four validators crossed a rule's height at block 400, the
+release before that rule reported as `RESULT apphash 400` and the build
+with it as `RESULT matches 462` (2026-12-27). Not yet run against
+aether-1's history.
+At each height that adds a store it restarts the node once, as operators
+did on the testnet; aether-1 has had every store since block 1. The
+retired testnet's early blocks need older builds (F7 below).
 
 ## 3. Findings
 

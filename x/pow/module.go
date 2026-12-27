@@ -138,6 +138,9 @@ func (am AppModule) EndBlock(ctx context.Context) ([]abci.ValidatorUpdate, error
 		am.keeper.logger.Error("validator updates named a consensus key more than once; kept the last update for each so the block can commit",
 			"height", sdk.UnwrapSDKContext(ctx).BlockHeight(), "dropped", dropped)
 	}
+	// From ValidatorSetGuardHeight: nothing CometBFT would refuse for
+	// the set's sake leaves here (set_guard.go).
+	updates = am.keeper.GuardValidatorUpdates(sdk.UnwrapSDKContext(ctx), updates)
 	return updates, nil
 }
 
@@ -222,6 +225,9 @@ func (am AppModule) endBlockUpdates(sdkCtx sdk.Context) []abci.ValidatorUpdate {
 
 func (am AppModule) BeginBlock(ctx context.Context) error {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
+	// Once, at ValidatorSetGuardHeight, before this block changes the
+	// active set: record the consensus keys holding power (set_guard.go).
+	am.keeper.SeedCometKeys(sdkCtx)
 	am.keeper.StartSmoothRetarget(sdkCtx)
 	am.keeper.ProcessMisbehavior(sdkCtx)
 	am.keeper.CheckValidatorLiveness(sdkCtx)

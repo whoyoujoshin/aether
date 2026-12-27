@@ -77,7 +77,22 @@ var (
 	KeyInFlightSendPrefix = []byte{0x02}
 	// voucher -> the sum of its InFlightSends' amounts.
 	KeyInFlightTotalPrefix = []byte{0x03}
+	// escrow address (20 bytes) -> the ID of the transfer channel it is
+	// the escrow of (escrow_index.go).
+	KeyEscrowChannelPrefix = []byte{0x04}
+	// set once the channels that existed before the index have been
+	// written into it.
+	KeyEscrowChannelsIndexed = []byte{0x05}
+	// while those channels are being written, a bounded number a block:
+	// the ID of the last one written. Deleted when the marker is set.
+	KeyEscrowBackfillCursor = []byte{0x06}
 )
+
+// EscrowChannelKey is the key of escrow's entry in the index of transfer
+// channels by escrow address (escrow_index.go).
+func EscrowChannelKey(escrow []byte) []byte {
+	return append(append([]byte{}, KeyEscrowChannelPrefix...), escrow...)
+}
 
 // InFlightSendKey is the key of the send of packet sequence over port and
 // channel. Identifiers never contain "/".

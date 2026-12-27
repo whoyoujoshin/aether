@@ -9,6 +9,8 @@ import (
 	dbm "github.com/cosmos/cosmos-db"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	ibctransfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
+	channeltypes "github.com/cosmos/ibc-go/v8/modules/core/04-channel/types"
 	"github.com/stretchr/testify/require"
 
 	"github.com/whoyoujoshin/aether/gates"
@@ -68,6 +70,20 @@ func TestInvariants_EachCatchesItsBreak(t *testing.T) {
 			bz, err := sdkmath.NewInt(6).Marshal()
 			require.NoError(t, err)
 			ctx.KVStore(app.keys[inflowcap.StoreKey]).Set(inflowcap.InFlightTotalKey("ibc/ABC"), bz)
+		},
+		"transfer-escrow-index": func(t *testing.T, app *App, ctx sdk.Context) {
+			ch := channeltypes.NewChannel(channeltypes.INIT, channeltypes.UNORDERED, channeltypes.NewCounterparty("transfer", ""), []string{"connection-0"}, "ics20-1")
+			app.IBCKeeper.ChannelKeeper.SetChannel(ctx, "transfer", "channel-0", ch)
+			app.InflowCapKeeper.SetEscrowChannel(ctx, "channel-0")
+			app.IBCKeeper.ChannelKeeper.SetChannel(ctx, "icacontroller-x", "channel-1", ch)
+			require.NoError(t, app.CheckInvariants(ctx), "a transfer channel with its entry, and another port's with none")
+			// An entry that names no transfer channel.
+			app.InflowCapKeeper.SetEscrowChannel(ctx, "channel-1")
+			require.ErrorContains(t, app.CheckInvariants(ctx), "not a transfer channel with that escrow")
+			ctx.KVStore(app.keys[inflowcap.StoreKey]).Delete(inflowcap.EscrowChannelKey(ibctransfertypes.GetEscrowAddress("transfer", "channel-1")))
+			require.NoError(t, app.CheckInvariants(ctx))
+			// A transfer channel with no entry.
+			app.IBCKeeper.ChannelKeeper.SetChannel(ctx, "transfer", "channel-2", ch)
 		},
 	}
 	for name, breakIt := range cases {

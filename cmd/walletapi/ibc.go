@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	sdkmath "cosmossdk.io/math"
@@ -38,9 +39,20 @@ var osmosisChannel string
 var osmosisPrefix = "osmo"
 
 const (
-	// ibcSendGas is the gas limit an Osmosis send signs for (a bank send
-	// uses ~160-215k; a transfer a little more), and with it the fee.
+	// ibcSendGas is the least gas limit an Osmosis send signs for (a bank
+	// send uses ~160-215k; a transfer a little more), and with it the
+	// usual fee. It is also the limit when the node can't simulate.
 	ibcSendGas = 400_000
+	// ibcSendGasProbe is the limit of the transaction simulated to size
+	// the send, and ibcSendGasCeiling the most a send signs for: a
+	// quarter of aether-1's block gas limit, 5,000 uaeth of fee at the
+	// minimum gas price. Until the chain's escrow lookup has its height
+	// (app/escrow_lookup.go; audit pass 3, IBC-1) a transfer's gas grows
+	// with the number of transfer channels anyone has opened, so a fixed
+	// limit can be pushed out of gas; past the ceiling the send is
+	// refused here rather than signed for whatever the node says.
+	ibcSendGasProbe   = 50_000_000
+	ibcSendGasCeiling = 50_000_000
 	// ibcSendTimeout is how long the packet may take to reach Osmosis
 	// before it times out and the AETH comes back.
 	ibcSendTimeout = 30 * time.Minute
@@ -144,10 +156,6 @@ func sendToOsmosis(ctx context.Context, fromName, to string, amount sdkmath.Int)
 	if err != nil {
 		return "", 0, "", http.StatusBadGateway, fmt.Errorf("failed to fetch sender account info: %w", nodeError(err))
 	}
-	fees, err := client.Fee(ctx, wallet.AutoFees, ibcSendGas, wallet.BaseDenom)
-	if err != nil {
-		return "", 0, "", http.StatusBadGateway, err
-	}
 	msg := &transfertypes.MsgTransfer{
 		SourcePort:       transfertypes.PortID,
 		SourceChannel:    osmosisChannel,
@@ -156,9 +164,23 @@ func sendToOsmosis(ctx context.Context, fromName, to string, amount sdkmath.Int)
 		Receiver:         to,
 		TimeoutTimestamp: uint64(time.Now().Add(ibcSendTimeout).UnixNano()),
 	}
-	signed, err := wal.BuildAndSignMsgTx(fromName, msg, wallet.TxParams{
-		ChainID: chainID, AccountNumber: num, Sequence: seq, GasLimit: ibcSendGas, Fees: fees,
-	})
+	// Size the send by simulating it: the transfer's gas isn't a constant
+	// (see ibcSendGasCeiling).
+	params := wallet.TxParams{ChainID: chainID, AccountNumber: num, Sequence: seq, GasLimit: ibcSendGasProbe}
+	probe, err := wal.BuildAndSignMsgTx(fromName, msg, params)
+	if err != nil {
+		return "", 0, "", http.StatusInternalServerError, fmt.Errorf("failed to build/sign transaction: %w", err)
+	}
+	sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	used, simErr := client.Simulate(sctx, probe.Bytes)
+	cancel()
+	if params.GasLimit, err = ibcGasLimit(used, simErr); err != nil {
+		return "", 0, "", http.StatusConflict, err
+	}
+	if params.Fees, err = client.Fee(ctx, wallet.AutoFees, params.GasLimit, wallet.BaseDenom); err != nil {
+		return "", 0, "", http.StatusBadGateway, err
+	}
+	signed, err := wal.BuildAndSignMsgTx(fromName, msg, params)
 	if err != nil {
 		return "", 0, "", http.StatusInternalServerError, fmt.Errorf("failed to build/sign transaction: %w", err)
 	}
@@ -167,6 +189,30 @@ func sendToOsmosis(ctx context.Context, fromName, to string, amount sdkmath.Int)
 		return "", 0, "", http.StatusBadGateway, fmt.Errorf("failed to broadcast: %w", nodeError(err))
 	}
 	return res.TxHash, res.Code, res.RawLog, 0, nil
+}
+
+// ibcGasLimit is the gas limit an Osmosis send signs for, from what the
+// node's simulation of it used: the simulated gas with a margin (times
+// 1.3 plus 20,000, as the other simulated sends), never under ibcSendGas
+// and never over ibcSendGasCeiling. A simulation that failed (a node
+// that can't simulate, or a send the chain would refuse anyway) leaves
+// ibcSendGas, as before, and the broadcast reports what the node says;
+// one that ran out of the probe's gas is refused like any other send
+// over the ceiling.
+func ibcGasLimit(simulated uint64, simErr error) (uint64, error) {
+	tooMuch := func(needs string) (uint64, error) {
+		return 0, fmt.Errorf("this transfer needs %s gas, more than the %d this wallet signs for: Aether's transfers are congested, try again later", needs, ibcSendGasCeiling)
+	}
+	if simErr != nil && strings.Contains(simErr.Error(), "out of gas") {
+		return tooMuch(fmt.Sprintf("over %d", ibcSendGasProbe)) // the probe itself ran out
+	}
+	if simErr != nil || simulated == 0 {
+		return ibcSendGas, nil
+	}
+	if simulated > ibcSendGasCeiling-20_000 {
+		return tooMuch(fmt.Sprint(simulated))
+	}
+	return min(max(simulated*13/10+20_000, ibcSendGas), ibcSendGasCeiling), nil
 }
 
 // GET /api/ibc/status?tx=<hash> -> what became of an Osmosis send:

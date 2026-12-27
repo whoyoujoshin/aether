@@ -261,6 +261,7 @@ func (k Keeper) IterateEpochWork(ctx sdk.Context, epoch int64) []MiningWorkEntry
 const TenureRampDuration = 30 * 24 * time.Hour
 
 func (k Keeper) SetActiveValidator(ctx sdk.Context, minerAddr sdk.AccAddress) {
+	k.noteActiveKey(ctx, minerAddr) // set_guard.go; nothing before its height
 	store := ctx.KVStore(k.storeKey)
 	key := append(KeyActiveValidatorPrefix, minerAddr.Bytes()...)
 
@@ -933,6 +934,8 @@ func (k Keeper) ProcessMisbehavior(ctx sdk.Context) {
 		k.RemoveActiveValidator(ctx, minerAddr)
 		if wasActive {
 			k.MarkPendingRemoval(ctx, minerAddr)
+		} else {
+			k.removeTakenOverKey(ctx, minerAddr, consensusAddr)
 		}
 	}
 }

@@ -28,4 +28,5 @@ var (
 	ErrWatchtowerOwnRemoval  = sdkerrors.Register(ModuleName, 21, "a watchtower can't cancel a change that removes it")
 	ErrDelegationRetired     = sdkerrors.Register(ModuleName, 22, "made by a key the account no longer has")
 	ErrNotSessionDelegable   = sdkerrors.Register(ModuleName, 23, "a session key can't run this message")
+	ErrRecoveredAccountSigns = sdkerrors.Register(ModuleName, 24, "the recovered account signs another message in the recovery's transaction")
 )

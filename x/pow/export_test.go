@@ -2,6 +2,7 @@ package pow
 
 import (
 	storetypes "cosmossdk.io/store/types"
+	abci "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
@@ -33,6 +34,19 @@ func SetNilSignedHeightForTest(t interface{ Cleanup(func()) }, h int64) {
 	old := nilSignedHeight
 	nilSignedHeight = h
 	t.Cleanup(func() { nilSignedHeight = old })
+}
+
+// EndBlockUpdatesForTest is EndBlock's work before the validator-set
+// guard: the deduped updates, as every binary before the guard returned
+// them.
+func (am AppModule) EndBlockUpdatesForTest(ctx sdk.Context) []abci.ValidatorUpdate {
+	updates, _ := DedupeValidatorUpdates(am.endBlockUpdates(ctx))
+	return updates
+}
+
+// MayRemoveForDowntimeForTest is the downtime removal cap's answer for a.
+func (k Keeper) MayRemoveForDowntimeForTest(ctx sdk.Context, a sdk.AccAddress) bool {
+	return k.mayRemoveForDowntime(ctx, a)
 }
 
 // SetValidatorPowerForTest records a's voting power, as a boundary does.

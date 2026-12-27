@@ -202,6 +202,12 @@ func computeSeats(cands []seatCandidate, prev []seat, topK int64, eligibleTotal 
 // proportion to their new power, so its share can't creep up as theirs
 // fall either. With no others it keeps everyone where they are.
 func computeSeatsHeld(cands []seatCandidate, prev []seat, topK int64, eligibleTotal bool, held map[string]bool) ([]seat, bool) {
+	return computeSeatsExact(cands, prev, topK, eligibleTotal, held, false)
+}
+
+// computeSeatsExact is computeSeatsHeld with exact: the powers add up to
+// exactly SeatPowerScale (exactSeats; from ValidatorSetGuardHeight).
+func computeSeatsExact(cands []seatCandidate, prev []seat, topK int64, eligibleTotal bool, held map[string]bool, exact bool) ([]seat, bool) {
 	total := math.ZeroInt()
 	for _, c := range cands {
 		if eligibleTotal && !c.Eligible {
@@ -299,7 +305,102 @@ func computeSeatsHeld(cands []seatCandidate, prev []seat, topK int64, eligibleTo
 	if len(out) == 0 {
 		return nil, false // never empty the set
 	}
+	if exact {
+		inPrev := make(map[string]bool, len(prev))
+		for _, p := range prev {
+			inPrev[string(p.Addr)] = true
+		}
+		out = exactSeats(out, inPrev, held)
+	}
 	return out, true
+}
+
+// exactSeats makes seats' powers add up to exactly SeatPowerScale. Every
+// division above rounds down, so they come out short: by a few units
+// usually (rounding), by much more when the cut to topK drops seats that
+// held power.
+//
+// Rounding (at most a few units a seat) goes to validators that already
+// held power and aren't held back by the signing proof, failing that to
+// those that held power, failing that to everyone: in proportion to
+// their power, and what that division leaves over one unit each, biggest
+// first. A held validator's share doesn't rise by it.
+//
+// A larger shortfall goes to every validator that already held power,
+// those held back included, in proportion. CometBFT's shares are power
+// over the total, so the short total had already scaled every seat up
+// by one factor; this keeps the incumbents exactly where they stood
+// against each other. Giving it to the unheld alone would hand
+// everything a topK cut drops to whoever isn't held: one validator
+// could gain a third of the power at one boundary.
+//
+// A newcomer gets none of either while an incumbent is seated, and one
+// that the scaling around held validators (holdShares) left a few units
+// over the entry limit is brought back to it: a newcomer entering at
+// the limit must stay at or under it, since the downtime removal cap is
+// the same fraction of the total (mayRemoveForDowntime).
+//
+// seats is sorted by power, then address, and comes back so.
+func exactSeats(seats []seat, inPrev, held map[string]bool) []seat {
+	out := append([]seat{}, seats...)
+	rounding := int64(4*len(out) + 4) // more than the divisions above can lose
+	incumbents := false
+	for _, s := range out {
+		incumbents = incumbents || inPrev[string(s.Addr)]
+	}
+	limit := SeatPowerScale * SeatEntryLimitBps / 10_000
+	sum := int64(0)
+	for i := range out {
+		if incumbents && !inPrev[string(out[i].Addr)] && out[i].Power > limit && out[i].Power-limit <= rounding {
+			out[i].Power = limit
+		}
+		sum += out[i].Power
+	}
+	missing := SeatPowerScale - sum
+	if missing <= 0 || sum <= 0 {
+		return seats // exact already (or over, which the arithmetic above can't produce)
+	}
+	class := func(s seat) int {
+		switch k := string(s.Addr); {
+		case inPrev[k] && (!held[k] || missing > rounding):
+			return 0
+		case inPrev[k]:
+			return 1
+		}
+		return 2
+	}
+	best := 2
+	for _, s := range out {
+		if c := class(s); c < best {
+			best = c
+		}
+	}
+	var takers []int // indexes into out, already biggest first
+	takersSum := int64(0)
+	for i, s := range out {
+		if class(s) == best {
+			takers = append(takers, i)
+			takersSum += s.Power
+		}
+	}
+	base := append([]seat{}, out...)
+	given := int64(0)
+	for _, i := range takers {
+		share := math.NewInt(missing).MulRaw(base[i].Power).QuoRaw(takersSum).Int64()
+		out[i].Power += share
+		given += share
+	}
+	for n := 0; given < missing; n++ {
+		out[takers[n%len(takers)]].Power++
+		given++
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Power != out[j].Power {
+			return out[i].Power > out[j].Power
+		}
+		return bytes.Compare(out[i].Addr, out[j].Addr) < 0
+	})
+	return out
 }
 
 // computeSeatUpdates is ComputeValidatorUpdates from
@@ -389,7 +490,7 @@ func (k Keeper) computeSeatUpdates(ctx sdk.Context, epoch int64) []abci.Validato
 		}
 	}
 
-	seats, ok := computeSeatsHeld(cands, prev, k.GetTopKSize(ctx), hardened, k.unprovenSigners(ctx, epoch, prev))
+	seats, ok := computeSeatsExact(cands, prev, k.GetTopKSize(ctx), hardened, k.unprovenSigners(ctx, epoch, prev), setGuardOn(ctx))
 	if !ok {
 		k.logger.Info("no qualified validator candidates this epoch, leaving validator set unchanged", "epoch", epoch)
 		return nil

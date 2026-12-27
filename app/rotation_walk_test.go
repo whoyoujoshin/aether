@@ -68,7 +68,9 @@ func TestCheckRotationMsgs(t *testing.T) {
 	}{
 		{"a plain send", msgsTx{bank}, nil, nil},
 		{"a rotation", msgsTx{rotate}, accountauth.ErrRotationNotActive, nil},
-		{"a recovery", msgsTx{bank, recoverMsg}, accountauth.ErrRotationNotActive, nil},
+		// The send beside it is the submitter's: the recovered account signs
+		// nothing else in a recovery's transaction (TestCheckRecoveryAlone).
+		{"a recovery", msgsTx{banktypes.NewMsgSend(other, owner, sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1))), recoverMsg}, accountauth.ErrRotationNotActive, nil},
 		{"under authz", msgsTx{exec(bank, rotate)}, accountauth.ErrRotationNotActive, accountauth.ErrRotationNotDelegable},
 		{"under an authenticator", msgsTx{&accountauth.MsgExecAuthenticated{Signer: other.String(), Account: owner.String(), Msgs: anys(rotate)}}, accountauth.ErrRotationNotActive, accountauth.ErrRotationNotDelegable},
 		{"authz under an authenticator", msgsTx{&accountauth.MsgExecAuthenticated{Signer: other.String(), Account: owner.String(), Msgs: anys(exec(recoverMsg))}}, accountauth.ErrRotationNotActive, accountauth.ErrRotationNotDelegable},
@@ -100,6 +102,38 @@ func TestCheckRotationMsgs(t *testing.T) {
 			}
 		}
 	}
+}
+
+// From RecoverKeyAloneHeight the account a MsgRecoverKey recovers signs no
+// other message in that transaction, before the recovery or after it;
+// alone, it may still submit its own recovery.
+func TestCheckRecoveryAlone(t *testing.T) {
+	a := newChainApp(t, dbm.NewMemDB(), gates.RehearsalPrefix+"alone")
+	owner, other := sdk.AccAddress("rotation_walk_owner_"), sdk.AccAddress("rotation_walk_other_")
+	rec := func(submitter sdk.AccAddress) sdk.Msg {
+		return &accountauth.MsgRecoverKey{Submitter: submitter.String(), Account: owner.String()}
+	}
+	sendBy := func(from sdk.AccAddress) sdk.Msg {
+		return banktypes.NewMsgSend(from, sdk.AccAddress("rotation_walk_payee_"), sdk.NewCoins(sdk.NewInt64Coin("uaeth", 1)))
+	}
+	exp := time.Now().Add(time.Hour)
+	grant, err := authz.NewMsgGrant(owner, other, authz.NewGenericAuthorization(sdk.MsgTypeURL(&banktypes.MsgSend{})), &exp)
+	require.NoError(t, err)
+
+	rc := a.NewUncachedContext(false, cmtproto.Header{ChainID: gates.RehearsalPrefix + "alone", Height: 1})
+	for _, tx := range []msgsTx{{rec(owner), grant}, {grant, rec(other)}, {rec(other), sendBy(owner)}, {rec(owner), rec(owner)}} {
+		require.ErrorIs(t, a.checkRotationMsgs(rc, tx), accountauth.ErrRecoveredAccountSigns)
+	}
+	for _, tx := range []msgsTx{{rec(owner)}, {rec(other)}, {rec(other), sendBy(other)}} {
+		require.NoError(t, a.checkRotationMsgs(rc, tx))
+	}
+
+	// On aether-1 below the release's height, as before.
+	mainnet := rc.WithChainID(gates.MainnetChainID).WithBlockHeight(gates.ConsensusHardeningHeight - 1)
+	require.NoError(t, a.checkRotationMsgs(mainnet, msgsTx{rec(owner), grant}))
+	defer accountauth.SetRecoverKeyAloneHeightForTest(500)()
+	require.NoError(t, a.checkRotationMsgs(mainnet.WithBlockHeight(499), msgsTx{rec(owner), grant}))
+	require.ErrorIs(t, a.checkRotationMsgs(mainnet.WithBlockHeight(500), msgsTx{rec(owner), grant}), accountauth.ErrRecoveredAccountSigns)
 }
 
 // The keepers that dispatch inner messages get a router without the

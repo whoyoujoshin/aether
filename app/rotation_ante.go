@@ -134,6 +134,9 @@ const maxRotationWalkDepth = 6
 // to a key of its own).
 func (app *App) checkRotationMsgs(ctx sdk.Context, tx sdk.Tx) error {
 	active := gates.On(ctx, accountauth.RotationActivationHeight)
+	if err := app.checkRecoveryAlone(ctx, tx); err != nil {
+		return err
+	}
 	for _, m := range tx.GetMsgs() {
 		if accountauth.IsRotationMsg(m) {
 			if !active {
@@ -143,6 +146,44 @@ func (app *App) checkRotationMsgs(ctx sdk.Context, tx sdk.Tx) error {
 		}
 		if err := app.walkNestedRotation(ctx, m, active, 1); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// checkRecoveryAlone refuses, from accountauth.RecoverKeyAloneHeight, a
+// transaction in which an account being recovered (MsgRecoverKey) signs
+// any other message: that message would be authorised by the key the
+// recovery retires and run after it (x/accountauth/recover_alone.go).
+// Rotation messages only ever run at the top level of a transaction, so
+// looking at the top level is enough.
+func (app *App) checkRecoveryAlone(ctx sdk.Context, tx sdk.Tx) error {
+	if !accountauth.RecoverKeyAloneOn(ctx) {
+		return nil
+	}
+	msgs := tx.GetMsgs()
+	for i, m := range msgs {
+		rec, ok := m.(*accountauth.MsgRecoverKey)
+		if !ok {
+			continue
+		}
+		account, err := sdk.AccAddressFromBech32(rec.Account)
+		if err != nil {
+			continue // the handler refuses it
+		}
+		for j, other := range msgs {
+			if j == i {
+				continue
+			}
+			signers, _, err := app.cdc.GetMsgV1Signers(other)
+			if err != nil {
+				return errorsmod.Wrap(sdkerrors.ErrInvalidRequest, err.Error())
+			}
+			for _, s := range signers {
+				if bytes.Equal(s, account) {
+					return errorsmod.Wrapf(accountauth.ErrRecoveredAccountSigns, "message %d (%s) is signed by %s, which message %d recovers", j, sdk.MsgTypeURL(other), rec.Account, i)
+				}
+			}
 		}
 	}
 	return nil

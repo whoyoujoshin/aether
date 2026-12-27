@@ -66,8 +66,12 @@ func moneySeeds() [][]byte {
 			opVote, 0, 0, 1, opVote, 0, 1, 1, opVote, 0, 2, 1, opVote, 0, 3, 1, opAdvance, 100, opAdvance, 100},
 		// A proposal vetoed, its deposit burned.
 		{opPropose, 1, 2, 1, 32, opVote, 0, 0, 4, opVote, 0, 1, 4, opVote, 0, 2, 4, opAdvance, 100, opAdvance, 100},
-		// A proposal left short of its deposit to expire.
-		{opPropose, 2, 0, 1, 1, opAdvance, 255, opAdvance, 255, opAdvance, 255},
+		// A proposal left short of its deposit to expire. Its first
+		// deposit is amount(6), 7 AETH: above the first-deposit floor
+		// (a fifth of the 25 AETH minimum, GOV-1) and below the minimum.
+		{opPropose, 2, 0, 1, 6, opAdvance, 255, opAdvance, 255, opAdvance, 255},
+		// A first deposit under the floor is refused and stores nothing.
+		{opPropose, 2, 0, 1, 1, opReward, 0, 50, opAdvance, 255},
 		// Money sent straight to module accounts, then a block ends.
 		{opSend, 0, 4, 9, opSend, 1, 5, 9, opSend, 2, 6, 9, opSend, 3, 7, 9, opAdvance, 1},
 		// Rewards to validators (escrowed) and their release much later.
@@ -75,7 +79,7 @@ func moneySeeds() [][]byte {
 		// An escrow of two denoms, released by the arbiter.
 		{opCreateEscrow, 0, 3, 2, 40, 2, 9, 1, opRelease, 2, 1},
 		// Two proposals at once, each with deposits from several people.
-		{opPropose, 0, 1, 2, 5, opPropose, 1, 2, 3, 5, opDeposit, 0, 2, 32, opDeposit, 1, 3, 32, opDeposit, 1, 0, 5, opAdvance, 255, opAdvance, 255},
+		{opPropose, 0, 1, 2, 6, opPropose, 1, 2, 3, 6, opDeposit, 0, 2, 32, opDeposit, 1, 3, 32, opDeposit, 1, 0, 5, opAdvance, 255, opAdvance, 255},
 		// Blocks across epoch boundaries: everyone signs (0x00), then
 		// person 0's votes are nil (0x01) and person 3 is absent (0x80),
 		// while seat work lands for persons 1 and 2.
@@ -103,6 +107,19 @@ func moneySeeds() [][]byte {
 		// arbiter on the escrow (k = 16: one arbiter, bit 16). A hire
 		// refunded by arbiter 2 takes nothing from either.
 		{opBond, 1, 10, 30, 200, 2, opBond, 1, 16, 30, 200, 2, 3, opHire, 0, 1, 2, 20, 0, 200, opRefund, 2, 3},
+		// The audit's three: evidence against a validator holding escrow;
+		// a key change, boundaries, a change back, then evidence of the
+		// first key; and evidence of a key whose miner has left the set.
+		{opEvidence, 1, 0, opBlock, 0, 3, opBlock, 0, 5},
+		{opRotate, 2, 0, opBlock, 0, 5, opBlock, 0, 5, opBlock, 0, 5, opBlock, 0, 5, opBlock, 0, 5, opRotate, 2, 3, opBlock, 0, 5, opEvidence, 2, 1},
+		{opReward, 0, 200, opRotate, 0, 0, opReward, 0, 200, opBlock, 0x02, 1, opBlock, 0x02, 3, opBlock, 0x02, 1, opBlock, 0x02, 1, opBlock, 0x02, 1, opEvidence, 3, 0, opAdvance, 3},
+		// Every validator double-signs: the last one's removal is withheld
+		// (it would leave no validator), blocks go on, and it stays so
+		// while nobody else can be seated.
+		{opEvidence, 0, 0, opEvidence, 1, 0, opEvidence, 2, 0, opEvidence, 3, 0, opBlock, 0, 1, opBlock, 0, 3, opBlock, 0, 5, opBlock, 0, 7, opBlock, 0, 1},
+		// Three change their keys, the fourth (now the last) is refused;
+		// then stray removals of keys holding no power, which the guard drops.
+		{opRotate, 0, 0, opRotate, 1, 0, opRotate, 2, 0, opRotate, 3, 0, opStray, 0, 0, opStray, 1, 1, opBlock, 0, 1, opBlock, 0, 3, opStray, 2, 5, opBlock, 0, 5},
 	}
 }
 
@@ -120,6 +137,9 @@ const (
 	opSendShort // a send to a 20-byte address: the recipient guard must refuse it
 	opBond      // a seller's bond (or a near miss of one) to the job board's address
 	opHire      // a hire: an escrow to a seller with "job:" terms (or other terms)
+	opEvidence  // a block carrying double-sign evidence against one of a person's keys
+	opRotate    // a person registers a new consensus key, or one it held before
+	opStray     // a stray pending removal or revocation of a key holding no power (a bug upstream of the guard)
 	opCount
 )
 
@@ -165,10 +185,10 @@ func newMoneyWorld(tb testing.TB) *moneyWorld {
 		if err := app.BankKeeper.SendCoinsFromModuleToAccount(ctx, pow.ModuleName, addr, coins); err != nil {
 			tb.Fatal(err)
 		}
-		app.PowKeeper.SetActiveValidator(ctx, addr)
 		pk := ed25519.GenPrivKeyFromSecret([]byte(fmt.Sprintf("seqfuzz consensus key %d", i))).PubKey()
 		app.PowKeeper.SetValidatorPubkey(ctx, addr, pk.Bytes())
 		app.PowKeeper.SetConsensusToMiner(ctx, pk.Address(), addr)
+		app.PowKeeper.SetActiveValidator(ctx, addr) // after its key: the set guard records the key it is active under
 		w.consAddrs = append(w.consAddrs, pk.Address())
 	}
 	app.PowKeeper.SetEpochLength(ctx, seqEpochLength)
@@ -225,6 +245,7 @@ func (w *moneyWorld) runCtx(t *testing.T, program []byte) ([]string, sdk.Context
 	ctx, _ := w.base.CacheContext()
 	r := &reader{b: program}
 	var trace []string
+	au := w.newAudit(t, ctx)
 	defer func() {
 		if p := recover(); p != nil {
 			t.Fatalf("panic after %s: %v", strings.Join(trace, "; "), p)
@@ -313,9 +334,7 @@ func (w *moneyWorld) runCtx(t *testing.T, program []byte) ([]string, sdk.Context
 			// Up to about three weeks at once, past the voting and deposit periods.
 			hours := time.Duration(r.byte())*2 + 1
 			ctx = ctx.WithBlockHeight(ctx.BlockHeight() + 1).WithBlockTime(ctx.BlockTime().Add(hours * time.Hour))
-			if _, err := w.app.EndBlocker(ctx); err != nil {
-				t.Fatalf("EndBlocker after %s: %v", strings.Join(trace, "; "), err)
-			}
+			au.endBlock(t, ctx, trace)
 			step = "advance " + strconv.Itoa(int(hours)) + "h"
 		case opReward:
 			miner, amt := w.person(r.byte()), amount(r.byte())
@@ -329,26 +348,67 @@ func (w *moneyWorld) runCtx(t *testing.T, program []byte) ([]string, sdk.Context
 			if work%2 == 1 {
 				w.app.PowKeeper.AddSeatWork(ctx, w.app.PowKeeper.CurrentEpoch(ctx), w.person(work>>1), amount(work))
 			}
-			var votes powtestutil.FakeVoteInfos
-			for i, cons := range w.consAddrs {
-				flag := comet.BlockIDFlagCommit
-				switch (flags >> (2 * i)) & 3 {
-				case 1:
-					flag = comet.BlockIDFlagNil
-				case 2:
-					flag = comet.BlockIDFlagAbsent
-				}
-				votes = append(votes, powtestutil.FakeVoteInfo{Voter: powtestutil.FakeValidator{Addr: cons, Pow: 1}, Flag: flag})
-			}
 			ctx = ctx.WithBlockHeight(ctx.BlockHeight() + 1).WithBlockTime(ctx.BlockTime().Add(6 * time.Second)).
-				WithCometInfo(powtestutil.FakeBlockInfo{LastCommit: powtestutil.FakeCommitInfo{VoteList: votes}, Evidence: powtestutil.FakeEvidenceList{}})
+				WithCometInfo(powtestutil.FakeBlockInfo{LastCommit: powtestutil.FakeCommitInfo{VoteList: au.votes(flags)}, Evidence: powtestutil.FakeEvidenceList{}})
 			if _, err := w.app.BeginBlocker(ctx); err != nil {
 				t.Fatalf("BeginBlocker after %s: %v", strings.Join(trace, "; "), err)
 			}
-			if _, err := w.app.EndBlocker(ctx); err != nil {
-				t.Fatalf("EndBlocker after %s: %v", strings.Join(trace, "; "), err)
-			}
+			au.endBlock(t, ctx, trace)
 			step = fmt.Sprintf("block %d votes %02x ok", ctx.BlockHeight(), flags)
+		case opEvidence:
+			// Against any key the person has held, whether or not its
+			// miner is active or the last validator: none of it may halt.
+			p, which := int(r.byte())%seqPeople, int(r.byte())
+			key := au.keys[p][which%len(au.keys[p])]
+			ev := powtestutil.FakeEvidence{MisbehaviorType: comet.MisbehaviorType(1),
+				OffendingValidator: powtestutil.FakeValidator{Addr: key.PubKey().Address(), Pow: 1}, AtHeight: ctx.BlockHeight() - 1, AtTime: ctx.BlockTime(), VotingPowerTotal: 4}
+			ctx = ctx.WithBlockHeight(ctx.BlockHeight() + 1).WithBlockTime(ctx.BlockTime().Add(6 * time.Second)).
+				WithCometInfo(powtestutil.FakeBlockInfo{LastCommit: powtestutil.FakeCommitInfo{VoteList: au.votes(0)}, Evidence: powtestutil.FakeEvidenceList{ev}})
+			if _, err := w.app.BeginBlocker(ctx); err != nil {
+				t.Fatalf("BeginBlocker after %s: %v", strings.Join(trace, "; "), err)
+			}
+			au.endBlock(t, ctx, append(trace, fmt.Sprintf("evidence person %d key %d", p, which%len(au.keys[p]))))
+			step = fmt.Sprintf("evidence person %d key %d block %d ok", p, which%len(au.keys[p]), ctx.BlockHeight())
+		case opRotate:
+			p, reuse := int(r.byte())%seqPeople, int(r.byte())
+			var key ed25519.PrivKey
+			fresh := reuse%4 != 3
+			if fresh {
+				key = ed25519.GenPrivKeyFromSecret([]byte(fmt.Sprintf("seqfuzz rotated key %d %d", p, len(au.keys[p]))))
+			} else { // back to a key it held before
+				key = au.keys[p][(reuse>>2)%len(au.keys[p])]
+			}
+			sig, _ := key.Sign([]byte(w.people[p].String()))
+			res := exec(&pow.MsgRegisterValidatorPubkey{Miner: w.people[p].String(), ConsensusPubkey: key.PubKey().Bytes(), Signature: sig})
+			if fresh && res == "ok" {
+				au.keys[p] = append(au.keys[p], key)
+			}
+			step = fmt.Sprintf("rotate person %d ", p) + res
+		case opStray:
+			// What the guard is a backstop for: a removal queued for a
+			// miner that isn't active, or a revocation of a key it once
+			// held. Whether CometBFT holds the key or not, the block's
+			// updates must be ones it accepts.
+			p, which := int(r.byte())%seqPeople, int(r.byte())
+			// (Not for an active validator, whose removal would be a real
+			// one; nor over a revocation the chain itself has pending, which
+			// is kept by miner and would be overwritten.)
+			pending := false
+			for _, e := range w.app.PowKeeper.IteratePendingKeyRevocations(ctx) {
+				pending = pending || e.MinerAddr.Equals(w.people[p])
+			}
+			if pending || w.app.PowKeeper.IsActiveValidator(ctx, w.people[p]) {
+				step = "stray skipped"
+				break
+			}
+			if which%2 == 0 {
+				w.app.PowKeeper.MarkPendingRemoval(ctx, w.people[p])
+				step = fmt.Sprintf("stray removal person %d ok", p)
+			} else {
+				key := au.keys[p][(which>>1)%len(au.keys[p])]
+				w.app.PowKeeper.MarkPendingKeyRevocation(ctx, w.people[p], key.PubKey().Bytes())
+				step = fmt.Sprintf("stray revocation person %d ok", p)
+			}
 		case opBond:
 			// A bond: payer the seller, payee the board, no arbiter,
 			// refund at the deadline, terms naming 0 to 2 arbiters. k's

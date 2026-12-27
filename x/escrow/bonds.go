@@ -95,6 +95,9 @@ func BondTerms(seller string, arbiters ...string) string {
 type bondRule struct {
 	board sdk.AccAddress
 	on    func(sdk.Context) bool
+	// byAddress, when set and true for a block, has takesFrom compare the
+	// seller and the arbiters as addresses rather than as strings.
+	byAddress func(sdk.Context) bool
 }
 
 // WithBondRule is k taking from a seller's bonds when an arbiter refunds
@@ -105,10 +108,41 @@ func (k Keeper) WithBondRule(board sdk.AccAddress, on func(sdk.Context) bool) Ke
 	return k
 }
 
+// WithBondAddressCompare is k comparing a bond's seller and arbiters with
+// a hire's as addresses, in blocks where on says so. Before, they were
+// compared as strings, and bech32 has two spellings of every address
+// (all lower case, all upper case): the bond index files a bond under
+// the arbiter's address either way, so a bond whose terms spell the
+// arbiter in upper case was listed as naming it, and readers showed it
+// so, but no refund ever took from it. The same for a hire that spells
+// its seller or arbiter in upper case.
+func (k Keeper) WithBondAddressCompare(on func(sdk.Context) bool) Keeper {
+	if k.bonds != nil {
+		r := *k.bonds
+		r.byAddress = on
+		k.bonds = &r
+	}
+	return k
+}
+
+// sameAddress reports whether a and b spell the same address.
+func sameAddress(a, b string) bool {
+	x, err := sdk.AccAddressFromBech32(a)
+	if err != nil {
+		return false
+	}
+	y, err := sdk.AccAddressFromBech32(b)
+	return err == nil && x.Equals(y)
+}
+
 // takesFrom reports whether b is a bond of seller that arbiter may take
-// from.
-func (r *bondRule) takesFrom(b Escrow, seller, arbiter string) bool {
-	if b.Payer != seller || b.Arbiter != "" || b.OnExpiry != ON_EXPIRY_REFUND {
+// from, in ctx's block.
+func (r *bondRule) takesFrom(ctx sdk.Context, b Escrow, seller, arbiter string) bool {
+	same := func(a, b string) bool { return a == b }
+	if r.byAddress != nil && r.byAddress(ctx) {
+		same = sameAddress
+	}
+	if !same(b.Payer, seller) || b.Arbiter != "" || b.OnExpiry != ON_EXPIRY_REFUND {
 		return false
 	}
 	payee, err := sdk.AccAddressFromBech32(b.Payee)
@@ -116,11 +150,11 @@ func (r *bondRule) takesFrom(b Escrow, seller, arbiter string) bool {
 		return false
 	}
 	s, arbiters, ok := ParseBondTerms(b.Terms)
-	if !ok || s != seller {
+	if !ok || !same(s, seller) {
 		return false
 	}
 	for _, a := range arbiters {
-		if a == arbiter {
+		if same(a, arbiter) {
 			return true
 		}
 	}
@@ -229,7 +263,7 @@ func (k Keeper) takeBonds(ctx sdk.Context, hire Escrow, by string) error {
 			break
 		}
 		b, ok := k.GetEscrow(ctx, id)
-		if !ok || !k.bonds.takesFrom(b, hire.Payee, hire.Arbiter) {
+		if !ok || !k.bonds.takesFrom(ctx, b, hire.Payee, hire.Arbiter) {
 			continue
 		}
 		var take sdk.Coins

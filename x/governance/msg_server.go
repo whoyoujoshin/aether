@@ -59,6 +59,9 @@ func (k msgServer) SubmitProposal(goCtx context.Context, msg *MsgSubmitProposal)
 	if err := k.Keeper.checkSpread(ctx, "a treasury spend"); err != nil {
 		return nil, err
 	}
+	if err := k.Keeper.checkSubmission(ctx, depositAmount, len(msg.Amount), 0); err != nil {
+		return nil, err
+	}
 
 	proposalID := k.Keeper.NextProposalID(ctx)
 	now := ctx.BlockTime().Unix()
@@ -152,6 +155,9 @@ func (k msgServer) SubmitParamChangeProposal(goCtx context.Context, msg *MsgSubm
 	}
 
 	if err := k.Keeper.checkParamChange(ctx, sdkMsg); err != nil {
+		return nil, err
+	}
+	if err := k.Keeper.checkSubmission(ctx, depositAmount, 0, msg.ExecuteMsg.Size()); err != nil {
 		return nil, err
 	}
 

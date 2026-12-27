@@ -39,6 +39,7 @@ var Invariants = []Invariant{
 	{"treasury-ledger-backed", invTreasuryLedger},
 	{"governance-deposits-covered", invGovernanceDeposits},
 	{"inflowcap-in-flight-totals", invInFlightTotals},
+	{"transfer-escrow-index", invEscrowIndex},
 }
 
 // CheckInvariants runs every invariant and joins what each finds.

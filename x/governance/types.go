@@ -1,5 +1,7 @@
 package governance
 
+import "github.com/whoyoujoshin/aether/gates"
+
 const (
 	ModuleName = "governance"
 	StoreKey   = ModuleName
@@ -185,3 +187,42 @@ const PowerWeightedVotingHeight int64 = 884_880
 // QuorumWeightBps is quorum from PowerWeightedVotingHeight: the share of
 // the active set's total weight, in basis points, that must have voted.
 const QuorumWeightBps int64 = 6_000
+
+// ProposalQueueHeight is when x/governance stops reading every proposal
+// ever submitted at the end of every block (GOV-1). Before it anyone,
+// with no deposit, could add proposals that every later block loads,
+// whatever their status, for good. From it:
+//   - a proposal's first deposit must be at least MinDeposit divided by
+//     MinInitialDepositDivisor, so each costs its proposer something that
+//     is burned if it goes nowhere;
+//   - a treasury spend's amount and a param change's message have size
+//     limits;
+//   - EndBlock reads only the proposals in their deposit or voting
+//     period, kept in an index (open/<id>) that the first block from the
+//     height builds once from the proposals already there.
+//
+// "Never" until a release sets it; from block 1 on aether-rc-* chains;
+// never on the testnet.
+const ProposalQueueHeight = gates.ConsensusHardeningHeight
+
+// proposalQueueHeight is what the gate reads, so tests can move it.
+var proposalQueueHeight = ProposalQueueHeight
+
+// SetProposalQueueHeightForTest moves the gate and returns a function
+// that puts it back.
+func SetProposalQueueHeightForTest(h int64) (restore func()) {
+	orig := proposalQueueHeight
+	proposalQueueHeight = h
+	return func() { proposalQueueHeight = orig }
+}
+
+const (
+	MinInitialDepositDivisor = 5
+	MaxSpendAmountLen        = 256
+	MaxExecuteMsgBytes       = 64 << 10
+)
+
+var (
+	KeyOpenProposalPrefix = []byte("open/")
+	KeyOpenIndexBuilt     = []byte("open_index_built")
+)

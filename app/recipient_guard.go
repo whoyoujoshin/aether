@@ -6,7 +6,6 @@ import (
 	sdkerrors "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/address"
-	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
 
 	"github.com/whoyoujoshin/aether/gates"
 )
@@ -87,12 +86,10 @@ func (app *App) checkRecipient(ctx sdk.Context, to sdk.AccAddress) error {
 			return nil
 		}
 	}
-	if app.IBCKeeper != nil {
-		for _, ch := range app.IBCKeeper.ChannelKeeper.GetAllChannelsWithPortPrefix(ctx, transfertypes.PortID) {
-			if ch.PortId == transfertypes.PortID && to.Equals(transfertypes.GetEscrowAddress(ch.PortId, ch.ChannelId)) {
-				return nil
-			}
-		}
+	// Below EscrowLookupHeight this reads every transfer channel; from it,
+	// an index (escrow_lookup.go).
+	if app.isTransferEscrow(ctx, to) {
+		return nil
 	}
 	return ErrUnsignableRecipient.Wrapf("%s is a 20-byte address, the kind a secp256k1 key makes: Aether accepts only ML-DSA-44 keys, whose addresses are 32 bytes, so nothing sent there could ever move", to)
 }
