@@ -15,6 +15,9 @@
   A wallet can't do both by itself, so this page asks for each in turn.
   It loads nothing from anywhere: every read and write goes through the
   browser wallet (window.ethereum). It never sees a key.
+  Serve it from localhost (python3 -m http.server 8765 --bind 127.0.0.1)
+  and open http://localhost:8765/set-agent-wallet.html: Rabby doesn't
+  connect to a page opened from disk.
 -->
 <style>
   :root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#6b6b66; --card:#fff; --line:#deded8; --accent:#3b5bdb; --ok:#2b8a3e; --bad:#c92a2a; }
@@ -99,7 +102,7 @@ function status(id, cls, lead, rest) {
 }
 function log(msg) { const l = $("log"); l.textContent += new Date().toLocaleTimeString() + "  " + msg + "\n"; l.scrollTop = l.scrollHeight; }
 function eth() {
-  if (!window.ethereum) throw new Error("No browser wallet found. Open this page in the browser with Rabby (for a file:// page, turn on Rabby's \"Allow access to file URLs\").");
+  if (!window.ethereum) throw new Error("No browser wallet found. Open this page in the browser with Rabby, served from localhost (python3 -m http.server 8765 --bind 127.0.0.1): wallets don't connect to a page opened from disk.");
   return window.ethereum;
 }
 const isAddr = (a) => /^0x[0-9a-fA-F]{40}$/.test(a);

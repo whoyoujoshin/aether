@@ -360,13 +360,15 @@ hello after a settled payment), and four warnings remain, none failing:
   with its HTML page. It now serves its OpenAPI document there too
   (as at `/api/openapi.json`), and a missing path with a file extension
   is a 404 (live once the explorer is redeployed).
-- **Neither payee is tied to our ERC-8004 agent** (Base #1237117). Doctor
+- **Payees and our ERC-8004 agent** (Base #1237117). Doctor
   applies ERC-8478 (a draft): a `payTo` is bound when it is the agent's
-  `agentWallet` (now Joshua's `0xdb1d…`, not the payee `0x224F…`), or
+  `agentWallet` (the payee `0x224F…` since 2026-12-27, set by
+  `setAgentWallet`: [ERC-8004.md](ERC-8004.md#the-agent-wallet-base-payee)), or
   when the agent wallet signs a payee delegation (at most 90 days) listed
   under the x402 service's `payees` in the registration file, with
   `extra.erc8004` naming the agent in each offer. The Aether payee can't
-  be bound this way (not an EVM address). Joshua's call.
+  be bound this way (not an EVM address). The Base payee is bound since
+  2026-12-27.
 
 **Listed in Bazaar (2026-12-19, Gitty's 9:07 PM CST check):** "Aether
 hello", resource `https://explorer.aethchain.org/svc/hello`, last updated
