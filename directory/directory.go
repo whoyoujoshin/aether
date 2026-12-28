@@ -27,6 +27,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/address"
 
+	"github.com/whoyoujoshin/aether/erc8004"
 	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
@@ -163,6 +164,10 @@ type Directory struct {
 	// SellerBonds, if set, adds each listing's Bond: the bonds of each of
 	// sellers and the takes against them, read from the chain (bonds.go).
 	SellerBonds func(sellers []string) (map[string]jobs.SellerBonds, error)
+	// ScanBase, when set, adds Reputation.Base to listings with a USDC
+	// offer on Base: it returns the USDC transfers to a 0x payee in the
+	// last week of Base blocks (an erc8004.TransferReader's To).
+	ScanBase func(ctx context.Context, payee string) (erc8004.Transfers, error)
 
 	mu      sync.Mutex
 	at      time.Time
@@ -228,6 +233,9 @@ func (d *Directory) Listings(ctx context.Context) ([]Listing, error) {
 	listings := Resolve(rctx, anns, d.Network, d.Fetch)
 	if d.ScanPayee != nil && d.LatestHeight != nil {
 		d.assess(listings, payments)
+		if d.ScanBase != nil {
+			d.assessBase(rctx, listings)
+		}
 	}
 	d.addBonds(listings)
 	d.mu.Lock()

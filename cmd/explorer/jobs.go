@@ -28,7 +28,7 @@ var jobBoardURL string
 
 func registerJobFlags(fs *flag.FlagSet) {
 	fs.StringVar(&jobBoardURL, "job-board", "", "a job board host's /jobs URL, to show jobs' titles (default: none, so jobs show by id)")
-	fs.StringVar(&erc8004RPC, "erc8004-rpc", erc8004.DefaultRPC, `Base JSON-RPC used to check hired sellers' ERC-8004 links (docs/ERC-8004.md); "off" shows none`)
+	fs.StringVar(&erc8004RPC, "erc8004-rpc", erc8004.DefaultRPC, `Base JSON-RPC used to check hired sellers' ERC-8004 links (docs/ERC-8004.md) and to count services' USDC payments on Base; "off" shows none`)
 }
 
 var (
