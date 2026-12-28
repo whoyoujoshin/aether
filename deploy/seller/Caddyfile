@@ -1,0 +1,8 @@
+# Caddy in front of the paywall. For a public hostname it gets and renews a
+# Let's Encrypt certificate by itself (ports 80 and 443 must reach it). For
+# `localhost` it signs with its own local CA, and an address starting
+# `http://` or a bare `:80` serves plain HTTP: both are for trying the kit,
+# not for listing.
+{$SITE_ADDRESS} {
+	reverse_proxy paywall:8402
+}
