@@ -27,6 +27,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/address"
 
+	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
 )
@@ -120,6 +121,10 @@ type Listing struct {
 	Manifest paywall.Manifest
 	// Reputation is set when the Directory can scan payees (ScanPayee).
 	Reputation *Reputation
+	// Bond is the payee's bonds and the takes against them (bonds.go),
+	// set when the Directory can read them (SellerBonds): the payee is
+	// the seller. Nil means they weren't read, not that there are none.
+	Bond *jobs.SellerBonds
 }
 
 // Verify checks a manifest against its announcement.
@@ -154,6 +159,10 @@ type Directory struct {
 	ScanPayee    func(address string, sinceHeight int64) ([]wallet.IncomingPayment, error)
 	LatestHeight func() (int64, error)
 	Window       int64 // blocks reputation looks back; default DefaultWindow
+
+	// SellerBonds, if set, adds each listing's Bond: the bonds of each of
+	// sellers and the takes against them, read from the chain (bonds.go).
+	SellerBonds func(sellers []string) (map[string]jobs.SellerBonds, error)
 
 	mu      sync.Mutex
 	at      time.Time
@@ -220,6 +229,7 @@ func (d *Directory) Listings(ctx context.Context) ([]Listing, error) {
 	if d.ScanPayee != nil && d.LatestHeight != nil {
 		d.assess(listings, payments)
 	}
+	d.addBonds(listings)
 	d.mu.Lock()
 	d.cached, d.at = listings, time.Now()
 	d.mu.Unlock()

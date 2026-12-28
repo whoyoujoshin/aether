@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, ServiceListing } from "../api";
+import { api, SellerBonds, ServiceListing } from "../api";
 import { fetchPaid, useAetherPay, type AetherProvider, type PaidResult } from "../aetherPay";
 import { useApi } from "../hooks";
 import { AddressLink, BlockLink, CopyButton, TxHash } from "../components/Hash";
@@ -101,6 +101,44 @@ function sameSite(url: string): boolean {
   }
 }
 
+/** The payee's bond, said either way: bonded (⚖ when it names arbiters), no bond, or not read. */
+function BondTag({ b }: { b?: SellerBonds }) {
+  if (!b || b.status === "unknown") {
+    return (
+      <span className="tag" style={{ color: "var(--muted)", background: "var(--cell)" }} title={b?.note ?? "This explorer didn't read the payee's bonds."}>
+        bond not read
+      </span>
+    );
+  }
+  const takes = b.takes > 0 && (
+    <span className="tag" style={{ color: "var(--danger)", background: "var(--cell)" }} title={`Arbiters took ${b.taken ?? ""} from this seller's bonds to repay buyers, ${b.takes} time${b.takes === 1 ? "" : "s"}: each is a hire an arbiter its bond named ruled against it.`}>
+      bond taken ×{b.takes}
+    </span>
+  );
+  if (b.status !== "bonded") {
+    return (
+      <>
+        <span className="tag" style={{ color: "var(--muted)", background: "var(--cell)" }} title={b.note}>
+          no bond
+        </span>
+        {takes}
+      </>
+    );
+  }
+  const until = b.lockedThrough ? new Date(b.lockedThrough * 1000).toISOString().slice(0, 10) : "its deadline";
+  const arbiters = b.arbiters ?? [];
+  const who = arbiters.length ? ` ${b.covered ?? b.bonded} of it names ${arbiters.length === 1 ? "an arbiter" : "arbiters"} (${arbiters.join(", ")}).` : " It names no arbiter, so nothing can take it.";
+  return (
+    <>
+      <span className="tag" style={{ color: "var(--bone)", background: "var(--cell)" }} title={`${b.bonded} locked, none back before ${until}.${who} ${b.note}`}>
+        bonded {b.bonded}
+        {arbiters.length > 0 && " ⚖"}
+      </span>
+      {takes}
+    </>
+  );
+}
+
 function ServiceCard({ s, pay }: { s: ServiceListing; pay?: AetherProvider }) {
   const href = safeHref(s.url);
   const a = s.activity;
@@ -159,6 +197,7 @@ function ServiceCard({ s, pay }: { s: ServiceListing; pay?: AetherProvider }) {
             min deposit {amountIn(s.minDeposit, s.asset || "uaeth")}
           </span>
         )}
+        <BondTag b={s.bond} />
       </div>
 
       <div

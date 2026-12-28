@@ -366,6 +366,25 @@ export interface ServiceListing {
     averageScore?: number;
     sharedPayee?: boolean;
   };
+  // The payee's bonds, read from the chain (docs/JOBS.md, "Bonds"). Always sent by a current explorer.
+  bond?: SellerBonds;
+}
+
+/** A seller's open bonds and the takes against them, as /api/services states them for a listing's payee. */
+export interface SellerBonds {
+  status: "bonded" | "no bond" | "unknown";
+  bonded?: string; // e.g. "25 AETH"
+  uaeth?: string;
+  covered?: string; // the part in bonds that name an arbiter
+  coveredUaeth?: string;
+  arbiters?: string[];
+  bonds?: number;
+  lockedThrough?: number; // unix seconds
+  takes: number;
+  taken?: string;
+  takenUaeth?: string;
+  lastTakeAt?: number;
+  note: string;
 }
 
 export interface ServiceDirectory {

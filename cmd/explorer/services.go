@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/whoyoujoshin/aether/directory"
+	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
 )
@@ -42,6 +45,10 @@ type serviceDTO struct {
 	// Offers are other ways to pay, such as USDC on Base, as the
 	// service's manifest states them (not verified).
 	Offers []paywall.ManifestOffer `json:"offers,omitempty"`
+	// Bond is the payee's bonds and the takes against them, read from the
+	// chain (docs/JOBS.md, "Bonds"). Always present: its status is
+	// "bonded", "no bond" or "unknown".
+	Bond jobs.SellerBonds `json:"bond"`
 }
 
 // activityDTO is what the chain shows of a service's use. A seller can
@@ -101,6 +108,11 @@ func serviceDirectory() *directory.Directory {
 					return c.GetLatestHeight()
 				})
 			},
+			SellerBonds: func(sellers []string) (map[string]jobs.SellerBonds, error) {
+				return withinTimeout(directoryReadTimeout, func() (map[string]jobs.SellerBonds, error) {
+					return sellerBondsOnChain(sellers)
+				})
+			},
 		}
 	})
 	return services
@@ -112,6 +124,11 @@ func handleServices(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, servicesResponse{DirectoryAddress: directory.Address(), Services: servicesOf(listings)})
+}
+
+// servicesOf is listings as /api/services shows them.
+func servicesOf(listings []directory.Listing) []serviceDTO {
 	out := make([]serviceDTO, 0, len(listings))
 	for _, l := range listings {
 		s := serviceDTO{
@@ -119,7 +136,7 @@ func handleServices(w http.ResponseWriter, r *http.Request) {
 			Price: l.Manifest.Price, PriceAeth: l.Manifest.PriceAeth, Schemes: l.Manifest.Schemes,
 			Asset: l.Manifest.Denom(), Symbol: l.Manifest.Symbol, PriceAmount: l.Manifest.PriceAmount,
 			MinDeposit: l.Manifest.MinDeposit, PayTo: l.Announcer, Height: l.Height, TxHash: l.TxHash,
-			Offers: l.Manifest.Offers,
+			Offers: l.Manifest.Offers, Bond: directory.BondOf(l),
 		}
 		if r := l.Reputation; r != nil {
 			sum := directory.Summarize(r.Ratings, nil)
@@ -134,5 +151,27 @@ func handleServices(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, s)
 	}
-	writeJSON(w, http.StatusOK, servicesResponse{DirectoryAddress: directory.Address(), Services: out})
+	return out
+}
+
+// sellerBondsOnChain reads each seller's open bonds and the takes
+// against them, through the wallet's scan cache as the job board's
+// reads are.
+func sellerBondsOnChain(sellers []string) (map[string]jobs.SellerBonds, error) {
+	c, err := newWalletClient()
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), directoryReadTimeout)
+	defer cancel()
+	escrows, err := c.EscrowsCreatedWithTerms(ctx, jobs.BondTermsPrefix, 1, jobs.ScanLimit)
+	if err != nil {
+		return nil, err
+	}
+	takes, err := c.BondTakes(ctx, 1, jobs.ScanLimit)
+	if err != nil {
+		return nil, err
+	}
+	return jobs.SellerBondsFor(escrows, takes, sellers, time.Now(), bondHeld(ctx, c))
 }

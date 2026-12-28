@@ -40,6 +40,11 @@ type Manifest struct {
 	// 402s carry), so a directory can document the endpoint without paying
 	// (the explorer's /openapi.json does).
 	Bazaar *x402.BazaarSpec `json:"bazaar,omitempty"`
+	// Bond states the payee's bonds as the service last read them from
+	// the chain (bondinfo.go), the same object its 402s carry as
+	// extra.aether.bond. The service's own statement: a directory reads
+	// the chain itself.
+	Bond *BondInfo `json:"bond,omitempty"`
 }
 
 // ManifestOffer is a way to pay on another network.
@@ -89,6 +94,9 @@ func (p *Paywall) Manifest(name, description string) Manifest {
 		})
 	}
 	m.Bazaar = p.cfg.Bazaar
+	if a := p.aetherExtra(); a != nil {
+		m.Bond = a.Bond
+	}
 	if c := p.cfg.Mandates; c != nil {
 		m.Mandates = "checked"
 		if c.Required {
@@ -100,7 +108,7 @@ func (p *Paywall) Manifest(name, description string) Manifest {
 
 // ManifestHandler serves the manifest (free) at ManifestPath.
 func (p *Paywall) ManifestHandler(name, description string) http.Handler {
-	bz, _ := json.Marshal(p.Manifest(name, description))
+	fixed, _ := json.Marshal(p.Manifest(name, description))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -109,6 +117,10 @@ func (p *Paywall) ManifestHandler(name, description string) http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "max-age=300")
+		bz := fixed
+		if p.cfg.BondInfo != nil { // the bond info changes: build it per request
+			bz, _ = json.Marshal(p.Manifest(name, description))
+		}
 		_, _ = w.Write(bz)
 	})
 }
