@@ -133,6 +133,55 @@ jobs:
           name: aether-pay-extension
           path: extension/Aether-Pay-Extension-*.zip
 
+  # The seller kit's image (deploy/seller): paywall, with aetherd and wallet
+  # beside it, for linux/amd64 and linux/arm64. Pushed with this run's own
+  # token; nothing else in the release depends on it.
+  image:
+    name: Publish paywall image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags
+        id: tags
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          image=ghcr.io/whoyoujoshin/aether-paywall
+          tags="$image:$TAG"
+          # :latest follows plain releases (v1.2.3) only.
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tags="$tags,$image:latest"
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "$tags"
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/seller/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.title=aether-paywall
+            org.opencontainers.image.description=Aether's paywall for sellers: charge per request for an HTTP API (deploy/seller)
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.licenses=MIT
+
   release:
     name: Publish release
     needs: [build, mcpb, desktop, extension]

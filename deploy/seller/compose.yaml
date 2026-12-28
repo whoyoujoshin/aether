@@ -1,0 +1,67 @@
+# The seller kit: the paywall in front of your API, and Caddy in front of
+# the paywall for HTTPS. Settings are in .env (copy .env.example); see
+# README.md.
+name: aether-seller
+
+services:
+  paywall:
+    image: ${PAYWALL_IMAGE:-ghcr.io/whoyoujoshin/aether-paywall:latest}
+    # `docker compose build` (or `up --build`) builds the image from this
+    # checkout instead of pulling it.
+    build:
+      context: ../..
+      dockerfile: deploy/seller/Dockerfile
+    restart: unless-stopped
+    # Flags the kit has no variable for go here, after "serve":
+    #   command: ["serve", "--bazaar-file", "/secrets/bazaar.json"]
+    command: ["serve"]
+    environment:
+      UPSTREAM: ${UPSTREAM:?set UPSTREAM in .env}
+      PAY_TO: ${PAY_TO:?set PAY_TO in .env}
+      PRICE: ${PRICE:?set PRICE in .env}
+      NAME: ${NAME:?set NAME in .env}
+      DESCRIPTION: ${DESCRIPTION:-}
+      FREE: ${FREE:-}
+      MIME_TYPE: ${MIME_TYPE:-}
+      PUBLIC_URL: ${PUBLIC_URL:-https://${PUBLIC_HOST:?set PUBLIC_HOST in .env}}
+      GRPC: ${GRPC:-grpc.aethchain.org:443}
+      CHAIN_ID: ${CHAIN_ID:-aether-1}
+      BASE_USDC_PRICE: ${BASE_USDC_PRICE:-}
+      BASE_PAY_TO: ${BASE_PAY_TO:-}
+      BASE_NETWORK: ${BASE_NETWORK:-base-sepolia}
+      BASE_ERC8004_AGENT: ${BASE_ERC8004_AGENT:-}
+    volumes:
+      # Settlement claims and the record of served payments: kept across
+      # restarts and upgrades. `docker compose down -v` deletes them.
+      - claims:/data
+      # The Coinbase key (secrets/cdp-key.json), read-only. A file, never
+      # an environment variable.
+      - ./secrets:/secrets:ro
+    extra_hosts:
+      # Lets UPSTREAM name an API on this machine: http://host.docker.internal:8000
+      - "host.docker.internal:host-gateway"
+    # No published port: only Caddy reaches the paywall.
+    expose:
+      - "8402"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - paywall
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-${PUBLIC_HOST}}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and their keys: kept, so a restart doesn't ask Let's
+      # Encrypt again.
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  claims:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,8 @@
+# What the image build doesn't read. Go sources stay: the build compiles
+# cmd/paywall, cmd/wallet and cmd/aetherd from the whole module.
+.git
+dist
+**/node_modules
+**/target
+deploy/seller/.env
+deploy/seller/secrets

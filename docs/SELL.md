@@ -219,6 +219,17 @@ few minutes. `paywall list --delist …` withdraws it.
 Check it with `find_services` from any of the MCP servers above, or on
 the explorer's **Services** page.
 
+## With Docker: the seller kit
+
+[deploy/seller/](../deploy/seller/README.md) is all of the above as one
+Docker Compose stack: the paywall, Caddy in front of it for HTTPS, a volume
+that keeps the settlement claims across restarts, and every setting in one
+`.env` file. Its image (`ghcr.io/whoyoujoshin/aether-paywall`) also holds
+`aetherd` and `wallet`, so the payee key, `wallet open-account`,
+`paywall preflight` and `paywall list` run from it with nothing else
+installed. A Base offer there starts on Base Sepolia, and switching to Base
+mainnet is one line.
+
 ## A minimal upstream to try
 
 Any HTTP server works. This one answers with the payer, to see the

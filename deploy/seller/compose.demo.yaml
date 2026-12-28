@@ -1,0 +1,16 @@
+# A stand-in API for trying the kit before pointing it at yours:
+#
+#   docker compose -f compose.yaml -f compose.demo.yaml up
+#
+# with UPSTREAM=http://demo-upstream:8000 in .env. It answers every request
+# with the same JSON.
+services:
+  demo-upstream:
+    image: caddy:2
+    restart: unless-stopped
+    command: ["caddy", "respond", "--listen", ":8000", "--header", "Content-Type: application/json", "--body", "{\"hello\":\"agent\"}"]
+    expose:
+      - "8000"
+  paywall:
+    depends_on:
+      - demo-upstream

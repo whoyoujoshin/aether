@@ -1,0 +1,30 @@
+name: seller kit
+
+# Builds the seller kit's image and runs its compose stack against the
+# stand-in API (deploy/seller/smoke-test.sh), when the kit or the paywall
+# changes. It publishes nothing: release.yml pushes the image, on tags.
+on:
+  pull_request:
+    paths:
+      - 'deploy/seller/**'
+      - 'cmd/paywall/**'
+      - '.github/workflows/seller-kit.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/seller/**'
+      - 'cmd/paywall/**'
+      - '.github/workflows/seller-kit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Build the image and run the stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Smoke test
+        run: bash deploy/seller/smoke-test.sh
