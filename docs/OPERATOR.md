@@ -195,10 +195,35 @@ In `config/config.toml`:
 
 In `app.toml`, or with the flag:
 
-- `minimum-gas-prices = "0.0001uaeth"` (decided 2026-11-03), plus
-  `0.0005` per gas in the USDC voucher once a USDC path opens
-  (`"0.0001uaeth,0.0005ibc/<USDC voucher>"`). Every validator asks the same price. A lone mining
-  submission passes at any price.
+- `minimum-gas-prices = "0.0001uaeth"` (decided 2026-11-03). Every
+  validator asks the same price. A lone mining submission passes at any
+  price.
+- **Fees in USDC (once USDC is listed).** aether-1's USDC is Circle's USDC
+  from Injective over `channel-1`; on Aether its denom is
+  `ibc/ED4C195406CEFBAC6CF3AA64BBF84292910D27B51C78D81374101F9424BC1EC1`
+  (docs/INJECTIVE-MAINNET.md). To take fees in it, add it to the same
+  line at the decided `0.0005` per gas and restart the node at your next
+  planned restart:
+
+  ```toml
+  minimum-gas-prices = "0.0001uaeth,0.0005ibc/ED4C195406CEFBAC6CF3AA64BBF84292910D27B51C78D81374101F9424BC1EC1"
+  ```
+
+  A fee passes if it covers either price, so AETH fees work exactly as
+  before. Fees in any denom go to the treasury at the end of the block.
+  This is node config, not a chain rule: nothing breaks while nodes
+  differ. A node **without** the voucher in its line refuses a
+  transaction whose fee is only in USDC (`insufficient fees`) and does
+  nothing else differently: it still relays and validates blocks that
+  carry USDC-fee transactions other nodes accepted, and USDC transfers,
+  payments and escrows that pay their fee in AETH pass through it as
+  usual. Wallets ask the node they use for its prices
+  (`cosmos.base.node.v1beta1` Config) and pay in AETH where USDC isn't
+  priced, so the only people affected are those holding USDC and no
+  AETH, who need a node that lists it. Wallets also refuse a node's
+  price above 0.001 per gas in any denom, so don't set the USDC price
+  higher than that. Copy the denom exactly: a wrong hash prices a token
+  that doesn't exist.
 - **Mempool, for tipping.** aetherd ranks waiting transactions by how far
   their fee per gas is over your minimum price, and a mining find goes
   first (`app/tipping.go`), so a sender who tips gets into a busy block

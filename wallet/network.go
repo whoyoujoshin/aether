@@ -27,11 +27,9 @@ type Network struct {
 	Opener string
 	// JobBoard is the job board host's /jobs URL, "" where none runs.
 	JobBoard string
-	// USDC is the USDC its tools accept. On mainnet the base denom and
-	// issuer are known (Circle's USDC on Injective) but the path isn't:
-	// the channel exists only once the path is opened and listed after
-	// launch, so Path stays "" until then and tools know only AETH unless
-	// given --usdc-path.
+	// USDC is the USDC its tools accept, "" Path where the network has
+	// none. On mainnet it is Circle's USDC on Injective over Aether's
+	// channel-1 (MainnetUSDCChannel), the one x/inflowcap lists.
 	USDC USDCSetting
 	// Real is true where funds have real value: tools keep keys in an
 	// encrypted keyring there, and nothing hands out free funds.
@@ -53,7 +51,7 @@ var (
 		Opener: "https://open.aethchain.org/request",
 		// cmd/jobboard on Tokyo behind Caddy (install-mainnet.sh).
 		JobBoard: "https://explorer.aethchain.org/jobs",
-		USDC:     USDCSetting{BaseDenom: InjectiveMainnetUSDCBaseDenom, Issuer: "Injective"},
+		USDC:     MainnetUSDC(MainnetUSDCChannel),
 		Real:     true,
 	}
 )
@@ -101,7 +99,7 @@ func NetworkForChain(chainID string) (Network, bool) {
 func (n Network) USDCWith(s USDCSetting) USDCSetting {
 	if s == (USDCSetting{}) {
 		if n.USDC.Path == "" && n.USDC.Channel == "" {
-			return USDCSetting{} // the network has no USDC path yet
+			return USDCSetting{} // the network has no USDC path
 		}
 		return n.USDC
 	}
@@ -110,6 +108,19 @@ func (n Network) USDCWith(s USDCSetting) USDCSetting {
 		if s.Issuer == "" {
 			s.Issuer = n.USDC.Issuer
 		}
+	}
+	return s
+}
+
+// USDCForChain is the USDC a tool on chainID accepts when its flags give
+// s: on a public network, what s leaves out comes from the network's own
+// USDC (USDCWith), so a tool on aether-1 knows Circle's USDC from
+// Injective with no flag; on any other chain (a devnet, a rehearsal) s
+// is left as it is. For tools that take --chain-id but no --network (the
+// paywall, the explorer, agentservices).
+func USDCForChain(chainID string, s USDCSetting) USDCSetting {
+	if n, ok := NetworkForChain(chainID); ok {
+		return n.USDCWith(s)
 	}
 	return s
 }

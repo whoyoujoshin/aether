@@ -291,7 +291,7 @@
       if (send.daily && send.daily.length) bits.push("today " + aeth(spentTodayOf(send).toString()) + " of " + aeth(coinsU(send.daily)) + " AETH, resets " + resetWhen(send.resetsAt));
       return bits.length ? " · " + bits.join(" · ") : "";
     }
-    const MODULES = { pow: "Mining reward", treasury: "Treasury", fee_collector: "Fees", governance: "Governance" };
+    const MODULES = { pow: "Mining reward", treasury: "Treasury", fee_collector: "Fees", governance: "Governance", transfer: "IBC" };
     // Transactions that move none of this account's money, by message.
     const ACTIONS = {
       MsgGrant: "Gave an agent an allowance",
@@ -646,6 +646,13 @@
       // The Osmosis channel's escrow: AETH sent to Osmosis goes there, and
       // AETH coming home (or refunded) is paid out of it.
       const viaOsmosis = !!(NET.osmosis && NET.osmosis.escrow && t.Counterparty === NET.osmosis.escrow);
+      // IBC's transfer module: a token from another chain (USDC from
+      // Injective) is minted there and paid out when it arrives, and goes
+      // back there to be burned when it is sent home. Named by the asset's
+      // issuer, "Injective" from "Injective over transfer/channel-1".
+      const viaIBC = t.CounterpartyModule === "transfer";
+      const ibcAsset = viaIBC ? (assets || []).find((x) => x.denom === coin.denom && x.denom !== "uaeth") : null;
+      const ibcChain = ibcAsset ? ibcAsset.origin.split(" ")[0] : "another chain";
       const other = t.CounterpartyModule ? MODULES[t.CounterpartyModule] || t.CounterpartyModule : viaOsmosis ? "Osmosis" : (t.Counterparty ? short(t.Counterparty) : "someone");
       if (sent && !t.Counterparty && coin.amount === 0n) {
         return (
@@ -666,6 +673,8 @@
           <div style={{ minWidth: 0 }}>
             <div className="who">
               {sent && viaOsmosis ? <><b>{me}</b><span className="v">sent to</span><b>Osmosis</b><span className="tag">IBC</span></>
+                : sent && viaIBC ? <><b>{me}</b><span className="v">sent to</span><b>{ibcChain}</b><span className="tag">IBC</span></>
+                : viaIBC ? <><b>Arrived from {ibcChain}</b><span className="tag">IBC</span></>
                 : sent ? <><b>{me}</b><span className="v">paid</span><b className="mono" style={{ fontSize: 12.5 }}>{other}</b></>
                 : viaOsmosis ? <><b>Arrived from Osmosis</b><span className="tag">IBC</span></>
                 : t.CounterpartyModule === "pow" ? <b>Mining reward</b>
@@ -859,7 +868,10 @@
     }
 
     // The Osmosis account's USDC, under the AETH balance on Home, once the
-    // wallet has one (Buy AETH makes it). Read every minute.
+    // wallet has one (Buy AETH makes it). Read every minute. It is USDC on
+    // Osmosis, in the wallet's Osmosis account: not the USDC an Aether
+    // account holds ("USDC (Injective)", which arrives from Injective over
+    // channel-1 and is listed with the account's other assets).
     function OsmosisLine({ onBuy }) {
       const [info, setInfo] = useState(null);
       useEffect(() => {
@@ -874,7 +886,7 @@
       const waiting = BigInt(info.balances.aeth || "0");
       return (
         <div style={{ marginTop: 14 }}>
-          <div className="kv" title={"Your Osmosis account " + info.address}>
+          <div className="kv" title={"Your Osmosis account " + info.address + " · held on Osmosis, not on Aether: Buy and Sell trade it for AETH there"}>
             <span>USDC on Osmosis</span>
             <span className="mono">{usdc(u)} USDC <button className="link" onClick={onBuy}>BUY AETH →</button></span>
           </div>
@@ -884,7 +896,8 @@
     }
 
     // Buy AETH with USDC: the wallet's Osmosis account holds USDC on
-    // Osmosis (Aether takes no USDC yet), swaps it in the AETH/USDC pool
+    // Osmosis (the pool is there; USDC held on Aether came from Injective
+    // and is a different token to Osmosis), swaps it in the AETH/USDC pool
     // and sends the AETH home to this account. walletapi /api/osmosis*.
     function usdc(u, dp = 2) { return units(BigInt(u || "0"), 6, dp); }
     function microOf(s) {
@@ -1010,8 +1023,9 @@
           <div className="card">
             <h2>Buy AETH with USDC</h2>
             <p className="note">
-              AETH trades against USDC in a pool on Osmosis (pool <span className="mono">{info.pool}</span>). Aether can't hold USDC itself yet, so
+              AETH trades against USDC in a pool on Osmosis (pool <span className="mono">{info.pool}</span>). The pool trades USDC held on Osmosis, so
               Aether Pay keeps an Osmosis account for it: you send USDC there, and Buy swaps it for AETH and sends the AETH to <b>{owner.name}</b>.
+              USDC in your Aether account (USDC (Injective)) is separate: you can send and receive it on Aether, but this pool can't trade it.
             </p>
             {!recovering ? (
               <div className="actions">

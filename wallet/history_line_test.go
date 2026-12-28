@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	abci "github.com/cometbft/cometbft/abci/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 )
 
 func xferEvent(from, to, amount string) abci.Event {
@@ -104,5 +105,38 @@ func TestHistoryLine_SignedForSomeoneElse(t *testing.T) {
 	amount, direction, to := historyLine("me", "sent", events)
 	if amount != "5uaeth" || direction != "sent" || to != "shop" {
 		t.Fatalf("got %q %q %q", amount, direction, to)
+	}
+}
+
+// USDC arriving from Injective: IBC's transfer module mints the voucher
+// and pays it to the receiver in the relayer's transaction, so the line
+// is a receipt from the transfer module, which the history names
+// ("transfer") so a wallet can say "Arrived from Injective" instead of
+// showing a module's address. Sent home, it goes back to the module.
+func TestHistoryLine_USDCArrivingOverIBC(t *testing.T) {
+	transfer := authtypes.NewModuleAddress("transfer").String()
+	const me, relayer = "me", "relayer"
+	events := []abci.Event{
+		xferEvent(relayer, "fees", "40uaeth"),
+		xferEvent(transfer, me, "1000000"+MainnetUSDCDenom),
+	}
+	amount, direction, from := historyLine(me, "received", events)
+	if amount != "1000000"+MainnetUSDCDenom || direction != "received" || from != transfer {
+		t.Fatalf("got %q %q %q", amount, direction, from)
+	}
+	if got := moduleAccountName(from); got != "transfer" {
+		t.Fatalf("the transfer module is named %q", got)
+	}
+	amount, direction, to := historyLine(me, "sent", []abci.Event{
+		xferEvent(me, "fees", "200"+MainnetUSDCDenom),
+		xferEvent(me, transfer, "1000000"+MainnetUSDCDenom),
+	})
+	if amount != "1000000"+MainnetUSDCDenom || direction != "sent" || moduleAccountName(to) != "transfer" {
+		t.Fatalf("got %q %q %q", amount, direction, to)
+	}
+	// A channel's escrow account (AETH to and from Osmosis) is not a
+	// module account and keeps its own label.
+	if got := moduleAccountName("aether1a53udazy8ayufvy0s434pfwjcedzqv34jm3gwx"); got != "" {
+		t.Fatalf("an escrow account is named %q", got)
 	}
 }

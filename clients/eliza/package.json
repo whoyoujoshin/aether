@@ -94,7 +94,7 @@
       },
       "AETHER_USDC_PATH": {
         "type": "string",
-        "description": "Denom trace of the USDC to accept, once aether-1's USDC path is open (e.g. transfer/channel-N for Circle's USDC from Injective). Unset: AETH only.",
+        "description": "Denom trace of the USDC to accept on a devnet (e.g. transfer/channel-N). Unset: on aether-1, Circle's USDC from Injective over channel-1; on a devnet, AETH only.",
         "required": false
       },
       "AETHER_USDC_BASE_DENOM": {

@@ -51,7 +51,14 @@ test("a client on a network takes its chain ID, RPC and USDC", () => {
   const usdc = m.assets.bySymbol("USDC");
   assert.ok(usdc);
   assert.match(usdc!.origin, /^Injective over transfer\/channel-7$/);
-  assert.equal(new AetherClient({ network: "mainnet", rpc: "http://localhost:26657" }).assets.bySymbol("USDC"), undefined, "no USDC until its channel is given");
+  for (const c of file.usdcAssets) {
+    const { network, ...asset } = c;
+    for (const opts of [{ network }, { network, rpc: "http://localhost:26657" }, { chainId: networkByName(network).chainId }]) {
+      assert.deepEqual({ ...new AetherClient(opts).assets.bySymbol("USDC") }, asset, "the network's own USDC with none given");
+    }
+  }
+  assert.equal(new AetherClient({}).assets.bySymbol("USDC")!.denom, file.usdcAssets[0].denom, "no network: aether-1's USDC");
+  assert.equal(new AetherClient({ chainId: "aether-rc-dev", rpc: "http://x" }).assets.bySymbol("USDC"), undefined, "a devnet has none unless given");
 
   assert.throws(() => new AetherClient({ network: "mainnet", rpc: "http://x", chainId: "aether-testnet-1" }), /is chain aether-1/);
   const d = new AetherClient({});

@@ -545,7 +545,7 @@ func main() {
 	if erc8004Registrations, err = parseERC8004Registrations(*erc8004IDs); err != nil {
 		log.Fatal(err)
 	}
-	if assets, err = wallet.NewAssetsFor(*usdc); err != nil {
+	if assets, err = wallet.NewAssetsFor(wallet.USDCForChain(chainID, *usdc)); err != nil {
 		log.Fatal(err)
 	}
 	resolvePublicEndpoints()

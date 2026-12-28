@@ -170,7 +170,7 @@ func buildMCPBManifest(ctx context.Context, ver string) (*mcpbManifest, error) {
 	// per CPU, so on macOS a launcher picks the Intel or Apple Silicon
 	// binary; Windows gets .exe appended to the default command.
 	// aether-1 (--network mainnet: its public endpoints and the encrypted
-	// file keyring). No USDC until aether-1's USDC path is open.
+	// file keyring, and its USDC: Circle's from Injective over channel-1).
 	args := []string{
 		"--network", wallet.MainnetNetwork.Name,
 		"--keyring-dir", "${user_config.keyring_dir}",

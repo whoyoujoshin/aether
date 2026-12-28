@@ -122,9 +122,13 @@ started by hand first.
 ### Buy AETH with USDC
 
 AETH trades against USDC in pool 3737 on Osmosis (Injective-issued USDC,
-`ibc/794C7D7F…6138` there). Aether can't hold USDC itself yet (its IBC
-inflow cap lists no token), so **Buy AETH** keeps an Osmosis account
-beside your Aether accounts:
+`ibc/794C7D7F…6138` there). The pool trades USDC held on Osmosis, so
+**Buy AETH** keeps an Osmosis account beside your Aether accounts. (USDC
+held on Aether itself, "USDC (Injective)" under an account's AETH
+balance, is a different token: it arrives from Injective over Aether's
+`channel-1` once governance has listed it, can be sent to other Aether
+addresses from Send, and shows as "Arrived from Injective" in the
+history. The pool can't trade it, and Buy and Sell never touch it.)
 
 1. Create it in the app (24 new words, its only backup) or recover one
    from Keplr or Leap words. It's an ordinary Osmosis key at Keplr's

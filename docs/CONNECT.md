@@ -94,8 +94,9 @@ schema` has the current fields):
 
 Settings come from the environment: `AETHER_RPC_URL` (default aether-1's
 public node), `AETHER_CHAIN_ID`, and `AETHER_USDC_PATH` /
-`AETHER_USDC_BASE_DENOM` / `AETHER_USDC_ISSUER` once aether-1's USDC path is
-open.
+`AETHER_USDC_BASE_DENOM` / `AETHER_USDC_ISSUER` for a devnet's USDC (on
+aether-1 USDC is known without them: Circle's USDC from Injective over
+`channel-1`, once governance has listed it).
 
 Then try a prompt:
 

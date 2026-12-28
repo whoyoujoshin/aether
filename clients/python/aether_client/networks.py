@@ -6,8 +6,8 @@ from typing import Dict, Optional, Tuple
 
 @dataclass(frozen=True)
 class NetworkUSDC:
-    """The USDC a network's tools accept. On mainnet the base denom and issuer are known (Circle's USDC
-    on Injective) but path is "" until the Injective channel is opened and listed after launch."""
+    """The USDC a network's tools accept, path "" where the network has none. On mainnet: Circle's USDC
+    on Injective over Aether's channel-1, the one x/inflowcap lists (ibc/ED4C1954…1EC1 on Aether)."""
     path: str
     base_denom: str
     issuer: str
@@ -34,7 +34,7 @@ MAINNET = Network(
     faucet="",
     opener="https://open.aethchain.org/request",
     job_board="https://explorer.aethchain.org/jobs",
-    usdc=NetworkUSDC("", "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a", "Injective"),
+    usdc=NetworkUSDC("transfer/channel-1", "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a", "Injective"),
     real=True,
 )
 
@@ -68,7 +68,7 @@ def usdc_with(n: Network, channel: Optional[str] = None, path: Optional[str] = N
               base_denom: Optional[str] = None, issuer: Optional[str] = None) -> Dict[str, str]:
     """What the given USDC setting leaves out, from the network's, as usdc_* keyword arguments: given only
     a path on mainnet, it is Circle's USDC on Injective over it, not Noble's uusdc, which a bare path
-    otherwise means. Nothing given: the network's own USDC, if its path is open."""
+    otherwise means. Nothing given: the network's own USDC, if it has one."""
     if not (channel or path or base_denom or issuer):
         if not n.usdc.path:
             return {}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"net/http"
 	"testing"
 
@@ -74,4 +75,44 @@ func TestNetwork_Mainnet(t *testing.T) {
 
 	fs, usdc = walletFlags(t, "--chain-id", "aether-testnet-1")
 	require.ErrorContains(t, applyNetwork(fs, "mainnet", usdc), "is chain aether-1")
+}
+
+// aether-1's USDC with no flag: Circle's USDC from Injective over
+// channel-1, shown under the AETH balance and sendable; USDC.inj that
+// came on from Osmosis over channel-0 is another token and stays
+// unrecognized. The Osmosis account's USDC (Buy and Sell) is not on
+// Aether at all and isn't part of this list.
+func TestNetwork_MainnetUSDC(t *testing.T) {
+	t.Cleanup(func() { assets, _ = wallet.NewAssets("") })
+	for _, args := range [][]string{nil, {"--chain-id", "aether-1"}} {
+		fs, usdc := walletFlags(t, args...)
+		name := "mainnet"
+		if args != nil {
+			name = "" // --chain-id alone, as a script might start walletapi
+		}
+		require.NoError(t, applyNetwork(fs, name, usdc))
+		require.Equal(t, wallet.MainnetUSDC("channel-1"), *usdc)
+		var err error
+		assets, err = wallet.NewAssetsFor(*usdc)
+		require.NoError(t, err)
+	}
+	viaOsmosis, err := wallet.USDCAt("transfer/channel-0/transfer/channel-122", wallet.InjectiveMainnetUSDCBaseDenom)
+	require.NoError(t, err)
+	v := balanceView("addr", sdk.NewCoins(sdk.NewInt64Coin("uaeth", 7), sdk.NewInt64Coin(wallet.MainnetUSDCDenom, 1_500_000), sdk.NewInt64Coin(viaOsmosis.Denom, 9)))
+	known := v["assets"].([]assetBalance)
+	require.Len(t, known, 2)
+	require.Equal(t, "USDC", known[1].Symbol)
+	require.Equal(t, "Injective over transfer/channel-1", known[1].Origin, `the window labels it "USDC (Injective)"`)
+	require.Equal(t, "1500000", known[1].Amount)
+	require.Equal(t, sdk.NewCoins(sdk.NewInt64Coin(viaOsmosis.Denom, 9)), v["others"])
+	d, err := sendDenom(wallet.MainnetUSDCDenom)
+	require.NoError(t, err)
+	require.Equal(t, wallet.MainnetUSDCDenom, d)
+	_, err = sendDenom(viaOsmosis.Denom)
+	require.Error(t, err)
+
+	// A devnet's chain ID: nothing filled in.
+	fs, usdc := walletFlags(t, "--chain-id", "aether-rc-dev")
+	require.NoError(t, applyNetwork(fs, "", usdc))
+	require.Equal(t, wallet.USDCSetting{}, *usdc)
 }

@@ -10,8 +10,8 @@ Agents then find your service with `find_services` (the read-only
 standard x402 or Aether's own schemes, and get your response. aether-1 is
 the mainnet: payments are real AETH and final. The same paywall can also
 take USDC on Base, so agents that hold only USDC there can buy too (see
-[USDC on Base](#usdc-on-base)); USDC on Aether itself joins once aether-1's
-Injective path is listed.
+[USDC on Base](#usdc-on-base)); it can also charge USDC on Aether itself
+once governance has listed it (below).
 
 **Settlement claims.** The x402 `exact` spec requires a shared,
 restart-durable claim on each payment across every instance that can settle
@@ -99,16 +99,22 @@ paywall --upstream http://localhost:8000 --listen :8402 \
 - Each paid request reaches your API with `X-Aether-Payer` (who paid) and
   `X-Aether-Payment-Tx` (the payment).
 
-To charge USDC on Aether itself instead (on a chain with a USDC path open;
-aether-1's isn't listed yet), give the price in USDC and its route. On the retired testnet that was:
-
-```bash
-  --price "0.01 USDC" --usdc-path transfer/channel-2 \
-  --usdc-base-denom erc20:0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d --usdc-issuer Injective
-```
+To charge USDC on Aether itself instead, give the price in USDC:
+`--price "0.01 USDC"`. On aether-1 that needs no other flag: USDC there is
+Circle's USDC from Injective over Aether's `channel-1`
+(`ibc/ED4C195406CEFBAC6CF3AA64BBF84292910D27B51C78D81374101F9424BC1EC1` on Aether), the
+one token `x/inflowcap` lists, and the paywall, the directory and buyers'
+wallets all know it by that route. It works once the listing has passed
+governance (proposal 3) and USDC has started to arrive: until then no
+buyer on Aether holds any, so a USDC price finds no payers. Check with
+`get_inflow_caps` (it shows the `channel-1` entry and the room left under
+the 5,000 USDC cap). USDC on Osmosis (USDC.inj, what Aether Pay's Buy and
+Sell trade) is a different token and can't pay a paywall on Aether. On a
+devnet, name the route yourself with `--usdc-path` and `--usdc-base-denom`.
 
 One paywall charges one asset; run two for both. On aether-1 every
-transaction pays a fee (0.0001 uaeth a gas, or 0.0005 in USDC once listed),
+transaction pays a fee: 0.0001 uaeth a gas, or 0.0005 a gas in USDC at
+nodes that list it (a buyer's wallet pays in AETH at a node that doesn't),
 so a buyer needs a little of one or the other.
 
 ## USDC on Base
