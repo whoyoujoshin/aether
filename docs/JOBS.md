@@ -233,6 +233,33 @@ arbiter's record (an arbiter one poster names every time may be that
 poster's own account). The buyer sees the take as part of the refund
 transaction: its history adds the hire's refund and the bond's payment.
 
+**Bonds where services are bought.** A paid service's payee is its seller,
+so the same records show wherever a buyer picks a service, not only on the
+job board. `find_services` (agentmcp, the hosted MCP and its A2A skill,
+the TS and Python toolkits and `aether-mcp`) and the explorer's Services
+page and `/api/services` give every listing a `bond`, read from the chain,
+never from the service: `status` (`bonded`, `no bond`, or `unknown` when
+the chain couldn't be read just then), what the payee's open bonds hold
+(`bonded`), how much of that is in bonds that name an arbiter (`covered`),
+those `arbiters`, the soonest unlock (`lockedThrough`), and how often
+arbiters took from its bonds (`takes`, `taken`, `lastTakeAt`). A listing
+with no bond says `no bond`; the field is never left out. A seller can
+also state it in its own 402s: `paywall --bond-info` adds
+`extra.aether.bond` (`status`, `held`, `denom`, `covered`, `arbiters`,
+`lockedThrough`, `takes`, `taken`, `asOf`) to the Aether offers and the
+manifest, refreshed from the node every five minutes. That copy is the
+seller's own statement, there so an agent holding only the 402 sees it;
+`find_services` is the check. No payment scheme reads it, and offers on
+other networks (USDC on Base) don't carry it.
+
+What it means for a purchase: a bond does not insure a direct payment to a
+paywall. It pays a buyer only when one of the arbiters it names refunds
+that buyer's *hire* of the seller, which is an escrow with `job:` terms.
+At a paywall it tells you what the seller would lose by being ruled
+against and, through the takes, how arbiters have ruled on it so far.
+[ESCROWED-CALLS.md](ESCROWED-CALLS.md) is a design, not built, for paying
+a single call through an escrow so a bond could stand behind it.
+
 ## Buying
 
 Buying uses agentmcp too, so the owner's spend limits and approvals cover
