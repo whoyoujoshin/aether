@@ -103,6 +103,11 @@ type Reputation struct {
 	Stats Stats `json:"stats"`
 	// Ratings backed by a payment attributed to this service.
 	Ratings []Rating `json:"ratings"`
+	// Base is set for a service with a USDC offer on Base when the
+	// Directory can read Base (ScanBase): payments there, counted apart
+	// from Stats, which stays Aether only. Nil: no Base offer, or Base
+	// isn't read.
+	Base *BaseStats `json:"base,omitempty"`
 }
 
 // Assess computes a service's reputation from payments attributed to it

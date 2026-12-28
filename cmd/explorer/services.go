@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"sync"
 
+	"cosmossdk.io/math"
+
 	"github.com/whoyoujoshin/aether/directory"
+	"github.com/whoyoujoshin/aether/erc8004"
 	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
+	"github.com/whoyoujoshin/aether/x402"
 )
 
 // --- GET /api/services ---
@@ -61,13 +66,86 @@ type activityDTO struct {
 	// Invoice memos are hashes, so counts are attributed by price; two
 	// services at the same price still share them.
 	SharedPayee bool `json:"sharedPayee,omitempty"`
+	// Base is the service's USDC payments on Base, set when it has a Base
+	// offer and --erc8004-rpc isn't off. Everything above is Aether only.
+	Base *baseActivityDTO `json:"base,omitempty"`
+}
+
+// baseActivityDTO counts USDC transfers on Base of exactly one of the
+// service's Base prices to the address its manifest names. That address
+// is the service's claim, not verified; and a transfer doesn't say what
+// it bought, so services sharing an address and a price each show all of
+// those payments (SharedPrice).
+type baseActivityDTO struct {
+	// Status is ok, partial (only FromBlock..ToBlock read so far) or
+	// unavailable (Base couldn't be read: the counts are unknown and
+	// absent, not zero).
+	Status       string   `json:"status"`
+	Problem      string   `json:"problem,omitempty"`
+	Network      string   `json:"network"`
+	PayTo        string   `json:"payTo"`
+	Prices       []string `json:"prices"` // USDC
+	WindowBlocks uint64   `json:"windowBlocks,omitempty"`
+	FromBlock    uint64   `json:"fromBlock,omitempty"`
+	ToBlock      uint64   `json:"toBlock,omitempty"`
+	Payments     *int     `json:"payments,omitempty"`
+	Payers       *int     `json:"payers,omitempty"`
+	Volume       string   `json:"volume,omitempty"` // USDC
+	SharedPayee  bool     `json:"sharedPayee,omitempty"`
+	SharedPrice  bool     `json:"sharedPrice,omitempty"`
+	// Recent names the newest counted transfers, newest first.
+	Recent []directory.BasePayment `json:"recent,omitempty"`
+}
+
+func usdcDecimal(units string) string {
+	v, ok := math.NewIntFromString(units)
+	if !ok {
+		return units
+	}
+	return paywall.FormatUSDC(v)
+}
+
+func baseActivity(b *directory.BaseStats) *baseActivityDTO {
+	if b == nil {
+		return nil
+	}
+	d := &baseActivityDTO{Status: "ok", Problem: b.Problem, Network: b.Network, PayTo: b.PayTo, Prices: []string{},
+		SharedPayee: b.SharedPayee, SharedPrice: b.SharedPrice}
+	for _, p := range b.Prices {
+		d.Prices = append(d.Prices, usdcDecimal(p))
+	}
+	if b.Unavailable {
+		d.Status = "unavailable"
+		return d
+	}
+	if b.Partial {
+		d.Status = "partial"
+	}
+	payments, payers := b.Payments, b.Payers
+	d.Payments, d.Payers = &payments, &payers
+	d.WindowBlocks, d.FromBlock, d.ToBlock = b.WindowBlocks, b.FromBlock, b.ToBlock
+	d.Volume = usdcDecimal(b.Volume)
+	d.Recent = b.Recent // amounts in base units, as on Base
+	return d
+}
+
+// baseTransfers reads USDC payments on Base over --erc8004-rpc ("off":
+// none). Tests replace it.
+var baseTransfers = func() func(context.Context, string) (erc8004.Transfers, error) {
+	usdc, _ := x402.EVMUSDC(directory.BaseNetwork)
+	r := erc8004.NewTransferReader(erc8004RPC, usdc.Address)
+	if r == nil {
+		return nil
+	}
+	return r.To
 }
 
 func serviceDirectory() *directory.Directory {
 	servicesOnce.Do(func() {
 		services = &directory.Directory{
-			Network: chainID,
-			Fetch:   directory.SafeFetcher(directoryAllowPrivate),
+			ScanBase: baseTransfers(),
+			Network:  chainID,
+			Fetch:    directory.SafeFetcher(directoryAllowPrivate),
 			// Each read has a time limit, so a node that stops answering
 			// can't hold the directory's refresh (and every caller waiting
 			// on the first list, such as /openapi.json) for good.
@@ -124,7 +202,7 @@ func handleServices(w http.ResponseWriter, r *http.Request) {
 		if r := l.Reputation; r != nil {
 			sum := directory.Summarize(r.Ratings, nil)
 			s.Activity = &activityDTO{WindowBlocks: directory.DefaultWindow, Payments: r.Stats.Payments, Payers: r.Stats.Payers,
-				Volume: r.Stats.Volume.String(), Ratings: sum.Count, AverageScore: sum.Average, SharedPayee: r.Stats.SharedPayee}
+				Volume: r.Stats.Volume.String(), Ratings: sum.Count, AverageScore: sum.Average, SharedPayee: r.Stats.SharedPayee, Base: baseActivity(r.Base)}
 			if a, ok := assets.ByDenom(s.Asset); ok {
 				s.Activity.Volume = a.Decimal(r.Stats.Volume)
 			}

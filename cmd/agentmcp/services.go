@@ -13,7 +13,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/whoyoujoshin/aether/directory"
+	"github.com/whoyoujoshin/aether/erc8004"
+	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
+	"github.com/whoyoujoshin/aether/x402"
 )
 
 // Service discovery (package directory): paid services announce
@@ -37,11 +40,24 @@ func fetcher() directory.Fetcher {
 	return directory.SafeFetcher(directoryAllowPrivate)
 }
 
+// baseTransfers reads USDC payments on Base for find_services, over
+// --erc8004-rpc ("off": none, and find_services says nothing of Base).
+// Tests replace it.
+var baseTransfers = func() func(context.Context, string) (erc8004.Transfers, error) {
+	usdc, _ := x402.EVMUSDC(directory.BaseNetwork)
+	r := erc8004.NewTransferReader(erc8004RPC, usdc.Address)
+	if r == nil {
+		return nil
+	}
+	return r.To
+}
+
 func serviceDirectory() *directory.Directory {
 	dirOnce.Do(func() {
 		dir = &directory.Directory{
-			Network: chainID,
-			Fetch:   fetcher(),
+			ScanBase: baseTransfers(),
+			Network:  chainID,
+			Fetch:    fetcher(),
 			Scan: func() ([]wallet.IncomingPayment, error) {
 				c, err := dialChain()
 				if err != nil {
@@ -90,15 +106,99 @@ type yourHistoryDTO struct {
 	YourRating       int `json:"yourRating,omitempty" jsonschema:"this agent's own rating of it"`
 }
 
+// baseReputationDTO is a service's USDC payments on Base.
+type baseReputationDTO struct {
+	Status       string           `json:"status" jsonschema:"ok: the counts cover a week of Base blocks; partial: they cover only fromBlock..toBlock so far; unavailable: Base couldn't be read, so the counts are UNKNOWN, not zero"`
+	Problem      string           `json:"problem,omitempty"`
+	Network      string           `json:"network" jsonschema:"CAIP-2: eip155:8453 is Base"`
+	PayTo        string           `json:"payTo" jsonschema:"the Base address the service says it is paid at. NOT verified: a service could name someone else's address and show their sales"`
+	Prices       []string         `json:"prices" jsonschema:"the service's Base prices in USDC; only transfers of exactly one of these are counted"`
+	WindowBlocks uint64           `json:"windowBlocks,omitempty" jsonschema:"Base blocks covered (about 2 s each; a week is 302400)"`
+	FromBlock    uint64           `json:"fromBlock,omitempty"`
+	ToBlock      uint64           `json:"toBlock,omitempty"`
+	Payments     *int             `json:"payments,omitempty" jsonschema:"USDC transfers of exactly a listed price to payTo in the window; absent when unavailable. Can be faked by a seller paying itself"`
+	Payers       *int             `json:"payers,omitempty" jsonschema:"distinct Base addresses those came from; absent when unavailable"`
+	Volume       string           `json:"volume,omitempty" jsonschema:"their total, in USDC"`
+	VolumeUnits  string           `json:"volumeBaseUnits,omitempty" jsonschema:"the same in USDC's smallest unit (6 decimals)"`
+	SharedPayee  bool             `json:"sharedPayee,omitempty" jsonschema:"another listed service names the same Base address"`
+	SharedPrice  bool             `json:"sharedPrice,omitempty" jsonschema:"another listed service names the same Base address AND price: a transfer doesn't say which service it bought, so each of them shows all of those payments"`
+	Recent       []basePaymentDTO `json:"recent,omitempty" jsonschema:"the newest counted transfers, to check on Base"`
+}
+
+type basePaymentDTO struct {
+	TxHash string `json:"txHash"`
+	Block  uint64 `json:"block"`
+	Payer  string `json:"payer"`
+	Amount string `json:"amount" jsonschema:"in USDC"`
+}
+
+func usdcDecimal(units string) string {
+	v, ok := math.NewIntFromString(units)
+	if !ok {
+		return units
+	}
+	return paywall.FormatUSDC(v)
+}
+
+func newBaseReputationDTO(b *directory.BaseStats) *baseReputationDTO {
+	if b == nil {
+		return nil
+	}
+	d := &baseReputationDTO{Status: "ok", Problem: b.Problem, Network: b.Network, PayTo: b.PayTo, Prices: []string{},
+		SharedPayee: b.SharedPayee, SharedPrice: b.SharedPrice}
+	for _, p := range b.Prices {
+		d.Prices = append(d.Prices, usdcDecimal(p))
+	}
+	if b.Unavailable {
+		d.Status = "unavailable"
+		return d
+	}
+	if b.Partial {
+		d.Status = "partial"
+	}
+	payments, payers := b.Payments, b.Payers
+	d.Payments, d.Payers = &payments, &payers
+	d.WindowBlocks, d.FromBlock, d.ToBlock = b.WindowBlocks, b.FromBlock, b.ToBlock
+	d.Volume, d.VolumeUnits = usdcDecimal(b.Volume), b.Volume
+	for _, p := range b.Recent {
+		d.Recent = append(d.Recent, basePaymentDTO{TxHash: p.TxHash, Block: p.Block, Payer: p.Payer, Amount: usdcDecimal(p.Amount)})
+	}
+	return d
+}
+
+// payersSummary says who paid, by network: "3 payers on Base, 1 on
+// Aether". Base is left out when the service has no Base offer and named
+// as unknown when it couldn't be read.
+func payersSummary(aether int, b *directory.BaseStats) string {
+	plural := func(n int) string {
+		if n == 1 {
+			return "1 payer"
+		}
+		return fmt.Sprintf("%d payers", n)
+	}
+	on := plural(aether) + " on Aether"
+	switch {
+	case b == nil:
+		return on
+	case b.Unavailable:
+		return "Base unavailable, " + on
+	case b.Partial:
+		return plural(b.Payers) + " on Base (window not fully read yet), " + on
+	}
+	return plural(b.Payers) + " on Base, " + on
+}
+
 type reputationDTO struct {
-	WindowBlocks int64     `json:"windowBlocks" jsonschema:"how far back the numbers below look"`
-	Payments     int       `json:"payments" jsonschema:"payments attributed to this service in the window. CAN BE FAKED for free (a seller paying itself from other accounts): a hint, not proof"`
-	Payers       int       `json:"payers" jsonschema:"distinct accounts that paid it; can be faked the same way"`
+	Summary      string    `json:"summary" jsonschema:"distinct payers by network in the window, e.g. \"3 payers on Base, 1 on Aether\"; the two are different sets of accounts and are never added together"`
+	WindowBlocks int64     `json:"windowBlocks" jsonschema:"how far back the Aether numbers below look"`
+	Payments     int       `json:"payments" jsonschema:"payments ON AETHER attributed to this service in the window. CAN BE FAKED for free (a seller paying itself from other accounts): a hint, not proof"`
+	Payers       int       `json:"payers" jsonschema:"distinct Aether accounts that paid it; can be faked the same way"`
 	Volume       amountDTO `json:"volume"`
 	SharedPayee  bool      `json:"sharedPayee,omitempty" jsonschema:"other listed services use the same payee; invoice memos are hashes, so counts are attributed by price and two services at the same price still share them"`
 	// Ratings count only from accounts that paid the service first.
-	Ratings        ratingSummaryDTO `json:"ratings" jsonschema:"all ratings from paying accounts; can be faked the same way"`
-	TrustedRatings ratingSummaryDTO `json:"trustedRatings" jsonschema:"ratings from accounts you trust (your owner, this agent, --trust): these can't be faked"`
+	Ratings        ratingSummaryDTO   `json:"ratings" jsonschema:"all ratings from paying accounts; can be faked the same way"`
+	TrustedRatings ratingSummaryDTO   `json:"trustedRatings" jsonschema:"ratings from accounts you trust (your owner, this agent, --trust): these can't be faked"`
+	Base           *baseReputationDTO `json:"base,omitempty" jsonschema:"USDC payments on Base, for a service that takes them (otherNetworks); absent when it has no Base offer or this server doesn't read Base"`
 }
 
 type serviceDTO struct {
@@ -199,6 +299,7 @@ func findServicesAmong(ctx context.Context, in findServicesInput, trusted map[st
 			all := directory.Summarize(r.Ratings, nil)
 			mine := directory.Summarize(r.Ratings, func(rater string) bool { return trusted[rater] })
 			s.Reputation = &reputationDTO{
+				Summary: payersSummary(r.Stats.Payers, r.Base), Base: newBaseReputationDTO(r.Base),
 				WindowBlocks: directory.DefaultWindow, Payments: r.Stats.Payments, Payers: r.Stats.Payers, Volume: newAssetAmountDTO(asset, r.Stats.Volume),
 				Ratings: ratingSummaryDTO(all), TrustedRatings: ratingSummaryDTO(mine), SharedPayee: r.Stats.SharedPayee,
 			}
