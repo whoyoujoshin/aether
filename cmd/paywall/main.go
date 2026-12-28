@@ -46,9 +46,11 @@
 //
 // run where the payee key is, then pass the file as --receipt-delegation.
 //
-// Once it answers at its public URL, list it in the on-chain service
-// directory (or withdraw it with --delist) from the payee's key:
+// Once it answers at its public URL, check the whole setup (it reads
+// only: nothing is signed, sent or paid), then list it in the on-chain
+// service directory (or withdraw it with --delist) from the payee's key:
 //
+//	paywall preflight --url <public URL> [--key <payee key> --keyring-dir <dir>] [--cdp-key-file <file>]
 //	paywall list --url <public URL> --key <payee key> --keyring-dir <dir>
 //
 // The upstream must not be reachable except through this proxy, or
@@ -180,6 +182,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "list" {
 		listService(os.Args[2:])
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "preflight" {
+		os.Exit(preflightCommand(os.Args[2:], os.Stdout))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "check-cdp-key" {
 		checkCDPKey(os.Args[2:])
@@ -761,6 +766,46 @@ func baseConfig(price, payTo, network, facilitator, cdpKeyFile string) *paywall.
 	return &paywall.EVMConfig{Network: net, PayTo: payTo, Price: amount, Facilitator: fac}
 }
 
+// cdpProbe is what a facilitator answered to GET /supported signed with a
+// Coinbase Developer Platform key. Nothing of the key is in it but its id
+// and algorithm.
+type cdpProbe struct {
+	KeyID, Algorithm string
+	URL, SignedFor   string
+	Status           int
+	Body             string // the first 4 KiB: the networks it settles, or Coinbase's own reason for refusing
+	ServerDate       string
+}
+
+// probeCDPKey asks a facilitator's GET /supported with the key in path.
+// That request settles nothing and moves nothing: it only shows whether
+// Coinbase accepts the key from this machine. `paywall check-cdp-key`
+// and `paywall preflight` both run it, so they can't disagree.
+func probeCDPKey(path, facilitator string, client *http.Client) (cdpProbe, error) {
+	key, err := x402.LoadCDPKey(path)
+	if err != nil {
+		return cdpProbe{}, err
+	}
+	alg, _ := key.Algorithm()
+	p := cdpProbe{KeyID: key.ID, Algorithm: alg}
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(facilitator, "/")+"/supported", nil)
+	if err != nil {
+		return p, err
+	}
+	if err := key.Authorize(req); err != nil {
+		return p, err
+	}
+	p.URL, p.SignedFor = req.URL.String(), req.Method+" "+req.URL.Host+req.URL.Path
+	resp, err := client.Do(req)
+	if err != nil {
+		return p, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	p.Status, p.Body, p.ServerDate = resp.StatusCode, strings.TrimSpace(string(body)), resp.Header.Get("Date")
+	return p, nil
+}
+
 // checkCDPKey asks a facilitator's GET /supported with a Coinbase Developer
 // Platform key and prints what came back: the status and Coinbase's own
 // error text on a refusal (which says why), or the networks it settles.
@@ -772,30 +817,20 @@ func checkCDPKey(args []string) {
 	if fs.NArg() != 1 {
 		log.Fatal("usage: paywall check-cdp-key [--facilitator URL] <key file>")
 	}
-	key, err := x402.LoadCDPKey(fs.Arg(0))
+	p, err := probeCDPKey(fs.Arg(0), *facilitator, &http.Client{Timeout: 30 * time.Second})
+	if p.KeyID != "" {
+		fmt.Printf("key id %s, %s\n", p.KeyID, p.Algorithm)
+	}
+	if p.URL != "" {
+		fmt.Printf("GET %s (signed for %q at %s)\n", p.URL, p.SignedFor, time.Now().UTC().Format(time.RFC3339))
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
-	alg, _ := key.Algorithm()
-	fmt.Printf("key id %s, %s\n", key.ID, alg)
-	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(*facilitator, "/")+"/supported", nil)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := key.Authorize(req); err != nil {
-		log.Fatal(err)
-	}
-	fmt.Printf("GET %s (signed for %q at %s)\n", req.URL, req.Method+" "+req.URL.Host+req.URL.Path, time.Now().UTC().Format(time.RFC3339))
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	fmt.Printf("HTTP %d\n%s\n", resp.StatusCode, strings.TrimSpace(string(body)))
-	if resp.StatusCode != http.StatusOK {
-		if d := resp.Header.Get("Date"); d != "" {
-			fmt.Printf("server Date: %s (a clock off by more than a minute also gets 401)\n", d)
+	fmt.Printf("HTTP %d\n%s\n", p.Status, p.Body)
+	if p.Status != http.StatusOK {
+		if p.ServerDate != "" {
+			fmt.Printf("server Date: %s (a clock off by more than a minute also gets 401)\n", p.ServerDate)
 		}
 		os.Exit(1)
 	}

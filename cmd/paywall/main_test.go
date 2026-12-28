@@ -26,6 +26,7 @@ func TestMain(m *testing.M) {
 		return
 	}
 	app.SetAddressPrefixes()
+	setPreflightAddresses()
 	os.Exit(m.Run())
 }
 

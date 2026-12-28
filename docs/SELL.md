@@ -160,6 +160,49 @@ The directory shows both offers (`find_services` returns the Base one under
 Base". Aether's own services run this way: see
 [PAID-SERVICES-MAINNET.md](PAID-SERVICES-MAINNET.md#usdc-on-base).
 
+## Before you list: preflight
+
+`paywall preflight` checks the whole setup from the outside, as an agent
+and the directory will see it, and prints one line per check with what to
+do about each failure. It only reads: nothing is signed, sent or paid.
+Run it from where the payee key is, with the paywall already running:
+
+```bash
+paywall preflight --url https://api.example.com/weather --key payee --keyring-backend file --keyring-dir ./payee-key
+```
+
+```text
+PASS  url                https://api.example.com/weather
+PASS  unpaid-request     HTTP 402 with a v2 PAYMENT-REQUIRED header, 2 offer(s)
+PASS  manifest           "Weather now", paid to aether1..., 1000 uaeth a request (--key's own account)
+PASS  payee-address      aether1... (32 bytes, ML-DSA-44)
+FAIL  payee-account      aether1... has no account on aether-1 yet: nothing was ever sent to it
+                         fix: Run `wallet open-account aether1...`: the account opener sends 0.001 AETH, once, to an address the chain has never seen.
+WARN  payee-balance      not checked: no account
+PASS  aeth-offer         0.001 AETH to the payee, by aether-memo and x402 exact on cosmos:aether-1
+PASS  base-offer         0.005 USDC on eip155:8453 to 0xYourBaseAddress
+WARN  base-settlement    untested: preflight was given no --cdp-key-file, so it can't tell whether Coinbase's facilitator will settle a payment
+                         fix: Run preflight again on the server with --cdp-key-file <the paywall's key file>, or `paywall check-cdp-key <file>`.
+PASS  free-help          https://api.example.com/weather/help answers 200 without payment
+WARN  settlement-claims  preflight can't see the server's flags
+                         fix: Every paywall paid to the same address needs the same --settlement-claims <dir> (each with its own --name), or one payment can buy a response from each. See "Settlement claims" in docs/SELL.md.
+
+1 failed, 3 warning(s). Fix the FAIL lines, then run preflight again before `paywall list`.
+```
+
+- It exits 0 when nothing failed and 1 otherwise; `--json` prints the same
+  report for a script or an agent.
+- The manifest is judged by the same code `paywall list` and the directory
+  use, so a manifest that passes here is one they accept.
+- `--key` is read only for its address, to check the manifest pays your
+  key. Without it the rest is still checked.
+- If you take USDC on Base, run it once on the paywall's server with
+  `--cdp-key-file ./cdp-key.json`: it asks Coinbase whether it accepts the
+  key from that machine (the same request as `paywall check-cdp-key`),
+  which is what decides whether your first Base sale settles.
+- `settlement-claims` is always a warning: the flag is the server's own,
+  and nothing outside can see it.
+
 ## 3. List it
 
 From where the payee key is:
