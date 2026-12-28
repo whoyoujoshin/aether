@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { MAX_BOND_TAKES_LISTED, bondTakeRecordOf, bondTakes, BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_HEIGHT, BOND_TAKE_UNCHECKED, BOND_TERMS_PREFIX, JOB_BOARD_ADDRESS, bondTakeOn, checkHire, checkArbiterHire, bondRecordOf, bondsOf, isBond, parseBondTerms, type EscrowCreated, type JobBoard, Key } from "../src/index.js";
+import { MAX_BOND_TAKES_LISTED, bondTakeRecordOf, bondTakes, BOND_MAX_ARBITERS, BOND_MAX_SECONDS, BOND_MIN_SECONDS, BOND_TAKE_HEIGHT, BOND_TAKE_UNCHECKED, BOND_TERMS_PREFIX, JOB_BOARD_ADDRESS, bondTakeOn, checkHire, checkArbiterHire, bondRecordOf, bondsOf, isBond, parseBondTerms, sellerBondsOf, sellerBondsUnknown, type EscrowCreated, type JobBoard, Key } from "../src/index.js";
 import { JobTools } from "../src/jobTools.js";
 import { Writer } from "../src/proto.js";
 
@@ -180,4 +180,12 @@ test("bonds: an arbiter's refund of a hire the board doesn't show is refused unt
   assert.equal(early.status, "confirmed", JSON.stringify(early));
   assert.equal(BigInt(sent[2].gasLimit!), 400_000n);
   assert.equal(early.bondNote, undefined);
+});
+
+test("bonds: what a listing says about its payee's bonds, as Go sums them", () => {
+  for (const [seller, want] of Object.entries(v.sellerBonds)) {
+    assert.deepEqual(sellerBondsOf(v.records[seller], v.takeRecords[seller]), want, seller);
+  }
+  assert.equal(v.sellerBonds["aether1nobody"].status, "no bond", "no bond is said, not omitted");
+  assert.deepEqual(sellerBondsUnknown(), v.sellerBondsUnknown);
 });

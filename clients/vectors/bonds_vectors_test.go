@@ -96,6 +96,12 @@ type bondsVectors struct {
 	Takes       []wallet.BondTake               `json:"takes"`
 	MaxTakes    int                             `json:"maxTakesListed"`
 	TakeRecords map[string]*jobs.BondTakeRecord `json:"takeRecords"`
+	// SellerBonds is jobs.SellerBondsOf(records[s], takeRecords[s]) for
+	// each seller: what a listing says about its payee's bonds
+	// (find_services, a paywall's extra.aether.bond). SellerBondsUnknown
+	// is what it says when the chain couldn't be read.
+	SellerBonds        map[string]jobs.SellerBonds `json:"sellerBonds"`
+	SellerBondsUnknown jobs.SellerBonds            `json:"sellerBondsUnknown"`
 }
 
 func buildBondTake() bondTakeVector {
@@ -251,7 +257,12 @@ func buildBonds(t *testing.T) bondsVectors {
 	for _, s := range []string{a, b, c, "aether1nobody"} {
 		takeRecs[s] = jobs.BondTakeRecordOf(takes, s)
 	}
+	summed := map[string]jobs.SellerBonds{}
+	for _, s := range []string{a, b, c, "aether1nobody"} {
+		summed[s] = jobs.SellerBondsOf(recs[s], takeRecs[s])
+	}
 	return bondsVectors{
+		SellerBonds: summed, SellerBondsUnknown: jobs.SellerBondsUnknown(),
 		Takes: takes, MaxTakes: jobs.MaxBondTakesListed, TakeRecords: takeRecs,
 		Comment: "go test ./clients/vectors -update-vectors regenerates this from package jobs",
 		Board:   jobs.Address(), TermsPrefix: jobs.BondTermsPrefix,

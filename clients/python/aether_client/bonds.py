@@ -133,6 +133,45 @@ def bond_take_record_of(takes: List[dict], seller: str) -> Optional[dict]:
             "takes": [dict(t) for t in mine[:MAX_BOND_TAKES_LISTED]], "note": BOND_TAKE_NOTE}
 
 
+# What a buyer reads about a seller's bonds at the point of purchase (find_services, a paywall's extra.aether.bond):
+# one object per seller, present whether or not there is a bond (Go's jobs.SellerBonds).
+SELLER_BONDED_NOTE = ("A bond is AETH the seller can't take back before lockedThrough. It does not insure a direct "
+                      "purchase: it pays a buyer only when one of the arbiters it names refunds that buyer's hire of "
+                      "this seller (an escrow with job terms, docs/JOBS.md, Bonds). At a paywall it shows what the "
+                      "seller has at stake and, with takes, how arbiters have ruled on it.")
+SELLER_NO_BOND_NOTE = ("This seller has locked no bond: nothing of its own is at stake beyond this sale. Its payment "
+                       "counts and ratings are the other signals.")
+SELLER_BOND_UNKNOWN_NOTE = ("The chain couldn't be read for this seller's bonds just now: this is not \"no bond\". "
+                            "Ask again.")
+
+
+def seller_bonds_of(rec: Optional[dict] = None, takes: Optional[dict] = None) -> dict:
+    """A seller's open bonds (rec, from bond_record_of) and the takes against it (takes, from bond_take_record_of),
+    summed: status is "bonded" or "no bond" (Go's jobs.SellerBondsOf)."""
+    out: dict = {"status": "no bond", "takes": 0}
+    note = SELLER_NO_BOND_NOTE
+    if rec and rec.get("bonds"):
+        naming = [b for b in rec["bonds"] if b.get("arbiters")]
+        covered = sum(int(b["uaeth"]) for b in naming)
+        arbiters = sorted({a for b in naming for a in b["arbiters"]})
+        out = {"status": "bonded", "bonded": rec["bonded"], "uaeth": rec["uaeth"],
+               "covered": format_amount(AETH, covered), "coveredUaeth": str(covered)}
+        if arbiters:
+            out["arbiters"] = arbiters
+        out.update({"bonds": len(rec["bonds"]), "lockedThrough": rec["lockedThrough"], "takes": 0})
+        note = SELLER_BONDED_NOTE
+    if takes:
+        out.update({"takes": takes["times"], "taken": takes["taken"], "takenUaeth": takes["uaeth"],
+                    "lastTakeAt": takes["lastAt"]})
+    out["note"] = note
+    return out
+
+
+def seller_bonds_unknown() -> dict:
+    """What a listing says when the chain couldn't be read: not "no bond" (Go's jobs.SellerBondsUnknown)."""
+    return {"status": "unknown", "takes": 0, "note": SELLER_BOND_UNKNOWN_NOTE}
+
+
 BOND_TAKE_UNCHECKED = "BOND_TAKE_UNCHECKED"  # a refund's error when the board doesn't show the seller agreed to the hire
 BOND_TAKE_HEIGHT = 331_200  # aether-1's height from which an arbiter's refund of a hire takes from the seller's bonds
 

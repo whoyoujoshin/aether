@@ -271,3 +271,11 @@ def test_arbiter_refund_of_an_unshown_hire_is_refused_until_confirmed(monkeypatc
     early = tools.refund_escrow("78")
     assert early["status"] == "confirmed" and "bondNote" not in early, early
     assert sent[-1] == 400_000
+
+
+def test_what_a_listing_says_about_its_payees_bonds_as_go_sums_them():
+    from aether_client.bonds import seller_bonds_of, seller_bonds_unknown
+    for seller, want in V["sellerBonds"].items():
+        assert seller_bonds_of(V["records"].get(seller), V["takeRecords"].get(seller)) == want, seller
+    assert V["sellerBonds"]["aether1nobody"]["status"] == "no bond"  # said, not omitted
+    assert seller_bonds_unknown() == V["sellerBondsUnknown"]

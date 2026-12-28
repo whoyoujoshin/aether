@@ -1395,5 +1395,57 @@
       ],
       "note": "Each take is a hire of this seller that an arbiter its bond named refunded: the chain paid the buyer the hire's amount again from the seller's bond (docs/JOBS.md, Bonds). It records that arbiter's ruling against the seller, not the arbiter's honesty: check the arbiter's record too."
     }
+  },
+  "sellerBonds": {
+    "aether1nobody": {
+      "status": "no bond",
+      "takes": 0,
+      "note": "This seller has locked no bond: nothing of its own is at stake beyond this sale. Its payment counts and ratings are the other signals."
+    },
+    "aether1sellera": {
+      "status": "bonded",
+      "bonded": "25 AETH",
+      "uaeth": "25000000",
+      "covered": "0 AETH",
+      "coveredUaeth": "0",
+      "bonds": 2,
+      "lockedThrough": 1800864000,
+      "takes": 3,
+      "taken": "4 AETH",
+      "takenUaeth": "4000000",
+      "lastTakeAt": 320,
+      "note": "A bond is AETH the seller can't take back before lockedThrough. It does not insure a direct purchase: it pays a buyer only when one of the arbiters it names refunds that buyer's hire of this seller (an escrow with job terms, docs/JOBS.md, Bonds). At a paywall it shows what the seller has at stake and, with takes, how arbiters have ruled on it."
+    },
+    "aether1sellerb": {
+      "status": "bonded",
+      "bonded": "9.5 AETH",
+      "uaeth": "9500000",
+      "covered": "5.5 AETH",
+      "coveredUaeth": "5500000",
+      "arbiters": [
+        "aether1arbx",
+        "aether1arby"
+      ],
+      "bonds": 3,
+      "lockedThrough": 1801728000,
+      "takes": 1,
+      "taken": "2.5 AETH",
+      "takenUaeth": "2500000",
+      "lastTakeAt": 300,
+      "note": "A bond is AETH the seller can't take back before lockedThrough. It does not insure a direct purchase: it pays a buyer only when one of the arbiters it names refunds that buyer's hire of this seller (an escrow with job terms, docs/JOBS.md, Bonds). At a paywall it shows what the seller has at stake and, with takes, how arbiters have ruled on it."
+    },
+    "aether1sellerc": {
+      "status": "no bond",
+      "takes": 23,
+      "taken": "2.3 AETH",
+      "takenUaeth": "2300000",
+      "lastTakeAt": 422,
+      "note": "This seller has locked no bond: nothing of its own is at stake beyond this sale. Its payment counts and ratings are the other signals."
+    }
+  },
+  "sellerBondsUnknown": {
+    "status": "unknown",
+    "takes": 0,
+    "note": "The chain couldn't be read for this seller's bonds just now: this is not \"no bond\". Ask again."
   }
 }

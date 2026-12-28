@@ -65,6 +65,32 @@ class Service:
     height: int
     manifest: dict  # name/description are set by the service: untrusted
     reputation: Optional[Reputation] = None
+    # The payee's bonds and the takes against them, read from the chain (the payee is the seller): bonds.seller_bonds_of.
+    # Set unless find_services was told bonds=False; status "unknown" when the chain couldn't be read.
+    bond: Optional[dict] = None
+
+
+def read_seller_bonds(client: AetherClient, sellers: Iterable[str], now: Optional[int] = None) -> dict:
+    """Each seller's open bonds and the takes against them, read from the chain (Go's jobs.SellerBondsFor): what
+    find_services shows for a listing's payee. It searches transactions, so it needs a node that serves tx_search."""
+    import time
+
+    from .bonds import BOND_TERMS_PREFIX, bond_record_of, bond_take_record_of, bonds_of, seller_bonds_of
+    from .escrow import bond_takes, escrows_created_with_terms, get_escrow
+
+    sellers = list(dict.fromkeys(sellers))
+    if not sellers:
+        return {}
+    now = int(time.time()) if now is None else now
+    escrows = escrows_created_with_terms(client, BOND_TERMS_PREFIX, 1, 20000)
+    takes = bond_takes(client, 1, 20000)
+
+    def held(escrow_id: int) -> Optional[int]:
+        e = get_escrow(client, escrow_id)
+        return None if e is None else sum(n for d, n in e.amount if d == "uaeth")
+
+    return {s: seller_bonds_of(bond_record_of(bonds_of(escrows, s, now, held)), bond_take_record_of(takes, s))
+            for s in sellers}
 
 
 def rating_memo(url: str, score: int) -> str:
@@ -117,11 +143,14 @@ def fetch_manifest(base_url: str, allow_private: bool = False, timeout: float = 
 
 def find_services(client: AetherClient, query: str = "", max_price: Optional[str] = None,
                   allow_private: bool = False, reputation: bool = True, trusted: Iterable[str] = (),
-                  window_blocks: int = DEFAULT_WINDOW) -> List[Service]:
+                  window_blocks: int = DEFAULT_WINDOW, bonds: bool = True) -> List[Service]:
     """Verified paid services from the on-chain directory, newest first. With
     reputation (one more scan per service), each carries what the chain says
     about it; trusted are the accounts whose ratings you trust. max_price carries
-    its unit: only services charging that asset, at most this much, are listed."""
+    its unit: only services charging that asset, at most this much, are listed.
+    With bonds (two searches for the whole list), each carries its payee's bonds
+    and the takes against them: status "bonded", "no bond", or "unknown" when the
+    chain couldn't be read."""
     current = {}
     directory_payments = client.incoming_payments(DIRECTORY_ADDRESS)
     for p in directory_payments:
@@ -159,6 +188,14 @@ def find_services(client: AetherClient, query: str = "", max_price: Optional[str
         if all(w in hay for w in words):
             out.append(Service(url, announcer, height, m))
     out.sort(key=lambda s: -s.height)
+    if bonds and out:
+        from .bonds import seller_bonds_unknown
+        try:
+            read = read_seller_bonds(client, [s.announcer for s in out])
+        except Exception:  # noqa: BLE001
+            read = {}
+        for s in out:
+            s.bond = read.get(s.announcer) or seller_bonds_unknown()
     if reputation and out:
         _assess(client, out, directory_payments, set(trusted), window_blocks)
     return out
