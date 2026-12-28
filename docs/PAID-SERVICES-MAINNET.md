@@ -538,6 +538,69 @@ If Coinbase answers 401, run `paywall check-cdp-key` first. A key that
 gets 401 from Coinbase's own SDK too is a portal-side problem (key type,
 allowlist, x402 access), not ours: make a new Secret API key.
 
+### Base payments in the directory's reputation
+
+A purchase paid in USDC on Base never touches Aether, so the directory's
+reputation, which counts payments to the Aether payee, didn't see it:
+hello read "0 payers" while strangers were buying it on Base. The
+directory now also reads Base (`directory/base.go`,
+`erc8004/transfers.go`) and shows those payments beside the Aether ones,
+never added to them: "3 payers on Base, 1 on Aether". `find_services`
+has them as `reputation.base` with a one-line `reputation.summary`; the
+explorer's `/api/services` as `activity.base`, and its Services page as a
+second line under the Aether one. The existing fields (`payments`,
+`payers`, `volume`) still mean Aether only.
+
+**What is counted.** A `Transfer` log of Base's USDC whose recipient is
+the 0x address in the listing's Base offer, in the last 302,400 Base
+blocks (a week at 2 s, the same span as the 100,800 Aether blocks), and
+whose amount is exactly one of the listing's Base prices. A transfer from
+the payee to itself isn't counted. The newest ten are named (`recent`:
+transaction, block, payer, amount) so anyone can check them on Base.
+
+**What that does and doesn't show.** Read these as hints, like the Aether
+counts, and weaker in two ways:
+
+- **The Base payee is the listing's claim.** The Aether payee is proven:
+  it is the account that announced the listing. Nothing proves the 0x
+  address belongs to the seller, so a listing could name a busy address
+  and price that are somebody else's and show their sales. `payTo` is in
+  the output so a reader can see whose sales they are looking at.
+- **A transfer doesn't say what it bought.** Services that share a Base
+  payee are told apart by price alone. Two at the same price (verify,
+  pulse and miners, all 0.005 USDC to one payee) can't be told apart, so
+  every transfer at that price is **attributed to each of them**, and
+  each is marked `sharedPrice`. They aren't split between the services:
+  any split would be a number we made up, while "at least one of these
+  three was bought 9 times" is true of each. Don't add such services'
+  counts together. A service whose price no other shares (hello at
+  0.001, address at 0.01) gets exactly its own. An unrelated transfer
+  of exactly a listed price to the payee is counted too; any other
+  amount is not.
+- **It can be manufactured**, like the Aether counts: a seller can pay
+  itself from other addresses, on Base for a little gas.
+
+**When Base can't be read** the Aether figures are shown as usual and
+Base is marked `unavailable` with no counts at all: unknown, never zero.
+`partial` means the read hasn't covered the whole week yet (`fromBlock`
+to `toBlock` say how far), which happens for a few refreshes on a node
+that allows only small log ranges.
+
+**Bounds.** The reader asks `eth_getLogs` for at most 10,000 blocks at a
+time, newest first, and halves the range (and keeps it halved) when the
+node says it is too large; one refresh of one payee makes at most 64
+requests; an answer is kept 10 minutes, after which only the blocks since
+are read; a failed read isn't retried for a minute. A directory refresh
+waits at most 8 s for Base (a longer read finishes in the background and
+shows next time) and reads at most 32 distinct Base payees, oldest
+listings first, since listing costs only a fee.
+
+**Flag.** `--erc8004-rpc` on `agentmcp` and the explorer, the Base
+JSON-RPC they already use for ERC-8004 links (default
+`https://mainnet.base.org`); `off` reads nothing, and then nothing about
+Base is shown. The TypeScript and Python clients compute reputation
+themselves from Aether and don't read Base yet.
+
 ## Not in this plan
 
 - Selling for others: `docs/SELL.md` already lets anyone list a paywalled

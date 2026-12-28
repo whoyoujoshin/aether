@@ -365,6 +365,25 @@ export interface ServiceListing {
     ratings: number;
     averageScore?: number;
     sharedPayee?: boolean;
+    // USDC payments on Base, for a service with a Base offer. Everything
+    // above is Aether only. Counted: transfers of exactly a listed price
+    // to the address the service names (its own claim, unverified).
+    base?: {
+      status: "ok" | "partial" | "unavailable"; // unavailable: counts unknown, not zero
+      problem?: string;
+      network: string;
+      payTo: string;
+      prices: string[]; // USDC
+      windowBlocks?: number;
+      fromBlock?: number;
+      toBlock?: number;
+      payments?: number;
+      payers?: number;
+      volume?: string; // USDC
+      sharedPayee?: boolean;
+      sharedPrice?: boolean;
+      recent?: { txHash: string; block: number; payer: string; amount: string }[];
+    };
   };
 }
 

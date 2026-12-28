@@ -415,7 +415,7 @@ func listingActivity(l directory.Listing) *activityDTO {
 	sum := directory.Summarize(l.Reputation.Ratings, nil)
 	s := serviceDTO{Asset: l.Manifest.Denom()}
 	a := &activityDTO{WindowBlocks: directory.DefaultWindow, Payments: l.Reputation.Stats.Payments, Payers: l.Reputation.Stats.Payers,
-		Volume: l.Reputation.Stats.Volume.String(), Ratings: sum.Count, AverageScore: sum.Average}
+		Volume: l.Reputation.Stats.Volume.String(), Ratings: sum.Count, AverageScore: sum.Average, Base: baseActivity(l.Reputation.Base)}
 	if asset, ok := assets.ByDenom(s.Asset); ok {
 		a.Volume = asset.Decimal(l.Reputation.Stats.Volume)
 	}

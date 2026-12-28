@@ -101,6 +101,52 @@ function sameSite(url: string): boolean {
   }
 }
 
+type BaseCounts = NonNullable<NonNullable<ServiceListing["activity"]>["base"]>;
+
+// Only ever link a well-formed transaction hash to BaseScan.
+function baseTxHref(hash: string): string | undefined {
+  return /^0x[0-9a-f]{64}$/i.test(hash) ? `https://basescan.org/tx/${hash}` : undefined;
+}
+
+/** USDC payments on Base, on their own line: never added to the Aether counts. */
+function BaseActivity({ b }: { b: BaseCounts }) {
+  const caveat =
+    "USDC transfers on Base of exactly this service's Base price to the address it names, over the last week. " +
+    "The address is the service's own claim, and a seller can pay itself, so treat these as hints." +
+    (b.sharedPrice ? " Another listed service names the same address and price: a transfer doesn't say which one it bought, so each shows all of them." : "");
+  if (b.status === "unavailable") {
+    return (
+      <div className="mono muted" style={{ fontSize: 12 }} title={caveat}>
+        Base payments unavailable right now{b.problem ? ` (${b.problem})` : ""}: not counted, which doesn't mean none
+      </div>
+    );
+  }
+  const latest = b.recent?.[0];
+  const href = latest ? baseTxHref(latest.txHash) : undefined;
+  return (
+    <div className="mono muted" style={{ display: "flex", justifyContent: "space-between", gap: "6px 16px", fontSize: 12, flexWrap: "wrap" }} title={caveat}>
+      <span>
+        payers <span style={{ color: "var(--bone)" }}>{b.payers ?? 0}</span> on Base
+      </span>
+      <span>
+        paid <span style={{ color: "var(--bone)" }}>{b.payments ?? 0}×</span> · <span style={{ color: "var(--bone)" }}>{b.volume ?? "0"} USDC</span>
+        {b.sharedPrice ? " (shared with a same-priced service)" : ""}
+      </span>
+      <span>
+        {b.status === "partial" ? `last ${int(String(b.windowBlocks ?? 0))} Base blocks so far` : ""}
+        {href && (
+          <>
+            {b.status === "partial" ? " · " : ""}
+            <a href={href} target="_blank" rel="noopener noreferrer nofollow" style={{ color: "var(--text-2)" }}>
+              latest on BaseScan
+            </a>
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
 function ServiceCard({ s, pay }: { s: ServiceListing; pay?: AetherProvider }) {
   const href = safeHref(s.url);
   const a = s.activity;
@@ -170,6 +216,7 @@ function ServiceCard({ s, pay }: { s: ServiceListing; pay?: AetherProvider }) {
           <>
             <span>
               payers <span style={{ color: "var(--bone)" }}>{a.payers}</span>
+              {a.base ? " on Aether" : ""}
             </span>
             <span>
               paid <span style={{ color: "var(--bone)" }}>{a.payments}×</span> · <span style={{ color: "var(--bone)" }}>{volumeText(s)}</span>
@@ -180,6 +227,8 @@ function ServiceCard({ s, pay }: { s: ServiceListing; pay?: AetherProvider }) {
           <span>no recent use</span>
         )}
       </div>
+
+      {a?.base && <BaseActivity b={a.base} />}
 
       {pay && href && sameSite(href) && <TryIt p={pay} url={href} />}
 
