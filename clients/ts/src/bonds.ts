@@ -119,6 +119,55 @@ export function bondTakeRecordOf(takes: BondTake[], seller: string): BondTakeRec
   };
 }
 
+/**
+ * What a buyer reads about a seller's bonds at the point of purchase
+ * (find_services, a paywall's extra.aether.bond): one object per seller,
+ * present whether or not there is a bond (Go's jobs.SellerBonds).
+ */
+export interface SellerBonds {
+  /** "bonded", "no bond" (the chain was read and there is none) or "unknown" (it couldn't be read). */
+  status: "bonded" | "no bond" | "unknown";
+  bonded?: string;
+  uaeth?: string;
+  /** The part of bonded in bonds that name an arbiter: only that part can pay a buyer, through a hire one of them refunds. */
+  covered?: string;
+  coveredUaeth?: string;
+  arbiters?: string[];
+  bonds?: number;
+  lockedThrough?: number;
+  takes: number;
+  taken?: string;
+  takenUaeth?: string;
+  lastTakeAt?: number;
+  note: string;
+}
+
+export const SELLER_BONDED_NOTE = "A bond is AETH the seller can't take back before lockedThrough. It does not insure a direct purchase: it pays a buyer only when one of the arbiters it names refunds that buyer's hire of this seller (an escrow with job terms, docs/JOBS.md, Bonds). At a paywall it shows what the seller has at stake and, with takes, how arbiters have ruled on it.";
+export const SELLER_NO_BOND_NOTE = "This seller has locked no bond: nothing of its own is at stake beyond this sale. Its payment counts and ratings are the other signals.";
+export const SELLER_BOND_UNKNOWN_NOTE = "The chain couldn't be read for this seller's bonds just now: this is not \"no bond\". Ask again.";
+
+/** A seller's open bonds (rec) and the takes against it (takes), summed (Go's jobs.SellerBondsOf). */
+export function sellerBondsOf(rec?: BondRecord | null, takes?: BondTakeRecord | null): SellerBonds {
+  let out: SellerBonds = { status: "no bond", takes: 0, note: SELLER_NO_BOND_NOTE };
+  if (rec && rec.bonds.length) {
+    const naming = rec.bonds.filter((b) => b.arbiters?.length);
+    const covered = naming.reduce((s, b) => s + BigInt(b.uaeth), 0n);
+    const arbiters = [...new Set(naming.flatMap((b) => b.arbiters ?? []))].sort();
+    out = {
+      status: "bonded", bonded: rec.bonded, uaeth: rec.uaeth, covered: formatAmount(AETH, covered), coveredUaeth: covered.toString(),
+      ...(arbiters.length ? { arbiters } : {}), bonds: rec.bonds.length, lockedThrough: rec.lockedThrough, takes: 0, note: SELLER_BONDED_NOTE,
+    };
+  }
+  if (takes) {
+    const { note, ...rest } = out;
+    out = { ...rest, takes: takes.times, taken: takes.taken, takenUaeth: takes.uaeth, lastTakeAt: takes.lastAt, note };
+  }
+  return out;
+}
+
+/** What a listing says when the chain couldn't be read (Go's jobs.SellerBondsUnknown). */
+export const sellerBondsUnknown = (): SellerBonds => ({ status: "unknown", takes: 0, note: SELLER_BOND_UNKNOWN_NOTE });
+
 /** The error code a refund answers when the board doesn't show the seller agreed to a hire it would take a bond for. */
 export const BOND_TAKE_UNCHECKED = "BOND_TAKE_UNCHECKED";
 /** The aether-1 height from which an arbiter's refund of a hire pays the buyer from the seller's bonds naming it. */

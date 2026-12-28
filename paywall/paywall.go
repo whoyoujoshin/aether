@@ -65,6 +65,12 @@ type Config struct {
 	// new key and accepts the retired one; cmd/paywall always sets it.
 	AccountKeys wallet.AccountKeys
 
+	// BondInfo, if set, is the payee's bonds as last read from the chain
+	// (nil while unknown), stated in every 402's Aether offers as
+	// extra.aether.bond and in the manifest (bondinfo.go). Advertised
+	// only: no payment is checked against it.
+	BondInfo func() *BondInfo
+
 	// Prepaid, if set, also offers the aether-prepaid scheme.
 	Prepaid *PrepaidConfig
 	// Pull, if set, also offers the aether-pull scheme; run the
@@ -407,6 +413,7 @@ func (p *Paywall) priced(e Extra) Extra {
 	if p.cfg.Asset.Denom == Asset {
 		e.AmountAeth = wallet.FormatAeth(p.cfg.Price)
 	}
+	e.Aether = p.aetherExtra()
 	return e
 }
 

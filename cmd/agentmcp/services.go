@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -10,10 +11,12 @@ import (
 	"time"
 
 	"cosmossdk.io/math"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/whoyoujoshin/aether/directory"
 	"github.com/whoyoujoshin/aether/erc8004"
+	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x402"
@@ -82,6 +85,7 @@ func serviceDirectory() *directory.Directory {
 				defer c.close()
 				return c.latestHeight()
 			},
+			SellerBonds: sellerBondsOnChain,
 		}
 	})
 	return dir
@@ -212,6 +216,7 @@ type serviceDTO struct {
 	ListedAt      int64             `json:"listedAtHeight"`
 	Reputation    *reputationDTO    `json:"reputation,omitempty"`
 	YourHistory   *yourHistoryDTO   `json:"yourHistory,omitempty" jsonschema:"this agent's own experience with it: the most reliable signal"`
+	Bond          jobs.SellerBonds  `json:"bond" jsonschema:"the payee's bonds, read from the chain (the payee is the seller): AETH it locked and can't take back yet, the arbiters those bonds name, and how many times an arbiter's refund took from them to repay a buyer. Always present: status is bonded, \"no bond\" or unknown. A bond doesn't insure a direct purchase from this listing; it pays a buyer only through a hire one of its arbiters refunds (get_job, docs/JOBS.md Bonds)"`
 	OtherNetworks []otherNetworkDTO `json:"otherNetworks,omitempty" jsonschema:"other ways the service takes payment, such as USDC on Base (eip155:8453) by the x402 exact scheme, for an x402 client with an EVM key; set by the service, not verified"`
 }
 
@@ -260,7 +265,7 @@ func findServicesAmong(ctx context.Context, in findServicesInput, trusted map[st
 	if err != nil {
 		return findServicesOutput{}, err
 	}
-	listings = append(append([]directory.Listing{}, listings...), extra...)
+	listings = append(append([]directory.Listing{}, listings...), withSellerBonds(extra)...)
 	if history == nil {
 		history = func(string) *yourHistoryDTO { return nil }
 	}
@@ -286,7 +291,7 @@ func findServicesAmong(ctx context.Context, in findServicesInput, trusted map[st
 		}
 		s := serviceDTO{
 			Name: l.Manifest.Name, Description: l.Manifest.Description, URL: l.URL, Price: newAssetAmountDTO(asset, price),
-			Schemes: l.Manifest.Schemes, PayTo: l.Announcer, ListedAt: l.Height,
+			Schemes: l.Manifest.Schemes, PayTo: l.Announcer, ListedAt: l.Height, Bond: directory.BondOf(l),
 		}
 		for _, o := range l.Manifest.Offers {
 			s.OtherNetworks = append(s.OtherNetworks, otherNetworkDTO{Scheme: o.Scheme, Network: o.Network, Asset: o.Asset, PayTo: o.PayTo, Price: o.PriceAmount, Symbol: o.Symbol})
@@ -518,4 +523,72 @@ func toolAnnounceService(ctx context.Context, _ *mcp.CallToolRequest, in announc
 		out.Message = "sent; it's listed once in a block (call wait_for_transaction). Directories refresh every few minutes"
 	}
 	return nil, out, nil
+}
+
+// sellerBondsOnChain reads each seller's open bonds and the takes
+// against them (jobs.SellerBondsFor): the escrows with bond terms and
+// the take events come through the wallet's scan cache, as the job
+// board's do, so a repeat read asks the node only for what's new.
+func sellerBondsOnChain(sellers []string) (map[string]jobs.SellerBonds, error) {
+	c, err := dialChain()
+	if err != nil {
+		return nil, err
+	}
+	defer c.close()
+	escrows, err := readBonds(c)
+	if err != nil {
+		return nil, err
+	}
+	ec, err := asEscrowChain(c)
+	if err != nil {
+		return nil, err
+	}
+	tc, ok := c.(bondTakeChain)
+	if !ok {
+		return nil, newError(codeInternal, "this node connection can't search bond takes")
+	}
+	takes, err := tc.bondTakes(1, jobs.ScanLimit)
+	if err != nil {
+		return nil, err
+	}
+	return jobs.SellerBondsFor(escrows, takes, sellers, time.Now(), func(id uint64) (sdk.Coins, bool, error) {
+		e, err := ec.escrow(id)
+		if errors.Is(err, wallet.ErrEscrowNotFound) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		return e.Amount, true, nil
+	})
+}
+
+// withSellerBonds sets the Bond of listings that came from outside the
+// directory (the test wallet's benchmark listings); a failed read leaves
+// them unknown.
+func withSellerBonds(listings []directory.Listing) []directory.Listing {
+	if len(listings) == 0 {
+		return listings
+	}
+	var sellers []string
+	for _, l := range listings {
+		if l.Bond == nil {
+			sellers = append(sellers, l.Announcer)
+		}
+	}
+	if len(sellers) == 0 {
+		return listings
+	}
+	bonds, err := sellerBondsOnChain(sellers)
+	if err != nil {
+		return listings
+	}
+	out := append([]directory.Listing{}, listings...)
+	for i := range out {
+		if b, ok := bonds[out[i].Announcer]; ok && out[i].Bond == nil {
+			b := b
+			out[i].Bond = &b
+		}
+	}
+	return out
 }

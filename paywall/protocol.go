@@ -146,6 +146,10 @@ type Extra struct {
 	Owed string `json:"owed,omitempty"`
 
 	Instructions string `json:"instructions"`
+
+	// Aether, if set, states the payee's bonds (bondinfo.go). No scheme
+	// reads it.
+	Aether *AetherExtra `json:"aether,omitempty"`
 }
 
 // PaymentPayload is the decoded X-PAYMENT header. Payload's shape

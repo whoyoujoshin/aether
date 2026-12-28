@@ -106,11 +106,14 @@ func (p *Paywall) exactPaymentRequired(r *http.Request, code string) string {
 	if p.cfg.EVM != nil {
 		accepts = append(accepts, p.evmRequirement())
 	}
+	// The Aether offers also state the payee's bonds (bondinfo.go), in the
+	// advertised copy only: what a payment is settled against is
+	// exactRequirement itself. The EVM offer is never touched.
 	if p.cfg.Exact != nil {
-		accepts = append(accepts, p.exactRequirement())
+		accepts = append(accepts, p.withAetherExtra(p.exactRequirement()))
 	}
 	if p.cfg.Upto != nil {
-		accepts = append(accepts, p.uptoRequirement())
+		accepts = append(accepts, p.withAetherExtra(p.uptoRequirement()))
 	}
 	ext := p.extensions()
 	if p.offerReceiptOn() {
@@ -129,6 +132,22 @@ func (p *Paywall) exactPaymentRequired(r *http.Request, code string) string {
 		Extensions:  ext,
 	})
 	return h
+}
+
+// withAetherExtra is req with extra.aether stating the payee's bonds, when
+// this paywall states them; req's own map is left as it is.
+func (p *Paywall) withAetherExtra(req x402.PaymentRequirements) x402.PaymentRequirements {
+	a := p.aetherExtra()
+	if a == nil {
+		return req
+	}
+	extra := make(map[string]any, len(req.Extra)+1)
+	for k, v := range req.Extra {
+		extra[k] = v
+	}
+	extra[AetherExtraKey] = a
+	req.Extra = extra
+	return req
 }
 
 // resourceInfo is the 402's resource: the URL and description, and the

@@ -178,6 +178,7 @@ func main() {
 	refundMode := flag.String("refund-mode", "dry-run", `"dry-run" (record only), "manual" (queue for --refund-admin-token), or "auto" (pay from --refund-payout-key)`)
 	refundPayoutKey := flag.String("refund-payout-key", "", "keyring account that pays automatic or approved refunds (needs --refunds and --keyring-dir)")
 	refundAdminToken := flag.String("refund-admin-token", "", "bearer token for POST /x402/refund/approve (manual mode)")
+	bondInfo := flag.Bool("bond-info", false, "state --pay-to's bonds (post_bond, docs/JOBS.md \"Bonds\") in every 402's Aether offers as extra.aether.bond and in the manifest: what its open bonds hold, the arbiters they name and how often arbiters took from them, read from the node every 5 minutes; \"no bond\" is stated too. Off by default: it adds node reads, and it is a statement about the seller the seller opts into")
 	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
 	if len(os.Args) > 1 && os.Args[1] == "list" {
 		listService(os.Args[2:])
@@ -254,6 +255,12 @@ func main() {
 		// The chain's rule on which key signs for an account, so a
 		// rotated account's new key is accepted and its retired key isn't.
 		AccountKeys: wallet.NewCachedAccountKeys(client, wallet.DefaultAccountKeyTTL),
+	}
+	if *bondInfo {
+		bonds := &bondInfoCache{read: payeeBonds(client, *payTo), now: time.Now}
+		cfg.BondInfo = bonds.get
+		go bonds.run(context.Background())
+		log.Printf("paywall: --bond-info: stating %s's bonds in Aether offers and the manifest, read every %s", *payTo, bondInfoEvery)
 	}
 	// Which payments were served lives beside the claims, shared by every
 	// paywall on the host: a retry after a restart finds its payment

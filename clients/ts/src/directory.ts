@@ -6,6 +6,8 @@ import { PREFIX } from "./keys.js";
 import { DENOM, parseUaeth } from "./amount.js";
 import { trimEnd } from "./util.js";
 import { safeFetch } from "./safeFetch.js";
+import { BOND_TERMS_PREFIX, bondRecordOf, bondsOf, bondTakeRecordOf, sellerBondsOf, SELLER_BOND_UNKNOWN_NOTE, type SellerBonds } from "./bonds.js";
+import { bondTakes, escrowsCreatedWithTerms, getEscrow } from "./escrow.js";
 
 // The on-chain service directory (package directory): services announce
 // themselves with 1 uaeth to a keyless address, memo "x402-service:<url>".
@@ -44,6 +46,32 @@ export interface Service {
   height: number;
   manifest: Manifest;
   reputation?: Reputation;
+  /**
+   * The payee's bonds and the takes against them, read from the chain (the
+   * payee is the seller). Set unless findServices was told bonds: false;
+   * status "unknown" when the chain couldn't be read.
+   */
+  bond?: SellerBonds;
+}
+
+/**
+ * Each seller's open bonds and the takes against them, read from the chain
+ * (Go's jobs.SellerBondsFor): what find_services shows for a listing's payee.
+ * It searches transactions, so it needs a node that serves tx_search.
+ */
+export async function readSellerBonds(client: AetherClient, sellers: string[], nowSeconds = Math.floor(Date.now() / 1000)): Promise<Map<string, SellerBonds>> {
+  const out = new Map<string, SellerBonds>();
+  if (!sellers.length) return out;
+  const escrows = await escrowsCreatedWithTerms(client, BOND_TERMS_PREFIX, 1, 20000);
+  const takes = await bondTakes(client, 1, 20000);
+  for (const s of new Set(sellers)) {
+    const rec = bondRecordOf(await bondsOf(escrows, s, nowSeconds, async (id) => {
+      const e = await getEscrow(client, id);
+      return e ? e.amount.filter((c) => c.denom === "uaeth").reduce((t, c) => t + c.amount, 0n) : undefined;
+    }));
+    out.set(s, sellerBondsOf(rec, bondTakeRecordOf(takes, s)));
+  }
+  return out;
 }
 
 export const RATE_PREFIX = "x402-rate:";
@@ -149,6 +177,8 @@ export interface FindServicesOptions {
   /** Accounts whose ratings you trust (yours, your owner's...). */
   trusted?: string[];
   windowBlocks?: number;
+  /** Add each service's payee's bonds (two searches for the whole list). Default true. */
+  bonds?: boolean;
 }
 
 /** Verified paid services from the on-chain directory, newest first. */
@@ -187,6 +217,10 @@ export async function findServices(client: AetherClient, opts: FindServicesOptio
     }),
   );
   const services = results.filter((s): s is Service => !!s).sort((x, y) => y.height - x.height);
+  if (opts.bonds !== false && services.length) {
+    const bonds = await readSellerBonds(client, services.map((s) => s.announcer)).catch(() => undefined);
+    for (const s of services) s.bond = bonds?.get(s.announcer) ?? { status: "unknown", takes: 0, note: SELLER_BOND_UNKNOWN_NOTE };
+  }
   if (opts.reputation === false || !services.length) return services;
 
   const window = opts.windowBlocks ?? DEFAULT_WINDOW;
