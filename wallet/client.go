@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	txtypes "github.com/cosmos/cosmos-sdk/types/tx"
@@ -278,9 +279,7 @@ func (c *Client) GetTransactionHistory(address string, limit uint64) ([]Transact
 		return nil, fmt.Errorf("failed to read the latest height: %w", err)
 	}
 
-	var all []Transaction
-
-	for _, q := range []struct {
+	queries := []struct {
 		query     string
 		direction string
 	}{
@@ -290,10 +289,34 @@ func (c *Client) GetTransactionHistory(address string, limit uint64) ([]Transact
 		// from x/pow's PayoutBatchHeight (no transfer in the find's
 		// transaction): the find's pow_payout event names it.
 		{fmt.Sprintf("%s.recipient='%s'", payoutEvent, address), "received"},
-	} {
-		// Bounded by height slabs: an unbounded "newest N" makes the node
-		// load the address's whole history (RecentTxs).
-		resps, txs, err := RecentTxs(context.Background(), c.wideSearcher(), q.query, tip, int(limit))
+	}
+	// The three searches are independent, so they run at once: each is a
+	// walk of up to recentMaxQueries slabs, and one after another they
+	// made an account with little history wait for all three walks.
+	// Results are merged below in this order, as before, so the
+	// deduplication keeps the same entry.
+	type found struct {
+		resps []*sdk.TxResponse
+		txs   []*txtypes.Tx
+		err   error
+	}
+	results := make([]found, len(queries))
+	var wg sync.WaitGroup
+	for i, q := range queries {
+		wg.Add(1)
+		go func(i int, query string) {
+			defer wg.Done()
+			// Bounded by height slabs: an unbounded "newest N" makes the
+			// node load the address's whole history (RecentTxs).
+			r, t, err := RecentTxs(context.Background(), c.wideSearcher(), query, tip, int(limit))
+			results[i] = found{r, t, err}
+		}(i, q.query)
+	}
+	wg.Wait()
+
+	var all []Transaction
+	for qi, q := range queries {
+		resps, txs, err := results[qi].resps, results[qi].txs, results[qi].err
 		if err != nil {
 			return nil, fmt.Errorf("failed to query %s transactions: %w", q.direction, err)
 		}
