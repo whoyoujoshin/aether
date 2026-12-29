@@ -318,7 +318,7 @@ func toolReleaseCallEscrow(ctx context.Context, _ *mcp.CallToolRequest, in relea
 // --- get_escrowed_call ---
 
 type getEscrowedCallInput struct {
-	URL      string `json:"url" jsonschema:"the URL that was bought (as given to fetch_paid), or the call's own record URL (payment.callUrl)"`
+	URL      string `json:"url,omitempty" jsonschema:"the URL that was bought (as given to fetch_paid), or the call's own record URL (payment.callUrl). Left out for a call this agent made: its escrow finds it"`
 	EscrowID uint64 `json:"escrowId" jsonschema:"the call's escrow (payment.escrowId)"`
 }
 
@@ -344,12 +344,23 @@ func toolGetEscrowedCall(ctx context.Context, _ *mcp.CallToolRequest, in getEscr
 		stateMu.Lock()
 		if st, err := loadState(); err == nil {
 			for _, f := range st.Fetches {
-				if f.URL == target && f.Escrow != nil {
+				if f.Escrow == nil {
+					continue
+				}
+				// A call this agent made is found by its escrow alone.
+				if target == "" && f.Escrow.ID == in.EscrowID {
+					target, callURL = f.URL, f.Escrow.CallURL
+					break
+				}
+				if f.URL == target {
 					callURL = f.Escrow.CallURL
 				}
 			}
 		}
 		stateMu.Unlock()
+		if target == "" {
+			return nil, out, newError(codeInvalidArgument, fmt.Sprintf("url is required: this agent has no record of making the call paid by escrow %d", in.EscrowID))
+		}
 		var err error
 		if target, err = paywall.CallRecordURL(target, callURL, in.EscrowID); err != nil {
 			return nil, out, newError(codeInvalidArgument, err.Error())
@@ -449,8 +460,8 @@ type disputeCallInput struct {
 	Claim          string `json:"claim,omitempty" jsonschema:"what went wrong: \"nothing\" (no response arrived) or \"bad\" (the response isn't what the service sells). Left out, the arbiter rules only on the record: it refunds a call the seller signed no receipt for, answered with a server error, or can't show the response of"`
 	Detail         string `json:"detail,omitempty" jsonschema:"with claim bad: what is wrong with the answer, in your words (up to 2000 bytes). The arbiter and the ruling's readers see it"`
 	ArbiterURL     string `json:"arbiterUrl,omitempty" jsonschema:"where the escrow's arbiter takes ruling requests; left out for an arbiter this network's operators run"`
-	MaxAmount      string `json:"maxAmount" jsonschema:"the most to pay the arbiter for the ruling, WITH its unit, e.g. \"20 AETH\". The arbiter's fee is its own: it can be more than the call cost"`
-	IdempotencyKey string `json:"idempotencyKey" jsonschema:"unique per dispute: retrying with the same key never pays the arbiter twice"`
+	MaxAmount      string `json:"maxAmount,omitempty" jsonschema:"required unless checkOnly: the most to pay the arbiter for the ruling, WITH its unit, e.g. \"20 AETH\". The arbiter's fee is its own: it can be more than the call cost"`
+	IdempotencyKey string `json:"idempotencyKey,omitempty" jsonschema:"required unless checkOnly; unique per dispute: retrying with the same key never pays the arbiter twice"`
 	CheckOnly      bool   `json:"checkOnly,omitempty" jsonschema:"ask the arbiter, free, how it would rule (or why it wouldn't) and pay nothing"`
 }
 
@@ -474,8 +485,8 @@ func toolDisputeCall(ctx context.Context, _ *mcp.CallToolRequest, in disputeCall
 		return nil, out, newError(codeInvalidArgument, "detail goes with a claim")
 	}
 	if !in.CheckOnly {
-		if in.IdempotencyKey == "" {
-			return nil, out, newError(codeInvalidArgument, "idempotencyKey is required")
+		if in.IdempotencyKey == "" || strings.TrimSpace(in.MaxAmount) == "" {
+			return nil, out, newError(codeInvalidArgument, "maxAmount and idempotencyKey are required (checkOnly asks for free)")
 		}
 		if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
 			return nil, out, err
