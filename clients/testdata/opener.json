@@ -1,5 +1,7 @@
 {
   "comment": "The account opener's proof of work (opener.Solve, clients' solveChallenge/solve_challenge): the first nonce from 0 whose sha256(\"challenge:nonce\") has at least bits leading zero bits.",
+  "mainnetAccount": "aether1ey6gvlzhaw2qvfde2uhvk2ghwdajaaljuzp52g92rutgz3v8sftqqa9nwz",
+  "mainnetAccountComment": "aether-1's opener account. The directory never counts its transfers as purchases (directory.OpenerAccount, NOT_PURCHASE_SENDERS in the clients).",
   "solutions": [
     {
       "challenge": "b5ad45dc932b245a2f88f729ce30a4a0",
