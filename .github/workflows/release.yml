@@ -72,13 +72,14 @@ jobs:
           name: aether-${{ matrix.suffix }}
           path: aether-${{ matrix.suffix }}.tar.gz
 
-  # The MCP bundle and the MCP Registry entry ship only with -testnet
-  # tags, and the public testnet was retired on 2026-12-05, so for now
-  # they don't ship: an aether-1 bundle holds real funds and waits for its
-  # own release decision. The Aether Pay desktop installer ships with every
-  # tag (on aether-1 since the first plain tag that carries it). A plain
-  # tag publishes the binaries here (and the clients, from
-  # publish-clients.yml).
+  # The MCP bundle ships only with -testnet tags, and the public testnet
+  # was retired on 2026-12-05, so for now it doesn't ship: an aether-1
+  # bundle holds real funds and waits for its own release decision. A plain
+  # tag publishes a remote-only MCP Registry entry instead (registry-remote,
+  # below), naming the hosted read-only endpoint. The Aether Pay desktop
+  # installer ships with every tag (on aether-1 since the first plain tag
+  # that carries it). A plain tag publishes the binaries here (and the
+  # clients, from publish-clients.yml).
   mcpb:
     name: Build agentmcp MCPB bundle
     if: endsWith(github.ref_name, '-testnet')
@@ -306,3 +307,48 @@ jobs:
           ../mcp-publisher validate server.json
           ../mcp-publisher login github-oidc
           ../mcp-publisher publish
+
+  # A plain tag's MCP Registry entry: remote-only, naming the hosted
+  # read-only endpoint (mcp.aethchain.org/mcp, docs/A2A.md), at the tag's
+  # version. Before this job the entry stayed at 1.0.3, published by hand
+  # on 2026-12-05, because only -testnet tags published one.
+  registry-remote:
+    name: Publish remote-only entry to MCP Registry
+    needs: [release]
+    if: ${{ !endsWith(github.ref_name, '-testnet') && !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    # Signs in to the registry as this repository's GitHub Actions run, which
+    # may publish io.github.whoyoujoshin/* names; no stored token.
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      REMOTE: https://mcp.aethchain.org/mcp
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Write server.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          go run ./cmd/agentmcp server-json --version "${TAG#v}" --remote "$REMOTE" > server.json
+          cat server.json
+
+      - name: Check the endpoint answers
+        run: curl -fsS --max-time 20 "${REMOTE%/mcp}/healthz"
+
+      - name: Install mcp-publisher 1.8.1
+        run: |
+          curl -fsSL -o mcp-publisher.tar.gz https://github.com/modelcontextprotocol/registry/releases/download/v1.8.1/mcp-publisher_linux_amd64.tar.gz
+          echo "a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+
+      - name: Publish
+        run: |
+          ./mcp-publisher validate server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
