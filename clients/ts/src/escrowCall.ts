@@ -710,7 +710,11 @@ export async function disputeCall(client: AetherClient, key: Key, opts: DisputeC
   if (!e) throw new PaymentError("ESCROW_NOT_FOUND", `escrow ${id} isn't open: it is settled already, so there is nothing left to rule on`);
   if (!isCallTerms(e.terms)) throw new PaymentError("ESCROW_NOT_ALLOWED", `escrow ${id} isn't an escrowed call`);
   if (!e.arbiter) throw new PaymentError("ESCROW_NOT_ALLOWED", `escrow ${id} names no arbiter`);
-  const arbiterUrl = (opts.arbiterUrl ?? "").trim().replace(/\/+$/, "") || knownArbiterOf(client.chainId, e.arbiter)?.url || "";
+  // Trailing slashes are cut in a loop: a regular expression for it
+  // backtracks on a long run of them.
+  let given = (opts.arbiterUrl ?? "").trim();
+  while (given.endsWith("/")) given = given.slice(0, -1);
+  const arbiterUrl = given || knownArbiterOf(client.chainId, e.arbiter)?.url || "";
   if (!arbiterUrl) {
     throw new PaymentError("INVALID_ARGUMENT", `arbiterUrl is required: escrow ${id}'s arbiter (${e.arbiter}) isn't one this network's operators run, so this client doesn't know where it takes requests`);
   }
