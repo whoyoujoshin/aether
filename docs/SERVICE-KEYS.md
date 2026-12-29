@@ -40,11 +40,13 @@ server that isn't a validator, comes with the query node
 
 Helicase relays unsigned, so it has no key.
 
-The `aetherd` CLI's `keys export`/`keys import` can't move ML-DSA keys: its
-armor decodes private keys with the legacy amino codec, which doesn't know
-them. `wallet copy-key` copies the key's 32-byte seed straight into the
-other keyring instead, and checks the address is unchanged. The `wallet`
-binary is in `scripts/prebuild.sh`'s output.
+Use `wallet copy-key`: it copies the key's 32-byte seed straight into the
+other keyring and checks the address is unchanged. The `wallet` binary is in
+`scripts/prebuild.sh`'s output. The `aetherd` CLI's `keys export`/`keys
+import` also move ML-DSA keys (ML-DSA keys are registered with the legacy
+amino codec the armor uses; checked 2026-12-29 with a fresh key, and with the
+pool's payout key, whose imported copy signed on aether-1), but they don't
+check the address for you: compare it after an import.
 
 ## 0. Before you start
 
