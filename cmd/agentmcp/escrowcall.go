@@ -36,6 +36,11 @@ type fetchEscrowRecord struct {
 	ExpiresIn string `json:"expiresIn"`
 	Terms     string `json:"terms"`
 	CallURL   string `json:"callUrl,omitempty"`
+	// Offer is the seller's signed offer (the 402's extra.signedOffer):
+	// its consent to the arbiter, kept for a dispute.
+	Offer string `json:"offer,omitempty"`
+	// ID is the escrow, once it is in a block.
+	ID uint64 `json:"id,omitempty"`
 }
 
 // escrowProofRetries: how often an escrow the seller's node can't see
@@ -94,6 +99,22 @@ func fetchEscrow(ctx context.Context, in fetchPaidInput, u *url.URL, method, bod
 		if err != nil {
 			return fetchPaidOutput{}, err
 		}
+		// The seller's signed offer is its consent to the arbiter: one
+		// that doesn't check out would be useless in a dispute, so it is
+		// refused before anything is locked. A seller that signs nothing
+		// sends none.
+		if offer.SignedOffer != "" {
+			so, err := paywall.DecodeEscrowOffer(offer.SignedOffer)
+			if err == nil {
+				err = so.VerifyWith(ctx, accountKeys)
+			}
+			if err == nil && !so.Matches(chainID, offer) {
+				err = errors.New("it isn't the offer the server made")
+			}
+			if err != nil {
+				return fetchPaidOutput{}, newError(codePaymentUnsupported, "the service's signed escrow offer doesn't check out ("+err.Error()+"). Nothing was paid")
+			}
+		}
 		fresh := &fetchRecord{
 			URL: in.URL, Method: method, BodyHash: bodyHash, Invoice: offer.Invoice, PayTo: offer.PayTo,
 			Price: offer.Price.String(), Denom: recordDenom(maxAsset), CreatedAt: time.Now(),
@@ -102,6 +123,7 @@ func fetchEscrow(ctx context.Context, in fetchPaidInput, u *url.URL, method, bod
 				ExpiresIn: (offer.Window + offer.EscrowMargin()).Round(time.Second).String(),
 				Terms:     paywall.CallTerms(offer.Invoice, method, bodyHash),
 				CallURL:   offer.CallURL,
+				Offer:     offer.SignedOffer,
 			},
 		}
 		if exp, err := time.Parse(time.RFC3339, req.Extra.ExpiresAt); err == nil {
@@ -167,6 +189,16 @@ func fetchEscrow(ctx context.Context, in fetchPaidInput, u *url.URL, method, bod
 		return fetchPaidOutput{}, e
 	}
 	id := made.EscrowID
+	if rec.Escrow.ID != id {
+		stateMu.Lock()
+		if st, err := loadState(); err == nil {
+			if f := st.Fetches[key]; f != nil && f.Escrow != nil {
+				f.Escrow.ID = id
+				_ = st.save()
+			}
+		}
+		stateMu.Unlock()
+	}
 	if made.Escrow != nil {
 		t := made.Escrow.ExpiresAt
 		payment.DisputeUntil = &t
@@ -213,11 +245,11 @@ func fetchEscrow(ctx context.Context, in fetchPaidInput, u *url.URL, method, bod
 	}
 	switch {
 	case res.status >= 500:
-		out.Message = fmt.Sprintf("the service failed (HTTP %d). Escrow %d still holds the price and pays the seller at %s unless it is refunded: call fetch_paid again with the same idempotencyKey to try once more, or ask the arbiter (%s) for the refund before then", res.status, id, until, rec.Escrow.Arbiter)
+		out.Message = fmt.Sprintf("the service failed (HTTP %d). Escrow %d still holds the price and pays the seller at %s unless it is refunded: call fetch_paid again with the same idempotencyKey to try once more, or dispute_call %d before then: the arbiter (%s) refunds a call answered with a server error", res.status, id, until, id, rec.Escrow.Arbiter)
 	case out.Receipt == nil || !out.Receipt.Verified:
 		out.Message = fmt.Sprintf("escrow %d holds the price until %s, then pays the seller. The seller's receipt is missing or doesn't check out, which an arbiter refunds: ask %s before then if the answer isn't what was sold", id, until, rec.Escrow.Arbiter)
 	default:
-		out.Message = fmt.Sprintf("escrow %d holds the price until %s, then pays the seller. If the answer is good, release_call_escrow %d pays now (optional). If it isn't, ask the arbiter (%s) before then, giving the escrow id and this receipt", id, until, id, rec.Escrow.Arbiter)
+		out.Message = fmt.Sprintf("escrow %d holds the price until %s, then pays the seller. If the answer is good, release_call_escrow %d pays now (optional). If it isn't, dispute_call %d before then asks the arbiter (%s), for its fee", id, until, id, id, rec.Escrow.Arbiter)
 	}
 	return out, nil
 }
@@ -241,7 +273,7 @@ func refusedEscrow(reason string, res *httpResult, id uint64, txHash, arbiter st
 		e = newError(codePaymentPending, fmt.Sprintf("the server can't see escrow %d as open: its node is behind, or the escrow is settled already (get_escrow %d). If it is open, call fetch_paid again with the same idempotencyKey", id, id))
 		e.Retryable = true
 	case paywall.ErrEscrowMismatch, paywall.ErrInvoiceExpired:
-		e = newError(codePaymentRejected, fmt.Sprintf("the server won't serve escrow %d (%s: %s). The price is locked and pays the seller at the deadline unless it is refunded: ask the seller to refund it, or the arbiter (%s), who refunds a call the seller signed no receipt for", id, reason, pr.Message, arbiter))
+		e = newError(codePaymentRejected, fmt.Sprintf("the server won't serve escrow %d (%s: %s). The price is locked and pays the seller at the deadline unless it is refunded: ask the seller to refund it, or dispute_call %d: the arbiter (%s) refunds a call the seller signed no receipt for", id, reason, pr.Message, id, arbiter))
 	default:
 		e = newError(codePaymentRejected, fmt.Sprintf("the server refused escrow %d (%s): %s", id, reason, pr.Message))
 	}
@@ -406,6 +438,175 @@ func toolGetEscrowedCall(ctx context.Context, _ *mcp.CallToolRequest, in getEscr
 		out.Message = "the service keeps the response and gives it only to the call's payer or arbiter; this agent is neither"
 	} else {
 		out.Message = "the service no longer keeps this call's response (its escrow is settled), or never stored it"
+	}
+	return nil, out, nil
+}
+
+// --- dispute_call ---
+
+type disputeCallInput struct {
+	EscrowID       uint64 `json:"escrowId" jsonschema:"the call's escrow (fetch_paid's payment.escrowId)"`
+	Claim          string `json:"claim,omitempty" jsonschema:"what went wrong: \"nothing\" (no response arrived) or \"bad\" (the response isn't what the service sells). Left out, the arbiter rules only on the record: it refunds a call the seller signed no receipt for, answered with a server error, or can't show the response of"`
+	Detail         string `json:"detail,omitempty" jsonschema:"with claim bad: what is wrong with the answer, in your words (up to 2000 bytes). The arbiter and the ruling's readers see it"`
+	ArbiterURL     string `json:"arbiterUrl,omitempty" jsonschema:"where the escrow's arbiter takes ruling requests; left out for an arbiter this network's operators run"`
+	MaxAmount      string `json:"maxAmount" jsonschema:"the most to pay the arbiter for the ruling, WITH its unit, e.g. \"20 AETH\". The arbiter's fee is its own: it can be more than the call cost"`
+	IdempotencyKey string `json:"idempotencyKey" jsonschema:"unique per dispute: retrying with the same key never pays the arbiter twice"`
+	CheckOnly      bool   `json:"checkOnly,omitempty" jsonschema:"ask the arbiter, free, how it would rule (or why it wouldn't) and pay nothing"`
+}
+
+type disputeCallOutput struct {
+	EscrowID uint64           `json:"escrowId"`
+	Arbiter  string           `json:"arbiter"`
+	Check    json.RawMessage  `json:"check,omitempty" jsonschema:"checkOnly: the arbiter's free answer"`
+	Result   *fetchPaidOutput `json:"result,omitempty" jsonschema:"the paid request: its body is the arbiter's ruling (verdict release or refund, with reasons and the settling transaction), or its refusal"`
+	Message  string           `json:"message,omitempty"`
+}
+
+func toolDisputeCall(ctx context.Context, _ *mcp.CallToolRequest, in disputeCallInput) (*mcp.CallToolResult, disputeCallOutput, error) {
+	out := disputeCallOutput{EscrowID: in.EscrowID}
+	if in.EscrowID == 0 {
+		return nil, out, newError(codeInvalidArgument, "escrowId is required")
+	}
+	if in.Claim != "" && !paywall.ValidClaim(in.Claim) {
+		return nil, out, newError(codeInvalidArgument, fmt.Sprintf("claim is %q, %q or left out", paywall.ClaimNothing, paywall.ClaimBad))
+	}
+	if in.Claim == "" && in.Detail != "" {
+		return nil, out, newError(codeInvalidArgument, "detail goes with a claim")
+	}
+	if !in.CheckOnly {
+		if in.IdempotencyKey == "" {
+			return nil, out, newError(codeInvalidArgument, "idempotencyKey is required")
+		}
+		if err := checkIdempotencyKey(in.IdempotencyKey); err != nil {
+			return nil, out, err
+		}
+	}
+	var body string
+	stateMu.Lock()
+	st, err := loadState()
+	stateMu.Unlock()
+	if err != nil {
+		return nil, out, err
+	}
+	if !in.CheckOnly {
+		body = st.Disputes[in.IdempotencyKey]
+	}
+	c, err := dialChain()
+	if err != nil {
+		return nil, out, err
+	}
+	ec, err := asEscrowChain(c)
+	if err != nil {
+		c.close()
+		return nil, out, err
+	}
+	e, err := ec.escrow(in.EscrowID)
+	c.close()
+	if errors.Is(err, wallet.ErrEscrowNotFound) && body == "" {
+		return nil, out, newError(codeEscrowNotFound, fmt.Sprintf("escrow %d isn't open: it is settled already (get_escrow %d says how), so there is nothing left to rule on", in.EscrowID, in.EscrowID))
+	}
+	if err != nil && body == "" {
+		return nil, out, escrowErr(err)
+	}
+	arbiterURL := strings.TrimRight(strings.TrimSpace(in.ArbiterURL), "/")
+	if e != nil {
+		out.Arbiter = e.Arbiter
+		if !paywall.IsCallTerms(e.Terms) {
+			return nil, out, newError(codeEscrowNotAllowed, fmt.Sprintf("escrow %d isn't an escrowed call", in.EscrowID))
+		}
+		if e.Arbiter == "" {
+			return nil, out, newError(codeEscrowNotAllowed, fmt.Sprintf("escrow %d names no arbiter", in.EscrowID))
+		}
+		if arbiterURL == "" {
+			if known, ok := jobs.KnownArbiterOf(chainID, e.Arbiter); ok {
+				arbiterURL = known.URL
+			}
+		}
+	}
+	if arbiterURL == "" {
+		return nil, out, newError(codeInvalidArgument, fmt.Sprintf("arbiterUrl is required: escrow %d's arbiter (%s) isn't one this network's operators run, so this agent doesn't know where it takes requests", in.EscrowID, out.Arbiter))
+	}
+	if body == "" {
+		w, err := newWallet()
+		if err != nil {
+			return nil, out, err
+		}
+		agent, err := getOrCreateAgentAccount(w)
+		if err != nil {
+			return nil, out, err
+		}
+		if agent.Address != e.Payer {
+			return nil, out, newError(codeEscrowNotAllowed, fmt.Sprintf("a call is its buyer's to dispute: escrow %d's payer is %s, and this agent is %s", in.EscrowID, e.Payer, agent.Address))
+		}
+		req := map[string]any{"escrowId": in.EscrowID}
+		// What this agent kept of the call: the seller's signed offer and
+		// the request, from the fetch record; the receipt, from the
+		// purchase log (the newest: a second try is signed later).
+		for _, f := range st.Fetches {
+			if f.Escrow != nil && f.Escrow.ID == in.EscrowID {
+				req["method"], req["requestHash"] = f.Method, f.BodyHash
+				if f.Escrow.Offer != "" {
+					req["offer"] = f.Escrow.Offer
+				}
+			}
+		}
+		payment := strconv.FormatUint(in.EscrowID, 10)
+		for _, p := range st.Purchases {
+			if p.Scheme == paywall.SchemeEscrow && p.Payment == payment && p.PayTo == e.Payee && p.Receipt != "" {
+				req["receipt"] = p.Receipt
+			}
+		}
+		if in.Claim != "" {
+			auth, err := paywall.EncodeCallClaim(chainID, e.Arbiter, in.EscrowID, agent.Address, in.Claim, in.Detail, time.Now().Unix(),
+				func(msg []byte) ([]byte, []byte, error) { return w.SignBytes(accountName, msg) })
+			if err != nil {
+				return nil, out, newError(codeInvalidArgument, err.Error())
+			}
+			req["claim"], req["auth"] = in.Claim, auth
+			if in.Detail != "" {
+				req["detail"] = in.Detail
+			}
+		}
+		bz, err := json.Marshal(req)
+		if err != nil {
+			return nil, out, err
+		}
+		body = string(bz)
+	}
+	if in.CheckOnly {
+		res, err := doHTTP(ctx, fetchPaidInput{URL: arbiterURL + "/check", Body: body}, http.MethodPost, "")
+		if err != nil {
+			return nil, out, err
+		}
+		if json.Valid(res.body) {
+			out.Check = res.body
+		}
+		out.Message = fmt.Sprintf("the arbiter answered HTTP %d: 200 says how it would rule, anything else why it wouldn't. Nothing was paid", res.status)
+		return nil, out, nil
+	}
+	stateMu.Lock()
+	if st, err = loadState(); err == nil && st.Disputes[in.IdempotencyKey] == "" {
+		if st.Disputes == nil {
+			st.Disputes = map[string]string{}
+		}
+		st.Disputes[in.IdempotencyKey] = body
+		err = st.save()
+	}
+	stateMu.Unlock()
+	if err != nil {
+		return nil, out, err
+	}
+	_, res, err := toolFetchPaid(ctx, nil, fetchPaidInput{URL: arbiterURL, Method: http.MethodPost, Body: body, MaxAmount: in.MaxAmount, IdempotencyKey: "dispute_call/" + in.IdempotencyKey})
+	if err != nil {
+		return nil, out, err
+	}
+	out.Result = &res
+	switch {
+	case res.Status != "paid":
+	case res.HTTPStatus == http.StatusOK || res.HTTPStatus == http.StatusAccepted:
+		out.Message = "the arbiter ruled: result.body has the verdict, its reasons and the settling transaction (202: still on its way to a block). get_escrow shows the escrow once it is settled"
+	default:
+		out.Message = fmt.Sprintf("the arbiter made no ruling (HTTP %d): result.body says why. A claim's signature is good for five minutes, so a later try needs a new idempotencyKey", res.HTTPStatus)
 	}
 	return nil, out, nil
 }

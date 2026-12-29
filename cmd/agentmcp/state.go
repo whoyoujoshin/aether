@@ -90,6 +90,9 @@ type agentState struct {
 	// PullAllowances are the aether-pull allowances this agent granted
 	// and counted against the daily limit, by grantee (pull.go).
 	PullAllowances map[string]*pullAllowance `json:"pullAllowances,omitempty"`
+	// Disputes are the requests dispute_call made of an arbiter, by
+	// idempotency key: a retry sends the same signed claim.
+	Disputes map[string]string `json:"disputes,omitempty"`
 }
 
 // stateMu serializes every read-modify-write of the state file, and

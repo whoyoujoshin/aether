@@ -99,6 +99,7 @@ var toolLabels = map[string]toolLabel{
 	"hire_for_job":        {title: "Hire for job", effect: destructive},
 	"release_escrow":      {title: "Release escrow", effect: destructive},
 	"release_call_escrow": {title: "Release an escrowed call", effect: destructive},
+	"dispute_call":        {title: "Dispute an escrowed call", effect: destructive, idempotent: true},
 	"refund_escrow":       {title: "Refund escrow", effect: destructive},
 	"swap_aeth":           {title: "Swap AETH for OSMO", effect: destructive, idempotent: true},
 	"buy_aeth":            {title: "Buy AETH with USDC", effect: destructive, idempotent: true},
