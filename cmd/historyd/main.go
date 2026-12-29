@@ -123,11 +123,22 @@ func serve(args []string) error {
 	maxLag := fs.Int64("max-lag", 30, "stop serving when the checked height is more than this behind the node")
 	maxAge := fs.Duration("max-age", 2*time.Minute, "stop serving when the node's newest block is older than this")
 	timeout := fs.Duration("timeout", 5*time.Second, "limit on each search (Postgres statement_timeout)")
+	publicListen := fs.String("public-grpc-listen", "", "a second gRPC address for searches arriving from the public endpoint (the address Caddy routes grpc.aethchain.org's GetTxsEvent to); it has its own --public-max-searches, so the public can't use up the services' searches; empty: none")
+	publicSearches := fs.Int("public-max-searches", 4, "searches allowed at once on --public-grpc-listen")
+	maxPage := fs.Int64("max-page-bytes", history.DefaultMaxPageBytes, "stored results one search may load; a larger page is refused ResourceExhausted (a smaller limit gets through)")
 	maxSearches := fs.Int("max-searches", 12, "searches allowed at once (the store keeps 16 database connections; the rest are the follower's); one more is refused Unavailable at once (0: no limit)")
 	webhook := fs.String("discord-webhook", "", "Discord webhook for stop/resume notices; defaults to $HISTORYD_DISCORD_WEBHOOK (keep it out of unit files); empty: log only")
 	_ = fs.Parse(args)
 	if err := privateListen(*listen, *allowAny); err != nil {
 		return err
+	}
+	if *publicListen != "" {
+		if err := privateListen(*publicListen, *allowAny); err != nil {
+			return err
+		}
+		if *publicSearches <= 0 {
+			return errors.New("--public-max-searches must be at least 1")
+		}
 	}
 	if *webhook == "" {
 		*webhook = os.Getenv("HISTORYD_DISCORD_WEBHOOK")
@@ -139,6 +150,7 @@ func serve(args []string) error {
 	}
 	defer store.Close()
 	store.Timeout = *timeout
+	store.MaxPageBytes = *maxPage
 	sink, err := psql.NewEventSink(c.db, c.chainID)
 	if err != nil {
 		return fmt.Errorf("sink: %w", err)
@@ -160,28 +172,47 @@ func serve(args []string) error {
 	enc := app.MakeEncodingConfig()
 	srv := history.NewServer(store, enc.TxConfig, chain)
 	srv.Ready = fol.Ready
+	srv.Through = fol.Checked
 	srv.Limit(*maxSearches)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go fol.Run(ctx, *interval)
 
-	g := grpc.NewServer(
-		grpc.ForceServerCodec(codec.NewProtoCodec(enc.InterfaceRegistry).GRPCCodec()),
-		grpc.MaxRecvMsgSize(64<<10),
-		grpc.MaxConcurrentStreams(64),
-		grpc.ConnectionTimeout(10*time.Second),
-		grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionIdle: 10 * time.Minute}),
-	)
-	txtypes.RegisterServiceServer(g, srv)
+	newGRPC := func(s *history.Server) *grpc.Server {
+		g := grpc.NewServer(
+			grpc.ForceServerCodec(codec.NewProtoCodec(enc.InterfaceRegistry).GRPCCodec()),
+			grpc.MaxRecvMsgSize(64<<10),
+			grpc.MaxConcurrentStreams(64),
+			grpc.ConnectionTimeout(10*time.Second),
+			grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionIdle: 10 * time.Minute}),
+			grpc.StatsHandler(history.SlotStats()), // a slot is held until its answer is written
+		)
+		txtypes.RegisterServiceServer(g, s)
+		go func() {
+			<-ctx.Done()
+			g.GracefulStop()
+		}()
+		return g
+	}
+	g := newGRPC(srv)
 	lis, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err
 	}
-	go func() {
-		<-ctx.Done()
-		g.GracefulStop()
-	}()
+	if *publicListen != "" {
+		plis, err := net.Listen("tcp", *publicListen)
+		if err != nil {
+			return err
+		}
+		pg := newGRPC(srv.Separate(*publicSearches))
+		go func() {
+			if err := pg.Serve(plis); err != nil {
+				log.Printf("public gRPC: %v", err)
+			}
+		}()
+		log.Printf("historyd: public searches on %s, %d at once", *publicListen, *publicSearches)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {

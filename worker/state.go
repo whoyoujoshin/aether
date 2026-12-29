@@ -115,6 +115,19 @@ func (s *state) count(status string) int {
 	return n
 }
 
+// countSince is count for records made or last changed at or after t.
+func (s *state) countSince(status string, t time.Time) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, r := range s.Jobs {
+		if r.Status == status && !r.At.Before(t) {
+			n++
+		}
+	}
+	return n
+}
+
 func (s *state) saveLocked() error {
 	b, err := json.MarshalIndent(s, "", " ")
 	if err != nil {

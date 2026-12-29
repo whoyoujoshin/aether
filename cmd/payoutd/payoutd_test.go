@@ -239,6 +239,9 @@ func TestSend_RetryAfterTheWindowPaysAgain(t *testing.T) {
 	a := addr32("miner-a")
 	first, err := p.send(context.Background(), outs(a, 100), "")
 	require.NoError(t, err)
+	// The first is in a block: past the window the same batch is a new
+	// payout. (One still waiting is never paid again; see the redteam tests.)
+	f.include(first, 1001, 0)
 	c.t = c.t.Add(11 * time.Minute)
 	second, err := p.send(context.Background(), outs(a, 100), "")
 	require.NoError(t, err)
@@ -287,7 +290,7 @@ func TestSend_UnansweredBroadcastThenExpiry(t *testing.T) {
 	require.Len(t, f.signed, 1, "the retry doesn't sign a second payment")
 	require.Equal(t, uint64(1100), lost.timeout)
 
-	f.tip = 1101 // past the timeout, never included
+	f.tip = 1100 + expiryMargin + 1 // past the timeout, never included
 	again, err := p.send(context.Background(), outs(a, 100), "")
 	require.NoError(t, err)
 	require.NotEqual(t, txid, again)

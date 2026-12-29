@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -208,5 +209,49 @@ func TestClaudeJudge_UnavailableAPI(t *testing.T) {
 	cancel()
 	if _, err := j.Judge(ctx, plainSpec, []byte("work")); err == nil || errors.Is(err, errModelUnavailable) {
 		t.Errorf("a cancelled request: %v", err)
+	}
+}
+
+// With the paywall settling Base payments first (--base-settled-first),
+// a Base payer has paid before the model is asked, so the unruled
+// allowance must not turn it away: that would charge it for nothing.
+func TestUnruledLimit_OffWhenBaseIsSettledFirst(t *testing.T) {
+	w := newWorld(t, plainSpec, true)
+	w.svc.maxUnruledDay = 2
+	w.svc.baseSettledFirst = true
+	ids := jobsFor(t, w, 4)
+	declineAll(w)
+	base := withPayer(context.Background(), basePayer)
+	for i := 0; i < 4; i++ {
+		if _, err := w.svc.rule(base, ids[i]); refusalCode(t, err) != "model_declined" {
+			t.Fatalf("ask %d by a Base payer who has already paid: %v, want it put to the model", i, err)
+		}
+	}
+	if w.judge.calls != 4 {
+		t.Fatalf("the model was asked %d times, want 4", w.judge.calls)
+	}
+}
+
+// /help tells requesters which way Base payments are settled.
+func TestHelp_SaysWhenBaseIsSettledFirst(t *testing.T) {
+	for _, first := range []bool{false, true} {
+		w := newWorld(t, plainSpec, true)
+		w.svc.baseSettledFirst = first
+		rec := httptest.NewRecorder()
+		(&handler{svc: w.svc}).help(rec, httptest.NewRequest(http.MethodGet, "/help", nil))
+		var got struct {
+			Ruling map[string]string `json:"ruling"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		before := got.Ruling["before"]
+		onlyAfter := "settled only after a ruling"
+		if first && (before == "" || strings.Contains(before, onlyAfter) || strings.Contains(got.Ruling["limits"], "unruled_limit")) {
+			t.Fatalf("settled first, /help still says Base is charged only for a ruling: %+v", got.Ruling)
+		}
+		if !first && !strings.Contains(before, onlyAfter) {
+			t.Fatalf("settled after, /help doesn't say so: %q", before)
+		}
 	}
 }

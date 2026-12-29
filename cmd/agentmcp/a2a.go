@@ -28,6 +28,9 @@ const (
 	a2aMaxBody  = 64 << 10
 	a2aKeep     = time.Hour
 	a2aMaxTasks = 1000
+	// a2aMaxBytes bounds what the kept tasks hold in all: each carries
+	// the caller's own message (up to a2aMaxBody) and the skill's answer.
+	a2aMaxBytes = 16 << 20
 )
 
 // a2aSkills run each skill from its tool's own input.
@@ -67,11 +70,13 @@ type a2aTasks struct {
 	mu    sync.Mutex
 	tasks map[string]a2aKept
 	order []string
+	bytes int
 }
 
 type a2aKept struct {
 	task a2a.Task
 	at   time.Time
+	size int
 }
 
 var a2aStore = &a2aTasks{tasks: map[string]a2aKept{}}
@@ -80,12 +85,23 @@ func (s *a2aTasks) put(t a2a.Task) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	for len(s.order) > 0 && (len(s.order) >= a2aMaxTasks || now.Sub(s.tasks[s.order[0]].at) > a2aKeep) {
+	bz, _ := json.Marshal(t)
+	size := len(bz)
+	if size > a2aMaxBytes {
+		return // never kept: the caller already has it in the answer
+	}
+	for len(s.order) > 0 && (len(s.order) >= a2aMaxTasks || s.bytes+size > a2aMaxBytes || now.Sub(s.tasks[s.order[0]].at) > a2aKeep) {
+		s.bytes -= s.tasks[s.order[0]].size
 		delete(s.tasks, s.order[0])
 		s.order = s.order[1:]
 	}
-	s.tasks[t.ID] = a2aKept{t, now}
-	s.order = append(s.order, t.ID)
+	if old, ok := s.tasks[t.ID]; ok {
+		s.bytes -= old.size
+	} else {
+		s.order = append(s.order, t.ID)
+	}
+	s.tasks[t.ID] = a2aKept{t, now, size}
+	s.bytes += size
 }
 
 func (s *a2aTasks) get(id string) (a2a.Task, bool) {

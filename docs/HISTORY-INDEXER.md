@@ -120,6 +120,9 @@ range of a few hundred blocks, never Tokyo main.
   It serves what our services send: `=` on an attribute with a quoted value, `CONTAINS` on
   `escrow_created.terms` and `escrow_bond_taken.seller`, `tx.height` with `= < <= > >=`, and
   `tx.hash` with `=`. Anything else is refused `InvalidArgument`, never run as a slow query.
+  So is a query over 8 kB, one with more than 8 attribute conditions (each is a join: 200
+  of them kept PostgreSQL's planner busy for the whole 5 s on an almost empty database),
+  and one holding a NUL byte or broken UTF-8.
 - **Same answers as a kv node:** the same transactions in the same order (height, then
   index), and the same `TxResponse` (the stored result, the decoded tx, the block's header
   time). Like the kv index in v0.38, several attribute conditions must all hold within one
@@ -130,18 +133,40 @@ range of a few hundred blocks, never Tokyo main.
   `Total` is a lower bound (rows so far, plus one when more follow), because counting every
   match is what this exists to avoid. Our callers stop when a page is short or
   page × limit ≥ Total, which stays correct.
-- **`GetTx`** by hash.
+- **A page's size is bounded:** a search loads at most 8 MiB of stored results
+  (`--max-page-bytes`); past that it answers `ResourceExhausted` and a smaller `limit` gets
+  through (one transaction always does). Megabyte transactions cost little to put on the
+  chain, and a full page of them would otherwise be built in memory for each search.
+- **`GetTx`** by hash. When the same bytes are in more than one block (refused in one,
+  accepted later), it answers with the one a kv node keeps: the accepted one.
 - Each search runs read-only with `statement_timeout` 5 s; a timeout is `DeadlineExceeded`.
 - **At most 12 searches at once** (`--max-searches`; the store keeps 16 database
   connections, the rest are the follower's). One more is refused `Unavailable` at once, never
   queued, so a burst from the public endpoint can't pile up. A malformed query is refused
   before it takes a slot. Our services fall back to their node's bounded search on
-  `Unavailable`, as on any error.
+  `Unavailable`, as on any error. A slot is kept until the answer has been written to the
+  caller, so slots also bound the answers held in memory for slow readers.
+- **Public searches have their own listener and slots:** `--public-grpc-listen` with
+  `--public-max-searches` (4). Whatever arrives from the public endpoint can fill only
+  those; the services' 12 on `--grpc-listen` stay theirs.
 - **Checks every block.** Every 5 s the follower reads the node's tip and, for each new
   height up to two behind it, compares the block's transaction count (from
   `blockchain_info`) with the rows the sink wrote, records the header time, and records a
   gap if they differ. It repairs gaps from the local node through the sink (block plus
   block results), then clears them.
+- **Answers only from checked heights.** A search is cut off at the checked height (about
+  two blocks and one cycle behind the tip). The sink writes each block on its own, so a
+  block can be missing transactions while the next is whole; a caller that scans on from
+  its newest result (wallet's scan cache) would never look at the missing ones again.
+  `GetTx` is not cut off.
+- **Events PostgreSQL can't store.** PostgreSQL refuses a NUL byte or broken UTF-8 in a
+  text value, and the chain checks neither in the strings it puts in events (escrow terms
+  and IBC transfer memos are checked for length only). The node's sink then loses that
+  transaction and the rest of its block. The repair writes such events with those bytes
+  replaced by U+FFFD in the searchable rows and puts the stored result back exactly as the
+  chain has it, so the gap closes and the answer's bytes are the chain's. Without this, one
+  such transaction (a 40 uaeth fee) kept historyd `Unavailable` until someone fixed the
+  rows by hand.
 - **Stops serving rather than serve a hole.** Searches answer `Unavailable` while there is
   any gap, the node is catching up, its newest block is over 2 minutes old, or the checked
   height is over 30 blocks behind. `/healthz` (JSON, 503 when not serving) reports tip,
@@ -226,8 +251,8 @@ to anyone who asked it. So:
 - historyd listens only on the private network. There is no SQL access from outside the
   server and no bulk export endpoint.
 - Our services call it directly. The public reaches exactly one method, `GetTxsEvent`,
-  through Caddy on `grpc.aethchain.org`, with historyd's limits (100 a page, 200,000 deep,
-  5 s, 12 at once). Nothing else of historyd is routed.
+  through Caddy on `grpc.aethchain.org`, on historyd's public listener, with its limits (100
+  a page, 200,000 deep, 5 s, 8 MiB a page, 4 at once). Nothing else of historyd is routed.
 - The database is not backed up off the server: it can be rebuilt from the chain.
 
 ## Setup (Gitty)
@@ -296,8 +321,13 @@ Then, in the `grpc.aethchain.org` site on Tokyo (back up the Caddyfile first), r
 
 ```
 @txsearch path /cosmos.tx.v1beta1.Service/GetTxsEvent
-reverse_proxy @txsearch h2c://<private IP>:9095
+reverse_proxy @txsearch h2c://<private IP>:9096
 ```
+
+9096 is historyd's public listener: add `--public-grpc-listen <private IP>:9096` to its
+unit first (and allow 9096 from Tokyo's private IP at the firewall). Never route the public
+to 9095: its 12 slots are the services', and anyone could keep them full, sending every
+service back to its node's searches.
 
 and reload Caddy (no restart). Check from outside: Aether Pay's Activity tab fills, and a
 local `agentmcp` pointed at the public endpoints answers `find_jobs`. While historyd isn't
