@@ -218,6 +218,7 @@ func newPublicServer() *mcp.Server {
 		Name:        "verify_notarization",
 		Description: verifyNotarizationDescription,
 	}), coded(toolVerifyNotarization))
+	server.AddReceivingMiddleware(leaveOutOutputSchemas)
 	return server
 }
 
@@ -236,8 +237,8 @@ func publicMux(server *mcp.Server) http.Handler {
 		DisableLocalhostProtection: true,
 	})
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", h)
-	mux.Handle("/mcp/", h)
+	mux.Handle("/mcp", methodNotFound(h))
+	mux.Handle("/mcp/", methodNotFound(h))
 	mux.HandleFunc("/a2a", handleA2A)
 	mux.HandleFunc("/healthz", handlePublicHealth)
 	mux.HandleFunc("GET /{$}", handlePublicRoot)
