@@ -66,8 +66,11 @@ const (
 	methodRefused      = "refused"
 	methodNoResponse   = "no-response"
 	methodHashMismatch = "hash-mismatch"
-	methodUnpinned     = "not-notarized"
-	methodDelivered    = "delivered"
+	// methodPromiseBroken: the response breaks the answer promise of the
+	// seller's signed offer for this call (paywall.AnswerPromise).
+	methodPromiseBroken = "promise-broken"
+	methodUnpinned      = "not-notarized"
+	methodDelivered     = "delivered"
 
 	consentOffer   = "signed-offer"
 	consentReceipt = "receipt"
@@ -519,6 +522,18 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 	}
 	if c.StoredHash != receipt.ResponseHash {
 		return decided(methodHashMismatch, verdictRefund, "The response in the seller's record (sha256 %s) is not the one its signed receipt commits to (%s).", c.StoredHash, receipt.ResponseHash)
+	}
+
+	// The seller's signed offer for this very call (its invoice is in
+	// the escrow's terms) may promise what the answer would be: not
+	// empty, these fields, no older than a bound. The response the seller
+	// itself shows, held to that at the time its receipt was signed, is
+	// arithmetic: no claim and no model. A seller's own paywall refuses
+	// to serve such an answer, so this is for one that didn't.
+	if offer != nil && offer.Answer != nil && paywall.CallTerms(offer.Invoice, receipt.Method, receipt.RequestHash) == e.Terms {
+		if b := offer.Answer.CheckAnswer(receipt.Status, body, time.Unix(receipt.At, 0)); b != nil {
+			return decided(methodPromiseBroken, verdictRefund, "The seller's signed offer for this call promised what the answer would be, and the response its receipt commits to breaks that promise: %s. A call answered against the seller's own promise counts as not served.", b.Detail)
+		}
 	}
 
 	// The seller shows a response that matches its receipt. From here a

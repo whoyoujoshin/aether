@@ -67,7 +67,7 @@ type callWorld struct {
 
 const callBody = `{"address":"aether1example"}`
 
-func newCallWorld(t *testing.T) *callWorld {
+func newCallWorld(t *testing.T, change ...func(*paywall.Config)) *callWorld {
 	t.Helper()
 	w := &callWorld{t: t, seller: newTestKey(t), buyer: newTestKey(t), arbiter: newTestKey(t), chain: newFakeChain(),
 		now: time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC), status: 200, answer: `{"report":"all good"}`, listed: true, notarized: true,
@@ -86,7 +86,7 @@ func newCallWorld(t *testing.T) *callWorld {
 		}
 		mux.ServeHTTP(rw, r)
 	}))
-	pw, err := paywall.New(paywall.Config{
+	cfg := paywall.Config{
 		PublicURL: "http://" + w.srv.Listener.Addr().String(),
 		PayTo:     w.seller.address, Price: math.NewInt(20_000_000), Network: "aether-1",
 		Lookup:   func(string) (*wallet.TransactionDetail, error) { return nil, wallet.ErrTransactionNotFound },
@@ -94,7 +94,11 @@ func newCallWorld(t *testing.T) *callWorld {
 		Receipts: &paywall.ReceiptConfig{Sign: w.seller.sign},
 		Escrow: &paywall.EscrowConfig{Arbiters: []string{w.arbiter.address}, Calls: calls, Notary: fakeCallNotary{},
 			Lookup: func(ctx context.Context, id uint64) (*escrow.Escrow, error) { return w.chain.Escrow(ctx, id) }},
-	})
+	}
+	for _, c := range change {
+		c(&cfg)
+	}
+	pw, err := paywall.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -775,4 +779,63 @@ func TestCall_HTTP(t *testing.T) {
 	if err != nil || st.forJob(callKey(id)) == nil {
 		t.Fatalf("reload: %v", err)
 	}
+}
+
+// The seller's signed offer for a call promised what the answer would
+// be. A response in the seller's own record, under its own receipt, that
+// breaks the promise is refunded on the record: no claim, no model.
+func TestCall_AnAnswerThatBreaksTheSignedPromiseIsRefunded(t *testing.T) {
+	promise := &paywall.AnswerPromise{NonEmpty: true, Fields: []string{"report"}, Freshness: &paywall.AnswerFreshness{Field: "asOf", MaxAgeSeconds: 60}}
+	withPromise := func(c *paywall.Config) { c.Promise = promise }
+	answer := func(w *callWorld, age time.Duration) string {
+		return fmt.Sprintf(`{"report":"all good","asOf":%q}`, w.now.Add(-age).Format(time.RFC3339))
+	}
+	for name, broken := range map[string]func(w *callWorld) string{
+		"stale":         func(w *callWorld) string { return answer(w, 10*time.Minute) },
+		"empty":         func(w *callWorld) string { return "" },
+		"field missing": func(w *callWorld) string { return fmt.Sprintf(`{"asOf":%q}`, w.now.Format(time.RFC3339)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCallWorld(t, withPromise)
+			w.answer = answer(w, 0)
+			id, o, _, _ := w.call()
+			if o.Answer == nil || o.SignedOffer == "" {
+				t.Fatal("the offer carries no signed promise")
+			}
+			// The kept promise is no ground.
+			_, _, err := w.svc.ruleCall(context.Background(), callRequest{EscrowID: id, Offer: o.SignedOffer})
+			wantRefusal(t, err, "no_grounds")
+
+			// A seller whose service answered against its promise, and
+			// signed for it.
+			w.resign(id, 200, broken(w))
+			// Without the signed offer nothing says what was promised.
+			_, _, err = w.svc.ruleCall(context.Background(), callRequest{EscrowID: id})
+			wantRefusal(t, err, "no_grounds")
+			if m, err := w.svc.precheckCall(context.Background(), callRequest{EscrowID: id, Offer: o.SignedOffer}); err != nil || m != methodPromiseBroken {
+				t.Fatalf("the free check says %q, %v", m, err)
+			}
+			rec, _ := w.wantRuling(callRequest{EscrowID: id, Offer: o.SignedOffer}, methodPromiseBroken, verdictRefund)
+			if !strings.Contains(rec.ruling.Reasons, "promise") {
+				t.Fatal(rec.ruling.Reasons)
+			}
+		})
+	}
+
+	// Another call's signed offer (another invoice) holds this call to
+	// nothing, even from the same seller with a stricter promise.
+	w := newCallWorld(t, withPromise)
+	w.answer = answer(w, 0)
+	id, _, _, _ := w.call()
+	_, other := w.lock()
+	w.resign(id, 200, "")
+	_, _, err := w.svc.ruleCall(context.Background(), callRequest{EscrowID: id, Offer: other.SignedOffer})
+	wantRefusal(t, err, "no_grounds")
+
+	// A seller that promised nothing is held to nothing.
+	w = newCallWorld(t)
+	id, o, _, _ := w.call()
+	w.resign(id, 200, "")
+	_, _, err = w.svc.ruleCall(context.Background(), callRequest{EscrowID: id, Offer: o.SignedOffer})
+	wantRefusal(t, err, "no_grounds")
 }

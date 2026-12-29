@@ -234,6 +234,7 @@ func fetchEscrow(ctx context.Context, in fetchPaidInput, u *url.URL, method, bod
 		}
 		return fetchPaidOutput{}, refusedEscrow(reason, res, id, made.TxHash, rec.Escrow.Arbiter)
 	}
+	res = presentAgain(ctx, in, method, proof, res)
 
 	out := res.output("paid")
 	out.Payment = payment

@@ -49,7 +49,11 @@ type SignedEscrowOffer struct {
 	MaxSeconds    int64    `json:"maxEscrowSeconds"`
 	// CallURL is where the call's record will be, less the escrow id
 	// ("" when the paywall doesn't know its public URL).
-	CallURL    string             `json:"callUrl,omitempty"`
+	CallURL string `json:"callUrl,omitempty"`
+	// Answer is what the seller promises about the answer (promise.go).
+	// The signature covers it; an offer with none signs what it always
+	// did.
+	Answer     *AnswerPromise     `json:"answer,omitempty"`
 	At         int64              `json:"at"`
 	Signer     string             `json:"signer"`    // base64 ML-DSA-44 public key
 	Signature  string             `json:"signature"` // base64, over EscrowOfferMessage
@@ -58,8 +62,12 @@ type SignedEscrowOffer struct {
 
 // EscrowOfferMessage is what a signed escrow offer's signature covers.
 func EscrowOfferMessage(o SignedEscrowOffer) []byte {
-	return lines(escrowOfferDomain, o.Network, o.PayTo, o.Invoice, strings.Join(o.Arbiters, ","),
-		strconv.FormatInt(o.WindowSeconds, 10), strconv.FormatInt(o.MaxSeconds, 10), o.CallURL, strconv.FormatInt(o.At, 10))
+	fields := []string{o.Network, o.PayTo, o.Invoice, strings.Join(o.Arbiters, ","),
+		strconv.FormatInt(o.WindowSeconds, 10), strconv.FormatInt(o.MaxSeconds, 10), o.CallURL, strconv.FormatInt(o.At, 10)}
+	if o.Answer != nil {
+		fields = append(fields, "answer:"+PromiseHash(o.Answer))
+	}
+	return lines(escrowOfferDomain, fields...)
 }
 
 // signEscrowOffer is the offer in a 402's extra.signedOffer, "" when
@@ -72,7 +80,7 @@ func (p *Paywall) signEscrowOffer(invoice string, m *ManifestEscrow) string {
 	o := SignedEscrowOffer{
 		Network: p.cfg.Network, PayTo: p.cfg.PayTo, Invoice: invoice, Arbiters: m.Arbiters,
 		WindowSeconds: m.DisputeWindowSeconds, MaxSeconds: m.MaxEscrowSeconds, CallURL: m.CallURL,
-		At: p.cfg.Now().Unix(), Delegation: rc.Delegation,
+		At: p.cfg.Now().Unix(), Delegation: rc.Delegation, Answer: p.cfg.Promise,
 	}
 	sig, pub, err := rc.Sign(EscrowOfferMessage(o))
 	if err != nil {
@@ -100,6 +108,9 @@ func DecodeEscrowOffer(s string) (*SignedEscrowOffer, error) {
 func (o *SignedEscrowOffer) VerifyWith(ctx context.Context, keys wallet.AccountKeys) error {
 	if o.PayTo == "" || o.Invoice == "" || len(o.Arbiters) < 1 || len(o.Arbiters) > MaxEscrowArbiters {
 		return errors.New("escrow offer: malformed")
+	}
+	if err := o.Answer.Validate(); err != nil {
+		return fmt.Errorf("escrow offer: %w", err)
 	}
 	for _, a := range o.Arbiters {
 		if a == "" || strings.ContainsAny(a, ",\n") {
@@ -141,7 +152,7 @@ func (o *SignedEscrowOffer) VerifyWith(ctx context.Context, keys wallet.AccountK
 func (o *SignedEscrowOffer) Matches(network string, plain EscrowOffer) bool {
 	if o.Network != network || o.PayTo != plain.PayTo || o.Invoice != plain.Invoice || o.CallURL != plain.CallURL ||
 		time.Duration(o.WindowSeconds)*time.Second != plain.Window || time.Duration(o.MaxSeconds)*time.Second != plain.Max ||
-		len(o.Arbiters) != len(plain.Arbiters) {
+		len(o.Arbiters) != len(plain.Arbiters) || !samePromise(o.Answer, plain.Answer) {
 		return false
 	}
 	for i := range o.Arbiters {

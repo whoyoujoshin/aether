@@ -66,6 +66,16 @@ addresses, transaction hashes and the on-chain service directory, and
 doesn't keep a record of what you looked up. The web server in front of it
 may log your IP address, the time and the request path, as web servers do.
 
+## Paid services that keep responses
+
+A seller's paywall run with `--paid-responses` keeps each paid response
+for 24 hours so its buyer can read it again: the response, the request's
+method and path, the payer's address and the payment, encrypted on the
+seller's disk. Only the account that paid is given it, on a request that
+account signs; after 24 hours it is deleted
+([PAID-RETRIEVAL.md](PAID-RETRIEVAL.md)). Aether's own paid services
+don't have it on.
+
 ## Opener
 
 The opener (`open.aethchain.org`) is the faucet program in opener mode: it

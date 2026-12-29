@@ -102,6 +102,16 @@ type Config struct {
 	// call paid into an escrow the seller's arbiter can refund. Run the
 	// Paywall's RunCalls alongside it and serve CallHandler.
 	Escrow *EscrowConfig
+	// Promise, if set, is what this service promises about a paid answer
+	// (promise.go): stated in every offer it signs, and enforced here (an
+	// upstream answer that breaks it is answered 502 and not charged).
+	// It needs Receipts or OfferReceipts: an unsigned promise binds
+	// nobody. Paid responses are then held whole, never streamed.
+	Promise *AnswerPromise
+	// Retrieval, if set, keeps each paid response encrypted for a day
+	// and gives it again to its buyer alone (retrieve.go). Serve
+	// PaidHandler and run RunPaid alongside it.
+	Retrieval *RetrievalConfig
 	// Refunded, if set, reports whether this payment already has a
 	// refund claim. A refunded memo or exact payment is not served
 	// again. Nil (the default) leaves retries after a 5xx unchanged.
@@ -128,6 +138,8 @@ type Paywall struct {
 	txs RedeemedStore
 
 	withdrawMu sync.Mutex
+	// paidSigs holds the retrieval signatures used lately (retrieve.go).
+	paidSigs usedSignatures
 	// depositOwner names this paywall's prepaid ledger in the served-tx
 	// record of a deposit it credits.
 	depositOwner string
@@ -242,6 +254,19 @@ func New(cfg Config) (*Paywall, error) {
 	if cfg.OfferReceipts != nil {
 		if err := checkOfferReceiptConfig(cfg.OfferReceipts); err != nil {
 			return nil, fmt.Errorf("offer-receipts wouldn't verify: %w", err)
+		}
+	}
+	if cfg.Promise != nil {
+		if err := cfg.Promise.Validate(); err != nil {
+			return nil, err
+		}
+		if cfg.Receipts == nil && (cfg.OfferReceipts == nil || cfg.OfferReceipts.Key == nil) {
+			return nil, errors.New("an answer promise needs a key to sign it: the offer-receipt key (OfferReceipts) or the receipt key (Receipts)")
+		}
+	}
+	if cfg.Retrieval != nil {
+		if err := cfg.Retrieval.check(); err != nil {
+			return nil, err
 		}
 	}
 	if cfg.Escrow != nil {
@@ -434,6 +459,8 @@ func (p *Paywall) priced(e Extra) Extra {
 		e.AmountAeth = wallet.FormatAeth(p.cfg.Price)
 	}
 	e.Aether = p.aetherExtra()
+	e.Answer = p.cfg.Promise
+	e.RetrievePath, e.RetrieveURL = p.retrieveWhere()
 	return e
 }
 

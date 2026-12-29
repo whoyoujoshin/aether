@@ -216,7 +216,9 @@ func (r *httpResult) output(status string) fetchPaidOutput {
 	// error (it releases the invoice, or refunds the charge), so the same
 	// key gets the response later without paying again. Say so: "paid"
 	// alone reads as done.
-	if status == "paid" && r.status >= 500 {
+	if msg := promiseBrokenMessage(r); status == "paid" && msg != "" {
+		out.Message = msg
+	} else if status == "paid" && r.status >= 500 {
 		out.Message = fmt.Sprintf("the service failed (HTTP %d) after the payment; the seller doesn't count a payment it answers with a server error, so call fetch_paid again later with the same idempotencyKey to get the response without paying again", r.status)
 	}
 	return out
@@ -447,6 +449,7 @@ func toolFetchPaid(ctx context.Context, _ *mcp.CallToolRequest, in fetchPaidInpu
 		return nil, fetchPaidOutput{}, err
 	}
 	var res *httpResult
+	retrieved := false
 	for attempt := 0; ; attempt++ {
 		res, err = doHTTP(ctx, in, method, proof)
 		if err != nil {
@@ -467,10 +470,24 @@ func toolFetchPaid(ctx context.Context, _ *mcp.CallToolRequest, in fetchPaidInpu
 			}
 			continue
 		}
+		if reason == paywall.ErrAlreadyRedeemed {
+			// The reply to an earlier try was lost. A seller that keeps
+			// paid responses gives it again to the account that paid.
+			if kept := retrieveKept(ctx, in, res, rec.PayTo, paywall.Scheme, sent.From, sent.TxHash); kept != nil {
+				res, retrieved = kept, true
+				break
+			}
+		}
 		return nil, fetchPaidOutput{}, refusedAfterPayment(reason, res, sent.TxHash)
+	}
+	if !retrieved {
+		res = presentAgain(ctx, in, method, proof, res)
 	}
 
 	out := res.output("paid")
+	if retrieved {
+		out.Message = "the seller had already answered this payment (an earlier reply was lost); this is that response, read again from the copy the seller keeps for its buyer"
+	}
 	out.Payment = payment
 	out.Receipt = recordPurchase(purchase{u: u, method: method, payTo: rec.PayTo, scheme: paywall.Scheme, payer: sent.From,
 		payment: sent.TxHash, amount: price, asset: asset, reqBody: []byte(in.Body), res: res})

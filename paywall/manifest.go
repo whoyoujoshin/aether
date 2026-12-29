@@ -49,6 +49,13 @@ type Manifest struct {
 	// seller accepts for a call and the dispute window. An arbiter reads
 	// it as the seller's consent to rule on its calls.
 	Escrow *ManifestEscrow `json:"escrow,omitempty"`
+	// Answer is what the service promises about a paid answer
+	// (promise.go), as its signed offers state it.
+	Answer *AnswerPromise `json:"answer,omitempty"`
+	// RetrievePath and RetrieveURL: where a buyer reads a paid response
+	// again (retrieve.go), less the purchase ID.
+	RetrievePath string `json:"retrievePath,omitempty"`
+	RetrieveURL  string `json:"retrieveUrl,omitempty"`
 }
 
 // ManifestOffer is a way to pay on another network.
@@ -99,6 +106,8 @@ func (p *Paywall) Manifest(name, description string) Manifest {
 	}
 	m.Bazaar = p.cfg.Bazaar
 	m.Escrow = p.manifestEscrow()
+	m.Answer = p.cfg.Promise
+	m.RetrievePath, m.RetrieveURL = p.retrieveWhere()
 	if a := p.aetherExtra(); a != nil {
 		m.Bond = a.Bond
 	}

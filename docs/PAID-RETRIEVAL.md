@@ -1,0 +1,112 @@
+# Pay once, read again
+
+A seller can keep each paid response for 24 hours and give it again to
+the buyer that paid for it, and to nobody else. It is for the reply that
+was lost on the way: the payment is spent, the seller won't serve it
+twice, and without this the buyer has paid for nothing.
+
+Built 2026-12-29. Off unless a seller turns it on. Not a consensus
+change; `aetherd` doesn't change. Go only so far (see "Limits").
+
+## Turning it on
+
+```bash
+paywall ... --receipt-key <name> --keyring-dir <dir> \
+  --paid-responses /var/lib/paywall/paid \
+  --paid-responses-key /etc/paywall/paid.key
+```
+
+`--paid-responses` is the directory; `--paid-responses-key` is the file
+holding the key it is encrypted under (made, mode 0600, if it isn't
+there). Keep the key outside the directory and off its backups: whoever
+holds both reads every kept response. Paywalls paid to the same address
+may share one directory and key.
+
+Each 402 offer (`extra.retrievePath`, and `extra.retrieveUrl` when the
+paywall knows its `--public-url`) and the manifest say that the service
+keeps responses and where.
+
+## What is kept
+
+A response that was served for a payment (any status the buyer was
+charged for; not a 5xx or a 403, which leave the payment good) is
+sealed with AES-256-GCM into one file, `<purchase id>.paid`:
+
+- the body, its content type and status, the `X-PAYMENT-RECEIPT` it went
+  out with, and who paid, all inside the ciphertext;
+- the expiry, in the clear, so expired files are found and deleted
+  without the key;
+- the purchase ID and the expiry bound in as associated data, so a file
+  copied under another ID, or given a later expiry, doesn't open.
+
+The response goes out with `X-AETHER-PURCHASE: <purchase id>`. The ID is
+the hex SHA-256 of `aether-x402-purchase/v1`, the network, the payee,
+the scheme, the payer and the payment (the transaction hash, the request
+ID, or the escrow id), a line each: a buyer can compute it from what it
+paid, without ever having seen the reply.
+
+After 24 hours the entry is deleted: by a sweep every 10 minutes, and on
+any read that finds it expired.
+
+Not kept: a response over 4 MiB or a stream; a payment made on another
+network (USDC on Base: its payer has no Aether key to sign a read with).
+
+## Reading it again
+
+```
+GET /x402/paid/<purchase id>
+X-AETHER-PAID-AUTH: <base64 JSON {account, pubKey, timestamp, signature}>
+```
+
+The signature is the buyer's ML-DSA-44 key over
+`aether-x402-paid-read/v1`, the network, the payee, the purchase ID, the
+account and the timestamp, a line each. The paywall answers 200 with the
+kept body, its content type, `X-PAYMENT-RECEIPT`, `X-AETHER-PURCHASE`
+and `X-AETHER-PAID-STATUS` (the status it was first served with), only
+when all of this holds:
+
+- the signature verifies, with the key that signs for the account on
+  chain now (a rotated account's new key; `wallet.SignsFor`);
+- the timestamp is within 5 minutes of the paywall's clock;
+- this signature has not been used before (each opens the store once);
+- the account is the payer the kept response names.
+
+| Request | Answer |
+|---|---|
+| No signature, a bad one, an old one, one for another purchase or seller | 401 `auth_required`, before the store is looked at: nothing is learned, not even whether the ID exists |
+| A used signature | 401 `auth_replayed` |
+| A valid signature from an account that didn't pay for this ID | 404 `no_purchase`, byte for byte what an ID that doesn't exist gets |
+| The buyer, after 24 hours | 404 `no_purchase` |
+
+So a purchase ID is not a secret and not a ticket. Anyone who sees one
+(in a log, on a proxy, by computing it from a public transaction) can
+ask, and gets nothing without the payer's key.
+
+`agentmcp`'s `fetch_paid` does this by itself: when a seller answers
+that the payment was already redeemed and its offer names
+`retrievePath`, the agent signs a read with its key and returns the kept
+response, with the receipt checked as for a first reply. In Go:
+`paywall.PaidRecordURL` then `paywall.RetrievePaid`. A `retrieveUrl` on
+another host than the service's is refused: a signed request is never
+sent where an offer merely points.
+
+## Limits
+
+- **Go only.** The TypeScript and Python clients don't read kept
+  responses yet.
+- The memory of used signatures is the paywall's own and is lost at a
+  restart; a captured signed request could then be replayed for the rest
+  of its 5 minutes, and at another paywall process sharing the store.
+  Requests travel over TLS, and the answer is only what the buyer
+  already paid for.
+- The seller reads what it keeps: this is the seller's copy, encrypted
+  against a stolen disk or backup, not against the seller.
+- An [escrowed call](ESCROWED-CALLS.md) has its own record
+  (`/x402/call/<escrow id>`), kept until the escrow settles and readable
+  by its buyer and its arbiter; with retrieval on, its response is kept
+  here too, for the buyer, for 24 hours.
+- Keeping responses is keeping data about buyers for a day: the payer's
+  address and what it asked for and got. See [PRIVACY.md](PRIVACY.md).
+
+Code: `paywall/retrieve.go`, `cmd/paywall/narrow.go`,
+`cmd/agentmcp/narrow.go`.

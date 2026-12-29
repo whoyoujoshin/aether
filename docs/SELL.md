@@ -311,5 +311,12 @@ ended. Flags, the buyer's side, what the arbiter rules and what it costs:
   `--receipt-key` so buyers have a signed receipt of the status they got.
 - **Standard x402 offer-receipts (ML-DSA-65):** [X402-OFFER-RECEIPT.md](X402-OFFER-RECEIPT.md).
   Off until `--offer-receipt-key`; independent of `--receipt-key`.
+- **Answer promises:** say in your signed offers that an answer is not
+  empty, holds these fields and is fresh (`--promise-*`); your paywall
+  then doesn't charge for an upstream answer that breaks it.
+  [ANSWER-PROMISES.md](ANSWER-PROMISES.md).
+- **Pay once, read again:** keep each paid response, encrypted, for 24
+  hours, for its buyer only (`--paid-responses`), so a lost reply isn't
+  a lost purchase. [PAID-RETRIEVAL.md](PAID-RETRIEVAL.md).
 - **Payments wait for their block,** about 6 seconds; a block is final once
   committed (no confirmations to count, no reorgs).
