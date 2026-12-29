@@ -74,6 +74,9 @@ type spreadDTO struct {
 	TotalPower       int64                `json:"totalPower"`
 	TopPower         int64                `json:"topPower"`
 	Validators       []spreadValidatorDTO `json:"validators"`
+	// x/pow's top_k_size: the most validators the seat rule seats.
+	// Zero when the node can't answer the params or SeatWork query.
+	TopK int64 `json:"topK"`
 	// Absent when the node can't answer x/pow's SeatWork query.
 	SeatWork *spreadSeatWorkDTO `json:"seatWork,omitempty"`
 }
@@ -192,10 +195,29 @@ func readSpread(ctx context.Context) (*spreadDTO, error) {
 		return out.Validators[i].VotingPower > out.Validators[j].VotingPower
 	})
 
+	var paramsTopK int64
+	if p, err := q.Params(ctx, &pow.QueryParamsRequest{}); err == nil {
+		paramsTopK = p.TopKSize
+	}
+	var seatWorkTopK int64
 	if sw, err := q.SeatWork(ctx, &pow.QuerySeatWorkRequest{}); err == nil {
 		out.SeatWork = toSpreadSeatWork(sw, seated)
+		seatWorkTopK = sw.TopK
 	}
+	out.TopK = spreadSeatCap(paramsTopK, seatWorkTopK)
 	return out, nil
+}
+
+// spreadSeatCap is x/pow's top_k_size from params, or from SeatWork if
+// the params query didn't answer.
+func spreadSeatCap(paramsTopK, seatWorkTopK int64) int64 {
+	if paramsTopK > 0 {
+		return paramsTopK
+	}
+	if seatWorkTopK > 0 {
+		return seatWorkTopK
+	}
+	return 0
 }
 
 func toSpreadSeatWork(sw *pow.QuerySeatWorkResponse, seated map[string]bool) *spreadSeatWorkDTO {

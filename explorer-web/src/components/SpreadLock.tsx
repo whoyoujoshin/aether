@@ -34,6 +34,19 @@ function standing(m: SpreadMiner): { label: string; color: string; title: string
   return { label: "No key registered", color: "var(--faint)", title: "Earns mining rewards, but holds no seat until it registers a consensus key" };
 }
 
+/** Seat cap from live chain data: /api/spread topK, else SeatWork.topK. */
+function seatCap(spread: Spread): number {
+  if (spread.topK && spread.topK > 0) return spread.topK;
+  if (spread.seatWork && spread.seatWork.topK > 0) return spread.seatWork.topK;
+  return 0;
+}
+
+function seatsTakenLabel(seated: number, cap: number): string {
+  if (cap <= 0) return seated === 1 ? "1 seated" : `${seated} seated`;
+  const noun = cap === 1 ? "seat" : "seats";
+  return `${seated} of ${cap} ${noun} taken`;
+}
+
 export function SpreadLock({ spread }: { spread: Spread }) {
   if (!spread.applies) return null;
   const sw = spread.seatWork;
@@ -43,6 +56,9 @@ export function SpreadLock({ spread }: { spread: Spread }) {
   const shareOK = spread.activeValidators > 0 && topShare <= maxShare;
   const unregistered = sw ? ratio(sw.unregisteredWork, sw.windowTotal) : 0;
   const blocksLeft = sw ? sw.selectionHeight - spread.height : 0;
+  const cap = seatCap(spread);
+  const seatsLabel = seatsTakenLabel(spread.activeValidators, cap);
+  const seatSlots = Math.max(cap, spread.activeValidators, 1);
 
   return (
     <div className="card card-pad spread" style={{ marginTop: 22 }}>
@@ -62,11 +78,11 @@ export function SpreadLock({ spread }: { spread: Spread }) {
           <div className="spread-cond-label">
             <span>Validators seated</span>
             <span className={`mono ${enoughSeats ? "green" : "warn"}`}>
-              {spread.activeValidators} of {spread.minValidators}
+              {seatsLabel}
             </span>
           </div>
-          <div className="spread-seats" aria-label={`${spread.activeValidators} of ${spread.minValidators} validators seated`}>
-            {Array.from({ length: Math.max(spread.minValidators, spread.activeValidators) }, (_, i) => (
+          <div className="spread-seats" aria-label={seatsLabel}>
+            {Array.from({ length: seatSlots }, (_, i) => (
               <span key={i} className={i < spread.activeValidators ? "on" : ""} />
             ))}
           </div>

@@ -2607,7 +2607,7 @@ a.btn-red, a.btn-outline {
 }
 .spread-seats {
   display: flex;
-  gap: 6px;
+  gap: 3px;
 }
 .spread-seats span {
   flex: 1;
