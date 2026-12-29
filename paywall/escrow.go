@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -223,6 +224,10 @@ type ManifestEscrow struct {
 	MaxEscrowSeconds     int64    `json:"maxEscrowSeconds"`
 	OnExpiry             string   `json:"onExpiry"`
 	CallPath             string   `json:"callPath"`
+	// CallURL is where a call's record is read, less the escrow id: the
+	// paywall's public URL plus CallPath. Set only with Config.PublicURL;
+	// without it the record is at the service's own origin plus CallPath.
+	CallURL string `json:"callUrl,omitempty"`
 }
 
 func (p *Paywall) manifestEscrow() *ManifestEscrow {
@@ -230,7 +235,12 @@ func (p *Paywall) manifestEscrow() *ManifestEscrow {
 	if c == nil {
 		return nil
 	}
+	var callURL string
+	if base := strings.TrimRight(p.cfg.PublicURL, "/"); base != "" {
+		callURL = base + CallPathPrefix
+	}
 	return &ManifestEscrow{
+		CallURL:              callURL,
 		Arbiters:             append([]string(nil), c.Arbiters...),
 		DisputeWindowSeconds: int64(c.Window.Seconds()),
 		MaxEscrowSeconds:     int64((c.Window + c.Slack).Seconds()),
@@ -253,6 +263,7 @@ func (p *Paywall) escrowAccept(memo PaymentRequirements) PaymentRequirements {
 		MaxEscrowSeconds:     m.MaxEscrowSeconds,
 		OnExpiry:             m.OnExpiry,
 		CallPath:             m.CallPath,
+		CallURL:              m.CallURL,
 		Instructions:         p.text(escrowInstructions),
 	})
 	return a
@@ -332,6 +343,30 @@ type EscrowOffer struct {
 	// RefundAtExpiry: the seller also serves an escrow that refunds at
 	// its deadline.
 	RefundAtExpiry bool
+	// CallURL is the offer's callUrl, unchecked: see CallRecordURL.
+	CallURL string
+}
+
+// CallRecordURL is where the call paid by escrow id is read, for a
+// service reached at serviceURL whose offer or manifest names callURL
+// ("" when it names none: the record is then at the service's origin).
+// A callURL on another host than the service's is refused: the record
+// is the seller's word, and a signed read request must not be sent to
+// wherever an offer points.
+func CallRecordURL(serviceURL, callURL string, id uint64) (string, error) {
+	su, err := url.Parse(serviceURL)
+	if err != nil || su.Host == "" || (su.Scheme != "http" && su.Scheme != "https") {
+		return "", fmt.Errorf("%q is not an http(s) URL", serviceURL)
+	}
+	base := su.Scheme + "://" + su.Host + CallPathPrefix
+	if callURL != "" {
+		cu, err := url.Parse(callURL)
+		if err != nil || cu.Scheme != su.Scheme || cu.Host != su.Host || cu.RawQuery != "" || cu.Fragment != "" || !strings.HasSuffix(cu.Path, CallPathPrefix) {
+			return "", fmt.Errorf("the service's callUrl %q is not under %s://%s", callURL, su.Scheme, su.Host)
+		}
+		base = cu.Scheme + "://" + cu.Host + cu.Path
+	}
+	return base + strconv.FormatUint(id, 10), nil
 }
 
 // ReadEscrowOffer checks an aether-escrow offer from a 402 and returns
@@ -379,6 +414,7 @@ func ReadEscrowOffer(req PaymentRequirements) (EscrowOffer, error) {
 		return o, fmt.Errorf("the offer's onExpiry %q is neither release nor any", req.Extra.OnExpiry)
 	}
 	o.PayTo, o.Denom, o.Invoice, o.Price = req.PayTo, req.Asset, req.Extra.Invoice, price
+	o.CallURL = req.Extra.CallURL
 	o.Arbiters, o.Window, o.Max = append([]string(nil), req.Extra.Arbiters...), window, max
 	return o, nil
 }
@@ -640,4 +676,30 @@ func (p *Paywall) CallHandler() http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode(view)
 	})
+}
+
+// CheckCallReceipt verifies r as the seller's signed receipt for the
+// call paid by e: signed for the escrow's payee, naming this escrow,
+// its payer and this network, and (given the invoice the seller's
+// record holds) a request the escrow's terms commit to. What it says
+// was answered is the caller's to weigh.
+func CheckCallReceipt(ctx context.Context, keys wallet.AccountKeys, r *Receipt, network string, e escrow.Escrow, invoice string) error {
+	if r == nil {
+		return errors.New("receipt: none")
+	}
+	if err := r.VerifyWith(ctx, keys); err != nil {
+		return err
+	}
+	for _, c := range []struct{ name, got, want string }{
+		{"network", r.Network, network}, {"payTo", r.PayTo, e.Payee}, {"payer", r.Payer, e.Payer},
+		{"scheme", r.Scheme, SchemeEscrow}, {"payment", r.Payment, strconv.FormatUint(e.Id, 10)},
+	} {
+		if c.got != c.want {
+			return fmt.Errorf("receipt: %s is %q, not %q", c.name, c.got, c.want)
+		}
+	}
+	if invoice != "" && CallTerms(invoice, r.Method, r.RequestHash) != e.Terms {
+		return errors.New("receipt: it is for another request than the escrow's terms commit to")
+	}
+	return nil
 }

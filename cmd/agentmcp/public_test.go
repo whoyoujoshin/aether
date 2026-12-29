@@ -65,6 +65,8 @@ func TestPublicServerTools(t *testing.T) {
 		"create_escrow",
 		"release_escrow",
 		"refund_escrow",
+		"release_call_escrow",
+		"get_escrowed_call", // signs the read as the agent
 		"get_escrow", // opens the keyring to label what this agent may do
 		"list_escrows",
 		"get_transaction_history",

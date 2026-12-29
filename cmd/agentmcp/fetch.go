@@ -68,11 +68,17 @@ type fetchPaidInput struct {
 	IdempotencyKey string `json:"idempotencyKey" jsonschema:"unique ID for this purchase. Retrying with the same key never pays twice: it resumes the same payment"`
 	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"how long to wait for the payment to confirm (default 150, max 300); blocks are ~6s apart"`
 	Prepay         string `json:"prepay,omitempty" jsonschema:"for making many requests to one service: if it offers prepaid, deposit this much (with unit, in the same asset as maxAmount, e.g. \"1 AETH\" or \"5 USDC\") whenever the balance there runs out, then pay each request instantly by signature instead of one transaction per request. The seller holds the unspent balance"`
+	Escrow         bool   `json:"escrow,omitempty" jsonschema:"pay through an escrowed call, if the service offers aether-escrow: the price is locked in an escrow instead of sent, the seller is paid when its dispute window ends (about an hour), and until then the arbiter can refund it if the service answered nothing, an error, or not what it sells. Costs one transaction like a direct payment. Needs the agent's own funds (not grant mode)"`
+	EscrowArbiter  string `json:"escrowArbiter,omitempty" jsonschema:"with escrow: the arbiter to name, one of those the service accepts. Left out, the service's arbiter that this network's operators run; a service that accepts only others is refused unless you name one here"`
 	PullAllowance  string `json:"pullAllowance,omitempty" jsonschema:"for making many requests to one service, preferred over prepay: if it offers aether-pull, grant it an on-chain allowance of this much (with unit, in the same asset as maxAmount, e.g. \"1 AETH\" or \"5 USDC\"; payable only to it, for 7 days, revocable) when it has none or it runs low, then pay each request instantly by signature. Nothing is deposited: the seller collects what you owe from your account in batches. Needs the agent's own funds (not grant mode); granting counts as a payment of the allowance for the owner's approval threshold and for the rolling 24h limit (requests paid under it don't count again)"`
 }
 
 type fetchPaymentDTO struct {
-	Scheme        string     `json:"scheme" jsonschema:"aether-memo (one transaction per request), aether-prepaid (drawn from a deposit) or aether-pull (collected later under an allowance)"`
+	Scheme        string     `json:"scheme" jsonschema:"aether-memo (one transaction per request), aether-prepaid (drawn from a deposit), aether-pull (collected later under an allowance) or aether-escrow (locked in an escrow until the dispute window ends)"`
+	EscrowID      uint64     `json:"escrowId,omitempty" jsonschema:"aether-escrow: the escrow holding the price"`
+	Arbiter       string     `json:"arbiter,omitempty" jsonschema:"aether-escrow: who can refund it"`
+	DisputeUntil  *string    `json:"disputeUntil,omitempty" jsonschema:"aether-escrow: when the escrow pays the seller unless refunded first (RFC 3339)"`
+	CallURL       string     `json:"callUrl,omitempty" jsonschema:"aether-escrow: where the seller serves this call's record and receipt"`
 	TxHash        string     `json:"txHash,omitempty"`
 	Amount        amountDTO  `json:"amount" jsonschema:"what this request cost (for a pending deposit: the deposit)"`
 	PayTo         string     `json:"payTo"`
@@ -112,6 +118,9 @@ type fetchRecord struct {
 	Denom     string    `json:"denom,omitempty"` // "" for AETH
 	ExpiresAt time.Time `json:"expiresAt,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Escrow is set when this key pays by an escrowed call
+	// (escrowcall.go) instead of a transfer.
+	Escrow *fetchEscrowRecord `json:"escrow,omitempty"`
 }
 
 // memo is what the payment of this invoice carries.
@@ -293,6 +302,16 @@ func toolFetchPaid(ctx context.Context, _ *mcp.CallToolRequest, in fetchPaidInpu
 	}
 	if rec != nil && rec.stale(st, in.IdempotencyKey, time.Now()) {
 		rec = nil // quote again: nothing has been paid for the old invoice
+	}
+	if rec != nil && in.Escrow != (rec.Escrow != nil) {
+		return nil, fetchPaidOutput{}, newError(codeIdempotencyConflict, fmt.Sprintf("idempotencyKey %q already pays this request %s; call again with the same escrow setting, or use a new key", in.IdempotencyKey, map[bool]string{true: "through an escrow", false: "directly"}[rec.Escrow != nil]))
+	}
+	if in.Escrow {
+		if in.Prepay != "" || in.PullAllowance != "" {
+			return nil, fetchPaidOutput{}, newError(codeInvalidArgument, "escrow pays one call at a time: leave out prepay and pullAllowance")
+		}
+		out, err := fetchEscrow(ctx, in, u, method, bodyHash, rec, maxAsset, maxAmount)
+		return nil, out, err
 	}
 
 	if rec == nil {

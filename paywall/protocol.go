@@ -155,6 +155,7 @@ type Extra struct {
 	MaxEscrowSeconds     int64    `json:"maxEscrowSeconds,omitempty"`
 	OnExpiry             string   `json:"onExpiry,omitempty"`
 	CallPath             string   `json:"callPath,omitempty"`
+	CallURL              string   `json:"callUrl,omitempty"`
 
 	Instructions string `json:"instructions"`
 

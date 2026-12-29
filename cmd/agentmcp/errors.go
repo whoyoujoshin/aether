@@ -75,6 +75,7 @@ const (
 	// escrow
 	codeEscrowNotActive   = "ESCROW_NOT_ACTIVE"
 	codeEscrowGrantMode   = "ESCROW_NOT_IN_GRANT_MODE"
+	codeArbiterNotKnown   = "ARBITER_NOT_KNOWN"
 	codeEscrowNotFound    = "ESCROW_NOT_FOUND"
 	codeEscrowNotAllowed  = "ESCROW_NOT_ALLOWED"
 	codeEscrowTooManyOpen = "ESCROW_TOO_MANY_OPEN"
