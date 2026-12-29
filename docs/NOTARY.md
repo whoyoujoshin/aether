@@ -32,12 +32,17 @@ account.
 `https://explorer.aethchain.org/svc/notary`, behind the same paywall as the
 other paid services (`docs/PAID-SERVICES-MAINNET.md`): 0.0005 AETH a
 notarize, or USDC on Base where the paywall offers it. Receipts and
-checks are free.
+checks are free. Both payments are taken before the hash is queued (on
+Base the paywall runs with `--base-settle-first`): a queued hash is
+anchored and its receipt is free, so a payment settled afterwards could
+be made to fail and the notarization had for nothing. A request the
+notary refuses (a malformed hash) is still charged, so send a 64-hex
+SHA-256.
 
 | Path | Paid | What |
 |---|---|---|
 | `POST /` `{"hash": "<64 hex>", "agent": "<optional>"}` | yes | notarize; also `GET /?hash=...&agent=...` |
-| `GET /receipt?hash=<hex>[&agent=...]` | no | every receipt for a hash (with `agent`, that leaf's only) |
+| `GET /receipt?hash=<hex>[&agent=...]` | no | the receipts for a hash, at most 16 (`more` counts the rest; with `agent`, that leaf's only) |
 | `POST /verify` (a receipt) | no | checks a receipt against the chain |
 | `GET /help` | no | this, in JSON, with the notary's account |
 

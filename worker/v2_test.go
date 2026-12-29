@@ -364,6 +364,7 @@ func TestSettlementIsRecordedAndReported(t *testing.T) {
 	for _, id := range []string{"paid", "wait", "back"} {
 		f.hire(id, true)
 	}
+	f.jobs["paid"].detail.Hire.Amount = "1500000uaeth" // the hire locks the offer
 	tick(t, w)
 	f.settle("paid", "released")
 	f.settle("back", "refunded")

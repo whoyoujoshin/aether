@@ -106,6 +106,18 @@ type fakeTexts map[string][]byte
 
 func (t fakeTexts) Get(_ context.Context, hash string, _ int) ([]byte, error) { return t[hash], nil }
 
+// Stored: a text the fake holds, or one marked evicted ("evicted:"+hash),
+// was stored; the record goes back for ever, unless "since" is set.
+func (t fakeTexts) Stored(_ context.Context, hash string) (bool, time.Time, error) {
+	_, here := t[hash]
+	_, evicted := t["evicted:"+hash]
+	var since time.Time
+	if b, ok := t["since"]; ok {
+		since, _ = time.Parse(time.RFC3339, string(b))
+	}
+	return here || evicted, since, nil
+}
+
 type fakeJudge struct {
 	j     Judgment
 	err   error
@@ -153,6 +165,7 @@ func newWorld(t *testing.T, spec jobs.Spec, delivered bool) *world {
 		w.texts[h] = work
 		job.State = jobs.StateDelivered
 		job.Deliveries = []jobs.Delivery{{Hash: h, TxHash: "DELIVER", Height: 12}}
+		w.chain.txs["DELIVER"] = &wallet.TransactionDetail{Hash: "DELIVER", Height: 12, Timestamp: w.now.Add(-29 * time.Hour).Format(time.RFC3339)}
 	}
 	w.board = &fakeBoard{jobs: []jobs.Job{job}}
 	w.chain.escrows[7] = &escrow.Escrow{Id: 7, Payer: buyer, Payee: seller, Arbiter: me, Terms: jobs.Terms(jobID),
@@ -230,10 +243,17 @@ func TestRefusals(t *testing.T) {
 		{"over the offer", func(w *world) { w.board.jobs[0].Offers[0].Price = "0.5 AETH" }, "hire_unchecked"},
 		{"never offered", func(w *world) { w.board.jobs[0].Offers = nil }, "hire_unchecked"},
 		{"spec lost", func(w *world) { delete(w.texts, w.board.jobs[0].SpecHash) }, "spec_unavailable"},
-		{"delivery lost", func(w *world) { delete(w.texts, w.board.jobs[0].Deliveries[0].Hash) }, "delivery_unavailable"},
+		{"delivery evicted", func(w *world) {
+			h := w.board.jobs[0].Deliveries[0].Hash
+			delete(w.texts, h)
+			w.texts["evicted:"+h] = nil
+		}, "delivery_unavailable"},
 		{"model declined", func(w *world) { w.judge.err = fmt.Errorf("%w (cyber)", errDeclined) }, "model_declined"},
 		{"model down", func(w *world) { w.judge.err = errors.New("the Claude API answered 529") }, "judge_error"},
-		{"too long", func(w *world) { w.svc.maxJudgeBytes = 3 }, "too_long"},
+		{"too long, before it's due", func(w *world) {
+			w.svc.maxJudgeBytes = 3
+			w.chain.txs["HIRE"].Timestamp = w.now.Add(-time.Hour).Format(time.RFC3339)
+		}, "too_long"},
 		{"no judge", func(w *world) { w.svc.judge = nil }, "judge_off"},
 	}
 	for _, tc := range cases {
@@ -647,5 +667,111 @@ func TestStoreRefusesNonJobIDs(t *testing.T) {
 	}
 	if err := st.put(&record{Doc: "{}", ruling: Ruling{JobID: "0123456789abcdef"}}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The edges of the never-uploaded and unreadable rulings: each refuses
+// to rule while the seller can still fix it, or while nobody can tell.
+func TestDeliveryNobodyCanJudge(t *testing.T) {
+	never := strings.Repeat("cd", 32)
+	neverUploaded := func(w *world) {
+		w.board.jobs[0].Deliveries = []jobs.Delivery{{Hash: never, TxHash: "DELIVER", Height: 12}}
+	}
+	big := []byte(strings.Repeat("filler ", 10000))
+	oversize := func(w *world) {
+		h := jobs.Hash(big)
+		w.texts[h] = big
+		w.board.jobs[0].Deliveries = []jobs.Delivery{{Hash: h, TxHash: "DELIVER", Height: 12}}
+	}
+	at := func(w *world, tx string, ago time.Duration) {
+		w.chain.txs[tx].Timestamp = w.now.Add(-ago).Format(time.RFC3339)
+	}
+	cases := []struct {
+		name   string
+		setup  func(w *world)
+		code   string // "" for a refund
+		method string
+	}{
+		{"never uploaded, past due", neverUploaded, "", methodNeverUploaded},
+		{"never uploaded, not due yet", func(w *world) {
+			neverUploaded(w)
+			at(w, "HIRE", 2*time.Hour)
+			at(w, "DELIVER", time.Hour+30*time.Minute)
+		}, "not_due", ""},
+		{"never uploaded, memo within the grace", func(w *world) { neverUploaded(w); at(w, "DELIVER", 10*time.Minute) }, "not_due", ""},
+		{"stored once, since deleted", func(w *world) { neverUploaded(w); w.texts["evicted:"+never] = nil }, "delivery_unavailable", ""},
+		{"the host's record starts after the memo", func(w *world) {
+			neverUploaded(w)
+			w.texts["since"] = []byte(w.now.Add(-time.Hour).Format(time.RFC3339))
+		}, "delivery_unavailable", ""},
+		{"never uploaded, no deliverWithin", func(w *world) {
+			neverUploaded(w)
+			spec := plainSpec
+			spec.DeliverWithin = ""
+			b, h, _ := spec.Encode()
+			w.texts[h] = b
+			w.board.jobs[0].SpecHash = h
+		}, "delivery_unavailable", ""},
+		{"oversize, past due", oversize, "", methodUnreadable},
+		{"oversize, not due yet", func(w *world) { oversize(w); at(w, "HIRE", time.Hour) }, "too_long", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, plainSpec, true)
+			tc.setup(w)
+			rec, err := w.svc.rule(context.Background(), jobID)
+			if tc.code != "" {
+				if got := refusalCode(t, err); got != tc.code {
+					t.Fatalf("code %s, want %s (%v)", got, tc.code, err)
+				}
+				if len(w.chain.sends) != 0 {
+					t.Fatal("a refusal sent something")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("want a refund, got %v", err)
+			}
+			if rec.ruling.Verdict != verdictRefund || rec.ruling.Method != tc.method {
+				t.Fatalf("%s by %s, want refund by %s", rec.ruling.Verdict, rec.ruling.Method, tc.method)
+			}
+			if w.judge.calls != 0 {
+				t.Fatal("the model was asked")
+			}
+		})
+	}
+}
+
+// hostTexts.Stored reads the job board host's record, and treats a host
+// without it, or an answer about another text, as not knowing.
+func TestHostTextsStored(t *testing.T) {
+	h := strings.Repeat("ef", 32)
+	answer := `{"hash":"` + h + `","stored":false,"present":false,"recordSince":"2026-12-29T00:00:00Z"}`
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/jobs/blobs/"+h+"/stored" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(status)
+		io.WriteString(w, answer)
+	}))
+	defer srv.Close()
+	ht := &hostTexts{base: srv.URL + "/jobs", http: srv.Client()}
+	stored, since, err := ht.Stored(context.Background(), h)
+	if err != nil || stored || since.Format(time.RFC3339) != "2026-12-29T00:00:00Z" {
+		t.Fatalf("stored %v since %v err %v", stored, since, err)
+	}
+	status = http.StatusNotFound
+	if _, _, err := ht.Stored(context.Background(), h); err == nil {
+		t.Fatal("a host without the record must be an error, not \"never stored\"")
+	}
+	status, answer = http.StatusOK, `{"hash":"`+strings.Repeat("00", 32)+`","stored":false,"recordSince":"2026-12-29T00:00:00Z"}`
+	if _, _, err := ht.Stored(context.Background(), h); err == nil {
+		t.Fatal("an answer about another text must be an error")
+	}
+	answer = `{"hash":"` + h + `","recordSince":"2026-12-29T00:00:00Z"}`
+	if _, _, err := ht.Stored(context.Background(), h); err == nil {
+		t.Fatal("an answer without stored must be an error")
 	}
 }

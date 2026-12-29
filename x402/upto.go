@@ -261,7 +261,11 @@ func (e *UptoEngine) check(ctx context.Context, p PaymentPayload, req PaymentReq
 	if !ok || !maxAmt.IsPositive() || !maxAmt.Equal(cap) {
 		return c, ReasonUptoAmount
 	}
-	if amount.GT(offerAmt) || amount.GT(maxAmt) {
+	// The offer's amount is the price of this request and the voucher is
+	// what pays for it: the buyer writes the voucher, so anything under
+	// the price is refused (a voucher for 1 unit would otherwise buy a
+	// request at any price), as is anything over it.
+	if !amount.Equal(offerAmt) || amount.GT(maxAmt) {
 		return c, ReasonUptoAmount
 	}
 	c.amount, c.max = amount, maxAmt

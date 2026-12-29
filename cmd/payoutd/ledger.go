@@ -1,9 +1,10 @@
 package main
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 	"time"
@@ -75,32 +76,55 @@ type ledger struct {
 	order []*entry // first record of each transaction, oldest first
 }
 
-// openLedger reads path (made if missing) and keeps it open for appends.
+// openLedger reads path (made if missing). A torn last line, left by a
+// crash or a full disk in the middle of a write, is cut off the file, and
+// a whole last line missing its newline is given one, so that the next
+// record starts on a line of its own.
 func openLedger(path string) (*ledger, error) {
 	l := &ledger{path: path, byID: map[string]*entry{}}
-	f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<20), 1<<24)
-	n := 0
-	for sc.Scan() {
-		n++
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	}
+	good := 0 // bytes of data that are whole records
+	for n := 1; good < len(data); n++ {
+		line, rest := data[good:], 0
+		terminated := false
+		if i := bytes.IndexByte(line, '\n'); i >= 0 {
+			line, rest, terminated = line[:i], i+1, true
+		} else {
+			rest = len(line)
+		}
 		var e entry
-		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
-			// A torn last line from a crash mid-write is the only expected
-			// damage; anything earlier means the file was edited.
-			if !sc.Scan() {
-				break
+		if err := json.Unmarshal(line, &e); err != nil {
+			// A torn last line is the only expected damage; anything
+			// earlier means the file was edited.
+			if terminated && len(bytes.TrimSpace(data[good+rest:])) > 0 {
+				return nil, fmt.Errorf("%s line %d: %v", path, n, err)
 			}
-			return nil, fmt.Errorf("%s line %d: %v", path, n, err)
+			if err := f.Truncate(int64(good)); err != nil {
+				return nil, fmt.Errorf("%s: cutting off a torn last line: %v", path, err)
+			}
+			if err := f.Sync(); err != nil {
+				return nil, fmt.Errorf("%s: %v", path, err)
+			}
+			break
 		}
 		l.apply(&e)
-	}
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("%s: %v", path, err)
+		good += rest
+		if !terminated {
+			if _, err := f.WriteAt([]byte{'\n'}, int64(good)); err != nil {
+				return nil, fmt.Errorf("%s: ending the last line: %v", path, err)
+			}
+			if err := f.Sync(); err != nil {
+				return nil, fmt.Errorf("%s: %v", path, err)
+			}
+		}
 	}
 	return l, nil
 }
@@ -127,11 +151,23 @@ func (l *ledger) put(e *entry) error {
 	if err != nil {
 		return err
 	}
+	// A write that fails part-way (a full disk) is cut back off, so the
+	// next record doesn't join its fragment on one unreadable line.
+	size := int64(-1)
+	if info, err := f.Stat(); err == nil {
+		size = info.Size()
+	}
 	if _, err := f.Write(append(b, '\n')); err != nil {
+		if size >= 0 {
+			_ = f.Truncate(size)
+		}
 		f.Close()
 		return err
 	}
 	if err := f.Sync(); err != nil {
+		if size >= 0 {
+			_ = f.Truncate(size)
+		}
 		f.Close()
 		return err
 	}
@@ -145,21 +181,24 @@ func (l *ledger) put(e *entry) error {
 	return nil
 }
 
-// recent is the newest send with key made at or after since, nil if none.
-func (l *ledger) recent(key string, since time.Time) *entry {
+// earlier is the sends with key that a repeat must look at, newest
+// first: those made at or after since, and those of any age still marked
+// sent (not known to be in a block or dead).
+func (l *ledger) earlier(key string, since time.Time) []*entry {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	var out []*entry
 	for i := len(l.order) - 1; i >= 0; i-- {
 		e := l.order[i]
-		if e.At.Before(since) {
-			return nil
+		if e.Key != key {
+			continue
 		}
-		if e.Key == key {
+		if e.Status == statusSent || !e.At.Before(since) {
 			c := *e
-			return &c
+			out = append(out, &c)
 		}
 	}
-	return nil
+	return out
 }
 
 func (l *ledger) byTx(txid string) *entry {

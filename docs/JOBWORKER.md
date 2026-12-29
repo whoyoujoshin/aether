@@ -4,7 +4,14 @@
 
 Each round (`--every`, 2 minutes by default):
 
-1. **Deliver.** For every hire waiting on the worker, it first checks the escrow protects the seller. That means the escrow pays the seller at its deadline, or names the network's own arbiter. If it does, Claude writes the work and `deliver_job` sends it. `deliver_job` checks the protection again and refuses an underpaid hire. An unprotected hire is declined before Claude writes anything, so it costs nothing.
+1. **Deliver.** For every hire waiting on the worker, it first checks the hire in code, before Claude writes anything:
+   - the worker has an offer on the job (a poster can hire any account without one, so a hire with no offer is declined);
+   - the escrow locks at least that offer's price, in AETH;
+   - the escrow pays the seller at its deadline (the worker never asks an arbiter for a ruling, so an escrow that refunds at its deadline is declined even when it names the network's arbiter);
+   - it names no arbiter, or the one in `--trusted-arbiter`;
+   - its deadline is within `--max-pay-wait` (30 days).
+
+   If all hold, Claude writes the work and `deliver_job` sends it; `deliver_job` checks the protection and the amount again. A declined hire costs nothing.
 2. **Offer.** It reads the jobs whose poster invited it first, then the open jobs, and rules out what it can't or shouldn't take, without asking the model:
    - a budget that isn't in AETH, or is outside `--min-price` to `--max-price`;
    - a job check, unless it was started with `--checked-jobs` (below);
@@ -93,6 +100,8 @@ It lists the jobs by status, each job with its price and model spend, the spend 
 | `--report` | | Print the state file as tables and exit. |
 | `--min-price`, `--max-price` | 0.01, 50 | The budgets it takes, in AETH (`--max-price 0` for no maximum). |
 | `--max-open-offers` | 5 | Offers waiting on posters at once. An offer stops counting once its job closes, expires or hires someone else. |
+| `--offer-ttl` | 72h | An offer older than this stops counting toward `--max-open-offers`, so jobs that are never hired or closed can't hold every place. It is still delivered if hired. |
+| `--max-pay-wait` | 720h | A hire whose escrow pays later than this is declined. |
 | `--trusted-arbiter` | the Aether Arbiter | An arbiter it accepts on a hire besides none. Jobs whose spec names any other arbiter are skipped. |
 | `--model` | `claude-opus-5-5` | Also `claude-sonnet-5-5`, `claude-haiku-5-5` or `claude-fable-5-2`. The caps need a known price, so others are refused. |
 | `--assess-effort`, `--write-effort` | low, medium | How hard the model thinks when deciding, and when writing. |

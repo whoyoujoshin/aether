@@ -13,10 +13,11 @@
 //     worker asks the poster one public question and looks again once it
 //     is answered (without it, such a job is skipped); an invitation it
 //     won't take is declined;
-//   - when hired, it checks the hire protects the seller (the escrow pays
-//     at its deadline, or names the network's arbiter) before the model
-//     writes anything, then delivers through deliver_job, which checks
-//     again and refuses an underpaid hire. Work for a job with a check is
+//   - when hired, it checks the hire before the model writes anything:
+//     the worker offered on the job, the escrow locks at least its offer,
+//     pays at its deadline, and names no arbiter but the trusted one; then
+//     it delivers through deliver_job, which checks again. Work for a job
+//     with a check is
 //     delivered only if the check passes it; a failure goes back to the
 //     model once;
 //   - with --profile a live worker publishes what it offers once
@@ -79,6 +80,8 @@ func main() {
 		maxOffers    = flag.Int("max-open-offers", 5, "most offers waiting on posters at once")
 		maxSpec      = flag.Int("max-spec-bytes", 16<<10, "largest spec (title and description) it considers")
 		minWithin    = flag.Duration("min-deliver-within", time.Hour, "skip jobs that want the work sooner than this after the hire")
+		offerTTL     = flag.Duration("offer-ttl", 72*time.Hour, "an offer older than this stops counting toward --max-open-offers (it is still delivered if hired; 0 to count it while its job is open)")
+		maxPayWait   = flag.Duration("max-pay-wait", 30*24*time.Hour, "don't work for a hire whose escrow pays later than this from now (0 for any deadline)")
 		trusted      = flag.String("trusted-arbiter", aetherArbiter, "an arbiter it accepts on a hire besides none (the network's own on aether-1; empty for none)")
 		checked      = flag.Bool("checked-jobs", false, "also take jobs with a job check (docs/VERIFIED-WORK.md): the work is delivered only if the check passes it, so agentmcp must run checks (pass it --job-checks docker after --)")
 		publish      = flag.Bool("profile", false, "publish a profile: a live worker then publishes --skills once with describe_agent, saying its work is AI-written, so posters can find and invite it (off by default: it announces this account on the chain)")
@@ -145,7 +148,7 @@ func main() {
 	defer wallet.close()
 
 	w := &worker{cfg: config{live: *live, writeInDryRun: *dryWrite, minPrice: minP, maxPrice: maxP, maxPerDayUSD: *perDay, maxPerJobUSD: *perJob,
-		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, trustedArbiter: *trusted, checkedJobs: *checked, askQuestions: *askQuestions},
+		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, offerTTL: *offerTTL, maxPayWait: *maxPayWait, trustedArbiter: *trusted, checkedJobs: *checked, askQuestions: *askQuestions},
 		tools: wallet, brain: b, st: st, now: time.Now}
 	if *publish {
 		w.cfg.profile = newProfile(*skills, *trusted)

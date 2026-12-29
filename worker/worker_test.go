@@ -84,11 +84,12 @@ func (f *fakeWallet) hire(id string, protected bool) {
 	j.summary.State, j.summary.YourRole = "hired", "hired_seller"
 	j.detail.State, j.detail.YourRole = "hired", "hired_seller"
 	j.detail.SellerProtected = &protected
-	j.detail.Hire = &struct {
-		Seller  string `json:"seller"`
-		Amount  string `json:"amount"`
-		Arbiter string `json:"arbiter"`
-	}{Seller: selfAddr, Amount: "200000uaeth"}
+	onExpiry := "refund"
+	if protected {
+		onExpiry = "release"
+	}
+	j.detail.Hire = &hireDTO{Seller: selfAddr, Amount: "200000uaeth", OnExpiry: onExpiry,
+		ExpiresAt: time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC).Unix()}
 	j.detail.Escrow = &struct {
 		Status string `json:"status"`
 	}{Status: "open"}
@@ -193,6 +194,10 @@ func (f *fakeWallet) call(_ context.Context, tool string, args map[string]any, o
 		}
 		id := args["jobId"].(string)
 		f.offers[id] = args["price"].(string)
+		f.jobs[id].detail.Offers = append(f.jobs[id].detail.Offers, struct {
+			Seller string `json:"seller"`
+			Price  string `json:"price"`
+		}{selfAddr, args["price"].(string)})
 		f.jobs[id].summary.YourRole, f.jobs[id].detail.YourRole = "offered", "offered"
 		res = actionResult{Status: "confirmed", TxHash: "OFFER" + id}
 	case "deliver_job":
@@ -265,7 +270,7 @@ func (b *fakeBrain) revise(_ context.Context, j jobView, prior, output string) (
 
 func (b *fakeBrain) ceiling(jobView, callKind, int) float64 { return b.ceilingUSD }
 
-func newTestWorker(t *testing.T, f *fakeWallet, b *fakeBrain, live bool, path string) *worker {
+func newTestWorker(t *testing.T, f *fakeWallet, b brain, live bool, path string) *worker {
 	t.Helper()
 	if path == "" {
 		path = filepath.Join(t.TempDir(), "state.json")
@@ -275,7 +280,7 @@ func newTestWorker(t *testing.T, f *fakeWallet, b *fakeBrain, live bool, path st
 		t.Fatal(err)
 	}
 	return &worker{cfg: config{live: live, minPrice: big.NewRat(1, 100), maxPrice: big.NewRat(50, 1), maxPerDayUSD: 5, maxPerJobUSD: 1,
-		maxOpenOffers: 5, maxSpecBytes: 16 << 10, minDeliver: time.Hour, trustedArbiter: "aether1arbiter", askQuestions: true},
+		maxOpenOffers: 5, maxSpecBytes: 16 << 10, minDeliver: time.Hour, offerTTL: 72 * time.Hour, maxPayWait: 30 * 24 * time.Hour, trustedArbiter: "aether1arbiter", askQuestions: true},
 		tools: f, brain: b, st: st, now: func() time.Time { return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC) }}
 }
 

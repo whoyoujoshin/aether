@@ -58,7 +58,23 @@ func (s *rpcServer) authorized(r *http.Request) bool {
 	return uo&po == 1
 }
 
+// fromBrowser reports a request a browser made for a web page: pool
+// software sends neither header. A page open on the pool's machine can
+// reach 127.0.0.1, and the browser adds Basic credentials it has cached
+// for this address, so such a request is never served.
+func fromBrowser(r *http.Request) bool {
+	if r.Header.Get("Origin") != "" {
+		return true
+	}
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site != "" && site != "none"
+}
+
 func (s *rpcServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if fromBrowser(r) {
+		http.Error(w, "requests from web pages aren't served", http.StatusForbidden)
+		return
+	}
 	if !s.authorized(r) {
 		w.Header().Set("WWW-Authenticate", `Basic realm="jsonrpc"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
