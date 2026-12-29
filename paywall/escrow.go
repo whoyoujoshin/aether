@@ -264,6 +264,7 @@ func (p *Paywall) escrowAccept(memo PaymentRequirements) PaymentRequirements {
 		OnExpiry:             m.OnExpiry,
 		CallPath:             m.CallPath,
 		CallURL:              m.CallURL,
+		SignedOffer:          p.signEscrowOffer(memo.Extra.Invoice, m),
 		Instructions:         p.text(escrowInstructions),
 	})
 	return a
@@ -345,6 +346,10 @@ type EscrowOffer struct {
 	RefundAtExpiry bool
 	// CallURL is the offer's callUrl, unchecked: see CallRecordURL.
 	CallURL string
+	// SignedOffer is the offer signed by the seller's receipt key ("" from
+	// a seller that signs nothing), unchecked: DecodeEscrowOffer,
+	// VerifyWith and Matches check it.
+	SignedOffer string
 }
 
 // CallRecordURL is where the call paid by escrow id is read, for a
@@ -414,7 +419,7 @@ func ReadEscrowOffer(req PaymentRequirements) (EscrowOffer, error) {
 		return o, fmt.Errorf("the offer's onExpiry %q is neither release nor any", req.Extra.OnExpiry)
 	}
 	o.PayTo, o.Denom, o.Invoice, o.Price = req.PayTo, req.Asset, req.Extra.Invoice, price
-	o.CallURL = req.Extra.CallURL
+	o.CallURL, o.SignedOffer = req.Extra.CallURL, req.Extra.SignedOffer
 	o.Arbiters, o.Window, o.Max = append([]string(nil), req.Extra.Arbiters...), window, max
 	return o, nil
 }

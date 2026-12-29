@@ -48,6 +48,7 @@ type fakeChain struct {
 	sends    []sent
 	refuse   bool // the node refuses broadcasts
 	include  bool // a broadcast lands in the next block
+	addr     string
 }
 
 func newFakeChain() *fakeChain {
@@ -55,7 +56,12 @@ func newFakeChain() *fakeChain {
 		txs: map[string]*wallet.TransactionDetail{}, signed: map[string]sent{}, include: true}
 }
 
-func (c *fakeChain) Address() string                       { return me }
+func (c *fakeChain) Address() string {
+	if c.addr != "" {
+		return c.addr
+	}
+	return me
+}
 func (c *fakeChain) ChainID() string                       { return "aether-1" }
 func (c *fakeChain) Height(context.Context) (int64, error) { return c.height, nil }
 func (c *fakeChain) Escrow(_ context.Context, id uint64) (*escrow.Escrow, error) {
@@ -93,7 +99,7 @@ func (c *fakeChain) Broadcast(_ context.Context, tx signedTx) (uint32, string, e
 		c.height++
 		c.txs[tx.Hash] = &wallet.TransactionDetail{Hash: tx.Hash, Height: c.height, Memo: s.memo}
 		delete(c.escrows, id)
-		c.outcomes[id] = &wallet.EscrowOutcome{ID: id, Released: s.release, By: me, TxHash: tx.Hash}
+		c.outcomes[id] = &wallet.EscrowOutcome{ID: id, Released: s.release, By: c.Address(), TxHash: tx.Hash}
 	}
 	return 0, "", nil
 }

@@ -63,6 +63,9 @@ type Ruling struct {
 	Verdict          string                  `json:"verdict"`
 	Reasons          string                  `json:"reasons"`
 	DecidedAt        string                  `json:"decidedAt"`
+	// Call is set on a ruling about an escrowed call (calls.go); JobID is
+	// then "call-<escrow id>" and the fields about a job's spec are empty.
+	Call *CallRuling `json:"call,omitempty"`
 }
 
 // Finding is one requirement of the spec and whether the delivery meets it.
@@ -162,6 +165,8 @@ type service struct {
 	maxUnruledDay int
 	confirmWait   time.Duration
 	metrics       *arbiterMetrics
+	// calls is what rulings on escrowed calls read (calls.go); nil: off.
+	calls *callDeps
 
 	ruling sync.Mutex // one ruling at a time
 }
@@ -351,13 +356,32 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 	if len(delivery) > s.maxJudgeBytes {
 		return nil, refuse(http.StatusConflict, "too_long", "the delivery is %d bytes; this arbiter judges deliveries up to %d", len(delivery), s.maxJudgeBytes)
 	}
+	j, err := s.askModel(ctx, jobID, "job "+jobID, dry, func(jctx context.Context) (Judgment, error) {
+		return s.judge.Judge(jctx, spec, delivery)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if j == nil { // dry
+		r.Method = methodModel
+		return r, nil
+	}
+	r.Method, r.Model, r.Findings, r.Verdict, r.Reasons = methodModel, j.Model, j.Findings, j.Verdict, j.Reasons
+	r.DecidedAt = s.now().UTC().Format(time.RFC3339)
+	return r, nil
+}
+
+// askModel puts one question to the model under the day's limits, counted
+// under key (a job's id, or a call's). With dry set it stops once the
+// limits allow the ask, returning nil.
+func (s *service) askModel(ctx context.Context, key, what string, dry bool, ask func(context.Context) (Judgment, error)) (*Judgment, error) {
 	// Every ask of the model counts, whether or not it ends in a ruling:
 	// a request that ends model_declined or judge_error stores nothing
 	// and, paid in USDC on Base, is never charged. The day's cap is on
 	// the larger of the asks counted and the model rulings stored.
 	today := s.now().UTC()
 	midnight := today.Truncate(24 * time.Hour).Add(24 * time.Hour).Format(time.RFC3339)
-	asks, jobAsks := s.store.modelAsksOn(today, jobID)
+	asks, jobAsks := s.store.modelAsksOn(today, key)
 	if n := s.store.modelRulingsOn(today); n > asks {
 		asks = n
 	}
@@ -367,22 +391,21 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 	}
 	if s.maxModelJobDay > 0 && jobAsks >= s.maxModelJobDay {
 		return nil, &refusal{HTTP: http.StatusTooManyRequests, Code: "job_limit", Retry: midnight,
-			Message: fmt.Sprintf("the model was asked about job %s %d times today (UTC) without a ruling, this arbiter's limit for one job; ask again after midnight UTC, or let the escrow's deadline decide it", jobID, jobAsks)}
+			Message: fmt.Sprintf("the model was asked about %s %d times today (UTC) without a ruling, this arbiter's limit for one job; ask again after midnight UTC, or let the escrow's deadline decide it", what, jobAsks)}
 	}
 	if dry {
-		r.Method = methodModel
-		return r, nil
+		return nil, nil
 	}
 	if refused := s.unruledLimit(ctx, today, midnight); refused != nil {
 		return nil, refused
 	}
 	// Counted, on disk, before the call: a crash during it still counts.
-	if err := s.store.countModelAsk(today, jobID); err != nil {
-		log.Printf("ruling for job %s: counting the model ask: %v", jobID, err)
+	if err := s.store.countModelAsk(today, key); err != nil {
+		log.Printf("ruling for %s: counting the model ask: %v", what, err)
 		return nil, refuse(http.StatusServiceUnavailable, "state_unavailable", "this arbiter couldn't record the request, so the model wasn't asked; ask again later")
 	}
 	jctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	j, err := s.judge.Judge(jctx, spec, delivery)
+	j, err := ask(jctx)
 	cancel()
 	s.metrics.observeModelAsk(err)
 	// How it ended is counted too: an ask that ended without a ruling
@@ -391,11 +414,11 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 	switch {
 	case err == nil:
 		if err2 := s.store.countModelOutcome(today, askRuled); err2 != nil {
-			log.Printf("ruling for job %s: counting the ask's outcome: %v", jobID, err2)
+			log.Printf("ruling for %s: counting the ask's outcome: %v", what, err2)
 		}
 	case errors.Is(err, errModelUnavailable):
 		if err2 := s.store.countModelOutcome(today, askExcused); err2 != nil {
-			log.Printf("ruling for job %s: counting the ask's outcome: %v", jobID, err2)
+			log.Printf("ruling for %s: counting the ask's outcome: %v", what, err2)
 		}
 	}
 	if errors.Is(err, errDeclined) {
@@ -404,9 +427,7 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 	if err != nil {
 		return nil, refuse(http.StatusServiceUnavailable, "judge_error", "the model couldn't judge it: %v", err)
 	}
-	r.Method, r.Model, r.Findings, r.Verdict, r.Reasons = methodModel, j.Model, j.Findings, j.Verdict, j.Reasons
-	r.DecidedAt = s.now().UTC().Format(time.RFC3339)
-	return r, nil
+	return &j, nil
 }
 
 // unruledLimit turns a request away from the model when it would be

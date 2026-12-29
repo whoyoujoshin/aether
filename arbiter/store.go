@@ -41,6 +41,9 @@ type store struct {
 	mu   sync.Mutex
 	jobs map[string]*record
 	asks modelAsks
+	// waits is when each call's record was first found unreadable
+	// (waitsFile), so a seller's grace survives a restart.
+	waits map[string]string
 }
 
 // modelAsks counts the times the model was asked on one UTC day, in all
@@ -64,6 +67,60 @@ type modelAsks struct {
 // *.json in the state directory is a ruling.
 const asksFile = "model-asks"
 
+// waitsFile holds the evidence waits; like asksFile, not a ruling.
+const waitsFile = "call-evidence-waits"
+
+// evidenceWait is when key's record was first found unreadable (zero if
+// it wasn't).
+func (s *store) evidenceWait(key string) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, _ := time.Parse(time.RFC3339, s.waits[key])
+	return t
+}
+
+func (s *store) saveWaits(next map[string]string) error {
+	b, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := s.writeFile(filepath.Join(s.dir, waitsFile), b); err != nil {
+		return err
+	}
+	s.waits = next
+	return nil
+}
+
+// startEvidenceWait records, durably, that key's record was unreadable
+// at now. Waits older than a week are dropped: their escrows are long
+// settled.
+func (s *store) startEvidenceWait(key string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := map[string]string{key: now.UTC().Format(time.RFC3339)}
+	for k, v := range s.waits {
+		if t, err := time.Parse(time.RFC3339, v); err == nil && now.Sub(t) < 7*24*time.Hour && k != key {
+			next[k] = v
+		}
+	}
+	return s.saveWaits(next)
+}
+
+func (s *store) clearEvidenceWait(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.waits[key]; !ok {
+		return
+	}
+	next := map[string]string{}
+	for k, v := range s.waits {
+		if k != key {
+			next[k] = v
+		}
+	}
+	_ = s.saveWaits(next)
+}
+
 func openStore(dir string) (*store, error) {
 	s := &store{dir: dir, jobs: map[string]*record{}}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -79,6 +136,9 @@ func openStore(dir string) (*store, error) {
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, waitsFile)); err == nil {
+		_ = json.Unmarshal(b, &s.waits)
 	}
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".json")
@@ -101,8 +161,9 @@ func openStore(dir string) (*store, error) {
 	return s, nil
 }
 
-// jobFileRe is a job id as a file name: 16 lower-case hex digits.
-var jobFileRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+// jobFileRe is a ruling's key as a file name: a job id (16 lower-case hex
+// digits) or a call's key (callKey: "call-" and its escrow id).
+var jobFileRe = regexp.MustCompile(`^([0-9a-f]{16}|call-[1-9][0-9]{0,19})$`)
 
 // path is the file for job id, refusing anything but a job id (callers
 // check already; the store doesn't rely on it) and anything that would

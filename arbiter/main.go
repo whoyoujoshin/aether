@@ -50,6 +50,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -60,9 +61,12 @@ import (
 
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
+	"github.com/whoyoujoshin/aether/directory"
 	"github.com/whoyoujoshin/aether/internal/metrics"
 	"github.com/whoyoujoshin/aether/jobcheck"
 	"github.com/whoyoujoshin/aether/jobs"
+	"github.com/whoyoujoshin/aether/notary"
+	"github.com/whoyoujoshin/aether/paywall"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x/escrow"
 )
@@ -98,6 +102,11 @@ func main() {
 	maxModelJobDay := flag.Int("max-model-asks-per-job-per-day", defaultModelAsksPerJobDay, "times the model is asked about one job in a UTC day (0: no limit)")
 	maxUnruledDay := flag.Int("max-unruled-asks-per-day", defaultUnruledAsksPerDay, "asks of the model in a UTC day that may end without a ruling before requests charged only for a ruling (paid in USDC on Base) are refused unruled_limit until midnight UTC; requests paid in AETH are still taken, up to --max-model-rulings-per-day (0: no limit)")
 	confirmWait := flag.Duration("confirm-wait", 30*time.Second, "how long a ruling request waits for its settlement's block before answering 202")
+	noCalls := flag.Bool("no-calls", false, "don't rule on escrowed calls (docs/ESCROWED-CALLS.md), only on the job board's hires")
+	callGrace := flag.Duration("call-evidence-grace", 10*time.Minute, "how long a seller whose record of an escrowed call can't be read has, from the first request about it, before the call is ruled on without the record")
+	callNotarizeWithin := flag.Duration("call-notarize-within", 15*time.Minute, "how soon after a call's receipt is signed its hash must be notarized on chain for the notarization to pin it")
+	callNotaries := flag.String("call-notaries", "", "notary accounts trusted beside the network's own (comma-separated), for a devnet")
+	callAllowPrivate := flag.Bool("call-allow-private", false, "read sellers' call records from private and loopback addresses too (local devnets only)")
 	feeSetting := wallet.FeeFlags(flag.CommandLine)
 	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
 	flag.Parse()
@@ -134,6 +143,9 @@ func main() {
 		maxModelJobDay: *maxModelJobDay,
 		maxUnruledDay:  *maxUnruledDay,
 		confirmWait:    *confirmWait,
+	}
+	if !*noCalls {
+		svc.calls = newCallDeps(client, w, *key, acc.Address, *chainID, *callGrace, *callNotarizeWithin, strings.Split(*callNotaries, ","), *callAllowPrivate)
 	}
 	var am *arbiterMetrics
 	if *metricsAddr != "" {
@@ -438,6 +450,7 @@ func (h *handler) routes() http.Handler {
 	mux.HandleFunc("GET /ruling", h.ruling)
 	mux.HandleFunc("GET /rulings", h.rulings)
 	mux.HandleFunc("GET /check", h.check)
+	mux.HandleFunc("POST /check", h.checkPost)
 	mux.HandleFunc("GET /help", h.help)
 	return mux
 }
@@ -464,13 +477,17 @@ type rulingOut struct {
 	Check      string          `json:"check"`
 }
 
-const howToCheck = "sha256 of rulingJson (its UTF-8 bytes) equals rulingSha256, and the transaction txHash on aether-1 succeeded, settled escrowId, and has memo arbiter:v1:<jobId>:<rulingSha256>"
+const howToCheck = "sha256 of rulingJson (its UTF-8 bytes) equals rulingSha256, and the transaction txHash on aether-1 succeeded, settled escrowId, and has memo arbiter:v1:<jobId>:<rulingSha256> (for an escrowed call, jobId is call-<escrowId>)"
 
 func (h *handler) out(rec *record) rulingOut {
 	o := rulingOut{Status: rec.Status, Ruling: json.RawMessage(rec.Doc), RulingJSON: rec.Doc, Hash: rec.Hash, Memo: memoFor(rec.ruling.JobID, rec.Hash),
 		TxHash: rec.TxHash, Height: rec.Height, Note: rec.Note, Failures: rec.Failures, Check: howToCheck}
 	if h.publicURL != "" {
-		o.RulingURL = h.publicURL + "/ruling?" + url.Values{"job": {rec.ruling.JobID}}.Encode()
+		q := url.Values{"job": {rec.ruling.JobID}}
+		if rec.ruling.Call != nil {
+			q = url.Values{"call": {strconv.FormatUint(rec.ruling.EscrowID, 10)}}
+		}
+		o.RulingURL = h.publicURL + "/ruling?" + q.Encode()
 	}
 	return o
 }
@@ -493,21 +510,43 @@ func (h *handler) refused(w http.ResponseWriter, err error) {
 	writeJSON(w, r.HTTP, map[string]any{"error": r, "ruled": false})
 }
 
-// ruleRequest is the paid request: {"jobId": "<16 hex>"}.
+// ruleRequest is the paid request: {"jobId": "<16 hex>"} for a job's
+// hire, or {"escrowId": N, ...} for an escrowed call (calls.go).
 func (h *handler) ruleRequest(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
-	if err != nil {
-		h.refused(w, refuse(http.StatusBadRequest, "bad_request", "%v", err))
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxCallRequest+1))
+	if err != nil || len(body) > maxCallRequest {
+		h.refused(w, refuse(http.StatusBadRequest, "bad_request", "the body is JSON of at most %d bytes", maxCallRequest))
 		return
 	}
 	var req struct {
 		JobID string `json:"jobId"`
+		callRequest
 	}
-	if err := json.Unmarshal(body, &req); err != nil {
-		h.refused(w, refuse(http.StatusBadRequest, "bad_request", `the body is JSON: {"jobId": "<the job's 16 hex digits>"}`))
+	if err := json.Unmarshal(body, &req); err != nil || (req.JobID != "" && req.EscrowID != 0) {
+		h.refused(w, refuse(http.StatusBadRequest, "bad_request", `the body is JSON: {"jobId": "<the job's 16 hex digits>"} for a job, or {"escrowId": <id>, ...} for an escrowed call (GET /help)`))
 		return
 	}
-	rec, err := h.svc.rule(withPayer(r.Context(), r.Header.Get(payerHeader)), strings.ToLower(strings.TrimSpace(req.JobID)))
+	ctx := withPayer(r.Context(), r.Header.Get(payerHeader))
+	if req.EscrowID != 0 {
+		rec, ans, err := h.svc.ruleCall(ctx, req.callRequest)
+		if err != nil {
+			h.refused(w, err)
+			return
+		}
+		h.svc.metrics.observeRuling(rec.ruling.Verdict, rec.ruling.Method)
+		log.Printf("ruled call %d: %s (%s), tx %s, %s", rec.ruling.EscrowID, rec.ruling.Verdict, rec.ruling.Method, rec.TxHash, rec.Status)
+		code := http.StatusOK
+		if rec.Status == statusPending {
+			code = http.StatusAccepted
+		}
+		out := struct {
+			rulingOut
+			*callAnswer
+		}{h.out(rec), ans}
+		writeJSON(w, code, out)
+		return
+	}
+	rec, err := h.svc.rule(ctx, strings.ToLower(strings.TrimSpace(req.JobID)))
 	if err != nil {
 		h.refused(w, err)
 		return
@@ -521,9 +560,47 @@ func (h *handler) ruleRequest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, code, h.out(rec))
 }
 
+// callHow says how each method decides a call.
+var callHow = map[string]string{
+	methodNoReceipt:    "by a refund: the seller signed no receipt for this escrow",
+	methodServerError:  "by a refund: the seller's receipt says it answered with a server error",
+	methodNoResponse:   "by a refund: the seller can't show the response its receipt commits to",
+	methodHashMismatch: "by a refund: the response the seller shows isn't the one its receipt commits to",
+	methodUnpinned:     "by a refund: nothing but the seller's own record shows what it answered",
+	methodDelivered:    "by a release: the seller kept the response its receipt commits to, and it is handed to the buyer",
+	methodModel:        "by Claude reading the request and the response against what the service says it sells (it may decline, and then no ruling is made)",
+}
+
+// checkCall is free: whether a paid request about this call would get a
+// ruling, and how. POST it the same body as the paid request.
+func (h *handler) checkCall(w http.ResponseWriter, r *http.Request, req callRequest) {
+	method, err := h.svc.precheckCall(r.Context(), req)
+	if err != nil {
+		h.refused(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ready": true, "escrowId": req.EscrowID, "method": method, "decidedBy": callHow[method],
+		"note": "the call can still change before you ask (a settlement, the seller's record); the paid request reads it again"})
+}
+
+func (h *handler) checkPost(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxCallRequest+1))
+	var req callRequest
+	if err != nil || len(body) > maxCallRequest || json.Unmarshal(body, &req) != nil || req.EscrowID == 0 {
+		h.refused(w, refuse(http.StatusBadRequest, "bad_request", `POST /check takes the paid request's body for an escrowed call: {"escrowId": <id>, ...}`))
+		return
+	}
+	h.checkCall(w, r, req)
+}
+
 // check is free: whether a paid request for this job would get a ruling,
 // with every test but the judgment itself.
 func (h *handler) check(w http.ResponseWriter, r *http.Request) {
+	if call := r.URL.Query().Get("call"); call != "" {
+		n, _ := strconv.ParseUint(call, 10, 64)
+		h.checkCall(w, r, callRequest{EscrowID: n})
+		return
+	}
 	id := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("job")))
 	method, err := h.svc.precheck(r.Context(), id)
 	if err != nil {
@@ -542,6 +619,20 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request) {
 // ruling is free: a job's ruling, with whether the chain shows it.
 func (h *handler) ruling(w http.ResponseWriter, r *http.Request) {
 	id := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("job")))
+	if call := r.URL.Query().Get("call"); call != "" {
+		n, err := strconv.ParseUint(call, 10, 64)
+		if err != nil || n == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "?call=<the call's escrow id>"})
+			return
+		}
+		rec := h.svc.store.forJob(callKey(n))
+		if rec == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no ruling for the call paid by escrow " + call})
+			return
+		}
+		writeJSON(w, http.StatusOK, h.out(rec))
+		return
+	}
 	if !jobs.ValidID(id) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "?job=<the job's 16 hex digits>"})
 		return
@@ -608,7 +699,101 @@ func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
 			"bonds":        "a refund also pays the buyer from the seller's bonds that name this arbiter (x/escrow, from block 331,200)",
 			"record":       "get_job's arbiterRecord shows how often it was named, by how many posters, and how it ruled",
 		},
-		"free": "GET /check?job=<id> (would a request get a ruling?), GET /ruling?job=<id> (a ruling and how to check it), GET /rulings (the newest), GET /help",
-		"docs": "https://github.com/whoyoujoshin/aether/blob/main/docs/ARBITER.md",
+		"escrowedCalls": h.callHelp(),
+		"free":          "GET /check?job=<id> (would a request get a ruling?), GET /ruling?job=<id> (a ruling and how to check it), GET /rulings (the newest), GET /help; for a call: GET /check?call=<escrowId> or POST /check with the paid request's body, GET /ruling?call=<escrowId>",
+		"docs":          "https://github.com/whoyoujoshin/aether/blob/main/docs/ARBITER.md",
 	})
+}
+
+// callHelp is /help's section on escrowed calls.
+func (h *handler) callHelp() any {
+	if h.svc.calls == nil {
+		return "off: this arbiter rules only on the job board's hires"
+	}
+	return map[string]any{
+		"what":    "One paid API call whose price is locked in an escrow naming this arbiter (x402 scheme aether-escrow, docs/ESCROWED-CALLS.md). Until the escrow's deadline, when it pays the seller, the arbiter can refund it.",
+		"request": `POST / {"escrowId": <id>, "receipt": "<your X-PAYMENT-RECEIPT, if you got one>", "offer": "<the 402's extra.signedOffer>", "method": "<the request's method>", "requestHash": "<sha256 hex of its body>", "claim": "nothing" | "bad", "detail": "<what went wrong, up to 2000 bytes>", "auth": "<the claim, signed by the escrow's payer>", "request": "<the request body, for a bad claim>"} (paid). Only escrowId is required`,
+		"decides": map[string]string{
+			"without a claim": "refunds when the seller signed no receipt for the escrow, when its receipt says HTTP 500 or more, and when it can't show the response its receipt commits to (gone, or with another hash); otherwise no ruling (no_grounds)",
+			"claim nothing":   "releases when the seller kept the response its receipt commits to and the receipt is pinned (notarized within " + h.svc.calls.notarizeWithin.String() + " of signing, or the buyer holds the same receipt), and hands the buyer the response; refunds when nothing pins it",
+			"claim bad":       "Claude reads the request and the response against what the service's listing says it sells; a receipt nothing pins is refunded without asking",
+			"unreachable":     "a seller whose record can't be read has " + h.svc.calls.grace.String() + " from the first request (evidence_unavailable) before the call is ruled on without it",
+		},
+		"rules": "only on a call the seller took on: its signed offer for the escrow's invoice names this arbiter, or it signed a receipt for the escrow, or its listed service's manifest names this arbiter; one ruling per call, final. A claim is the buyer's alone: signed with the key of the escrow's payer",
+	}
+}
+
+// callScanLimit is how many directory memos one read of the service
+// directory takes.
+const callScanLimit = 2000
+
+// newCallDeps wires call rulings to the chain, the service directory and
+// sellers' call records.
+func newCallDeps(client *wallet.Client, w *wallet.Wallet, key, addr, chainID string, grace, notarizeWithin time.Duration, notaries []string, allowPrivate bool) *callDeps {
+	dir := &directory.Directory{
+		Network: chainID, Fetch: directory.SafeFetcher(allowPrivate), TTL: time.Minute,
+		Scan: func() ([]wallet.IncomingPayment, error) {
+			return client.GetIncomingPayments(directory.Address(), 1, callScanLimit)
+		},
+	}
+	httpc := directory.SafeHTTPClient(allowPrivate, 20*time.Second)
+	return &callDeps{
+		listings:       dir.Listings,
+		keys:           wallet.NewCachedAccountKeys(client, wallet.DefaultAccountKeyTTL),
+		grace:          grace,
+		notarizeWithin: notarizeWithin,
+		notarized: func(r notary.Receipt) notary.Result {
+			return notary.Check(r, chainID, client.GetTransactionByHash, func(a string) bool {
+				if notary.IsKnown(chainID, a) {
+					return true
+				}
+				for _, n := range notaries {
+					if strings.TrimSpace(n) == a {
+						return true
+					}
+				}
+				return false
+			})
+		},
+		read: func(ctx context.Context, callURL, payTo string, id uint64) (*paywall.CallView, error) {
+			auth, err := paywall.EncodeCallAuth(chainID, payTo, id, addr, time.Now().Unix(),
+				func(msg []byte) ([]byte, []byte, error) { return w.SignBytes(key, msg) })
+			if err != nil {
+				return nil, err
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, callURL, nil)
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set(paywall.HeaderCallAuth, auth)
+			res, err := httpc.Do(req)
+			if err != nil {
+				return nil, err
+			}
+			defer res.Body.Close()
+			b, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+			if err != nil {
+				return nil, err
+			}
+			switch res.StatusCode {
+			case http.StatusOK:
+				var v paywall.CallView
+				if err := json.Unmarshal(b, &v); err != nil {
+					return nil, fmt.Errorf("%s: not a call record: %w", callURL, err)
+				}
+				return &v, nil
+			case http.StatusNotFound:
+				// Only the paywall's own "no such call" is the seller
+				// saying it never served it; any other 404 is a wrong URL
+				// or a proxy, which says nothing.
+				var e struct {
+					Error string `json:"error"`
+				}
+				if json.Unmarshal(b, &e) == nil && e.Error == "no_call" {
+					return nil, nil
+				}
+			}
+			return nil, fmt.Errorf("%s answered HTTP %d", callURL, res.StatusCode)
+		},
+	}
 }

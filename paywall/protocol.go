@@ -156,6 +156,7 @@ type Extra struct {
 	OnExpiry             string   `json:"onExpiry,omitempty"`
 	CallPath             string   `json:"callPath,omitempty"`
 	CallURL              string   `json:"callUrl,omitempty"`
+	SignedOffer          string   `json:"signedOffer,omitempty"`
 
 	Instructions string `json:"instructions"`
 
