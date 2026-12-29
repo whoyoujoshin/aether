@@ -86,6 +86,8 @@ type escrowHarness struct {
 	status  int
 	answer  string
 	served  int
+	// upstream, if set, answers in place of status and answer.
+	upstream http.HandlerFunc
 }
 
 func newEscrowHarness(t *testing.T, change func(*Config)) *escrowHarness {
@@ -108,6 +110,10 @@ func newEscrowHarness(t *testing.T, change func(*Config)) *escrowHarness {
 	paid := h.pw.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.ReadAll(r.Body)
 		h.served++
+		if h.upstream != nil {
+			h.upstream(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(h.status)
 		fmt.Fprint(w, h.answer)

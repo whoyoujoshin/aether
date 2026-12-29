@@ -206,12 +206,18 @@ escrow with `call:` terms naming it ([ESCROWED-CALLS.md](ESCROWED-CALLS.md),
 `{"jobId": ...}`; `POST /check` with the same body is the free check, and
 `GET /ruling?call=N` serves the ruling, whose memo is
 `arbiter:v1:call-N:<sha256>`. A call the seller signed no receipt for,
-answered with a server error, or can't show the signed response of is
-refunded without the model; "I got nothing" against a notarized receipt is
+answered with a server error or a 403 (what the paywall counts as not
+served), or can't show the signed response of is refunded without the
+model (a record that can't be read at all needs the buyer's signed claim
+too, and the seller unreachable through the whole grace); where buyer and
+seller both hold a receipt the buyer's is ruled on, unless it is of a
+failed try and the seller's is later; a call still being served isn't
+ruled on yet; "I got nothing" against a notarized receipt is
 released, and the stored response handed to the buyer; only a buyer's
 signed claim that the answer is bad reaches the model, which holds the
 seller to its listing. It rules only on a call the seller agreed to it
-for (a signed receipt, a signed offer, or its listing): `call_unchecked`
+for (a signed receipt, a signed offer, or its listing together with its
+own record of the call): `call_unchecked`
 otherwise. `--no-calls` turns this off; `--call-evidence-grace`,
 `--call-notarize-within` and `--call-notaries` tune it.
 

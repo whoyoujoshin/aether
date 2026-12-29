@@ -134,7 +134,11 @@ func refundCall(args []string) {
 		}
 		if rec, err := store.Get(*id); err != nil {
 			log.Fatal(err)
-		} else if rec != nil && rec.Status < 500 {
+		} else if rec != nil && rec.Serving != 0 && time.Since(time.Unix(rec.Serving, 0)) < paywall.PaidRequestTimeout {
+			log.Fatalf("escrow %d is paying for a call this service is answering right now (since %s): wait for it; --force if you mean it", *id, time.Unix(rec.Serving, 0).UTC().Format(time.RFC3339))
+		} else if rec != nil && rec.Status != 0 && !paywall.Unserved(rec.Status) {
+			// Status 0 is a call that began and never finished (the
+			// record is written before the upstream is asked).
 			log.Fatalf("escrow %d paid for a call this service answered (HTTP %d, receipt %s): refunding it gives the answer away; --force if you mean it", *id, rec.Status, rec.ReceiptHash)
 		}
 	}

@@ -505,19 +505,37 @@ func (p *Paywall) serveEscrow(w http.ResponseWriter, r *http.Request, payload js
 		return
 	}
 
-	settlement, _ := EncodeHeader(SettlementResponse{Success: true, Transaction: strings.ToUpper(strings.TrimSpace(pay.TxHash)), Network: p.cfg.Network, Payer: e.Payer, EscrowID: id})
-	w.Header().Set(HeaderPaymentResponse, settlement)
-	cw := &callWriter{ResponseWriter: w}
-	status := p.serveReceipted(cw, r, next, paidRequest{scheme: SchemeEscrow, payer: e.Payer, payment: strconv.FormatUint(id, 10), body: body})
-
+	// The record goes in before the upstream is asked: while a slow call
+	// runs, an arbiter asked about it must find a call being served, not
+	// "no such call" (which it would refund, and the buyer would still
+	// get the response).
 	rec := CallRecord{
 		EscrowID: id, Network: p.cfg.Network, PayTo: p.cfg.PayTo, Payer: e.Payer, Arbiter: e.Arbiter,
 		Amount: e.Amount.String(), ExpiresAt: e.ExpiresAt, Terms: e.Terms, Invoice: pay.Invoice, TxHash: strings.ToUpper(strings.TrimSpace(pay.TxHash)),
-		Method: r.Method, Path: r.URL.Path, RequestHash: HashHex(body), Status: status, ContentType: w.Header().Get("Content-Type"),
-		Receipt: w.Header().Get(HeaderReceipt), ServedAt: p.cfg.Now().Unix(),
+		Method: r.Method, Path: r.URL.Path, RequestHash: HashHex(body),
 	}
+	if err := c.Calls.begin(rec, now.Unix()); err != nil {
+		log.Printf("paywall: recording the call paid by escrow %d: %v", id, err)
+		p.releaseEscrow(id)
+		p.store.Release(pay.Invoice)
+		w.Header().Set("Retry-After", "10")
+		http.Error(w, "the call could not be recorded, so it wasn't served; retry with the same X-PAYMENT", http.StatusServiceUnavailable)
+		return
+	}
+
+	settlement, _ := EncodeHeader(SettlementResponse{Success: true, Transaction: strings.ToUpper(strings.TrimSpace(pay.TxHash)), Network: p.cfg.Network, Payer: e.Payer, EscrowID: id})
+	w.Header().Set(HeaderPaymentResponse, settlement)
+	cw := &callWriter{ResponseWriter: w}
+	status := p.serveReceipted(cw, r, next, paidRequest{scheme: SchemeEscrow, payer: e.Payer, payment: strconv.FormatUint(id, 10), body: body, hold: true})
+
+	rec.Status, rec.ContentType = status, w.Header().Get("Content-Type")
+	rec.Receipt, rec.ServedAt = w.Header().Get(HeaderReceipt), p.cfg.Now().Unix()
 	var kept []byte
-	if !cw.overflow {
+	if cw.overflow {
+		// Not reached while the response is held (paidRequest.hold):
+		// one too big to keep is answered 502 instead.
+		log.Printf("paywall: the response to the call paid by escrow %d was too big to keep; a dispute of it would be refunded", id)
+	} else {
 		kept = cw.body.Bytes()
 		rec.ResponseHash, rec.ResponseStored = HashHex(kept), true
 	}

@@ -384,12 +384,17 @@ func (p *Paywall) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-// paymentUnserved reports a paid response the buyer did not get: the
-// upstream failed (5xx), or a mandate refused the payer after the
-// payment was checked (403). The payment may be presented again.
-func paymentUnserved(status int) bool {
+// Unserved reports a paid response the buyer did not get: the upstream
+// failed (5xx), or a mandate refused the payer after the payment was
+// checked (403). The payment may be presented again. It is the one test
+// of "not served" for the paywall and for an arbiter ruling on an
+// escrowed call: what frees an escrow for another try is also what an
+// arbiter refunds.
+func Unserved(status int) bool {
 	return status >= 500 || status == http.StatusForbidden
 }
+
+func paymentUnserved(status int) bool { return Unserved(status) }
 
 // Payer returns the address that paid for this request, as recorded
 // in the settlement header the middleware set.

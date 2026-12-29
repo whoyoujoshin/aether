@@ -57,6 +57,13 @@ type CallRecord struct {
 	// batch is in a block.
 	Notarization *notary.Receipt `json:"notarization,omitempty"`
 	ServedAt     int64           `json:"servedAt"`
+	// Serving is when (unix seconds) a call paid by this escrow began
+	// being served, while it has not finished: the record is written
+	// before the upstream is asked, so a dispute made during a slow call
+	// finds it. What else the record holds then is the escrow and the
+	// request (a first try) or the earlier failed try's receipt (a
+	// retry). Zero once the call has been answered.
+	Serving int64 `json:"serving,omitempty"`
 }
 
 // CallStore keeps escrowed calls in a directory: <escrow id>.json, the
@@ -126,6 +133,23 @@ func (s *CallStore) save(rec CallRecord) error {
 		return err
 	}
 	return writeDurably(s.file(rec.EscrowID, ".json"), b)
+}
+
+// begin records, before the upstream is asked, that a call paid by
+// rec.EscrowID is being served. A record already there (a failed try's)
+// keeps what it holds and is marked; otherwise rec is stored.
+func (s *CallStore) begin(rec CallRecord, at int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev, err := s.Get(rec.EscrowID)
+	if err != nil {
+		return err
+	}
+	if prev != nil {
+		rec = *prev
+	}
+	rec.Serving = at
+	return s.save(rec)
 }
 
 // Get is the record for escrow id, nil if there is none.

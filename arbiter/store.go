@@ -41,9 +41,9 @@ type store struct {
 	mu   sync.Mutex
 	jobs map[string]*record
 	asks modelAsks
-	// waits is when each call's record was first found unreadable
+	// waits is each call whose record couldn't be ruled on yet
 	// (waitsFile), so a seller's grace survives a restart.
-	waits map[string]string
+	waits map[string]callWait
 }
 
 // modelAsks counts the times the model was asked on one UTC day, in all
@@ -70,16 +70,50 @@ const asksFile = "model-asks"
 // waitsFile holds the evidence waits; like asksFile, not a ruling.
 const waitsFile = "call-evidence-waits"
 
-// evidenceWait is when key's record was first found unreadable (zero if
-// it wasn't).
-func (s *store) evidenceWait(key string) time.Time {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, _ := time.Parse(time.RFC3339, s.waits[key])
+// callWait is a call whose seller's record couldn't be ruled on yet:
+// unreadable, or of a call still being served.
+type callWait struct {
+	// First is when the wait began (RFC 3339).
+	First string `json:"first"`
+	// URLs, Payee and ID are where and how the record is read again
+	// while the wait lasts (service.probeWaits).
+	URLs  []string `json:"urls,omitempty"`
+	Payee string   `json:"payee,omitempty"`
+	ID    uint64   `json:"id,omitempty"`
+	// Failed counts the reads that failed, at most one per probe
+	// interval; LastFailed is the last one counted.
+	Failed     int    `json:"failed,omitempty"`
+	LastFailed string `json:"lastFailed,omitempty"`
+}
+
+func (w callWait) first() time.Time {
+	t, _ := time.Parse(time.RFC3339, w.First)
 	return t
 }
 
-func (s *store) saveWaits(next map[string]string) error {
+// evidenceWait is key's wait, nil if it has none.
+func (s *store) evidenceWait(key string) *callWait {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok := s.waits[key]
+	if !ok {
+		return nil
+	}
+	return &w
+}
+
+// waiting is every call with a wait.
+func (s *store) waiting() map[string]callWait {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]callWait, len(s.waits))
+	for k, v := range s.waits {
+		out[k] = v
+	}
+	return out
+}
+
+func (s *store) saveWaits(next map[string]callWait) error {
 	b, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -91,19 +125,45 @@ func (s *store) saveWaits(next map[string]string) error {
 	return nil
 }
 
-// startEvidenceWait records, durably, that key's record was unreadable
-// at now. Waits older than a week are dropped: their escrows are long
-// settled.
-func (s *store) startEvidenceWait(key string, now time.Time) error {
+// startEvidenceWait records, durably, that key's record couldn't be
+// ruled on at now. Waits older than a week are dropped: their escrows
+// are long settled.
+func (s *store) startEvidenceWait(key string, w callWait, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next := map[string]string{key: now.UTC().Format(time.RFC3339)}
+	w.First = now.UTC().Format(time.RFC3339)
+	next := map[string]callWait{key: w}
 	for k, v := range s.waits {
-		if t, err := time.Parse(time.RFC3339, v); err == nil && now.Sub(t) < 7*24*time.Hour && k != key {
+		if now.Sub(v.first()) < 7*24*time.Hour && k != key {
 			next[k] = v
 		}
 	}
 	return s.saveWaits(next)
+}
+
+// noteFailedRead counts a failed read of key's record at now, unless one
+// was counted less than every ago. It returns the wait as it is after.
+func (s *store) noteFailedRead(key string, now time.Time, every time.Duration) *callWait {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok := s.waits[key]
+	if !ok {
+		return nil
+	}
+	if last, err := time.Parse(time.RFC3339, w.LastFailed); err == nil && now.Sub(last) < every {
+		return &w
+	}
+	w.Failed++
+	w.LastFailed = now.UTC().Format(time.RFC3339)
+	next := make(map[string]callWait, len(s.waits))
+	for k, v := range s.waits {
+		next[k] = v
+	}
+	next[key] = w
+	if err := s.saveWaits(next); err != nil {
+		w = s.waits[key]
+	}
+	return &w
 }
 
 func (s *store) clearEvidenceWait(key string) {
@@ -112,7 +172,7 @@ func (s *store) clearEvidenceWait(key string) {
 	if _, ok := s.waits[key]; !ok {
 		return
 	}
-	next := map[string]string{}
+	next := map[string]callWait{}
 	for k, v := range s.waits {
 		if k != key {
 			next[k] = v

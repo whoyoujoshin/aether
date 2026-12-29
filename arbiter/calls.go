@@ -30,8 +30,12 @@ import (
 // Five outcomes need no model:
 //
 //	no receipt          the seller signed none for this escrow      refund
-//	server error        its receipt says status 500 or more         refund
+//	not served          its receipt says status 500 or more, or 403 refund
+//	                    (paywall.Unserved: what frees the escrow
+//	                    for another try at the paywall)
 //	no response kept    it can't show the response it signed for    refund
+//	                    (a record that can't be read at all needs
+//	                    the buyer's signed claim as well)
 //	hash mismatch       what it shows isn't what it signed for      refund
 //	"got nothing"       the response matches a pinned receipt       release,
 //	                    and the response is handed to the buyer
@@ -45,13 +49,21 @@ import (
 // The arbiter rules only where the seller agreed to its rulings: its
 // signed offer for this escrow's invoice names this arbiter, or it signed
 // a receipt for a call paid by this escrow, or its listed service's
-// manifest names this arbiter now. Anyone can open an escrow that pays a
-// seller and names any arbiter; without this, such escrows would put
-// refunds on the record of a seller that never took them.
+// manifest names this arbiter now and its own record holds the call.
+// Anyone can open an escrow that pays a seller and names any arbiter;
+// without this, such escrows would put refunds on the record of a seller
+// that never took them. A listing alone is no consent to an escrow the
+// seller's record doesn't know: its listed arbiter is public.
+//
+// The receipt ruled on is the buyer's copy, unless that copy is of a
+// failed try (paywall.Unserved) and the seller's record holds a later
+// one: a seller can sign a second receipt for an escrow whenever it
+// likes, and what it answered later is not what the buyer got.
 
 const (
 	methodNoReceipt    = "no-receipt"
 	methodServerError  = "server-error"
+	methodRefused      = "refused"
 	methodNoResponse   = "no-response"
 	methodHashMismatch = "hash-mismatch"
 	methodUnpinned     = "not-notarized"
@@ -68,6 +80,18 @@ const (
 	// response a "got nothing" ruling hands the buyer inline.
 	maxCallRequest = 512 << 10
 	maxHandedOver  = 256 << 10
+
+	// waitProbes is how many times, spread over the grace, a seller's
+	// record is read again while it can't be; minFailedReads how many of
+	// those reads must have failed, with none succeeding, before the
+	// call is ruled on without the record. Two failures at the ends of
+	// the grace are not an unreachable seller.
+	waitProbes     = 5
+	minFailedReads = 3
+	// servingSlack is added to the longest a paywall serves one request
+	// for (paywall.PaidRequestTimeout) before a record still marked as
+	// being served is taken for a call that never finished.
+	servingSlack = time.Minute
 )
 
 // callKey is a call's key in the store, the model's counters and the
@@ -344,23 +368,67 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 			e.Payee, id, me)
 	}
 
-	// A seller whose record can't be read gets a while to come back: its
-	// record may hold a later receipt than the buyer's.
-	if view == nil && unreachable {
-		first := s.store.evidenceWait(key)
+	// A listing alone is consent only where the seller's own record
+	// holds this escrow's call: otherwise anyone could open an escrow to
+	// a listed seller and have a refund put on its record.
+	if consent == consentListing && view == nil {
+		return nil, nil, refuse(http.StatusConflict, "call_unchecked",
+			"the seller (%s) lists this arbiter, but its service has no record of a call paid by escrow %d (or can't be read), and the request carries nothing the seller signed for this escrow. Send its signed offer for the escrow's invoice (offer, with method and requestHash: the 402's extra.signedOffer) or its receipt. The arbiter rules only on calls the seller took on",
+			e.Payee, id)
+	}
+
+	// A call still being served: the paywall writes the record before it
+	// asks its upstream, and the response and receipt may yet come. It
+	// has as long as a paywall serves one request for, counted from this
+	// arbiter's first sight of it (the record's own time is the seller's
+	// word).
+	if view != nil && view.Serving != 0 {
+		wait := s.store.evidenceWait(key)
 		now := s.now()
-		if first.IsZero() {
+		first := now
+		if wait != nil {
+			first = wait.first()
+		} else if !dry {
+			if err := s.store.startEvidenceWait(key, callWait{}, now); err != nil {
+				return nil, nil, refuse(http.StatusServiceUnavailable, "state_unavailable", "this arbiter couldn't record the request; ask again later")
+			}
+		}
+		if until := first.Add(paywall.PaidRequestTimeout + servingSlack); now.Before(until) {
+			return nil, nil, &refusal{HTTP: http.StatusServiceUnavailable, Code: "evidence_unavailable", Retry: until.UTC().Format(time.RFC3339),
+				Message: fmt.Sprintf("the seller's service says the call paid by escrow %d is being served right now: its response and receipt may still come. Ask again once it has answered, or at %s: a call still unanswered then is ruled on as it stands", id, until.UTC().Format(time.RFC3339))}
+		}
+	}
+
+	// A seller whose record can't be read gets a while to come back: its
+	// record may hold a later receipt than the buyer's. The arbiter reads
+	// it again through the grace (probeWaits), and one read that works
+	// ends the wait: only a seller unreachable across the grace is ruled
+	// on without its record.
+	if view == nil && unreachable {
+		wait := s.store.evidenceWait(key)
+		now := s.now()
+		every := d.grace / waitProbes
+		if wait == nil {
 			if !dry {
-				if err := s.store.startEvidenceWait(key, now); err != nil {
+				if err := s.store.startEvidenceWait(key, callWait{URLs: urls, Payee: e.Payee, ID: id, Failed: 1, LastFailed: now.UTC().Format(time.RFC3339)}, now); err != nil {
 					return nil, nil, refuse(http.StatusServiceUnavailable, "state_unavailable", "this arbiter couldn't record the request; ask again later")
 				}
 			}
-			first = now
+			wait = &callWait{First: now.UTC().Format(time.RFC3339), Failed: 1}
+		} else if !dry {
+			wait = s.store.noteFailedRead(key, now, every)
 		}
-		if until := first.Add(d.grace); now.Before(until) {
+		until := wait.first().Add(d.grace)
+		if now.Before(until) || (len(urls) > 0 && wait.Failed < minFailedReads) {
+			if !now.Before(until) {
+				until = now.Add(every)
+			}
 			return nil, nil, &refusal{HTTP: http.StatusServiceUnavailable, Code: "evidence_unavailable", Retry: until.UTC().Format(time.RFC3339),
-				Message: fmt.Sprintf("the seller's record of the call paid by escrow %d can't be read right now. It has until %s to answer; ask again then, and the call is ruled on without it (a seller that can't show what it answered is refunded against)", id, until.UTC().Format(time.RFC3339))}
+				Message: fmt.Sprintf("the seller's record of the call paid by escrow %d can't be read right now. It has until %s to answer; ask again then, and if it stayed unreachable the call is ruled on without it", id, until.UTC().Format(time.RFC3339))}
 		}
+	} else if !dry && (view == nil || view.Serving == 0) {
+		// The seller's service answered: any wait is over.
+		s.store.clearEvidenceWait(key)
 	}
 
 	r := &Ruling{
@@ -382,13 +450,17 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 		return r, nil, nil
 	}
 
-	// The receipt ruled on: the later of the seller's record and the
-	// buyer's copy. A second try after a server error is signed later.
+	// The receipt ruled on is the buyer's copy: what the buyer got. The
+	// seller's record replaces it only where the buyer's copy is of a
+	// try that wasn't served and the record holds a later one (the retry
+	// on the same escrow). A seller can sign another receipt for an
+	// escrow at any time; a later one never displaces a served response
+	// the buyer holds the receipt of.
 	receipt, header, from := sellerReceipt, "", "seller"
 	if view != nil {
 		header = view.Receipt
 	}
-	if buyerReceipt != nil && (receipt == nil || buyerReceipt.At > receipt.At) {
+	if buyerReceipt != nil && (receipt == nil || !paywall.Unserved(buyerReceipt.Status) || buyerReceipt.At >= receipt.At) {
 		receipt, header, from = buyerReceipt, req.Receipt, "buyer"
 	}
 	if receipt == nil {
@@ -403,8 +475,33 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 	c.Receipt, c.ReceiptHash, c.ReceiptFrom = header, paywall.ReceiptHeaderHash(header), from
 	c.Status, c.Method, c.Path, c.RequestHash, c.ResponseHash = receipt.Status, receipt.Method, receipt.Path, receipt.RequestHash, receipt.ResponseHash
 
-	if receipt.Status >= 500 {
-		return decided(methodServerError, verdictRefund, "The seller's own signed receipt says it answered this call with HTTP %d: a server error is not what was sold.", receipt.Status)
+	// The same test the paywall uses to free the escrow for another try.
+	if paywall.Unserved(receipt.Status) {
+		if receipt.Status >= 500 {
+			return decided(methodServerError, verdictRefund, "The seller's own signed receipt says it answered this call with HTTP %d: a server error is not what was sold.", receipt.Status)
+		}
+		return decided(methodRefused, verdictRefund, "The seller's own signed receipt says it answered this call with HTTP %d: the buyer was refused, not served.", receipt.Status)
+	}
+
+	// A claim, if one is made, is the buyer's alone.
+	if req.Claim != "" {
+		if err := paywall.VerifyCallClaim(ctx, d.keys, req.Auth, chainID, me, id, e.Payer, req.Claim, req.Detail, s.now()); err != nil {
+			return nil, nil, refuse(http.StatusForbidden, "not_buyer", "a claim about a call is the buyer's to make, signed with the key of the escrow's payer (%s): %v", e.Payer, err)
+		}
+		c.Claim, c.ClaimSha = req.Claim, paywall.HashHex([]byte(req.Detail))
+		var claim paywall.CallClaim
+		if paywall.DecodeHeader(req.Auth, &claim) == nil {
+			c.ClaimProof = claim.Signature
+		}
+	}
+
+	// The seller signed that it served this call, and its record can't
+	// be read. Without the buyer's own claim that is no ground: the
+	// buyer may hold the response, and anyone can ask for a ruling.
+	if view == nil && req.Claim == "" {
+		return nil, nil, refuse(http.StatusConflict, "no_grounds",
+			"the seller signed a receipt for this call (HTTP %d), and its record of the call %s. That alone refunds nothing: the buyer may claim %q or %q, signed (auth); otherwise the escrow pays the seller at its deadline",
+			receipt.Status, map[string]string{"none": "is gone", "unreachable": "can't be read"}[c.Record], paywall.ClaimNothing, paywall.ClaimBad)
 	}
 
 	var body []byte
@@ -430,14 +527,6 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 		return nil, nil, refuse(http.StatusConflict, "no_grounds",
 			"the seller signed a receipt for this call (HTTP %d) and shows the response it commits to, so nothing is refunded on the record alone. The buyer may claim %q or %q, signed (auth); otherwise the escrow pays the seller at its deadline",
 			receipt.Status, paywall.ClaimNothing, paywall.ClaimBad)
-	}
-	if err := paywall.VerifyCallClaim(ctx, d.keys, req.Auth, chainID, me, id, e.Payer, req.Claim, req.Detail, s.now()); err != nil {
-		return nil, nil, refuse(http.StatusForbidden, "not_buyer", "a claim about a call is the buyer's to make, signed with the key of the escrow's payer (%s): %v", e.Payer, err)
-	}
-	c.Claim, c.ClaimSha = req.Claim, paywall.HashHex([]byte(req.Detail))
-	var claim paywall.CallClaim
-	if paywall.DecodeHeader(req.Auth, &claim) == nil {
-		c.ClaimProof = claim.Signature
 	}
 
 	// Is the receipt pinned to when the call was served? The seller's
@@ -504,6 +593,55 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 	r.Method, r.Model, r.Findings, r.Verdict, r.Reasons = methodModel, j.Model, j.Findings, j.Verdict, j.Reasons
 	r.DecidedAt = s.now().UTC().Format(time.RFC3339)
 	return r, nil, nil
+}
+
+// probeWaits reads again the record of every call waiting on an
+// unreachable seller. A read that works (the record, or the service's own
+// "no such call") ends the wait, so the grace starts over if the seller
+// drops out again; one that fails is counted. main runs it through each
+// grace (waitProbes times).
+func (s *service) probeWaits(ctx context.Context) {
+	d := s.calls
+	if d == nil {
+		return
+	}
+	for key, w := range s.store.waiting() {
+		if len(w.URLs) == 0 || ctx.Err() != nil {
+			continue // a call being served, or nowhere to read
+		}
+		reached := false
+		for _, u := range w.URLs {
+			rctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			_, err := d.read(rctx, u, w.Payee, w.ID)
+			cancel()
+			if err == nil {
+				reached = true
+				break
+			}
+		}
+		if reached {
+			s.store.clearEvidenceWait(key)
+		} else {
+			s.store.noteFailedRead(key, s.now(), d.grace/waitProbes)
+		}
+	}
+}
+
+// runProbes calls probeWaits until ctx ends.
+func (s *service) runProbes(ctx context.Context) {
+	if s.calls == nil || s.calls.grace <= 0 {
+		return
+	}
+	t := time.NewTicker(s.calls.grace / waitProbes)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.probeWaits(ctx)
+		}
+	}
 }
 
 // offerTied reports whether a signed offer is for this escrow: the
