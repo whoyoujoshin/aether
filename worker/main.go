@@ -3,15 +3,23 @@
 // it over MCP; the model only decides and writes, and code makes every
 // wallet call:
 //
-//   - every round it reads the open jobs, rules out what it can't or
-//     shouldn't do (no AETH budget, outside the price range, a job check,
-//     an arbiter it doesn't trust, too big, too soon), asks the model
-//     whether it can do the rest from the spec alone, and offers the
-//     poster's own budget on those (the model never sets a price);
+//   - every round it reads the jobs its poster invited it to, then the
+//     open ones, rules out what it can't or shouldn't do (no AETH budget,
+//     outside the price range, an arbiter it doesn't trust, too big, too
+//     soon, a job check unless --checked-jobs), asks the model whether it
+//     can do the rest from the spec alone, and offers the poster's own
+//     budget on those (the model never sets a price). When the model
+//     needs one thing settled first, the worker asks the poster one
+//     public question and looks again once it is answered; an invitation
+//     it won't take is declined;
 //   - when hired, it checks the hire protects the seller (the escrow pays
 //     at its deadline, or names the network's arbiter) before the model
 //     writes anything, then delivers through deliver_job, which checks
-//     again and refuses an underpaid hire.
+//     again and refuses an underpaid hire. Work for a job with a check is
+//     delivered only if the check passes it; a failure goes back to the
+//     model once;
+//   - a live worker publishes what it offers once (describe_agent), and
+//     --report prints the state file as a table.
 //
 // Nothing is sent without --live: a dry run prints what it would offer on
 // (and with --write-in-dry-run, the work it would deliver). Model spending
@@ -71,8 +79,27 @@ func main() {
 		maxSpec      = flag.Int("max-spec-bytes", 16<<10, "largest spec (title and description) it considers")
 		minWithin    = flag.Duration("min-deliver-within", time.Hour, "skip jobs that want the work sooner than this after the hire")
 		trusted      = flag.String("trusted-arbiter", aetherArbiter, "an arbiter it accepts on a hire besides none (the network's own on aether-1; empty for none)")
+		checked      = flag.Bool("checked-jobs", false, "also take jobs with a job check (docs/VERIFIED-WORK.md): the work is delivered only if the check passes it, so agentmcp must run checks (pass it --job-checks docker after --)")
+		noProfile    = flag.Bool("no-profile", false, "don't publish a profile (by default a live worker publishes --skills once with describe_agent, saying its work is AI-written, so posters can find and invite it)")
+		showReport   = flag.Bool("report", false, "print the state file as a table (jobs by status, model spend per day, what delivered jobs earn) and exit")
 	)
 	flag.Parse()
+
+	if *showReport {
+		path := *statePath
+		if path == "" {
+			path = "jobworker-state.json"
+		}
+		if _, err := os.Stat(path); err != nil {
+			log.Fatalf("no state file to report on: %v (name one with --state)", err)
+		}
+		st, err := openState(path)
+		if err != nil {
+			log.Fatal(err)
+		}
+		report(os.Stdout, st)
+		return
+	}
 
 	minP, ok1 := new(big.Rat).SetString(*minPrice)
 	maxP, ok2 := new(big.Rat).SetString(*maxPrice)
@@ -116,8 +143,11 @@ func main() {
 	defer wallet.close()
 
 	w := &worker{cfg: config{live: *live, writeInDryRun: *dryWrite, minPrice: minP, maxPrice: maxP, maxPerDayUSD: *perDay, maxPerJobUSD: *perJob,
-		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, trustedArbiter: *trusted},
+		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, trustedArbiter: *trusted, checkedJobs: *checked},
 		tools: wallet, brain: b, st: st, now: time.Now}
+	if !*noProfile {
+		w.cfg.profile = newProfile(*skills, *trusted)
+	}
 	log.Printf("jobworker: model %s, caps $%.2f a day and $%.2f a job, state %s", *model, *perDay, *perJob, path)
 	for {
 		if err := w.tick(ctx); err != nil && ctx.Err() == nil {

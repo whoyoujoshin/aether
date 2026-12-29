@@ -24,15 +24,49 @@ type fakeWallet struct {
 	offers   map[string]string // jobId -> price
 	delivers map[string]string // jobId -> content
 	pending  map[string]int    // tool -> how many more calls answer "pending"
+
+	args      map[string][]map[string]any // tool -> the arguments of each call
+	asked     map[string]string           // jobId -> question
+	declined  map[string]int              // jobId -> decline_invitation calls
+	profiles  []map[string]any            // describe_agent calls that sent something
+	checksOff bool                        // run_job_check answers JOB_CHECKS_OFF
 }
 
 type fakeJob struct {
 	summary jobSummary
 	detail  jobDetail
+	invited bool
+	// check, when set, is the job's check: whether it passes content, and
+	// what it prints.
+	check func(content string) (bool, string)
 }
 
 func newWallet(t *testing.T) *fakeWallet {
-	return &fakeWallet{t: t, jobs: map[string]*fakeJob{}, offers: map[string]string{}, delivers: map[string]string{}, pending: map[string]int{}}
+	return &fakeWallet{t: t, jobs: map[string]*fakeJob{}, offers: map[string]string{}, delivers: map[string]string{}, pending: map[string]int{},
+		args: map[string][]map[string]any{}, asked: map[string]string{}, declined: map[string]int{}}
+}
+
+// addChecked adds a job with a check.
+func (f *fakeWallet) addChecked(id string, spec specDTO, check func(string) (bool, string)) *fakeJob {
+	spec.Check = map[string]any{"image": "img@sha256:00", "command": []string{"sh", "/aether/check"}}
+	j := f.add(id, spec)
+	j.summary.Checked, j.check = true, check
+	return j
+}
+
+// invite makes job id one whose poster invited the worker.
+func (f *fakeWallet) invite(id string) {
+	f.jobs[id].invited, f.jobs[id].summary.InvitedYou = true, true
+}
+
+// answer answers the worker's question on job id.
+func (f *fakeWallet) answer(id, text string) {
+	f.jobs[id].detail.Questions[0].Answer = text
+}
+
+// settle ends the escrow of job id's hire.
+func (f *fakeWallet) settle(id, status string) {
+	f.jobs[id].detail.Escrow.Status = status
 }
 
 func (f *fakeWallet) add(id string, spec specDTO) *fakeJob {
@@ -72,15 +106,62 @@ func (f *fakeWallet) called(tool string) int {
 
 func (f *fakeWallet) call(_ context.Context, tool string, args map[string]any, out any) error {
 	f.calls = append(f.calls, tool)
+	f.args[tool] = append(f.args[tool], args)
+	if _, ok := args["allowFailingCheck"]; ok {
+		f.t.Fatalf("%s was passed allowFailingCheck", tool)
+	}
 	var res any
 	switch tool {
+	case "describe_agent":
+		if f.pending[tool] > 0 {
+			f.pending[tool]--
+			res = actionResult{Status: "pending"}
+			break
+		}
+		if len(f.profiles) > 0 && fmt.Sprint(f.profiles[len(f.profiles)-1]) == fmt.Sprint(args) {
+			res = actionResult{Status: "already_described"}
+			break
+		}
+		f.profiles = append(f.profiles, args)
+		res = actionResult{Status: "confirmed", TxHash: "ABOUT"}
+	case "ask_about_job":
+		if f.pending[tool] > 0 {
+			f.pending[tool]--
+			res = actionResult{Status: "pending"}
+			break
+		}
+		id := args["jobId"].(string)
+		f.asked[id] = args["question"].(string)
+		f.jobs[id].detail.Questions = append(f.jobs[id].detail.Questions, struct {
+			ID     string `json:"id"`
+			Asker  string `json:"asker"`
+			Text   string `json:"text"`
+			Answer string `json:"answer"`
+		}{ID: "q" + id, Asker: selfAddr, Text: args["question"].(string)})
+		res = actionResult{Status: "confirmed", TxHash: "ASK" + id, QuestionID: "q" + id}
+	case "decline_invitation":
+		id := args["jobId"].(string)
+		f.declined[id]++
+		f.jobs[id].invited = false
+		res = actionResult{Status: "confirmed", TxHash: "DECLINE" + id}
+	case "run_job_check":
+		if f.checksOff {
+			return &toolError{Code: "JOB_CHECKS_OFF", Message: "job checks are off on this server"}
+		}
+		passed, output := f.jobs[args["jobId"].(string)].check(args["content"].(string))
+		res = map[string]any{"result": map[string]any{"passed": passed, "exitCode": map[bool]int{true: 0, false: 1}[passed], "output": output}}
 	case "get_balance":
 		res = map[string]any{"address": selfAddr}
 	case "find_jobs":
 		var list []jobSummary
 		for _, j := range f.jobs {
 			mine := j.summary.YourRole != "none"
-			if args["mine"] == true && mine || args["mine"] != true && j.summary.State == "open" {
+			switch {
+			case args["invited"] == true:
+				if j.invited && j.summary.State == "open" {
+					list = append(list, j.summary)
+				}
+			case args["mine"] == true && mine || args["mine"] != true && j.summary.State == "open":
 				list = append(list, j.summary)
 			}
 		}
@@ -90,8 +171,17 @@ func (f *fakeWallet) call(_ context.Context, tool string, args map[string]any, o
 	case "job_inbox":
 		var items []map[string]any
 		for id, j := range f.jobs {
-			if j.detail.YourRole == "hired_seller" && len(j.detail.Deliveries) == 0 {
+			open := j.detail.Escrow != nil && j.detail.Escrow.Status == "open"
+			switch {
+			case j.detail.YourRole == "hired_seller" && len(j.detail.Deliveries) == 0:
 				items = append(items, map[string]any{"jobId": id, "kind": "deliver"})
+			case j.detail.YourRole == "hired_seller" && open:
+				items = append(items, map[string]any{"jobId": id, "kind": "awaiting_payment"})
+			case j.invited && j.detail.YourRole == "none":
+				items = append(items, map[string]any{"jobId": id, "kind": "invited"})
+			}
+			if j.detail.YourRole == "none" && len(j.detail.Questions) > 0 && j.detail.Questions[0].Answer != "" {
+				items = append(items, map[string]any{"jobId": id, "kind": "answered"})
 			}
 		}
 		res = map[string]any{"items": items}
@@ -112,6 +202,11 @@ func (f *fakeWallet) call(_ context.Context, tool string, args map[string]any, o
 			break
 		}
 		id := args["jobId"].(string)
+		if c := f.jobs[id].check; c != nil {
+			if ok, _ := c(args["content"].(string)); !ok {
+				return &toolError{Code: "CHECK_FAILED", Message: "the job's check fails this work"}
+			}
+		}
 		f.delivers[id] = args["content"].(string)
 		f.jobs[id].detail.Deliveries = append(f.jobs[id].detail.Deliveries, struct {
 			Seller string `json:"seller"`
@@ -132,11 +227,26 @@ type fakeBrain struct {
 	ceilingUSD float64
 	assessed   []string
 	written    []string
+	revised    []string
+	// actions, when a job has some, are what assess answers for it, one
+	// per call (the last one repeats).
+	actions map[string][]string
+	views   []jobView // every job assess was shown
+	// outputs are the check outputs revise was given.
+	outputs []string
 }
 
 func (b *fakeBrain) assess(_ context.Context, j jobView) (decision, usage, error) {
 	b.assessed = append(b.assessed, j.ID)
-	return decision{Take: b.take, Reason: "fits", Note: "within the day"}, usage{CostUSD: b.costEach}, nil
+	b.views = append(b.views, j)
+	action := map[bool]string{true: actTake, false: actSkip}[b.take]
+	if seq := b.actions[j.ID]; len(seq) > 0 {
+		action = seq[0]
+		if len(seq) > 1 {
+			b.actions[j.ID] = seq[1:]
+		}
+	}
+	return decision{Action: action, Reason: "fits", Note: "within the day", Question: "Which seat rule\nversion do you mean?"}, usage{CostUSD: b.costEach}, nil
 }
 
 func (b *fakeBrain) write(_ context.Context, j jobView) (work, usage, error) {
@@ -147,7 +257,13 @@ func (b *fakeBrain) write(_ context.Context, j jobView) (work, usage, error) {
 	return work{Complete: true, Content: "the work for " + j.Title}, usage{CostUSD: b.costEach}, nil
 }
 
-func (b *fakeBrain) ceiling(jobView, bool) float64 { return b.ceilingUSD }
+func (b *fakeBrain) revise(_ context.Context, j jobView, prior, output string) (work, usage, error) {
+	b.revised = append(b.revised, j.ID)
+	b.outputs = append(b.outputs, output)
+	return work{Complete: true, Content: "revised: " + prior}, usage{CostUSD: b.costEach}, nil
+}
+
+func (b *fakeBrain) ceiling(jobView, callKind, int) float64 { return b.ceilingUSD }
 
 func newTestWorker(t *testing.T, f *fakeWallet, b *fakeBrain, live bool, path string) *worker {
 	t.Helper()
@@ -180,8 +296,12 @@ func TestDryRunSendsNothing(t *testing.T) {
 	w := newTestWorker(t, f, b, false, "")
 	tick(t, w)
 	tick(t, w)
-	if f.called("offer_on_job") != 0 || f.called("deliver_job") != 0 || f.called("job_inbox") != 0 {
-		t.Fatalf("a dry run sent something: %v", f.calls)
+	for _, c := range f.calls {
+		switch c {
+		case "get_balance", "job_inbox", "find_jobs", "get_job": // read-only
+		default:
+			t.Fatalf("a dry run called %s: %v", c, f.calls)
+		}
 	}
 	if len(b.assessed) != 1 {
 		t.Fatalf("assessed %d times, want once across two rounds", len(b.assessed))

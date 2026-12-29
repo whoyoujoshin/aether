@@ -2,8 +2,11 @@
 # The Claude job worker (worker/, docs/JOBWORKER.md) against a real node:
 # a one-validator aether-rc chain, the job board's host, the worker driving
 # a real agentmcp, and a stand-in for the Claude API (the real model is
-# never called). It takes any job unless the title says "malware", and
-# writes "Stand-in work for <title>".
+# never called). It takes any job unless the title says "malware", asks one
+# question about a job whose title says "vague" (until its poster answers),
+# and writes "Stand-in work for <title>", or "answer: 42" for a job whose
+# check wants that line. Job checks run through a stand-in for docker that
+# runs the check's script here, with no container.
 #
 #   1. a dry run sends nothing, and makes the worker's key
 #   2. live: the worker offers the budget on the jobs it can do and skips
@@ -14,6 +17,16 @@
 #   4. hired by an unprotected escrow (refunds at its deadline): declined,
 #      and the model is never asked to write
 #   5. a restart: nothing is written or sent again
+#   6. the profile: published once, saying the work is AI-written, with the
+#      skills from --skills; the restart didn't publish it again
+#   7. jobs with a check: work that passes is delivered; work that fails
+#      goes back to the model once with the check's output and is delivered
+#      when the revision passes; work that still fails is never delivered
+#   8. a question: asked once in public, and the job is offered on once its
+#      poster answers
+#   9. invitations: an invited job the worker can do gets an offer, and one
+#      it won't do gets a decline on chain
+#  10. --report prints the state file as a table
 #
 #   scripts/rc/jobworker.sh
 #
@@ -97,14 +110,25 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         system=body["system"][0]["text"]; user=body["messages"][0]["content"][0]["text"]
-        job=json.loads(user.split("\n\n",1)[1])
-        kind="assess" if system.startswith("You decide which jobs") else "write"
-        open(S+"/model-requests","a").write(json.dumps({"kind":kind,"title":job["title"],"effort":body.get("output_config",{}).get("effort")})+"\n")
+        job=json.JSONDecoder().raw_decode(user.split("\n\n",1)[1])[0]  # a revision has more after the job
+        kind="assess" if system.startswith("You decide which jobs") else ("revise" if "This time you're revising" in system else "write")
+        title=job["title"]
+        rec={"kind":kind,"title":title,"effort":body.get("output_config",{}).get("effort"),"mayAsk":job.get("mayAsk"),"check":"check" in job,
+             "answers":[q.get("answer","") for q in job.get("questions",[])]}
+        if kind=="revise":
+            more=json.loads(user.split("\n\n")[-1]); rec["checkOutput"]=more["checkOutput"]; rec["earlier"]=more["yourEarlierWork"]
+        open(S+"/model-requests","a").write(json.dumps(rec)+"\n")
         if kind=="assess":
-            take="malware" not in job["title"]
-            text=json.dumps({"take":take,"reason":"stand-in: "+("fits" if take else "harmful"),"note":"stand-in, within a day" if take else ""})
+            action="skip" if "malware" in title else "take"
+            if "vague" in title and not any(rec["answers"]): action="ask"
+            text=json.dumps({"action":action,"reason":"stand-in: "+{"take":"fits","skip":"harmful","ask":"one thing is open"}[action],
+                "note":"stand-in, within a day" if action=="take" else "","question":"Which sea do you mean?" if action=="ask" else ""})
+        elif "check" in job:
+            # "wrong first" gets it right on the revision; "always wrong" never does.
+            right="wrong" not in title or (kind=="revise" and "wrong first" in title)
+            text=json.dumps({"complete":True,"content":"answer: 42" if right else "answer: 41","reason":""})
         else:
-            text=json.dumps({"complete":True,"content":"Stand-in work for "+job["title"]+".","reason":""})
+            text=json.dumps({"complete":True,"content":"Stand-in work for "+title+".","reason":""})
         out=json.dumps({"id":"msg_stub","type":"message","role":"assistant","model":"claude-opus-5-5","stop_reason":"end_turn",
             "content":[{"type":"text","text":text}],"usage":{"input_tokens":1000,"output_tokens":200}}).encode()
         self.send_response(200); self.send_header("Content-Type","application/json"); self.send_header("Content-Length",str(len(out))); self.end_headers(); self.wfile.write(out)
@@ -115,9 +139,41 @@ python3 $S/stub.py $S > $S/stub.log 2>&1 &
 touch $S/model-requests
 requests() { grep -c "\"kind\": \"$1\"" $S/model-requests; }
 
-# job TITLE BUDGET WITHIN: posts a job as the buyer; prints its id.
+# The stand-in for docker: agentmcp's check runner calls "docker pull" and
+# "docker run" (jobs.DockerRunner). This one runs the check's command here,
+# with the delivery's path in AETHER_DELIVERY, and no container: only for a
+# check this script wrote itself.
+mkdir -p $S/fakebin
+cat > $S/fakebin/docker <<'DKEOF'
+#!/bin/bash
+[ "$1" = run ] || exit 0
+shift; delivery=""; script=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --mount) case "$2" in
+        *dst=/aether/delivery*) delivery=${2#type=bind,src=}; delivery=${delivery%%,*};;
+        *dst=/aether/check*) script=${2#type=bind,src=}; script=${script%%,*};;
+      esac; shift 2;;
+    --entrypoint) entry=$2; shift 2; shift; break;;   # then the image, then the arguments
+    --rm|--read-only) shift;;
+    *) shift 2;;
+  esac
+done
+args=(); for a in "$@"; do [ "$a" = /aether/check ] && a=$script; args+=("$a"); done
+AETHER_DELIVERY=$delivery exec "$entry" "${args[@]}"
+DKEOF
+chmod +x $S/fakebin/docker
+
+# job TITLE BUDGET WITHIN [checked]: posts a job as the buyer; prints its
+# id. A checked job's check passes a delivery that is the line "answer: 42".
 job() {
-  python3 -c 'import json,sys;print(json.dumps({"title":sys.argv[1],"description":"Write three short lines about "+sys.argv[1]+".","budget":sys.argv[2],"deliverWithin":sys.argv[3]},separators=(",",":")),end="")' "$1" "$2" "$3" > $S/spec
+  python3 -c 'import json,sys
+spec={"title":sys.argv[1],"description":"Write three short lines about "+sys.argv[1]+".","budget":sys.argv[2],"deliverWithin":sys.argv[3]}
+if len(sys.argv)>4:
+    spec["description"]="Deliver exactly the line: answer: 42"
+    spec["check"]={"image":"busybox@sha256:"+"0"*64,"command":["sh","/aether/check"],
+        "script":"grep -qx \"answer: 42\" \"$AETHER_DELIVERY\" || { echo \"FAIL: want the line answer: 42, got: $(head -c 80 \"$AETHER_DELIVERY\")\"; exit 1; }\n"}
+print(json.dumps(spec,separators=(",",":")),end="")' "$@" > $S/spec
   local sh; sh=$(sha256sum $S/spec | cut -c1-64)
   local h; h=$(send buyer $BOARD 1uaeth "job-post:$sh")
   # The host takes the text once it has read the block naming it.
@@ -128,8 +184,15 @@ job() {
 # isjob ID: a job id is 16 hex digits (job() runs in a subshell, where a
 # failure can't stop the script).
 isjob() { [[ "$1" =~ ^[0-9a-f]{16}$ ]] || fail "not a job id: $1"; }
-WARGS=(--agentmcp $S/bin/agentmcp --model-base-url http://127.0.0.1:8598 --trusted-arbiter "" --every 3s)
-AARGS=(-- --chain-id $CID --grpc localhost:9090 --rpc http://127.0.0.1:26657 --keyring-dir $S/worker-kr --keyring-backend test --job-board http://127.0.0.1:8404/jobs)
+WARGS=(--agentmcp $S/bin/agentmcp --model-base-url http://127.0.0.1:8598 --trusted-arbiter "" --every 3s --checked-jobs --max-open-offers 20
+  --skills "Short written work: summaries, explanations, Answers to sums")
+AARGS=(-- --chain-id $CID --grpc localhost:9090 --rpc http://127.0.0.1:26657 --keyring-dir $S/worker-kr --keyring-backend test --job-board http://127.0.0.1:8404/jobs --job-checks docker)
+field() { python3 -c "import json,sys;print(json.load(open('$S/state.json'))['jobs'].get(sys.argv[1],{}).get(sys.argv[2],''))" "$1" "$2" 2>/dev/null; }
+# memo HASH: the memo of a transaction that succeeded.
+memo() { HOME=$S/a $B q tx $1 --node tcp://localhost:26657 -o json | python3 -c 'import json,sys;t=json.load(sys.stdin);assert t["code"]==0;print(t["tx"]["body"]["memo"])'; }
+# memos ADDRESS: every memo the address sent, one a line.
+memos() { HOME=$S/a $B q txs --query "message.sender='$1'" --limit 100 --node tcp://localhost:26657 -o json | python3 -c 'import json,sys
+for t in json.load(sys.stdin)["txs"]: print(t["tx"]["body"]["memo"])'; }
 status() { python3 -c "import json,sys;print(json.load(open('$S/state.json'))['jobs'].get(sys.argv[1],{}).get('status',''))" "$1" 2>/dev/null; }
 waitfor() { for i in $(seq 1 60); do [ "$(status $1)" = "$2" ] && return 0; sleep 2; done; fail "job $1 never reached $2 (is $(status $1))"; }
 
@@ -149,7 +212,7 @@ U=$(job "paid in usdc" "2 USDC" 24h)
 R=$(job "a rush job" "1 AETH" 30m)
 E=$(job "the hills" "0.5 AETH" 24h)
 for j in "$M" "$U" "$R" "$E"; do isjob "$j"; done
-start_worker() { ANTHROPIC_API_KEY=stand-in nohup $S/bin/jobworker "${WARGS[@]}" --live --state $S/state.json "${AARGS[@]}" >> $S/worker.log 2>&1 & }
+start_worker() { PATH=$S/fakebin:$PATH ANTHROPIC_API_KEY=stand-in nohup $S/bin/jobworker "${WARGS[@]}" --live --state $S/state.json "${AARGS[@]}" >> $S/worker.log 2>&1 & }
 start_worker
 waitfor $A offered; waitfor $E offered; waitfor $M skipped; waitfor $U skipped; waitfor $R skipped
 python3 - "$S/state.json" "$A" "$E" "$M" "$U" "$R" <<'PYEOF' || fail "the offers"
@@ -204,6 +267,81 @@ start_worker; sleep 12
 [ "$(wc -l < $S/model-requests)" = "$before" ] || fail "the model was asked again after a restart"
 [ "$(status $A)" = delivered ] && [ "$(status $E)" = declined ] || fail "state after the restart"
 python3 -c "import json;s=json.load(open('$S/state.json'));print('   nothing asked or sent again; model spend recorded: \$%.4f'%sum(s['spentUsdByDay'].values()))"
+
+echo "== 6: the profile"
+[ "$(grep -c 'profile published' $S/worker.log)" = 1 ] || fail "the profile was published $(grep -c 'profile published' $S/worker.log) times across a restart, want once"
+PH=$(sed -n 's/.*profile published (confirmed, sha256 \([0-9a-f]\{64\}\)).*/\1/p' $S/worker.log)
+[ -n "$PH" ] || fail "no profile hash in the log"
+[ "$(memos $W | grep -c "^about:v1:$PH\$")" = 1 ] || fail "the profile's memo isn't on chain once"
+curl -s localhost:8404/jobs/blobs/$PH | python3 -c '
+import json,sys
+a=json.load(sys.stdin)
+assert a["summary"].startswith("AI-written"), a
+assert a["skills"]==["short written work","summaries","explanations","answers to sums"], a
+print("   on the host:", a["summary"], a["skills"])' || fail "the profile on the host"
+
+echo "== 7: jobs with a check"
+C1=$(job "a checked sum" "1 AETH" 24h checked)
+C2=$(job "a sum wrong first" "1 AETH" 24h checked)
+C3=$(job "a sum always wrong" "1 AETH" 24h checked)
+for j in "$C1" "$C2" "$C3"; do isjob "$j"; done
+for j in $C1 $C2 $C3; do waitfor $j offered; done
+for j in $C1 $C2 $C3; do escrow buyer $W 1000000uaeth "job:$j" release 72h >/dev/null; done
+waitfor $C1 delivered; waitfor $C2 delivered; waitfor $C3 declined
+AH=$(printf 'answer: 42' | sha256sum | cut -c1-64)
+for j in $C1 $C2; do [ "$(memo $(field $j txHash))" = "job-deliver:$j:$AH" ] || fail "the checked delivery of $j on chain"; done
+[ "$(field $C1 revised)" = "" ] && [ "$(field $C2 revised)" = True ] && [ "$(field $C3 revised)" = True ] || fail "which jobs were revised"
+memos $W | grep -q "^job-deliver:$C3:" && fail "work that fails its check was delivered"
+[ "$(requests revise)" = 2 ] || fail "the model revised $(requests revise) times, want 2 (once a failing job)"
+python3 - "$S/model-requests" <<'PYEOF' || fail "what the revision was shown"
+import json,sys
+r=[json.loads(l) for l in open(sys.argv[1]) if '"kind": "revise"' in l]
+for x in r:
+    assert x["earlier"]=="answer: 41" and "FAIL: want the line answer: 42, got: answer: 41" in x["checkOutput"], x
+print("   the revision was shown its earlier work and the check's output:", r[0]["checkOutput"].strip())
+PYEOF
+echo "   passing work delivered; failing work revised once: delivered when it then passed, declined when it didn't ($(field $C3 reason))"
+
+echo "== 8: a question"
+Q=$(job "a vague sea" "1 AETH" 24h); isjob "$Q"
+waitfor $Q asked
+QID=$(field $Q questionId)
+[ "$(memos $W | grep -c "^job-ask:$Q:Which sea do you mean?\$")" = 1 ] || fail "the question isn't on chain once"
+sleep 8   # more rounds: nothing more is asked while the poster is silent
+[ "$(grep -c '"title": "a vague sea"' $S/model-requests)" = 1 ] || fail "the model was asked again before the answer"
+send buyer $BOARD 1uaeth "job-answer:$Q:$QID:The North Sea." >/dev/null
+waitfor $Q offered
+python3 - "$S/model-requests" <<'PYEOF' || fail "the second look at the vague job"
+import json,sys
+r=[json.loads(l) for l in open(sys.argv[1]) if '"title": "a vague sea"' in l]
+assert len(r)==2 and r[0]["mayAsk"] is True and r[1]["mayAsk"] is False and r[1]["answers"]==["The North Sea."], r
+print("   asked once, then offered once the poster answered:", r[1]["answers"][0])
+PYEOF
+[ "$(memos $W | grep -c "^job-ask:$Q:")" = 1 ] || fail "more than one question"
+
+echo "== 9: invitations"
+I1=$(job "the invited hills" "0.5 AETH" 24h)
+I2=$(job "invited to write malware" "1 AETH" 24h)
+I3=$(job "invited at a rush" "1 AETH" 30m)
+for j in "$I1" "$I2" "$I3"; do isjob "$j"; done
+for j in $I1 $I2 $I3; do send buyer $BOARD 1uaeth "job-invite:$j:$W" >/dev/null; done
+waitfor $I1 offered; waitfor $I2 skipped; waitfor $I3 skipped
+for j in $I2 $I3; do
+  for i in $(seq 1 30); do [ "$(field $j inviteDeclined)" = True ] && break; sleep 2; done
+  [ "$(memos $W | grep -c "^job-decline:$j\$")" = 1 ] || fail "the invitation to $j wasn't declined once on chain"
+done
+memos $W | grep -q "^job-decline:$I1" && fail "declined an invitation it offered on"
+echo "   offered on the invited job it can do; declined the two it won't take (the model's no, and a rush job)"
+
+echo "== 10: --report"
+$S/bin/jobworker --report --state $S/state.json > $S/report.txt || fail "--report"
+python3 - "$S/report.txt" "$A" "$C3" "$Q" <<'PYEOF' || { cat $S/report.txt; fail "the report"; }
+import sys
+t=" ".join(open(sys.argv[1]).read().split()); a,c3,q=sys.argv[2:]
+for want in ["delivered 3","declined 2","offered 2","skipped 5","paid 1 1 AETH","awaiting payment 2 2 AETH",a+" delivered 1 AETH",c3+" declined",q+" offered","total 0."]:
+    assert want in t, want
+PYEOF
+sed 's/^/   /' $S/report.txt
 
 pkill -f "$S/bin/"; pkill -f "$S/stub.py"
 echo "PASS"
