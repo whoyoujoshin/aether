@@ -98,6 +98,10 @@ type Config struct {
 	// (the bazaar extension), so a facilitator that catalogs, such as
 	// Coinbase's, can list it.
 	Bazaar *x402.BazaarSpec
+	// Escrow, if set, also offers the aether-escrow scheme (escrow.go): a
+	// call paid into an escrow the seller's arbiter can refund. Run the
+	// Paywall's RunCalls alongside it and serve CallHandler.
+	Escrow *EscrowConfig
 	// Refunded, if set, reports whether this payment already has a
 	// refund claim. A refunded memo or exact payment is not served
 	// again. Nil (the default) leaves retries after a 5xx unchanged.
@@ -240,6 +244,13 @@ func New(cfg Config) (*Paywall, error) {
 			return nil, fmt.Errorf("offer-receipts wouldn't verify: %w", err)
 		}
 	}
+	if cfg.Escrow != nil {
+		esc := *cfg.Escrow
+		if err := esc.check(&cfg); err != nil {
+			return nil, err
+		}
+		cfg.Escrow = &esc
+	}
 	p := &Paywall{cfg: cfg, secret: cfg.Secret, store: cfg.Store, txs: txs, pull: newPullState()}
 	if p.secret == nil {
 		p.secret = make([]byte, 32)
@@ -285,6 +296,10 @@ func (p *Paywall) Middleware(next http.Handler) http.Handler {
 		}
 		if pay.Network == p.cfg.Network && pay.Scheme == SchemePull && p.cfg.Pull != nil {
 			p.servePull(w, r, pay.Payload, next)
+			return
+		}
+		if pay.Network == p.cfg.Network && pay.Scheme == SchemeEscrow && p.cfg.Escrow != nil {
+			p.serveEscrow(w, r, pay.Payload, next)
 			return
 		}
 		if pay.Scheme != Scheme || pay.Network != p.cfg.Network {
@@ -440,6 +455,9 @@ func (p *Paywall) schemes() []string {
 	if p.cfg.Upto != nil {
 		out = append(out, x402.SchemeUpto)
 	}
+	if p.cfg.Escrow != nil {
+		out = append(out, SchemeEscrow)
+	}
 	return out
 }
 
@@ -518,6 +536,9 @@ func (p *Paywall) paymentRequiredFor(w http.ResponseWriter, r *http.Request, cod
 			}
 		}
 		body.Accepts = append(body.Accepts, pull)
+	}
+	if p.cfg.Escrow != nil {
+		body.Accepts = append(body.Accepts, p.escrowAccept(body.Accepts[0]))
 	}
 	if p.offerReceiptOn() {
 		var offered []offerAccept

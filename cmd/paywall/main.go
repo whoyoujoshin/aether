@@ -53,6 +53,14 @@
 //	paywall preflight --url <public URL> [--key <payee key> --keyring-dir <dir>] [--cdp-key-file <file>]
 //	paywall list --url <public URL> --key <payee key> --keyring-dir <dir>
 //
+// With --escrow-arbiters and --escrow-calls it also offers escrowed calls
+// (aether-escrow, docs/ESCROWED-CALLS.md): a buyer locks the price in an
+// escrow one of those arbiters can refund, for --escrow-window after the
+// call. It needs --receipt-key. An escrow that pays this service but was
+// locked wrongly is the seller's to refund, by hand:
+//
+//	paywall refund-call --escrow <id> --key <payee key> --keyring-dir <dir>
+//
 // The upstream must not be reachable except through this proxy, or
 // clients can skip paying. Paid requests reach it with X-PAYMENT
 // removed and X-Aether-Payer / X-Aether-Payment-Tx added.
@@ -124,6 +132,7 @@ func main() {
 	price := flag.String("price", "", `price per request with its unit, which also picks the asset everything is charged in: e.g. "0.01 AETH", or "0.05 USDC" with --usdc-channel or --usdc-path (required)`)
 	usdc := wallet.USDCFlags(flag.CommandLine, wallet.USDCSetting{})
 	payFees := wallet.FeeFlags(flag.CommandLine) // what prepaid payouts and pull collections pay for gas
+	escrowFlags := addEscrowFlags(flag.CommandLine)
 	grpcEndpoint := flag.String("grpc", "localhost:9090", "node gRPC endpoint used to verify payments")
 	chainID := flag.String("chain-id", "aether-1", "chain ID payments must be on")
 	description := flag.String("description", "", "what a payment buys, shown to payers and in the service directory")
@@ -182,6 +191,10 @@ func main() {
 	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
 	if len(os.Args) > 1 && os.Args[1] == "list" {
 		listService(os.Args[2:])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "refund-call" {
+		refundCall(os.Args[2:])
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "preflight" {
@@ -493,9 +506,17 @@ func main() {
 		log.Printf("paywall: receipt refunds on (%s), max %s, budget %s per %s, ledger %s", *refundMode, *refundMax, *refundBudget, *refundBudgetWindow, *refundLedger)
 	}
 
+	if cfg.Escrow, err = escrowFlags.config(client, parseSame); err != nil {
+		log.Fatal(err)
+	}
+
 	pw, err := paywall.New(cfg)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if cfg.Escrow != nil {
+		go pw.RunCalls(context.Background(), 5*time.Second)
+		log.Printf("paywall: escrowed calls (aether-escrow) on: arbiters %s, a %s dispute window, records in %s", strings.Join(cfg.Escrow.Arbiters, ", "), cfg.Escrow.Window, *escrowFlags.calls)
 	}
 
 	proxy := newProxy(target)
@@ -512,7 +533,7 @@ func main() {
 		refundHTTP = refunds.Handler(refundEngine)
 		refundApprove = refunds.ApproveHandler(refundEngine, *refundAdminToken)
 	}
-	handler := newHandler(proxy, paid, freePrefixes, pw.ManifestHandler(*name, *description), pw.WithdrawHandler(), refundHTTP, refundApprove)
+	handler := newHandler(proxy, paid, freePrefixes, pw.ManifestHandler(*name, *description), pw.WithdrawHandler(), refundHTTP, refundApprove, pw.CallHandler())
 	if *metricsAddr != "" {
 		pm := newPaywallMetrics()
 		handler = pm.wrap(handler)
@@ -667,7 +688,9 @@ func newProxy(target *url.URL) *httputil.ReverseProxy {
 	return proxy
 }
 
-func newHandler(upstream, paid http.Handler, freePrefixes []string, manifest, withdraw, refund, approve http.Handler) http.Handler {
+// calls, if given and not nil, serves escrowed calls' records under
+// paywall.CallPathPrefix.
+func newHandler(upstream, paid http.Handler, freePrefixes []string, manifest, withdraw, refund, approve http.Handler, calls ...http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// First, before anything is set on the request: the headers the
 		// buyer's Connection header lists go now, with Connection itself,
@@ -712,6 +735,10 @@ func newHandler(upstream, paid http.Handler, freePrefixes []string, manifest, wi
 				approve.ServeHTTP(w, r)
 				return
 			}
+		}
+		if len(calls) > 0 && calls[0] != nil && strings.HasPrefix(r.URL.Path, paywall.CallPathPrefix) {
+			calls[0].ServeHTTP(w, r)
+			return
 		}
 		for _, p := range freePrefixes {
 			if strings.HasPrefix(r.URL.Path, p) {

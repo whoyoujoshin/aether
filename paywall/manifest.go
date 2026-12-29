@@ -45,6 +45,10 @@ type Manifest struct {
 	// extra.aether.bond. The service's own statement: a directory reads
 	// the chain itself.
 	Bond *BondInfo `json:"bond,omitempty"`
+	// Escrow states the aether-escrow offer (escrow.go): the arbiters the
+	// seller accepts for a call and the dispute window. An arbiter reads
+	// it as the seller's consent to rule on its calls.
+	Escrow *ManifestEscrow `json:"escrow,omitempty"`
 }
 
 // ManifestOffer is a way to pay on another network.
@@ -94,6 +98,7 @@ func (p *Paywall) Manifest(name, description string) Manifest {
 		})
 	}
 	m.Bazaar = p.cfg.Bazaar
+	m.Escrow = p.manifestEscrow()
 	if a := p.aetherExtra(); a != nil {
 		m.Bond = a.Bond
 	}

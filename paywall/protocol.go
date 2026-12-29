@@ -145,6 +145,17 @@ type Extra struct {
 	// named an account.
 	Owed string `json:"owed,omitempty"`
 
+	// aether-escrow (escrow.go): the arbiters the seller accepts, how
+	// long the escrow must still run when presented (at least
+	// DisputeWindowSeconds, at most MaxEscrowSeconds), what it must do at
+	// its deadline ("release", or "any"), and where the call's record is
+	// served (CallPath + the escrow id).
+	Arbiters             []string `json:"arbiters,omitempty"`
+	DisputeWindowSeconds int64    `json:"disputeWindowSeconds,omitempty"`
+	MaxEscrowSeconds     int64    `json:"maxEscrowSeconds,omitempty"`
+	OnExpiry             string   `json:"onExpiry,omitempty"`
+	CallPath             string   `json:"callPath,omitempty"`
+
 	Instructions string `json:"instructions"`
 
 	// Aether, if set, states the payee's bonds (bondinfo.go). No scheme
@@ -153,7 +164,7 @@ type Extra struct {
 }
 
 // PaymentPayload is the decoded X-PAYMENT header. Payload's shape
-// depends on Scheme: MemoPayment or PrepaidPayment.
+// depends on Scheme: MemoPayment, PrepaidPayment or EscrowPayment.
 type PaymentPayload struct {
 	X402Version int             `json:"x402Version"`
 	Scheme      string          `json:"scheme"`
@@ -178,6 +189,8 @@ type SettlementResponse struct {
 	// allowance still covers beyond that ("" if unlimited).
 	Owed      string `json:"owed,omitempty"`
 	Allowance string `json:"allowance,omitempty"`
+	// aether-escrow: the escrow that paid.
+	EscrowID uint64 `json:"escrowId,omitempty"`
 	// Extensions carries optional x402 extensions, including a signed
 	// offer-receipt on success when the seller turned that on.
 	Extensions map[string]any `json:"extensions,omitempty"`

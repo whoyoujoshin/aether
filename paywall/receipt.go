@@ -50,8 +50,8 @@ type Receipt struct {
 	PayTo       string `json:"payTo"`
 	Payer       string `json:"payer"`
 	Scheme      string `json:"scheme"`
-	// Payment is the transaction hash (aether-memo) or the request ID
-	// (aether-prepaid) that paid.
+	// Payment is the transaction hash (aether-memo), the request ID
+	// (aether-prepaid) or the escrow id (aether-escrow) that paid.
 	Payment string `json:"payment"`
 	// Amount is what the response cost: a bare number of uaeth for an
 	// AETH price (as receipts always were), or the amount followed by
