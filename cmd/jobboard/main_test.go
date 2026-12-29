@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -268,4 +270,74 @@ func TestAboutUpload(t *testing.T) {
 	keep := makeRoomFrom(nil, map[string]jobs.About{"aether1ada": {Hash: jobs.Hash(b)}})
 	require.False(t, keep(jobs.Hash(b)))
 	require.True(t, keep(jobs.Hash(ob)))
+}
+
+// The record of stored texts tells "never uploaded" from "deleted to make
+// room", survives a restart, a torn last line and a store made before the
+// record existed (whose texts are recorded from then on).
+func TestStoredRecord(t *testing.T) {
+	dir := t.TempDir()
+	// A store from before the record: a text already on disk.
+	old := []byte("older text")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, jobs.Hash(old)), old, 0o600))
+
+	st, err := openStore(dir, 10)
+	require.NoError(t, err)
+	stored, present, since := st.everStored(jobs.Hash(old))
+	require.True(t, stored)
+	require.True(t, present)
+	require.False(t, since.IsZero())
+
+	never := strings.Repeat("ab", 32)
+	stored, present, _ = st.everStored(never)
+	require.False(t, stored, "never uploaded")
+	require.False(t, present)
+
+	// Stored, then deleted to make room: still recorded.
+	_, err = st.put(jobs.Hash([]byte("abcdefgh")), []byte("abcdefgh"), nil)
+	require.NoError(t, err)
+	stored, present, _ = st.everStored(jobs.Hash(old))
+	require.True(t, stored, "deleted to make room, but once stored")
+	require.False(t, present)
+
+	// A torn last line from a crash: the next append starts a fresh line.
+	f, err := os.OpenFile(filepath.Join(dir, storedLog), os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f.WriteString("deadbeef")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+
+	again, err := openStore(dir, 10)
+	require.NoError(t, err)
+	_, _, since2 := again.everStored(never)
+	require.Equal(t, since, since2, "the record keeps its start")
+	for _, h := range []string{jobs.Hash(old), jobs.Hash([]byte("abcdefgh"))} {
+		stored, _, _ = again.everStored(h)
+		require.True(t, stored, h)
+	}
+	_, err = again.put(jobs.Hash([]byte("zz")), []byte("zz"), nil)
+	require.NoError(t, err)
+	third, err := openStore(dir, 10)
+	require.NoError(t, err)
+	stored, _, _ = third.everStored(jobs.Hash([]byte("zz")))
+	require.True(t, stored, "appended after the torn line")
+}
+
+// GET /jobs/blobs/<hash>/stored.
+func TestStoredEndpoint(t *testing.T) {
+	srv := newTestServer(t, &fakeChain{})
+	var got struct {
+		Hash        string `json:"hash"`
+		Stored      bool   `json:"stored"`
+		Present     bool   `json:"present"`
+		RecordSince string `json:"recordSince"`
+	}
+	never := strings.Repeat("cd", 32)
+	require.Equal(t, http.StatusOK, getJSON(t, srv.URL+"/jobs/blobs/"+never+"/stored", &got))
+	require.Equal(t, never, got.Hash)
+	require.False(t, got.Stored)
+	_, err := time.Parse(time.RFC3339, got.RecordSince)
+	require.NoError(t, err)
+	var e map[string]any
+	require.Equal(t, http.StatusBadRequest, getJSON(t, srv.URL+"/jobs/blobs/nope/stored", &e))
 }

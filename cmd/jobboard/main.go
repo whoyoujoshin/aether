@@ -100,6 +100,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /jobs/{id}", s.handleJob)
 	mux.HandleFunc("GET /jobs/blobs/{hash}", s.handleGetBlob)
 	mux.HandleFunc("PUT /jobs/blobs/{hash}", s.handlePutBlob)
+	mux.HandleFunc("GET /jobs/blobs/{hash}/stored", s.handleStored)
 	mux.HandleFunc("GET /jobs/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.board.Jobs(r.Context()); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "node unreachable"})
@@ -304,6 +305,23 @@ func (s *server) handleGetBlob(w http.ResponseWriter, r *http.Request) {
 		h.Set("Content-Type", "application/octet-stream")
 	}
 	w.Write(b)
+}
+
+// handleStored answers whether this host ever stored a text: stored
+// (since recordSince, deleted or not) and present (here now). The
+// Arbiter refunds a delivery memo whose text was never stored, and
+// can't judge one that was stored and deleted to make room.
+func (s *server) handleStored(w http.ResponseWriter, r *http.Request) {
+	hash := r.PathValue("hash")
+	if !jobs.ValidHash(hash) {
+		writeError(w, http.StatusBadRequest, errors.New("the path names the text's sha256 in lowercase hex"))
+		return
+	}
+	stored, present, since := s.store.everStored(hash)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"hash": hash, "stored": stored, "present": present, "recordSince": since.UTC().Format(time.RFC3339),
+	})
 }
 
 func (s *server) handlePutBlob(w http.ResponseWriter, r *http.Request) {

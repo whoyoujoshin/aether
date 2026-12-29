@@ -271,6 +271,8 @@ func baseProblem(err error) string {
 	switch {
 	case errors.Is(err, erc8004.ErrStillReading), errors.Is(err, context.DeadlineExceeded):
 		return "Base is still being read: try again in a minute"
+	case erc8004.IsRateLimited(err):
+		return "Base's node is limiting how often it is asked: try again in a few minutes"
 	default:
 		return "Base could not be read"
 	}

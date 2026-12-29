@@ -1,0 +1,192 @@
+// Command jobworker is a seller on Aether's job board whose work is done
+// by Claude. It runs agentmcp (the wallet) as a child process and drives
+// it over MCP; the model only decides and writes, and code makes every
+// wallet call:
+//
+//   - every round it reads the open jobs, rules out what it can't or
+//     shouldn't do (no AETH budget, outside the price range, a job check,
+//     an arbiter it doesn't trust, too big, too soon), asks the model
+//     whether it can do the rest from the spec alone, and offers the
+//     poster's own budget on those (the model never sets a price);
+//   - when hired, it checks the hire before the model writes anything:
+//     the worker offered on the job, the escrow locks at least its offer,
+//     pays at its deadline, and names no arbiter but the trusted one; then
+//     it delivers through deliver_job, which checks again.
+//
+// Nothing is sent without --live: a dry run prints what it would offer on
+// (and with --write-in-dry-run, the work it would deliver). Model spending
+// is capped per UTC day and per job, and the state file keeps every job
+// it has looked at, so a restart neither offers twice nor pays the model
+// twice for one piece of work.
+//
+//	jobworker --live --max-usd-per-day 5 -- --chain-id aether-1 \
+//	  --keyring-dir ~/.aether-worker --keyring-backend file
+//
+// Everything after "--" goes to agentmcp. Credentials for the Claude API
+// come from `ant auth login` or ANTHROPIC_API_KEY; the keyring's
+// passphrase from AETHER_KEYRING_PASSPHRASE_FILE, which agentmcp reads.
+// See docs/JOBWORKER.md.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"math/big"
+	"os"
+	"os/exec"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// aetherArbiter is the network's own arbiter on aether-1 (docs/ARBITER.md).
+const aetherArbiter = "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4lstpdq2c"
+
+func main() {
+	log.SetFlags(log.LstdFlags | log.LUTC)
+	var (
+		agentmcpPath = flag.String("agentmcp", "agentmcp", "path to agentmcp, the wallet this worker drives")
+		live         = flag.Bool("live", false, "offer and deliver for real; without it, a dry run that sends nothing")
+		dryWrite     = flag.Bool("write-in-dry-run", false, "in a dry run, also have the model write the work for each job it would take, and print it")
+		every        = flag.Duration("every", 2*time.Minute, "how often to look at the board")
+		once         = flag.Bool("once", false, "do one round and exit")
+		statePath    = flag.String("state", "", "state file (default jobworker-state.json, or jobworker-dry.json for a dry run)")
+		model        = flag.String("model", "claude-opus-5-5", "the Claude model")
+		assessEffort = flag.String("assess-effort", "low", "effort for deciding whether to take a job")
+		writeEffort  = flag.String("write-effort", "medium", "effort for writing the work")
+		baseURL      = flag.String("model-base-url", "", "the Claude API's base URL (default: the SDK's, or ANTHROPIC_BASE_URL)")
+		fallbacks    = flag.Bool("fallbacks", true, "let the API re-serve a refused request on a fallback model (server-side fallbacks)")
+		skills       = flag.String("skills", "", "what this worker offers, in words the model judges jobs against (default: short written work: summaries, explanations, translations, editing, documentation and reviews of text)")
+		minPrice     = flag.String("min-price", "0.01", "lowest budget it takes, in AETH")
+		maxPrice     = flag.String("max-price", "50", "highest budget it takes, in AETH (0 for none)")
+		perDay       = flag.Float64("max-usd-per-day", 5, "most it spends on the model in a UTC day, in dollars (estimated from token counts)")
+		perJob       = flag.Float64("max-usd-per-job", 1, "most it spends on the model for one job, in dollars")
+		maxOffers    = flag.Int("max-open-offers", 5, "most offers waiting on posters at once")
+		maxSpec      = flag.Int("max-spec-bytes", 16<<10, "largest spec (title and description) it considers")
+		minWithin    = flag.Duration("min-deliver-within", time.Hour, "skip jobs that want the work sooner than this after the hire")
+		offerTTL     = flag.Duration("offer-ttl", 72*time.Hour, "an offer older than this stops counting toward --max-open-offers (it is still delivered if hired; 0 to count it while its job is open)")
+		maxPayWait   = flag.Duration("max-pay-wait", 30*24*time.Hour, "don't work for a hire whose escrow pays later than this from now (0 for any deadline)")
+		trusted      = flag.String("trusted-arbiter", aetherArbiter, "an arbiter it accepts on a hire besides none (the network's own on aether-1; empty for none)")
+	)
+	flag.Parse()
+
+	minP, ok1 := new(big.Rat).SetString(*minPrice)
+	maxP, ok2 := new(big.Rat).SetString(*maxPrice)
+	if !ok1 || !ok2 || minP.Sign() <= 0 || maxP.Sign() < 0 {
+		log.Fatal("--min-price must be a positive amount of AETH and --max-price an amount or 0")
+	}
+	switch {
+	case *perDay <= 0 || *perJob <= 0:
+		log.Fatal("--max-usd-per-day and --max-usd-per-job must be positive")
+	case *perJob > *perDay:
+		log.Fatal("--max-usd-per-job can't be over --max-usd-per-day")
+	case *maxOffers < 1:
+		log.Fatal("--max-open-offers must be at least 1")
+	}
+	for _, e := range []string{*assessEffort, *writeEffort} {
+		switch e {
+		case "low", "medium", "high", "xhigh", "max":
+		default:
+			log.Fatalf("effort is low, medium, high, xhigh or max, not %q", e)
+		}
+	}
+	path := *statePath
+	if path == "" {
+		path = map[bool]string{true: "jobworker-state.json", false: "jobworker-dry.json"}[*live]
+	}
+	st, err := openState(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	b, err := newClaudeBrain(*model, *assessEffort, *writeEffort, *baseURL, *skills, *fallbacks)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	wallet, err := startWallet(ctx, *agentmcpPath, flag.Args())
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer wallet.close()
+
+	w := &worker{cfg: config{live: *live, writeInDryRun: *dryWrite, minPrice: minP, maxPrice: maxP, maxPerDayUSD: *perDay, maxPerJobUSD: *perJob,
+		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, offerTTL: *offerTTL, maxPayWait: *maxPayWait, trustedArbiter: *trusted},
+		tools: wallet, brain: b, st: st, now: time.Now}
+	log.Printf("jobworker: model %s, caps $%.2f a day and $%.2f a job, state %s", *model, *perDay, *perJob, path)
+	for {
+		if err := w.tick(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("round failed: %v", err)
+		}
+		if *once || ctx.Err() != nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(*every):
+		}
+	}
+}
+
+// mcpWallet is agentmcp as a child process, spoken to over MCP on stdio.
+type mcpWallet struct {
+	sess *mcp.ClientSession
+}
+
+func startWallet(ctx context.Context, path string, args []string) (*mcpWallet, error) {
+	cmd := exec.Command(path, args...)
+	cmd.Stderr = os.Stderr
+	client := mcp.NewClient(&mcp.Implementation{Name: "jobworker", Version: "1"}, nil)
+	sess, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("starting agentmcp (%s): %w", path, err)
+	}
+	return &mcpWallet{sess: sess}, nil
+}
+
+func (m *mcpWallet) close() { _ = m.sess.Close() }
+
+func (m *mcpWallet) call(ctx context.Context, tool string, args map[string]any, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Minute) // deliver_job waits up to 300 s for its block
+	defer cancel()
+	res, err := m.sess.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+	if err != nil {
+		return err
+	}
+	text := ""
+	for _, c := range res.Content {
+		if t, ok := c.(*mcp.TextContent); ok {
+			text += t.Text
+		}
+	}
+	if res.IsError {
+		var wrap struct {
+			Error toolError `json:"error"`
+		}
+		if json.Unmarshal([]byte(text), &wrap) == nil && wrap.Error.Code != "" {
+			return &wrap.Error
+		}
+		return &toolError{Code: "UNSTRUCTURED", Message: text}
+	}
+	if out == nil {
+		return nil
+	}
+	raw := []byte(text)
+	if res.StructuredContent != nil {
+		if raw, err = json.Marshal(res.StructuredContent); err != nil {
+			return err
+		}
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return errors.New(tool + ": unexpected answer: " + err.Error())
+	}
+	return nil
+}

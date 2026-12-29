@@ -1,7 +1,9 @@
 package x402gateway
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -139,6 +141,25 @@ func limitBody(max int64, next http.Handler) http.Handler {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, max)
+		// A paid request's body is read whole before its payment is
+		// looked at: a buyer that promises a longer body than it sends
+		// has an upstream that works on a prefix do its work, then the
+		// proxy's 502 for the cut-off body reads as "failed, not charged".
+		if r.Body != http.NoBody && (r.Header.Get(paywall.HeaderPaymentSignature) != "" || r.Header.Get(paywall.HeaderPayment) != "") {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				var tooLarge *http.MaxBytesError
+				if errors.As(err, &tooLarge) {
+					http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+					return
+				}
+				http.Error(w, "the request body did not arrive whole; nothing was charged", http.StatusBadRequest)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.ContentLength = int64(len(body))
+			r.TransferEncoding = nil
+		}
 		next.ServeHTTP(w, r)
 	})
 }

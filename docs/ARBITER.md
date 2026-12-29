@@ -20,8 +20,29 @@ address, and only that one, when you mean this arbiter.
 |---|---|
 | Nothing delivered, and the spec's `deliverWithin` has passed since the hire | a refund (`no-delivery`), with no model |
 | Nothing delivered, before that or with no `deliverWithin` it can read | no ruling (`not_due`, `nothing_delivered`): the escrow's deadline decides |
+| Nothing delivered, and the hire is for less than the seller's offer | no ruling (`hire_below_offer`): the seller didn't agree to that price, so it isn't late |
+| The latest delivery memo names a text the seller **never uploaded** to the job board host, past `deliverWithin` and at least an hour after the memo | a refund (`never-uploaded`), with no model |
+| The latest delivery's text was uploaded and has since been deleted to make room, or the host's record of stored texts doesn't reach back to the memo | no ruling (`delivery_unavailable`): upload it again and ask again |
+| The latest delivery is **longer than the Arbiter reads** (64 KiB, `--max-delivery-bytes`), past `deliverWithin` | a refund (`unreadable-delivery`), with no model; before that, no ruling (`too_long`): the seller can still deliver a shorter one |
 | A **checked** job (the spec has a `check`) | the check, run on the latest delivery: exit 0 in time releases, anything else refunds |
 | Any other job | Claude, reading the spec and the latest delivery |
+
+The two delivery rules close a gap: without them a seller hired with
+release at the deadline could post a delivery memo for a text it never
+uploads, or deliver filler past the limit, so that no ruling was ever
+possible and the deadline paid it. The job board host keeps a record of
+every text it has stored (`GET /jobs/blobs/<hash>/stored`, from the date
+in its `recordSince`), which is how the Arbiter tells a text never uploaded
+from one deleted to make room; a host without that record is treated as
+not knowing, and no ruling is made.
+
+"Passed" is measured on the chain: the refund is made only once a block
+exists that was made after the time the work was due, and never sooner
+than 10 minutes after the hire, whatever `deliverWithin` says
+(`--min-deliver-within`). If the Arbiter's node has fallen behind (its
+newest block is over two minutes old) no ruling of any kind is made until
+it has caught up (`chain_behind`): a delivery may exist that the node
+doesn't show yet.
 
 The check is the poster's own program, fixed in the spec before anyone
 offered, so a checked job's ruling is the one both sides agreed to in
@@ -69,7 +90,10 @@ counts, whether it ends in a ruling, a decline or an error:
   settled only after a ruling; the paywall tells the arbiter who paid
   (`X-Aether-Payer`), and a `0x` payer paid on Base. Requests paid in
   AETH are settled before they are served, so they are still taken, up to
-  the day's limit. An ask the model's API was unavailable for (overload,
+  the day's limit. With `--base-settled-first` (set by
+  `install-mainnet.sh` whenever the Arbiter takes USDC on Base, whose
+  paywall then runs with `--base-settle-first`) every payer has paid
+  before the model is asked, so this limit applies to nobody. An ask the model's API was unavailable for (overload,
   rate limit, server error, a refused key, no connection) isn't counted
   here. 0 turns it off.
 
@@ -162,11 +186,16 @@ POST https://explorer.aethchain.org/svc/arbiter/  {"jobId": "<id>"}   paid
 
 `/check` runs every test except the judgment itself (no check is run, no
 model is asked) and answers `200 {"ready": true, "method": ...}` or the
-same refusal a paid request would get. Ask it first when paying in AETH:
+same refusal a paid request would get. Ask it first, however you pay:
 
-- **USDC on Base** (x402 exact, 0.10 USDC) is settled only after a 2xx
-  answer, so a request that gets no ruling costs nothing. The offer allows
-  10 minutes, since a ruling waits for the model and for its block.
+- **USDC on Base** (x402 exact, 0.10 USDC) is settled before the
+  request reaches the Arbiter (the paywall's `--base-settle-first`), so,
+  as with AETH, a refusal after paying keeps the payment. A ruling is
+  written on chain whether or not the buyer reads the answer, so settling
+  after it would let a buyer whose payment then fails (USDC moved away,
+  the authorization cancelled) have the ruling for nothing. The offer
+  allows 10 minutes, since a ruling waits for the model and for its
+  block.
 - **AETH** (20 AETH) is settled before the request is served, so a refusal
   after paying keeps the payment. `/check` is how you know beforehand.
 

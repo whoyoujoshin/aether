@@ -216,16 +216,66 @@ func jobText(ctx context.Context, hash string, max int) ([]byte, error) {
 	return b, nil
 }
 
+// missingTexts remembers, for missingTextFor, the hashes the host had no
+// usable text for. Anyone can put a memo on the board naming a text it
+// never uploads, and find_jobs, find_agents and job_inbox look at every
+// memo: without this each call would ask the host again for every one
+// of them. A text uploaded late shows up once its entry lapses.
+var missingTexts = struct {
+	sync.Mutex
+	at map[string]time.Time
+}{at: map[string]time.Time{}}
+
+const (
+	missingTextFor = time.Minute
+	missingTextMax = 100000
+)
+
+func textMissing(hash string) bool {
+	missingTexts.Lock()
+	defer missingTexts.Unlock()
+	at, ok := missingTexts.at[hash]
+	if ok && time.Since(at) > missingTextFor {
+		delete(missingTexts.at, hash)
+		return false
+	}
+	return ok
+}
+
+func noteTextMissing(hash string) {
+	missingTexts.Lock()
+	defer missingTexts.Unlock()
+	if len(missingTexts.at) >= missingTextMax {
+		now := time.Now()
+		for k, at := range missingTexts.at {
+			if now.Sub(at) > missingTextFor {
+				delete(missingTexts.at, k)
+			}
+		}
+		if len(missingTexts.at) >= missingTextMax {
+			missingTexts.at = map[string]time.Time{}
+		}
+	}
+	missingTexts.at[hash] = time.Now()
+}
+
 func jobSpec(ctx context.Context, hash string) *jobs.Spec {
 	if v, ok := specCache.Load(hash); ok {
 		return v.(*jobs.Spec)
 	}
+	if textMissing(hash) {
+		return nil
+	}
 	b, err := jobText(ctx, hash, jobs.MaxSpecBytes)
 	if err != nil || b == nil {
+		if ctx.Err() == nil {
+			noteTextMissing(hash)
+		}
 		return nil
 	}
 	s, err := jobs.DecodeSpec(b)
 	if err != nil {
+		noteTextMissing(hash)
 		return nil
 	}
 	specCache.Store(hash, &s)
@@ -261,6 +311,9 @@ func storeJobText(ctx context.Context, b []byte) error {
 		res.Body.Close()
 		switch res.StatusCode {
 		case http.StatusOK, http.StatusCreated:
+			missingTexts.Lock()
+			delete(missingTexts.at, hash)
+			missingTexts.Unlock()
 			return nil
 		case http.StatusConflict:
 			last = "the host hasn't seen the memo's block yet"

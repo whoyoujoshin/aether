@@ -61,6 +61,9 @@ func (c *RPC) Call(ctx context.Context, method string, out any, params ...any) e
 	if err != nil {
 		return err
 	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return fmt.Errorf("%s: HTTP 429: %w", method, ErrRateLimited)
+	}
 	var r struct {
 		Result json.RawMessage `json:"result"`
 		Error  *rpcError       `json:"error"`
