@@ -330,6 +330,8 @@ export interface Spread {
   totalPower: number;
   topPower: number;
   validators: SpreadValidator[];
+  /** x/pow top_k_size: the most validators the seat rule seats. */
+  topK?: number;
   seatWork?: SpreadSeatWork;
 }
 

@@ -69,4 +69,11 @@ func TestSpreadSeatWork_CountsUnregisteredWorkAndCaps(t *testing.T) {
 	require.True(t, d.Miners[1].Seated)
 	require.False(t, d.Miners[0].Seated)
 	require.Equal(t, "600", d.BarTotal)
+	require.EqualValues(t, 21, d.TopK)
+}
+
+func TestSpreadSeatCap_PrefersParamsThenSeatWork(t *testing.T) {
+	require.EqualValues(t, 21, spreadSeatCap(21, 15))
+	require.EqualValues(t, 21, spreadSeatCap(0, 21))
+	require.EqualValues(t, 0, spreadSeatCap(0, 0))
 }
