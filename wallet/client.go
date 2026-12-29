@@ -120,6 +120,17 @@ func (c *Client) GetAccountInfo(address string) (accountNumber, sequence uint64,
 	return resp.Info.AccountNumber, resp.Info.Sequence, nil
 }
 
+// accountExists is false only when the node says it has no account for
+// address (NotFound); any other answer, an error included, counts as
+// existing, so a node that can't answer still gets searched.
+func (c *Client) accountExists(address string) bool {
+	if c.authClient == nil {
+		return true
+	}
+	_, _, err := c.GetAccountInfo(address)
+	return status.Code(err) != codes.NotFound
+}
+
 // FormatHeightMetadataKey documents the standard Cosmos SDK gRPC
 // metadata key used to pin a query to a specific historical height,
 // for callers that need it (e.g. avoiding a race against the very
@@ -253,6 +264,15 @@ func historyLine(address, queryDirection string, events []abci.Event) (amount, d
 // single query -- then merges and sorts the results.
 func (c *Client) GetTransactionHistory(address string, limit uint64) ([]Transaction, error) {
 	txClient := txtypes.NewServiceClient(c.conn)
+	// An address the chain has no account for has never sent, received
+	// or been paid anything (a credit creates the account, and accounts
+	// are never removed), so its history is empty. Answer at once: the
+	// slab walk below would otherwise read every slab of all three
+	// searches for nothing, about 240 queries, which is what a new
+	// agent's first look at its history costs.
+	if !c.accountExists(address) {
+		return []Transaction{}, nil
+	}
 	tip, err := c.GetLatestHeight()
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the latest height: %w", err)
