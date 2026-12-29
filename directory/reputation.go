@@ -118,7 +118,7 @@ func Assess(url, payTo, denom string, paid []wallet.IncomingPayment, ratings []R
 	rep := Reputation{Stats: Stats{SinceHeight: sinceHeight, Volume: sdkmath.ZeroInt()}, Ratings: []Rating{}}
 	firstPaid := map[string]int64{} // payer -> height of their first payment in the window
 	for _, p := range paid {
-		if p.Code != 0 || p.From == "" || p.From == payTo || p.Height < sinceHeight {
+		if p.Code != 0 || p.From == "" || p.From == payTo || NotPurchase(p.From) || p.Height < sinceHeight {
 			continue
 		}
 		rep.Stats.Payments++
