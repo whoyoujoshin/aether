@@ -26,9 +26,13 @@ type fakeChain struct {
 	maxRange uint64 // 0: none
 	logs     []fakeLog
 	down     bool
-	calls    int
-	getLogs  int
-	ranges   [][2]uint64
+	// limitAfter: eth_getLogs calls answered before the node starts
+	// refusing them for rate (0: never); limitHTTP answers 429 instead.
+	limitAfter int
+	limitHTTP  bool
+	calls      int
+	getLogs    int
+	ranges     [][2]uint64
 }
 
 type fakeLog struct {
@@ -73,6 +77,15 @@ func (f *fakeChain) server(t *testing.T) *httptest.Server {
 			reply(fmt.Sprintf("0x%x", f.latest), nil)
 		case "eth_getLogs":
 			f.getLogs++
+			if f.limitAfter > 0 && f.getLogs > f.limitAfter {
+				if f.limitHTTP {
+					w.WriteHeader(http.StatusTooManyRequests)
+					reply(nil, &rpcError{Code: -32005, Message: "over rate limit"})
+					return
+				}
+				reply(nil, &rpcError{Code: -32005, Message: "request limit reached"})
+				return
+			}
 			var filter struct {
 				Address   string `json:"address"`
 				FromBlock string `json:"fromBlock"`
@@ -115,7 +128,7 @@ func (f *fakeChain) counts() (calls, getLogs int) {
 }
 
 func reader(srv *httptest.Server) *TransferReader {
-	return &TransferReader{RPC: &RPC{URL: srv.URL}, Token: testToken, Window: 1000, Chunk: 400, Budget: 20}
+	return &TransferReader{RPC: &RPC{URL: srv.URL}, Token: testToken, Window: 1000, Chunk: 400, Budget: 20, Pace: -1}
 }
 
 func amounts(ts []Transfer) []int64 {
@@ -348,5 +361,99 @@ func TestTransferReader_FollowsABoundedNumberOfAddresses(t *testing.T) {
 	}
 	if _, err := r.To(context.Background(), payer(3)); err == nil {
 		t.Fatal("a third address was followed")
+	}
+}
+
+// A rate limit is not a range that's too large: the reader doesn't halve
+// its ranges (asking more often), keeps what it read before the limit,
+// marked partial, and the next refresh goes on from there.
+func TestTransferReader_ARateLimitKeepsWhatWasRead(t *testing.T) {
+	for _, viaHTTP := range []bool{false, true} {
+		f := &fakeChain{latest: 5000, limitAfter: 2, limitHTTP: viaHTTP}
+		f.add(4100, payer(1), 1)
+		f.add(4900, payer(2), 2)
+		r := reader(f.server(t))
+		r.Chunk = 200
+		got, err := r.To(context.Background(), testPayee)
+		if err != nil {
+			t.Fatalf("http=%v: %v", viaHTTP, err)
+		}
+		if !got.Partial || got.FromBlock != 4601 || got.ToBlock != 5000 || !eq(amounts(got.Transfers), []int64{2}) {
+			t.Fatalf("http=%v: %d..%d partial=%v %v", viaHTTP, got.FromBlock, got.ToBlock, got.Partial, amounts(got.Transfers))
+		}
+		f.mu.Lock()
+		for _, rg := range f.ranges {
+			if rg[1]-rg[0]+1 != 200 {
+				t.Fatalf("http=%v: range %v: halved on a rate limit", viaHTTP, rg)
+			}
+		}
+		f.limitAfter = 0 // the limit lifts
+		f.mu.Unlock()
+		if r.chunkSize() != 200 {
+			t.Fatalf("chunk %d", r.chunkSize())
+		}
+		// A partial answer is served for a minute, then read on from.
+		r.mu.Lock()
+		for _, e := range r.entries {
+			e.at = e.at.Add(-2 * partialTTL)
+		}
+		r.mu.Unlock()
+		if got, err = r.To(context.Background(), testPayee); err != nil {
+			t.Fatal(err)
+		}
+		if got.Partial || got.FromBlock != 4001 || !eq(amounts(got.Transfers), []int64{1, 2}) {
+			t.Fatalf("http=%v: after: %d..%d partial=%v %v", viaHTTP, got.FromBlock, got.ToBlock, got.Partial, amounts(got.Transfers))
+		}
+	}
+}
+
+// Limited before anything was read, the read is an error saying so.
+func TestTransferReader_ARateLimitFirstIsAnError(t *testing.T) {
+	f := &fakeChain{latest: 5000, limitAfter: 1, getLogs: 1} // the first eth_getLogs is over the limit
+	_, err := reader(f.server(t)).To(context.Background(), testPayee)
+	if !IsRateLimited(err) {
+		t.Fatalf("err = %v", err)
+	}
+	if rangeTooLarge(err) {
+		t.Fatal("a rate limit read as a range problem")
+	}
+}
+
+func TestIsRateLimited(t *testing.T) {
+	for _, c := range []struct {
+		err       error
+		rate, rng bool
+	}{
+		{&rpcError{Code: -32005, Message: "request limit reached"}, true, false},
+		{&rpcError{Code: -32016, Message: "over rate limit"}, true, false},
+		{&rpcError{Code: -32005, Message: "daily request count exceeded, request rate limited"}, true, false},
+		{fmt.Errorf("eth_getLogs: HTTP 429: %w", ErrRateLimited), true, false},
+		{&rpcError{Code: -32005, Message: "query returned more than 10000 results"}, false, true},
+		{&rpcError{Code: -32614, Message: "eth_getLogs is limited to a 10,000 range"}, false, true},
+		{&rpcError{Code: -32000, Message: "block range greater than 10000 max"}, false, true},
+	} {
+		if got := IsRateLimited(c.err); got != c.rate {
+			t.Errorf("IsRateLimited(%v) = %v", c.err, got)
+		}
+		if got := rangeTooLarge(c.err); got != c.rng {
+			t.Errorf("rangeTooLarge(%v) = %v", c.err, got)
+		}
+	}
+}
+
+// Calls within one refresh are spaced by Pace.
+func TestTransferReader_PacesItsCalls(t *testing.T) {
+	f := &fakeChain{latest: 5000}
+	r := reader(f.server(t))
+	r.Chunk, r.Pace = 250, 20*time.Millisecond
+	start := time.Now()
+	if _, err := r.To(context.Background(), testPayee); err != nil {
+		t.Fatal(err)
+	}
+	if _, n := f.counts(); n != 4 {
+		t.Fatalf("%d eth_getLogs calls", n)
+	}
+	if d := time.Since(start); d < 60*time.Millisecond {
+		t.Fatalf("four calls in %v: not paced", d)
 	}
 }
