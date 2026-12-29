@@ -454,6 +454,19 @@ arbiter. So every escrow offer is also signed (`extra.signedOffer`): the
 seller's receipt key over the invoice, the arbiters and the window. The
 buyer keeps it and shows it to the arbiter.
 
+**An offer the seller didn't sign.** Buyers refuse it by default, before
+anything is locked: `agentmcp`'s `fetch_paid` and the TypeScript and
+Python clients' `fetchPaid` / `fetch_paid` (and `aether_call_paid_api`)
+answer `ESCROW_OFFER_UNSIGNED` for an escrow offer with no
+`extra.signedOffer`. Without it nothing shows the seller agreed to the
+arbiter, and the arbiter rules on a "the answer is bad" claim only where
+the seller did. A buyer that wants the escrow all the same, on a devnet
+against a paywall run with `--escrow-unsigned`, passes
+`allowUnsignedEscrow` (`allow_unsigned_escrow` in the TypeScript and
+Python tools, `allowUnsignedEscrow` / `allow_unsigned_escrow` in their
+libraries). The opt-in is only for a missing signed offer: one that is
+present and doesn't check out is refused either way.
+
 **A read replayed as a claim.** The buyer signs to read its stored
 response from the seller, and signs again to make a claim to the arbiter.
 They are different messages under different domains, and a claim names

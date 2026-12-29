@@ -6,7 +6,8 @@ was lost on the way: the payment is spent, the seller won't serve it
 twice, and without this the buyer has paid for nothing.
 
 Built 2026-12-29. Off unless a seller turns it on. Not a consensus
-change; `aetherd` doesn't change. Go only so far (see "Limits").
+change; `aetherd` doesn't change. Go, TypeScript and Python buyers
+collect a kept response the same way.
 
 ## Turning it on
 
@@ -68,7 +69,8 @@ when all of this holds:
 - the signature verifies, with the key that signs for the account on
   chain now (a rotated account's new key; `wallet.SignsFor`);
 - the timestamp is within 5 minutes of the paywall's clock;
-- this signature has not been used before (each opens the store once);
+- this signature has not been used before (each opens the store once,
+  and the store remembers it on disk: see "Used signatures");
 - the account is the payer the kept response names.
 
 | Request | Answer |
@@ -90,15 +92,34 @@ response, with the receipt checked as for a first reply. In Go:
 another host than the service's is refused: a signed request is never
 sent where an offer merely points.
 
+The TypeScript and Python clients do the same (`clients/ts/src/retrieve.ts`,
+`clients/python/aether_client/retrieve.py`; shared vectors
+`clients/testdata/paidretrieval.json`): `fetchPaid` / `fetch_paid`, and
+`presentPayment` / `present_payment` given the payer's key and the
+payee, collect the kept copy when the seller answers
+`invoice_already_redeemed`, and mark the result `retrieved`. By hand:
+`purchaseId`, `paidRecordUrl`, `retrievePaid` (`purchase_id`,
+`paid_record_url`, `retrieve_paid`).
+
+## Used signatures
+
+A signed request opens the store once. The record of used signatures is
+kept beside the kept responses, in `<dir>/used/`: one small file per
+signature, named by the signature's SHA-256, written and fsynced before
+the response is served, and created with a hard link so that two
+requests racing on one signature (in one process, or in two that share
+the store) have exactly one winner. It is there after a restart, so a
+captured request that was already used stays used. A record is pruned
+ten minutes after it was written, twice the window in which its
+signature's timestamp is accepted at all, so nothing is forgotten while
+it could still be replayed. If the record can't be written the paywall
+answers 503 `store_unavailable` and serves nothing.
+
 ## Limits
 
-- **Go only.** The TypeScript and Python clients don't read kept
-  responses yet.
-- The memory of used signatures is the paywall's own and is lost at a
-  restart; a captured signed request could then be replayed for the rest
-  of its 5 minutes, and at another paywall process sharing the store.
-  Requests travel over TLS, and the answer is only what the buyer
-  already paid for.
+- A signed request that was captured but never reached the paywall is
+  still good for its 5 minutes. Requests travel over TLS, and the answer
+  is only what the buyer already paid for.
 - The seller reads what it keeps: this is the seller's copy, encrypted
   against a stolen disk or backup, not against the seller.
 - An [escrowed call](ESCROWED-CALLS.md) has its own record

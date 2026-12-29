@@ -138,8 +138,6 @@ type Paywall struct {
 	txs RedeemedStore
 
 	withdrawMu sync.Mutex
-	// paidSigs holds the retrieval signatures used lately (retrieve.go).
-	paidSigs usedSignatures
 	// depositOwner names this paywall's prepaid ledger in the served-tx
 	// record of a deposit it credits.
 	depositOwner string

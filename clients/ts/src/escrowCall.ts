@@ -23,7 +23,8 @@ import { formatAmount, type Asset } from "./amount.js";
 import { createEscrowMsg, escrowCreatedId, escrowState, getEscrow, releaseEscrowMsg } from "./escrow.js";
 import { goJsonString, knownArbiterOf } from "./jobs.js";
 import { Key, isAddress } from "./keys.js";
-import { PaymentError, SCHEME_ESCROW, fetchPaid, paidFetch, type FetchPaidOptions, type FetchPaidResult, type PaymentRequired, type PaymentRequirements } from "./paywall.js";
+import { isPromiseBroken, promiseHash, promiseProblem, samePromise, type AnswerPromise } from "./promise.js";
+import { PaymentError, SCHEME_ESCROW, fetchPaid, paidFetch, presentAgain, type FetchPaidOptions, type FetchPaidResult, type PaymentRequired, type PaymentRequirements } from "./paywall.js";
 import { RECEIPT_HEADER, checkReceipt, decodeReceipt, payeeSigner, verifyReceipt, type Receipt, type ReceiptDelegation } from "./receipt.js";
 import type { AccountKeys } from "./rotation.js";
 
@@ -102,6 +103,8 @@ export interface EscrowOffer {
   callUrl: string;
   /** The offer signed by the seller's receipt key ("" from a seller that signs nothing), unchecked: see verifyEscrowOffer and escrowOfferMatches. */
   signedOffer: string;
+  /** The offer's answer promise (extra.answer), unchecked like signedOffer: it binds the seller only as part of the signed offer. */
+  answer?: AnswerPromise;
 }
 
 /**
@@ -130,9 +133,12 @@ export function readEscrowOffer(req: PaymentRequirements): EscrowOffer {
   }
   const onExpiry = extra.onExpiry ?? "";
   if (onExpiry !== "release" && onExpiry !== "" && onExpiry !== "any") throw new Error(`the offer's onExpiry ${JSON.stringify(onExpiry)} is neither release nor any`);
+  const answer = extra.answer ?? undefined;
+  const problem = promiseProblem(answer);
+  if (problem) throw new Error(`the offer's ${problem}`);
   return {
     payTo: req.payTo, denom: req.asset, invoice, price: amount, arbiters: [...arbiters], windowSeconds: window, maxSeconds: max,
-    refundAtExpiry: onExpiry === "any", callUrl: extra.callUrl ?? "", signedOffer: extra.signedOffer ?? "",
+    refundAtExpiry: onExpiry === "any", callUrl: extra.callUrl ?? "", signedOffer: extra.signedOffer ?? "", ...(answer ? { answer } : {}),
   };
 }
 
@@ -164,11 +170,21 @@ export interface SignedEscrowOffer {
   signer: string; // base64 ML-DSA-44 public key
   signature: string; // base64, over escrowOfferMessage
   delegation?: ReceiptDelegation;
+  /** What the seller promises about the answer (promise.ts). Covered by the signature. */
+  answer?: AnswerPromise;
 }
 
-/** The exact bytes a signed escrow offer's signature covers. */
-export function escrowOfferMessage(o: Pick<SignedEscrowOffer, "network" | "payTo" | "invoice" | "arbiters" | "disputeWindowSeconds" | "maxEscrowSeconds" | "callUrl" | "at">): Uint8Array {
-  return lines(ESCROW_OFFER_DOMAIN, o.network, o.payTo, o.invoice, o.arbiters.join(","), String(o.disputeWindowSeconds), String(o.maxEscrowSeconds), o.callUrl ?? "", String(o.at));
+/**
+ * The exact bytes a signed escrow offer's signature covers. An offer with
+ * an answer promise signs one more line, "answer:" and the promise's
+ * hash; one without signs what it always did.
+ */
+export function escrowOfferMessage(
+  o: Pick<SignedEscrowOffer, "network" | "payTo" | "invoice" | "arbiters" | "disputeWindowSeconds" | "maxEscrowSeconds" | "callUrl" | "at"> & { answer?: AnswerPromise | null },
+): Uint8Array {
+  const fields = [o.network, o.payTo, o.invoice, o.arbiters.join(","), String(o.disputeWindowSeconds), String(o.maxEscrowSeconds), o.callUrl ?? "", String(o.at)];
+  if (o.answer !== undefined && o.answer !== null) fields.push(`answer:${promiseHash(o.answer)}`);
+  return lines(ESCROW_OFFER_DOMAIN, ...fields);
 }
 
 /** Reads an extra.signedOffer value (undefined if unreadable). */
@@ -192,6 +208,8 @@ export function verifyEscrowOffer(o: SignedEscrowOffer, keys?: AccountKeys): str
   if (!o || !text(o.payTo) || o.payTo === "" || !text(o.invoice) || o.invoice === "" || !text(o.network) || !Array.isArray(o.arbiters) || o.arbiters.length < 1 || o.arbiters.length > MAX_ESCROW_ARBITERS) {
     return "escrow offer: malformed";
   }
+  const promise = promiseProblem(o.answer);
+  if (promise) return `escrow offer: ${promise}`;
   for (const a of o.arbiters) if (!text(a) || a === "" || /[,\n]/.test(a)) return "escrow offer: malformed";
   if (!Number.isInteger(o.disputeWindowSeconds) || !Number.isInteger(o.maxEscrowSeconds) || !Number.isInteger(o.at) || (o.callUrl !== undefined && !text(o.callUrl))) return "escrow offer: malformed";
   const { pub, problem } = payeeSigner(o.payTo, o.signer, o.delegation, o.at, keys);
@@ -209,7 +227,7 @@ export function verifyEscrowOffer(o: SignedEscrowOffer, keys?: AccountKeys): str
 export function escrowOfferMatches(o: SignedEscrowOffer, network: string, plain: EscrowOffer): boolean {
   return o.network === network && o.payTo === plain.payTo && o.invoice === plain.invoice && (o.callUrl ?? "") === plain.callUrl &&
     o.disputeWindowSeconds === plain.windowSeconds && o.maxEscrowSeconds === plain.maxSeconds &&
-    o.arbiters.length === plain.arbiters.length && o.arbiters.every((a, i) => a === plain.arbiters[i]);
+    o.arbiters.length === plain.arbiters.length && o.arbiters.every((a, i) => a === plain.arbiters[i]) && samePromise(o.answer, plain.answer);
 }
 
 /**
@@ -416,8 +434,15 @@ export async function fetchEscrowed(
   const keys = await payeeKeys(client, offer.payTo);
   // The seller's signed offer is its consent to the arbiter: one that
   // doesn't check out would be useless in a dispute, so it is refused
-  // before anything is locked. A seller that signs nothing sends none.
-  if (offer.signedOffer) {
+  // before anything is locked. An offer with none at all is refused
+  // too, unless the caller opts in: the arbiter rules on a "the answer
+  // is bad" claim only where the seller agreed to it.
+  if (!offer.signedOffer) {
+    if (!opts.allowUnsignedEscrow) {
+      throw new PaymentError("ESCROW_OFFER_UNSIGNED",
+        "the service's escrow offer isn't signed (no extra.signedOffer): nothing shows the seller agreed to the arbiter, so a dispute may have nothing to rule on. Nothing was paid: pay without escrow, or pass allowUnsignedEscrow to lock the price all the same (for devnets)");
+    }
+  } else {
     const so = decodeEscrowOffer(offer.signedOffer);
     const problem = !so ? "it is unreadable" : verifyEscrowOffer(so, keys) ?? (escrowOfferMatches(so, client.chainId, offer) ? undefined : "it isn't the offer the server made");
     if (problem) throw new PaymentError("PAYMENT_UNSUPPORTED", `the service's signed escrow offer doesn't check out (${problem}). Nothing was paid`);
@@ -451,8 +476,12 @@ export async function fetchEscrowed(
     // An offer whose callUrl is elsewhere: no record URL is given.
   }
 
-  const response = await presentEscrowPayment(client, offer.invoice, id, made.hash, (p) => send(p), { retryMs: opts.escrowRetryMs, arbiter });
-  const out: FetchPaidResult = { status: "paid", response, ...base };
+  const present = () => presentEscrowPayment(client, offer.invoice, id, made.hash, (p) => send(p), { retryMs: opts.escrowRetryMs, arbiter });
+  // An answer the seller's paywall withheld for breaking its promise
+  // uses up nothing: the escrow is presented once more.
+  const response = await presentAgain(await present(), present, opts.promiseRetryMs);
+  const broken = isPromiseBroken(response.status, new Uint8Array(await response.clone().arrayBuffer()));
+  const out: FetchPaidResult = { status: "paid", response, ...base, ...(broken !== undefined ? { promiseBroken: broken } : {}) };
   const header = response.headers.get(RECEIPT_HEADER);
   if (!header) return out;
   const receipt = decodeReceipt(header);

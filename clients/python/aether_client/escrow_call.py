@@ -25,7 +25,9 @@ from .amount import format_amount
 from .escrow import create_escrow_msg, escrow_created_id, escrow_outcome, get_escrow, release_escrow_msg
 from .jobs import known_arbiter_of
 from .keys import Key, address_bytes
-from .paywall import (SCHEME_ESCROW, FetchPaidResult, PaymentError, _after_payment, _get_header, _http, _signing_host, _with_receipt, _amounts)
+from .paywall import (SCHEME_ESCROW, FetchPaidResult, PaymentError, _after_payment, _get_header, _http, _note_promise, _signing_host,
+                      _with_receipt, _amounts, present_again)
+from .promise import promise_hash, promise_problem, same_promise
 from .receipt import RECEIPT_HEADER, ReceiptCheck, _pub, _sig_ok, decode_receipt, signed_for_payee, verify_receipt
 
 CALL_TERMS_PREFIX = "call:v1:"  # starts the terms of an escrowed call's escrow
@@ -123,6 +125,9 @@ class EscrowOffer:
     refund_at_expiry: bool = False  # the seller also serves an escrow that refunds at its deadline
     call_url: str = ""  # the offer's callUrl, unchecked: see call_record_url
     signed_offer: str = ""  # the offer signed by the seller's receipt key, unchecked: see check_signed_offer
+    # The offer's answer promise (extra.answer; aether_client.promise), unchecked like signed_offer:
+    # it binds the seller only as part of the signed offer.
+    answer: Optional[dict] = None
 
     @property
     def expires_in_seconds(self) -> int:
@@ -173,13 +178,22 @@ def read_escrow_offer(req) -> EscrowOffer:
     call_url, signed = extra.get("callUrl") or "", extra.get("signedOffer") or ""
     if not isinstance(call_url, str) or not isinstance(signed, str):
         raise ValueError("the offer's callUrl or signedOffer is malformed")
-    return EscrowOffer(pay_to, denom, invoice, int(raw), list(arbiters), window, longest, on_expiry == "any", call_url, signed)
+    answer = extra.get("answer")
+    problem = promise_problem(answer)
+    if problem:
+        raise ValueError(f"the offer's {problem}")
+    return EscrowOffer(pay_to, denom, invoice, int(raw), list(arbiters), window, longest, on_expiry == "any", call_url, signed, answer)
 
 
 def escrow_offer_message(o: dict) -> bytes:
-    """What a signed escrow offer's signature covers (o: the decoded extra.signedOffer)."""
-    return _lines(_ESCROW_OFFER_DOMAIN, o["network"], o["payTo"], o["invoice"], ",".join(o["arbiters"]),
-                  o["disputeWindowSeconds"], o["maxEscrowSeconds"], o.get("callUrl") or "", o["at"])
+    """What a signed escrow offer's signature covers (o: the decoded extra.signedOffer). An offer with
+    an answer promise signs one more line, "answer:" and the promise's hash; one without signs what
+    it always did."""
+    fields = [o["network"], o["payTo"], o["invoice"], ",".join(o["arbiters"]),
+              o["disputeWindowSeconds"], o["maxEscrowSeconds"], o.get("callUrl") or "", o["at"]]
+    if o.get("answer") is not None:
+        fields.append("answer:" + promise_hash(o["answer"]))
+    return _lines(_ESCROW_OFFER_DOMAIN, *fields)
 
 
 def decode_escrow_offer(s: str) -> Optional[dict]:
@@ -195,6 +209,9 @@ def verify_escrow_offer(o: dict, keys=None) -> Optional[str]:
         arbiters = o.get("arbiters")
         if not o.get("payTo") or not o.get("invoice") or not isinstance(arbiters, list) or not 1 <= len(arbiters) <= MAX_ESCROW_ARBITERS:
             return "escrow offer: malformed"
+        promise = promise_problem(o.get("answer"))
+        if promise:
+            return "escrow offer: " + promise
         if any(not isinstance(a, str) or not a or "," in a or "\n" in a for a in arbiters):
             return "escrow offer: malformed"
         # Every signed field is a line: one holding a line break could pass for the fields after it.
@@ -224,7 +241,8 @@ def escrow_offer_matches(o: dict, network: str, plain: EscrowOffer) -> bool:
     anything."""
     return (o.get("network") == network and o.get("payTo") == plain.pay_to and o.get("invoice") == plain.invoice
             and (o.get("callUrl") or "") == plain.call_url and o.get("disputeWindowSeconds") == plain.window_seconds
-            and o.get("maxEscrowSeconds") == plain.max_seconds and o.get("arbiters") == plain.arbiters)
+            and o.get("maxEscrowSeconds") == plain.max_seconds and o.get("arbiters") == plain.arbiters
+            and same_promise(o.get("answer"), plain.answer))
 
 
 def check_signed_offer(offer: EscrowOffer, network: str, keys=None) -> Optional[str]:
@@ -409,7 +427,7 @@ def present_escrow_payment(client, url: str, invoice: str, escrow_id: int, tx_ha
 
 
 def _fetch_escrow(client, key: Key, url: str, method: str, body: bytes, req: Optional[dict], asset, maximum: int, send,
-                  escrow_arbiter: str, confirm_timeout: float, keys=None, clock=time.time) -> FetchPaidResult:
+                  escrow_arbiter: str, confirm_timeout: float, keys=None, clock=time.time, allow_unsigned: bool = False) -> FetchPaidResult:
     """fetch_paid's escrow path, from the 402's aether-escrow offer (req) on: nothing is locked until
     the offer, its price, its arbiter and its signed form all check out."""
     if not req:
@@ -424,7 +442,14 @@ def _fetch_escrow(client, key: Key, url: str, method: str, body: bytes, req: Opt
                                                 f"max_amount is {format_amount(asset, maximum)}. Nothing was paid")
     arbiter = pick_arbiter(offer, client.chain_id, (escrow_arbiter or "").strip())
     # The seller's signed offer is its consent to the arbiter: one that doesn't check out would be
-    # useless in a dispute, so it is refused before anything is locked.
+    # useless in a dispute, so it is refused before anything is locked. An offer with none at all is
+    # refused too, unless the caller opts in: the arbiter rules on a "the answer is bad" claim only
+    # where the seller agreed to it.
+    if not offer.signed_offer and not allow_unsigned:
+        raise PaymentError("ESCROW_OFFER_UNSIGNED", "the service's escrow offer isn't signed (no extra.signedOffer): nothing shows the "
+                                                    "seller agreed to the arbiter, so a dispute may have nothing to rule on. Nothing was "
+                                                    "paid: pay without escrow, or pass allow_unsigned_escrow to lock the price all the "
+                                                    "same (for devnets)")
     problem = check_signed_offer(offer, client.chain_id, keys)
     if problem:
         raise PaymentError("PAYMENT_UNSUPPORTED", f"the service's signed escrow offer doesn't check out ({problem}). Nothing was paid")
@@ -452,12 +477,19 @@ def _fetch_escrow(client, key: Key, url: str, method: str, body: bytes, req: Opt
         base["call_url"] = call_record_url(url, offer.call_url, escrow_id)
     except ValueError:
         pass  # a callUrl on another host: the record isn't read from wherever an offer points
-    r = present_escrow_payment(client, url, offer.invoice, escrow_id, sent.hash, arbiter=arbiter, send=send)
+    def present():
+        return present_escrow_payment(client, url, offer.invoice, escrow_id, sent.hash, arbiter=arbiter, send=send)
+
+    r = present()
+    # An answer the seller's paywall withheld for breaking its promise uses up nothing: the escrow is
+    # presented once more.
+    response = present_again(r.response, lambda: present().response)
     parts = urllib.parse.urlsplit(url)
-    return _with_receipt(FetchPaidResult(r.status, r.response, escrow_id=escrow_id, **base), network=client.chain_id,
-                         pay_to=offer.pay_to, payer=key.address, scheme=SCHEME_ESCROW, payment=str(escrow_id), amount=offer.price,
-                         denom=asset.denom, method=method, host=_signing_host(url), path=urllib.parse.unquote(parts.path or "/"),
-                         request_body=body)
+    return _note_promise(_with_receipt(
+        FetchPaidResult(r.status, response, escrow_id=escrow_id, **base), network=client.chain_id,
+        pay_to=offer.pay_to, payer=key.address, scheme=SCHEME_ESCROW, payment=str(escrow_id), amount=offer.price,
+        denom=asset.denom, method=method, host=_signing_host(url), path=urllib.parse.unquote(parts.path or "/"),
+        request_body=body))
 
 
 # --- after the call ---

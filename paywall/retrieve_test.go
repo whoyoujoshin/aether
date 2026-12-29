@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -320,4 +322,108 @@ func TestRetrieve_KeepsTheEncodingItWasSentWith(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "gzip", got.ContentEncoding)
 	require.Equal(t, []byte{0x1f, 0x8b}, got.Body)
+}
+
+// A used signature stays used when the paywall restarts: the replay
+// record is on disk beside the kept responses, not in the process.
+func TestRetrieve_AUsedSignatureStaysUsedAcrossARestart(t *testing.T) {
+	dir := t.TempDir()
+	key, err := LoadOrCreatePaidKey(filepath.Join(t.TempDir(), "paid.key"))
+	require.NoError(t, err)
+	store, err := OpenPaidStore(dir, key)
+	require.NoError(t, err)
+	h := newNarrowRig(t, func(c *Config) { c.Retrieval = &RetrievalConfig{Store: store} })
+	res, body, _ := h.buy("/quote")
+	require.Equal(t, http.StatusOK, res.StatusCode, string(body))
+	id := res.Header.Get(HeaderPurchase)
+
+	auth := h.paidAuth(h.buyer, id)
+	res, got := h.get(PaidPathPrefix+id, auth)
+	require.Equal(t, http.StatusOK, res.StatusCode, string(got))
+
+	// The restart: a new paywall, a new store object, the same directory
+	// and key. Nothing of the first process's memory is left.
+	restart := func() *httptest.Server {
+		again, err := OpenPaidStore(dir, key)
+		require.NoError(t, err)
+		cfg := h.pw.cfg
+		cfg.Retrieval = &RetrievalConfig{Store: again}
+		pw, err := New(cfg)
+		require.NoError(t, err)
+		srv := httptest.NewServer(pw.PaidHandler())
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	read := func(srv *httptest.Server, hdr map[string]string) (int, []byte) {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+PaidPathPrefix+id, nil)
+		require.NoError(t, err)
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		r, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, b
+	}
+	srv := restart()
+	status, got := read(srv, auth)
+	require.Equal(t, http.StatusUnauthorized, status, "the captured request must not open the response after a restart")
+	require.Equal(t, ErrPaidAuthReplayed, errCode(t, got))
+	require.NotContains(t, string(got), "1.25")
+
+	// The buyer signs anew and reads from the restarted paywall.
+	h.now = h.now.Add(time.Second)
+	fresh := h.paidAuth(h.buyer, id)
+	status, got = read(srv, fresh)
+	require.Equal(t, http.StatusOK, status, string(got))
+	require.Equal(t, string(body), string(got))
+
+	// The record is pruned once the signatures are too old to be taken
+	// anyway: the first after its window, then the second.
+	used := func() int {
+		entries, err := os.ReadDir(filepath.Join(dir, usedDir))
+		require.NoError(t, err)
+		return len(entries)
+	}
+	require.Equal(t, 2, used())
+	_, err = store.Sweep(h.now.Add(usedFor))
+	require.NoError(t, err)
+	require.Equal(t, 1, used(), "the first signature's record is past its window")
+	_, err = store.Sweep(h.now.Add(usedFor + time.Second))
+	require.NoError(t, err)
+	require.Equal(t, 0, used())
+	// Pruned, and still refused: its timestamp is stale by then.
+	h.now = h.now.Add(usedFor + time.Second)
+	status, _ = read(restart(), fresh)
+	require.Equal(t, http.StatusUnauthorized, status)
+}
+
+// One signature, many requests at once, two paywalls on one store: one
+// of them is served.
+func TestRetrieve_OneSignatureOpensOnceUnderARace(t *testing.T) {
+	store, dir := newPaidStore(t)
+	_ = dir
+	now := time.Unix(1_800_000_000, 0)
+	const n = 16
+	wins := make(chan bool, n)
+	for i := 0; i < n; i++ {
+		go func() {
+			ok, err := store.TakeSignature("c2lnbmF0dXJl", now)
+			wins <- ok && err == nil
+		}()
+	}
+	won := 0
+	for i := 0; i < n; i++ {
+		if <-wins {
+			won++
+		}
+	}
+	require.Equal(t, 1, won)
+
+	// A store that can't be written serves nothing.
+	bad := &PaidStore{dir: filepath.Join(t.TempDir(), "file")}
+	require.NoError(t, os.WriteFile(bad.dir, []byte("x"), 0o600))
+	_, err := bad.TakeSignature("other", now)
+	require.Error(t, err)
 }

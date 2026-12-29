@@ -30,6 +30,12 @@ res2 = fetch_paid(client, key, "https://api.example.com/forecast", max_amount="0
 res3 = fetch_paid(client, key, "https://api.example.com/forecast", max_amount="0.05 AETH", escrow=True)
 # then release_call_escrow (pay now), get_escrowed_call (the seller's record and stored response) or
 # dispute_call (ask the arbiter, for its fee; check_only=True asks free how it would rule)
+# An escrow offer the seller didn't sign is refused unpaid (PaymentError ESCROW_OFFER_UNSIGNED) unless
+# allow_unsigned_escrow=True (for devnets).
+# A reply lost after paying isn't paid for twice: where the seller keeps paid responses, fetch_paid (and
+# present_payment(..., key=key, pay_to=...)) reads the kept copy with a request signed by your key (res.retrieved).
+# offer_promise(quote, i) is what the seller signed about the answer (non-empty, fields, freshness); check_answer
+# holds an answer to it; res.promise_broken says the seller's paywall withheld an answer that broke it.
 services = find_services(client, query="weather", max_price="0.1 AETH", trusted=[owner_address])
 # services[i].reputation: payments, payers, ratings (can be faked), trusted_ratings (can't)
 # res.receipt: the seller's signed receipt and whether it matches exactly what was sent and received

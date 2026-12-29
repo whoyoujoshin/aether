@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -224,7 +226,17 @@ func (p *AnswerPromise) CheckAnswer(status int, body []byte, at time.Time) *Prom
 	var doc map[string]any
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.UseNumber()
-	if err := dec.Decode(&doc); err != nil || doc == nil {
+	// One JSON object and nothing after it: what any JSON parser reads
+	// the same way.
+	// (Decoder.More is no test of that: it reads a stray "]" or "}" as
+	// the end.)
+	err := dec.Decode(&doc)
+	if err == nil {
+		if _, more := dec.Token(); more != io.EOF {
+			err = errors.New("data after the JSON object")
+		}
+	}
+	if err != nil || doc == nil {
 		return &PromiseBroken{Reason: BrokenNotJSON, Detail: "it is not a JSON object, so it holds none of the promised fields"}
 	}
 	for _, f := range p.Fields {
@@ -272,6 +284,9 @@ func answerTime(v any) (time.Time, bool) {
 		if t, err := time.Parse(time.RFC3339Nano, x); err == nil {
 			return t, true
 		}
+		if !plainNumber(x) {
+			return time.Time{}, false
+		}
 		if n, err := strconv.ParseFloat(x, 64); err == nil {
 			return unixTime(n)
 		}
@@ -285,8 +300,45 @@ func answerTime(v any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// plainNumber reports a decimal number as JSON writes one, with an
+// optional sign: digits, an optional fraction and an optional exponent.
+// strconv.ParseFloat alone also takes "inf", "NaN", hex and underscores,
+// which other languages' parsers don't.
+func plainNumber(s string) bool {
+	i := 0
+	if i < len(s) && (s[i] == '+' || s[i] == '-') {
+		i++
+	}
+	digits := func() int {
+		n := 0
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i, n = i+1, n+1
+		}
+		return n
+	}
+	whole := digits()
+	frac := 0
+	if i < len(s) && s[i] == '.' {
+		i++
+		frac = digits()
+	}
+	if whole+frac == 0 {
+		return false
+	}
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		if i < len(s) && (s[i] == '+' || s[i] == '-') {
+			i++
+		}
+		if digits() == 0 {
+			return false
+		}
+	}
+	return i == len(s)
+}
+
 func unixTime(n float64) (time.Time, bool) {
-	if n <= 0 {
+	if math.IsNaN(n) || math.IsInf(n, 0) || n <= 0 {
 		return time.Time{}, false
 	}
 	if n > 1e11 { // milliseconds

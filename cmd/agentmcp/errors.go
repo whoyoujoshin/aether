@@ -73,13 +73,16 @@ const (
 	codeWithdrawalRejected     = "WITHDRAWAL_REJECTED"
 	codeInternal               = "INTERNAL"
 	// escrow
-	codeEscrowNotActive   = "ESCROW_NOT_ACTIVE"
-	codeEscrowGrantMode   = "ESCROW_NOT_IN_GRANT_MODE"
-	codeArbiterNotKnown   = "ARBITER_NOT_KNOWN"
-	codeEscrowNotFound    = "ESCROW_NOT_FOUND"
-	codeEscrowNotAllowed  = "ESCROW_NOT_ALLOWED"
-	codeEscrowTooManyOpen = "ESCROW_TOO_MANY_OPEN"
-	codeEscrowInvalid     = "ESCROW_INVALID"
+	codeEscrowNotActive = "ESCROW_NOT_ACTIVE"
+	codeEscrowGrantMode = "ESCROW_NOT_IN_GRANT_MODE"
+	codeArbiterNotKnown = "ARBITER_NOT_KNOWN"
+	// codeEscrowOfferUnsigned: an escrow offer without the seller's
+	// signature, refused unless allowUnsignedEscrow.
+	codeEscrowOfferUnsigned = "ESCROW_OFFER_UNSIGNED"
+	codeEscrowNotFound      = "ESCROW_NOT_FOUND"
+	codeEscrowNotAllowed    = "ESCROW_NOT_ALLOWED"
+	codeEscrowTooManyOpen   = "ESCROW_TOO_MANY_OPEN"
+	codeEscrowInvalid       = "ESCROW_INVALID"
 	// an asset the owner hasn't enabled spending of (USDC without its limits)
 	codeAssetNotEnabled = "ASSET_NOT_ENABLED"
 	// fetch_paid: the service charges one asset and maxAmount is in another

@@ -9,7 +9,8 @@ answer that breaks them:
 - it is **fresh**: one of its fields is a time, no older than a bound.
 
 Built 2026-12-29. Off unless a seller turns it on. Not a consensus
-change; `aetherd` doesn't change. Go only so far (see "Limits").
+change; `aetherd` doesn't change. Go, TypeScript and Python buyers read
+promises the same way (see "In the clients").
 
 A promise says nothing about whether the answer is *right*. That stays
 with the buyer's judgment and, for an [escrowed call](ESCROWED-CALLS.md),
@@ -107,14 +108,40 @@ A buyer holding an answer can check it itself:
 - A stale or empty upstream now costs the seller the sale rather than
   the buyer the price. That is the point.
 
+## In the clients
+
+The TypeScript and Python clients (`clients/ts/src/promise.ts`,
+`clients/python/aether_client/promise.py`) do what Go's `paywall` does,
+held to it by shared vectors (`clients/testdata/promises.json`, written
+by `clients/vectors`):
+
+| | Go | TypeScript | Python |
+|---|---|---|---|
+| The promise a seller signed in its x402 offer | `paywall.OfferPromise` | `offerPromise` | `offer_promise` |
+| Hold an answer to it | `CheckAnswer` | `checkAnswer` | `check_answer` |
+| Tell a withheld answer from any other 502 | `IsPromiseBroken` | `isPromiseBroken` | `is_promise_broken` |
+
+All three refuse the same offers: a signed offer that doesn't verify
+(ML-DSA-65) or is for another payee, scheme or network; a promise in the
+plain `extra.answer` that isn't the one signed; one that no signed offer
+carries; a term in a signed promise they don't know. A signed escrow
+offer with a promise verifies in all three (the extra `answer:<hash>`
+line), and must match the plain offer's `extra.answer`.
+
+`fetchPaid` / `fetch_paid` present a payment once more, two seconds
+later, when the seller's paywall answers `promise_broken`; if it does
+again, the result says so (`promiseBroken` / `promise_broken`, the
+reason) and the same payment can be presented later with
+`presentPayment` / `present_payment`.
+
+So that every language reads an answer alike, the check is strict where
+parsers differ: the answer must be one JSON object with nothing after
+it; a time is RFC 3339 with an upper-case `T` and `Z` or an offset, or a
+plain decimal number of unix seconds (no `inf`, `NaN`, hex or
+underscores).
+
 ## Limits
 
-- **Go only.** `paywall`, `agentmcp` and the Arbiter read promises. The
-  TypeScript and Python clients don't yet: they ignore `answer` in a JWS
-  offer, and they will fail the signature check of an *escrow* offer
-  that carries a promise (its signed message has the extra line). Until
-  they are updated, a seller that sells escrowed calls to those clients
-  should leave promises off.
 - The freshness clock is the seller's field against the paywall's clock;
   a seller that writes "now" into a stale answer keeps the letter of the
   promise. That is a bad answer, which is what escrowed calls and the

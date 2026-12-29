@@ -268,3 +268,25 @@ func TestPromise_ABrokenEscrowedCallIsUnserved(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.StatusCode, string(got))
 	require.Equal(t, h.answer, string(got))
 }
+
+// Buyers in other languages hold an answer to the same promise, so the
+// check takes only what every JSON and number parser reads alike.
+func TestPromise_CheckAnswerReadsWhatEveryParserReads(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0)
+	fields := &AnswerPromise{Fields: []string{"price"}}
+	fresh := &AnswerPromise{Freshness: &AnswerFreshness{Field: "asOf", MaxAgeSeconds: 60}}
+	for _, body := range []string{`{"price":1} trailing`, `{"price":1}{"price":2}`, `{"price":1}]`} {
+		b := fields.CheckAnswer(200, []byte(body), at)
+		require.NotNil(t, b, body)
+		require.Equal(t, BrokenNotJSON, b.Reason, body)
+	}
+	require.Nil(t, fields.CheckAnswer(200, []byte("  {\"price\":1}\n\n"), at), "white space after the object is nothing")
+	for _, v := range []string{`"inf"`, `"+Inf"`, `"NaN"`, `"0x6b49d200"`, `"1_799_999_990"`, `" 1799999990"`, `"1e999"`, `""`, `"."`, `"e5"`, `"1e"`} {
+		b := fresh.CheckAnswer(200, []byte(`{"asOf":`+v+`}`), at)
+		require.NotNil(t, b, v)
+		require.Equal(t, BrokenNoTimestamp, b.Reason, v)
+	}
+	for _, v := range []string{`"1799999990"`, `"1799999990.5"`, `"+1799999990"`, `"1.79999999e9"`, `"1799999990."`, `1799999990`, `1.79999999E+9`} {
+		require.Nil(t, fresh.CheckAnswer(200, []byte(`{"asOf":`+v+`}`), at), v)
+	}
+}

@@ -41,7 +41,8 @@ import (
 // of public facts (who paid whom, with which payment), sent in a response
 // header and computable by anyone who saw the payment on chain. Neither
 // it nor any token stands in for the buyer's signature. Each signature
-// is good once, within signedRequestWindow.
+// is good once, within signedRequestWindow, and the store remembers the
+// used ones on disk, so a restart doesn't make one good again.
 //
 // After 24 hours the entry is deleted (RunPaid) and never served.
 //
@@ -264,8 +265,10 @@ func (s *PaidStore) remove(id string) {
 }
 
 // Sweep deletes every expired entry (and files too short to be one) and
-// returns how many went. It needs no key: the expiry is in the clear.
+// returns how many went, and forgets the used signatures that are past
+// replaying. It needs no key: the expiry is in the clear.
 func (s *PaidStore) Sweep(now time.Time) (int, error) {
+	s.sweepUsed(now)
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return 0, err
@@ -428,31 +431,101 @@ func (p *Paywall) signedAccount(r *http.Request, h string, msg func(account stri
 	return a.Account, a.Signature
 }
 
-// usedSignatures remembers retrieval signatures for as long as their
-// timestamps stay acceptable, so each opens the store once.
-type usedSignatures struct {
-	mu   sync.Mutex
-	seen map[[32]byte]time.Time
+// The replay record: each retrieval signature opens the store once. A
+// used signature is remembered for as long as its timestamp could still
+// be accepted, in a file of its own beside the kept responses
+// (<dir>/used/<sha256 of the signature>.sig, holding when it may be
+// forgotten), written and fsynced before the response is given. So a
+// paywall that restarts, and every paywall sharing the store, still
+// refuses a signature that was used: the record doesn't live in one
+// process's memory.
+
+const usedDir = "used"
+
+// usedFor is how long a used signature is remembered: a timestamp may
+// be signedRequestWindow ahead of the paywall's clock and is accepted
+// until signedRequestWindow past it.
+const usedFor = 2 * signedRequestWindow
+
+func (s *PaidStore) usedFile(sig string) string {
+	sum := sha256.Sum256([]byte(sig))
+	return filepath.Join(s.dir, usedDir, hex.EncodeToString(sum[:])+".sig")
 }
 
-// take records sig as used; false if it was used already.
-func (u *usedSignatures) take(sig string, now time.Time) bool {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.seen == nil {
-		u.seen = map[[32]byte]time.Time{}
+// TakeSignature records a retrieval signature as used, durably: true if
+// this is its first use, false if it was used already (by this process,
+// an earlier one, or another paywall on the same store). On an error
+// nothing may be served: a use that can't be recorded could be repeated.
+func (s *PaidStore) TakeSignature(sig string, now time.Time) (bool, error) {
+	dir := filepath.Join(s.dir, usedDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false, err
 	}
-	for k, until := range u.seen {
-		if now.After(until) {
-			delete(u.seen, k)
+	final := s.usedFile(sig)
+	var until [8]byte
+	binary.BigEndian.PutUint64(until[:], uint64(now.Add(usedFor).Unix()))
+	tmp, err := os.CreateTemp(dir, "take-*.tmp")
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(until[:]); err != nil {
+		tmp.Close()
+		return false, err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return false, err
+	}
+	if err := tmp.Close(); err != nil {
+		return false, err
+	}
+	// A hard link fails if the name exists: of any number of callers
+	// with one signature, in any number of processes, one gets it.
+	if err := os.Link(tmp.Name(), final); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := syncDir(dir); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// sweepUsed forgets the signatures whose timestamps are too old to be
+// accepted again, and what a crash left half-written.
+func (s *PaidStore) sweepUsed(now time.Time) {
+	dir := filepath.Join(s.dir, usedDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > usedFor {
+				_ = os.Remove(path)
+			}
+			continue
+		}
+		if !strings.HasSuffix(e.Name(), ".sig") {
+			continue
+		}
+		b, err := os.ReadFile(path)
+		// A record too short to say when it ends is kept until its file
+		// is as old as any record gets.
+		if err != nil || len(b) < 8 {
+			if info, ierr := e.Info(); ierr == nil && now.Sub(info.ModTime()) > usedFor {
+				_ = os.Remove(path)
+			}
+			continue
+		}
+		if now.After(time.Unix(int64(binary.BigEndian.Uint64(b)), 0)) {
+			_ = os.Remove(path)
 		}
 	}
-	k := sha256.Sum256([]byte(sig))
-	if _, ok := u.seen[k]; ok {
-		return false
-	}
-	u.seen[k] = now.Add(2 * signedRequestWindow)
-	return true
 }
 
 // PaidHandler serves kept paid responses (free) under PaidPathPrefix, to
@@ -489,7 +562,13 @@ func (p *Paywall) PaidHandler() http.Handler {
 			fail(http.StatusUnauthorized, ErrPaidAuthRequired, "a paid response is read again only by the account that paid for it: sign this request with its key now ("+HeaderPaidAuth+"). The purchase ID alone opens nothing")
 			return
 		}
-		if !p.paidSigs.take(sig, p.cfg.Now()) {
+		first, err := store.TakeSignature(sig, p.cfg.Now())
+		if err != nil {
+			log.Printf("paywall: recording a retrieval signature: %v", err)
+			fail(http.StatusServiceUnavailable, "store_unavailable", "the paid-responses store can't be written right now, so nothing is served: sign again later")
+			return
+		}
+		if !first {
 			fail(http.StatusUnauthorized, ErrPaidAuthReplayed, "this signed request was used already: sign a new one")
 			return
 		}
