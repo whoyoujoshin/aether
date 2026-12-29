@@ -169,6 +169,11 @@ jobs:
           echo "$tags"
 
       - uses: docker/build-push-action@v6
+        env:
+          # Don't upload the build record as a run artifact: the release
+          # job downloads every artifact and can't extract it (v1.0.34's
+          # first run failed there).
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
         with:
           context: .
           file: deploy/seller/Dockerfile
@@ -193,6 +198,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          # Only the release's own artifacts (aether-*): another action's
+          # upload, such as a Docker build record, isn't a zip it can extract.
+          pattern: aether-*
           merge-multiple: true
 
       - name: Checksums
