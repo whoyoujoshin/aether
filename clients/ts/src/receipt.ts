@@ -110,6 +110,31 @@ function signsForPayee(account: string, pub: Uint8Array, keys?: AccountKeys): { 
 }
 
 /**
+ * The key a statement names as its signer, if it signs for payTo at time
+ * `at`: the payee's own key, or a key the payee delegated its receipts to.
+ * Receipts and signed escrow offers (escrowCall.ts) share this rule.
+ */
+export function payeeSigner(payTo: string, signer: string, delegation: ReceiptDelegation | undefined, at: number, keys?: AccountKeys): { pub?: Uint8Array; problem?: string } {
+  const pub = decodePub(signer);
+  if (!pub) return { problem: "the signer isn't a base64 ML-DSA-44 public key" };
+  const direct = signsForPayee(payTo, pub, keys);
+  if (direct.problem) return { problem: direct.problem };
+  if (!direct.ok) {
+    const d = delegation;
+    if (!d) return { problem: "signed by a key that isn't the payee's, with no delegation" };
+    if (d.payTo !== payTo || d.signer !== addressOf(pub)) return { problem: "the delegation is for another payee or key" };
+    const payee = decodePub(d.payToPubKey);
+    if (!payee) return { problem: "the delegation isn't signed by the payee's key" };
+    const byPayee = signsForPayee(payTo, payee, keys);
+    if (byPayee.problem) return { problem: byPayee.problem };
+    if (!byPayee.ok) return { problem: "the delegation isn't signed by the payee's key" };
+    if (!sigOK(payee, delegationSigningMessage(d.payTo, d.signer, d.expires), d.signature)) return { problem: "the delegation's signature is bad" };
+    if (at > d.expires) return { problem: "signed after its delegation expired" };
+  }
+  return { pub };
+}
+
+/**
  * Checks that the receipt was signed for its payee (directly or by
  * delegation); returns why not, or undefined if it was. Says nothing
  * about whether it matches a purchase: see checkReceipt.
@@ -122,23 +147,8 @@ export function verifyReceipt(r: Receipt, keys?: AccountKeys): string | undefine
   if (r?.x402Version !== 1) return "unsupported receipt version";
   const bad = malformed(r);
   if (bad) return bad;
-  const pub = decodePub(r.signer);
-  if (!pub) return "the signer isn't a base64 ML-DSA-44 public key";
-  const direct = signsForPayee(r.payTo, pub, keys);
-  if (direct.problem) return direct.problem;
-  if (!direct.ok) {
-    const signer = addressOf(pub);
-    const d = r.delegation;
-    if (!d) return "signed by a key that isn't the payee's, with no delegation";
-    if (d.payTo !== r.payTo || d.signer !== signer) return "the delegation is for another payee or key";
-    const payee = decodePub(d.payToPubKey);
-    if (!payee) return "the delegation isn't signed by the payee's key";
-    const byPayee = signsForPayee(r.payTo, payee, keys);
-    if (byPayee.problem) return byPayee.problem;
-    if (!byPayee.ok) return "the delegation isn't signed by the payee's key";
-    if (!sigOK(payee, delegationSigningMessage(d.payTo, d.signer, d.expires), d.signature)) return "the delegation's signature is bad";
-    if (r.at > d.expires) return "signed after its delegation expired";
-  }
+  const { pub, problem } = payeeSigner(r.payTo, r.signer, r.delegation, r.at, keys);
+  if (!pub) return problem;
   if (!sigOK(pub, receiptSigningMessage(r), r.signature)) return "bad signature";
   return undefined;
 }

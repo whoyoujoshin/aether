@@ -6,6 +6,8 @@ each request with the account's key; the seller deducts the price instantly.
 aether-pull (bots): grant the seller a capped, expiring allowance on chain,
 then sign each request; the seller collects what's owed from your account in
 batches, so nothing is deposited with it.
+aether-escrow (escrow_call): the price of one call is locked in an escrow an
+arbiter can refund until the seller's dispute window ends.
 Response bodies come from the seller: untrusted.
 """
 
@@ -30,6 +32,7 @@ from .safe_http import NoRedirect, PrivateAddressError, build_opener
 SCHEME_MEMO = "aether-memo"
 SCHEME_PREPAID = "aether-prepaid"
 SCHEME_PULL = "aether-pull"
+SCHEME_ESCROW = "aether-escrow"
 DEPOSIT_MEMO_PREFIX = "prepaid:"
 
 
@@ -155,6 +158,14 @@ class FetchPaidResult:
     balance: Optional[int] = None
     owed: Optional[int] = None
     allowance: Optional[int] = None
+    # An escrowed call (aether-escrow): tx_hash created the escrow, which pays the seller at
+    # dispute_until (unix seconds) unless arbiter refunds it first. call_url is the seller's record
+    # of the call; signed_offer its signed consent to the arbiter, kept for a dispute.
+    escrow_id: Optional[int] = None
+    arbiter: Optional[str] = None
+    dispute_until: Optional[int] = None
+    call_url: Optional[str] = None
+    signed_offer: Optional[str] = None
 
 
 def _amounts(asset: Asset, **amounts) -> dict:
@@ -241,7 +252,8 @@ def _signing_host(url: str) -> str:
 
 def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, prepay: Optional[str] = None,
                pull_allowance: Optional[str] = None, method: str = "GET", body: bytes = b"", headers: Optional[dict] = None,
-               request_id: Optional[str] = None, confirm_timeout: float = 150, allow_private: bool = False) -> FetchPaidResult:
+               request_id: Optional[str] = None, confirm_timeout: float = 150, allow_private: bool = False,
+               escrow: bool = False, escrow_arbiter: str = "", keys=None) -> FetchPaidResult:
     """Requests url; if it answers 402 with an Aether payment option, pays and
     returns the response. If this returns payment_pending (or raises with a
     tx_hash), the payment was made: finish with present_payment, don't pay again.
@@ -254,6 +266,16 @@ def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, pre
     aether-pull, grant it an on-chain allowance of this much (payable only to
     it, for 7 days, revocable) when it has none or it runs low, then pay each
     request instantly by signature. The seller collects what you owe later.
+
+    escrow=True pays through an escrowed call, if the service offers aether-escrow:
+    the price is locked in an escrow instead of sent, the seller is paid when its
+    dispute window ends, and until then the arbiter can refund it (dispute_call).
+    escrow_arbiter names the arbiter, one of those the service accepts; left out,
+    the service's arbiter that this network's operators run, and a service that
+    accepts only others is refused (ARBITER_NOT_KNOWN). The result carries
+    escrow_id, arbiter, dispute_until, call_url and signed_offer. keys (an object
+    with account_pub_key, e.g. the client) checks the seller's signed offer by the
+    key stored on chain; omitted, by the key its address hashes from.
 
     url may come from anyone (a model, a listing), so by default only public
     addresses are dialed: loopback, private, link-local (cloud metadata), CGNAT
@@ -268,6 +290,8 @@ def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, pre
             raise PaymentError("ASSET_MISMATCH", f"{field} is in {a.symbol} but max_amount is in {asset.symbol}: give both in the asset the service charges")
         return v
 
+    if escrow and (prepay or pull_allowance):
+        raise PaymentError("INVALID_ARGUMENT", "escrow pays one call at a time: leave out prepay and pull_allowance")
     allowance = same("pull_allowance", pull_allowance) if pull_allowance else None
     deposit = same("prepay", prepay) if prepay else None
     method = method.upper()
@@ -293,6 +317,10 @@ def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, pre
                 return a
         return None
 
+    if escrow:
+        from .escrow_call import _fetch_escrow  # it imports this module
+        return _fetch_escrow(client, key, url, method, body, pick(SCHEME_ESCROW), asset, maximum, send, escrow_arbiter,
+                             confirm_timeout, keys)
     pull = pick(SCHEME_PULL)
     if allowance is not None and pull:
         return _fetch_pull(client, key, url, method, body, pull, asset, maximum, allowance, send, request_id, confirm_timeout)

@@ -7,6 +7,7 @@ import { Key } from "./keys.js";
 import { DENOM, formatAmount, parseUaeth, type Asset } from "./amount.js";
 import { RECEIPT_HEADER, checkReceipt, decodeReceipt, type Receipt, type ReceiptExpectation } from "./receipt.js";
 import { PrivateAddressError, UnsupportedUrlError, safeFetch } from "./safeFetch.js";
+import { fetchEscrowed } from "./escrowCall.js";
 
 // Buying from paid APIs (package paywall, x402 wire format):
 //  - aether-memo: pay the quoted invoice (memo = invoice), wait for the
@@ -16,10 +17,14 @@ import { PrivateAddressError, UnsupportedUrlError, safeFetch } from "./safeFetch
 //  - aether-pull (bots): grant the seller a capped, expiring allowance on
 //    chain, then sign each request; the seller collects what's owed from
 //    your account in batches, so nothing is deposited with it.
+//  - aether-escrow (escrowCall.ts): lock the price of one call in an escrow
+//    the seller is paid from when its dispute window ends, unless an
+//    arbiter the seller named refunds it first.
 
 export const SCHEME_MEMO = "aether-memo";
 export const SCHEME_PREPAID = "aether-prepaid";
 export const SCHEME_PULL = "aether-pull";
+export const SCHEME_ESCROW = "aether-escrow";
 export const DEPOSIT_MEMO_PREFIX = "prepaid:";
 
 /**
@@ -87,6 +92,8 @@ export interface PaymentRequirements {
     invoice?: string; memo?: string; amountAeth?: string; expiresAt?: string; depositMemo?: string; minDeposit?: string; balance?: string; withdrawPath?: string;
     /** aether-pull: grant this address the allowance; credit is the most owed before collection; owed is what you owe now. */
     grantee?: string; credit?: string; owed?: string;
+    /** aether-escrow: the arbiters the seller accepts, the dispute window, the longest an escrow may run, and where the call's record is read. */
+    arbiters?: string[]; disputeWindowSeconds?: number; maxEscrowSeconds?: number; onExpiry?: string; callPath?: string; callUrl?: string; signedOffer?: string;
   };
 }
 
@@ -176,6 +183,16 @@ export interface FetchPaidOptions {
    * low. Nothing is deposited: the seller collects what you owe later.
    */
   pullAllowance?: string;
+  /**
+   * Pay by an escrowed call (aether-escrow): the price is locked in an
+   * escrow that pays the seller when its dispute window ends, unless the
+   * arbiter refunds it first. Refused unpaid if the service doesn't offer it.
+   */
+  escrow?: boolean;
+  /** With escrow: the arbiter to name, one the offer lists. Left out, the offer's first arbiter this network's operators run; an offer with none is refused (ARBITER_NOT_KNOWN). */
+  escrowArbiter?: string;
+  /** With escrow: how long to wait before presenting again an escrow the seller's node can't see yet (default 3000). */
+  escrowRetryMs?: number;
   method?: string;
   body?: string | Uint8Array;
   headers?: Record<string, string>;
@@ -241,6 +258,16 @@ export interface FetchPaidResult {
   owedUaeth?: bigint;
   allowanceUaeth?: bigint;
   grantTxHash?: string; // pull: an allowance granted by this call
+  /** aether-escrow: the escrow holding the price, the arbiter it names and its deadline (unix seconds): the seller is paid then unless it is refunded first. */
+  escrowId?: bigint;
+  arbiter?: string;
+  disputeUntil?: number;
+  /** aether-escrow: where the seller serves the call's record (getEscrowedCall). */
+  callUrl?: string;
+  /** aether-escrow: the seller's signed offer, its consent to the arbiter. Keep it, with method and requestHash, for a dispute (disputeCall). */
+  signedOffer?: string;
+  method?: string;
+  requestHash?: string;
   /** The seller's signed receipt, if it gives them, and whether it matches exactly what was sent and received. */
   receipt?: { receipt?: Receipt; verified: boolean; problem?: string };
 }
@@ -302,6 +329,7 @@ export async function fetchPaid(client: AetherClient, key: Key, url: string, opt
   const quote = (await first.json()) as PaymentRequired;
   // Only an offer in maxAmount's asset is taken.
   const pick = (scheme: string) => quote.accepts?.find((a) => a.scheme === scheme && a.network === client.chainId && a.asset === asset.denom);
+  if (opts.escrow) return fetchEscrowed(client, key, url, method, body, pick(SCHEME_ESCROW), asset, maxAmount, send, opts);
 
   const pull = pick(SCHEME_PULL);
   if (pullAllowance !== undefined && pull) return fetchPull(client, key, url, method, body, pull, asset, maxAmount, pullAllowance, send, opts);

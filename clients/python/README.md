@@ -25,6 +25,11 @@ done = client.wait_for_transaction(sent.hash)            # confirmed | failed | 
 res = fetch_paid(client, key, "https://api.example.com/forecast", max_amount="0.05 AETH", prepay="1 AETH")
 # Or, where offered, pay from your own account under a capped, 7-day allowance the seller collects from later:
 res2 = fetch_paid(client, key, "https://api.example.com/forecast", max_amount="0.05 AETH", pull_allowance="1 AETH")
+# Or, where offered, an escrowed call: the price is locked in an escrow the seller is paid from when its dispute
+# window ends, unless the arbiter refunds it first. res3.escrow_id, .arbiter, .dispute_until, .call_url, .signed_offer
+res3 = fetch_paid(client, key, "https://api.example.com/forecast", max_amount="0.05 AETH", escrow=True)
+# then release_call_escrow (pay now), get_escrowed_call (the seller's record and stored response) or
+# dispute_call (ask the arbiter, for its fee; check_only=True asks free how it would rule)
 services = find_services(client, query="weather", max_price="0.1 AETH", trusted=[owner_address])
 # services[i].reputation: payments, payers, ratings (can be faked), trusted_ratings (can't)
 # res.receipt: the seller's signed receipt and whether it matches exactly what was sent and received
