@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -53,6 +54,10 @@ type serviceDTO struct {
 	// chain (docs/JOBS.md, "Bonds"). Always present: its status is
 	// "bonded", "no bond" or "unknown".
 	Bond jobs.SellerBonds `json:"bond"`
+	// EscrowedCalls is set for a service that sells escrowed calls
+	// (docs/ESCROWED-CALLS.md): its arbiters, its dispute window and the
+	// seller's call-dispute record, read from the chain.
+	EscrowedCalls *directory.EscrowedCalls `json:"escrowedCalls,omitempty"`
 }
 
 // activityDTO is what the chain shows of a service's use. A seller can
@@ -190,6 +195,11 @@ func serviceDirectory() *directory.Directory {
 					return sellerBondsOnChain(sellers)
 				})
 			},
+			SellerCalls: func(sellers []string) (map[string]paywall.CallDisputes, error) {
+				return withinTimeout(directoryReadTimeout, func() (map[string]paywall.CallDisputes, error) {
+					return sellerCallsOnChain(sellers)
+				})
+			},
 		}
 	})
 	return services
@@ -213,7 +223,7 @@ func servicesOf(listings []directory.Listing) []serviceDTO {
 			Price: l.Manifest.Price, PriceAeth: l.Manifest.PriceAeth, Schemes: l.Manifest.Schemes,
 			Asset: l.Manifest.Denom(), Symbol: l.Manifest.Symbol, PriceAmount: l.Manifest.PriceAmount,
 			MinDeposit: l.Manifest.MinDeposit, PayTo: l.Announcer, Height: l.Height, TxHash: l.TxHash,
-			Offers: l.Manifest.Offers, Bond: directory.BondOf(l),
+			Offers: l.Manifest.Offers, Bond: directory.BondOf(l), EscrowedCalls: directory.EscrowOf(l),
 		}
 		if r := l.Reputation; r != nil {
 			sum := directory.Summarize(r.Ratings, nil)
@@ -251,4 +261,31 @@ func sellerBondsOnChain(sellers []string) (map[string]jobs.SellerBonds, error) {
 		return nil, err
 	}
 	return jobs.SellerBondsFor(escrows, takes, sellers, time.Now(), bondHeld(ctx, c))
+}
+
+// callOutcomes remembers how settled call escrows ended.
+var callOutcomes paywall.CallOutcomes
+
+// sellerCallsOnChain reads each seller's call-dispute record
+// (paywall.CallDisputes) through the wallet's scan cache; each settled
+// escrow is looked up once.
+func sellerCallsOnChain(sellers []string) (map[string]paywall.CallDisputes, error) {
+	c, err := newWalletClient()
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), directoryReadTimeout)
+	defer cancel()
+	created, err := c.EscrowsCreatedWithTerms(ctx, paywall.CallTermsPrefix, 1, jobs.ScanLimit)
+	if err != nil {
+		return nil, err
+	}
+	return callOutcomes.DisputesFor(created, sellers, func(id uint64) (bool, error) {
+		_, err := c.Escrow(ctx, id)
+		if errors.Is(err, wallet.ErrEscrowNotFound) {
+			return false, nil
+		}
+		return err == nil, err
+	}, func(id uint64) (*wallet.EscrowOutcome, error) { return c.EscrowOutcome(ctx, id) })
 }
