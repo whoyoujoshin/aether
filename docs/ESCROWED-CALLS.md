@@ -241,7 +241,31 @@ the history indexer is the answer to that when it is needed.
 
 ## Rehearsal
 
-REHEARSAL
+`scripts/rc/escrowed-calls.sh` runs all of it on a one-validator
+`aether-rc-calls` devnet: a seller's paywall with a signing key and a
+notary, the Aether Arbiter behind its own paywall with a stand-in for the
+model, and buyers that are agentmcp processes driven over MCP. A call
+costs 0.5 AETH and a ruling 0.1 AETH there, with a two-minute window.
+
+| Scenario | What happened |
+|---|---|
+| An honest seller | served against the escrow; receipt notarized; the free check says `no_grounds`; released early by the buyer. A second call, left alone, paid the seller at its deadline, 181 s after the call |
+| A seller returning 500s | HTTP 503 with a signed receipt; refund (`server-error`), no model call. The buyer got the call's 0.5 AETH back and is out the arbiter's fee and gas, 0.10008 AETH |
+| A seller that rewrites its stored response | refund (`hash-mismatch`), no model call |
+| A nuisance buyer, "got nothing" | release (`delivered`) against the notarized receipt, the stored response handed over, no model call |
+| A nuisance buyer, "it's bad" | release (`model`), one model call. Over the two disputes the buyer paid 1.20016 AETH for two answers priced at 1 AETH |
+| A replayed escrow | first presentation 200; the same payment again 402 `invoice_already_redeemed`; the same escrow against another request's invoice 402 `escrow_mismatch` |
+| An escrow naming the wrong arbiter | 402 `escrow_mismatch`, nothing served; the arbiter answers `not_arbiter`; the seller refunded it with `refund-call`, which refused the served escrow |
+
+Eight escrows were opened, four rulings made, the model asked once. An
+escrowed call took 1.6 to 1.9 s from the 402 to the checked answer, on
+2-second blocks: the escrow's block, then the answer. The arbiter spent
+1,698 uaeth settling four escrows; the notary 280 uaeth on seven batches.
+`find_services` then showed the seller's record as 8 calls, 1 open, 4
+asked, 2 refunded, 2 released, 1 refunded by the seller.
+
+What the rehearsal doesn't cover: the real model, a seller that goes
+unreachable (covered by the arbiter's unit tests), and volume.
 
 ## How it fits x402
 
