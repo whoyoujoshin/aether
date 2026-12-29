@@ -70,7 +70,7 @@ func main() {
 	maxPerDay := flag.String("max-per-day", "", `most all sends may pay in a UTC day, e.g. "5000 AETH" (required)`)
 	maxRecipients := flag.Int("max-recipients", 200, "most recipients in one send (each adds gas)")
 	maxGas := flag.Uint64("max-gas", defaultMaxGas, "highest gas limit one send may take")
-	dedupe := flag.Duration("dedupe-window", 30*time.Minute, "a sendmany repeating one made within this long returns that one's txid instead of paying again")
+	dedupe := flag.Duration("dedupe-window", 30*time.Minute, "a sendmany repeating one made within this long returns that one's txid instead of paying again (one still waiting for a block always does)")
 	timeoutBlocks := flag.Uint64("timeout-blocks", 100, "blocks a send may wait to be included; after that it can't land and a retry pays again")
 	allowTestKeyring := flag.Bool("allow-test-keyring", false, "allow --keyring-backend test (devnets only: its keys sit unencrypted on disk)")
 	feeSetting := wallet.FeeFlags(flag.CommandLine)

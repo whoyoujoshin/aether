@@ -161,6 +161,7 @@ func main() {
 	basePayTo := flag.String("base-pay-to", "", "0x address that receives the USDC on Base (with --base-usdc-price)")
 	baseAgent := flag.String("base-erc8004-agent", "", `the seller's ERC-8004 agent as chainId:agentId (e.g. "8453:1237117"), named in the Base offer's extra.erc8004 so payee checks (ERC-8478) can confirm --base-pay-to is that agent's wallet (with --base-usdc-price)`)
 	baseNetwork := flag.String("base-network", "base", `"base" (mainnet, eip155:8453) or "base-sepolia" (testnet, eip155:84532)`)
+	baseSettleFirst := flag.Bool("base-settle-first", false, "settle a Base payment before the upstream is called, instead of after it answered: for an upstream whose work is the product whether or not the buyer reads the response (a notarization, a ruling, a model call). Without it a buyer whose payment verifies can make settlement fail while the upstream works (moving its USDC away, cancelling the authorization) and has the work for nothing. With it a request the upstream then refuses has been paid for, so say so in the service's help and offer a free check")
 	baseMaxTimeout := flag.Int("base-max-timeout", 0, "seconds a buyer's Base authorization must stay valid (the offer's maxTimeoutSeconds; default 120). A Base payment is settled after the request is served, so an upstream that can take long (the arbiter: a model's ruling and its block) needs more")
 	baseFacilitator := flag.String("base-facilitator", "", "facilitator that verifies and settles Base payments (default: Coinbase's for base, which needs --cdp-key-file; x402.org's free one for base-sepolia)")
 	bazaarFile := flag.String("bazaar-file", "", "JSON file describing the endpoint for discovery catalogs (x402's bazaar extension): method, example query or body, required fields, example output, serviceName, tags, iconUrl. Sent in every PAYMENT-REQUIRED, so the facilitator that settles a payment (Coinbase's, for Base) can list the service")
@@ -179,6 +180,7 @@ func main() {
 	refundPayoutKey := flag.String("refund-payout-key", "", "keyring account that pays automatic or approved refunds (needs --refunds and --keyring-dir)")
 	refundAdminToken := flag.String("refund-admin-token", "", "bearer token for POST /x402/refund/approve (manual mode)")
 	bondInfo := flag.Bool("bond-info", false, "state --pay-to's bonds (post_bond, docs/JOBS.md \"Bonds\") in every 402's Aether offers as extra.aether.bond and in the manifest: what its open bonds hold, the arbiters they name and how often arbiters took from them, read from the node every 5 minutes; \"no bond\" is stated too. Off by default: it adds node reads, and it is a statement about the seller the seller opts into")
+	maxRequestBody := flag.Int64("max-request-body", paywall.DefaultMaxRequestBody, "largest request body, in bytes, a memo, exact or Base payment may come with: the body is read whole before the payment is taken, so a buyer can't have the upstream start work and then cut the request short")
 	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
 	if len(os.Args) > 1 && os.Args[1] == "list" {
 		listService(os.Args[2:])
@@ -254,7 +256,8 @@ func main() {
 		MimeType: *mimeType, PublicURL: listedURL, InvoiceTTL: *ttl, Lookup: client.GetTransactionByHash,
 		// The chain's rule on which key signs for an account, so a
 		// rotated account's new key is accepted and its retired key isn't.
-		AccountKeys: wallet.NewCachedAccountKeys(client, wallet.DefaultAccountKeyTTL),
+		AccountKeys:    wallet.NewCachedAccountKeys(client, wallet.DefaultAccountKeyTTL),
+		MaxRequestBody: *maxRequestBody,
 	}
 	if *bondInfo {
 		bonds := &bondInfoCache{read: payeeBonds(client, *payTo), now: time.Now}
@@ -310,13 +313,14 @@ func main() {
 			log.Fatalf("--base-max-timeout %d: 0 (the default, 120) to 3600 seconds", *baseMaxTimeout)
 		}
 		cfg.EVM.MaxTimeoutSeconds = *baseMaxTimeout
+		cfg.EVM.SettleFirst = *baseSettleFirst
 		if *baseAgent != "" {
 			if cfg.EVM.ERC8004, err = parseERC8004Agent(*baseAgent); err != nil {
 				log.Fatalf("--base-erc8004-agent: %v", err)
 			}
 		}
 		log.Printf("paywall: also %s USDC per request on %s to %s, settled by %s", paywall.FormatUSDC(cfg.EVM.Price), cfg.EVM.Network, cfg.EVM.PayTo, cfg.EVM.Facilitator.(*x402.RemoteFacilitator).URL)
-	} else if *basePayTo != "" || *cdpKeyFile != "" || *baseFacilitator != "" || *baseAgent != "" || *baseMaxTimeout != 0 {
+	} else if *basePayTo != "" || *cdpKeyFile != "" || *baseFacilitator != "" || *baseAgent != "" || *baseMaxTimeout != 0 || *baseSettleFirst {
 		log.Fatal("--base-pay-to, --base-facilitator, --base-erc8004-agent, --base-max-timeout and --cdp-key-file need --base-usdc-price")
 	}
 	var prepaidFile *paywall.FileLedger

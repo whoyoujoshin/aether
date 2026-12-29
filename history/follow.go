@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 	coretypes "github.com/cometbft/cometbft/rpc/core/types"
 	cmttypes "github.com/cometbft/cometbft/types"
+	"github.com/cosmos/gogoproto/proto"
 )
 
 // Chain is what the follower reads from the local node.
@@ -180,10 +183,17 @@ func (f *Follower) check(ctx context.Context, lo, hi int64) error {
 			err = f.Store.AddGap(ctx, b.Height, "block not indexed")
 		case n < b.NumTxs:
 			err = f.Store.AddGap(ctx, b.Height, fmt.Sprintf("%d of %d transactions indexed", n, b.NumTxs))
+		default:
+			continue
 		}
 		if err != nil {
 			return err
 		}
+		// Not ready from this moment, before the checked height moves past
+		// the gap; the cycle's end sets the true count.
+		f.mu.Lock()
+		f.gaps++
+		f.mu.Unlock()
 	}
 	return f.Store.PutBlocks(ctx, blocks)
 }
@@ -198,17 +208,39 @@ func (f *Follower) Repair(ctx context.Context, height int64) error {
 	if len(res.TxsResults) != len(block.Txs) {
 		return fmt.Errorf("node has %d results for %d transactions (discard_abci_responses on?)", len(res.TxsResults), len(block.Txs))
 	}
+	// PostgreSQL stores neither a NUL byte nor broken UTF-8, and the chain
+	// checks neither in the strings it puts in events (escrow terms, IBC
+	// memos), so the node's own sink loses such a transaction and the rest of
+	// its block. Here those bytes are replaced in the searchable rows only;
+	// the stored result is then put back exactly as the chain has it.
+	blockEvents, _ := storableEvents(res.FinalizeBlockEvents)
 	if err := f.Sink.IndexBlockEvents(cmttypes.EventDataNewBlockEvents{
-		Height: height, Events: res.FinalizeBlockEvents, NumTxs: int64(len(block.Txs)),
+		Height: height, Events: blockEvents, NumTxs: int64(len(block.Txs)),
 	}); err != nil {
 		return fmt.Errorf("block row: %w", err)
 	}
 	txrs := make([]*abci.TxResult, len(block.Txs))
+	var restore []*abci.TxResult
 	for i, tx := range block.Txs {
 		txrs[i] = &abci.TxResult{Height: height, Index: uint32(i), Tx: tx, Result: *res.TxsResults[i]}
+		if evs, changed := storableEvents(txrs[i].Result.Events); changed {
+			restore = append(restore, txrs[i])
+			c := *txrs[i]
+			c.Result.Events = evs
+			txrs[i] = &c
+		}
 	}
 	if err := f.Sink.IndexTxEvents(txrs); err != nil {
 		return fmt.Errorf("tx rows: %w", err)
+	}
+	for _, txr := range restore {
+		bz, err := proto.Marshal(txr)
+		if err != nil {
+			return err
+		}
+		if err := f.Store.PutTxResult(ctx, height, txr.Index, bz); err != nil {
+			return fmt.Errorf("tx result %d: %w", txr.Index, err)
+		}
 	}
 	counts, err := f.Store.IndexedCounts(ctx, height, height)
 	if err != nil {
@@ -218,6 +250,52 @@ func (f *Follower) Repair(ctx context.Context, height int64) error {
 		return fmt.Errorf("still %d of %d after repair", n, len(block.Txs))
 	}
 	return f.Store.ClearGap(ctx, height)
+}
+
+// storable returns s as PostgreSQL can store it: NUL bytes and broken UTF-8
+// replaced by U+FFFD.
+func storable(s string) (string, bool) {
+	if utf8.ValidString(s) && strings.IndexByte(s, 0) < 0 {
+		return s, false
+	}
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "\uFFFD"), true
+}
+
+// storableEvents copies events with every type, key and value storable, and
+// reports whether anything changed.
+func storableEvents(events []abci.Event) ([]abci.Event, bool) {
+	changed := false
+	for _, e := range events {
+		if _, c := storable(e.Type); c {
+			changed = true
+		}
+		for _, a := range e.Attributes {
+			_, ck := storable(a.Key)
+			_, cv := storable(a.Value)
+			changed = changed || ck || cv
+		}
+	}
+	if !changed {
+		return events, false
+	}
+	out := make([]abci.Event, len(events))
+	for i, e := range events {
+		out[i].Type, _ = storable(e.Type)
+		out[i].Attributes = make([]abci.EventAttribute, len(e.Attributes))
+		for j, a := range e.Attributes {
+			out[i].Attributes[j] = a
+			out[i].Attributes[j].Key, _ = storable(a.Key)
+			out[i].Attributes[j].Value, _ = storable(a.Value)
+		}
+	}
+	return out, true
+}
+
+// Checked is the highest height checked against the chain (Server.Through).
+func (f *Follower) Checked() int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.checked
 }
 
 // Ready reports why searches shouldn't be served now, or nil.

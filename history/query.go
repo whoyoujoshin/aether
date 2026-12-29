@@ -13,6 +13,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/cometbft/cometbft/libs/pubsub/query/syntax"
 	cmttypes "github.com/cometbft/cometbft/types"
@@ -27,6 +28,18 @@ var Schema string
 // with a trigram index in the schema. CONTAINS on anything else would scan
 // every attribute, so it is refused.
 var DefaultContainsKeys = []string{"escrow_created.terms", "escrow_bond_taken.seller"}
+
+const (
+	// MaxQueryBytes caps a query's length. The longest thing our services
+	// send is a whole tx.signature (3,228 characters).
+	MaxQueryBytes = 8 << 10
+	// MaxConds caps the attribute conditions of one query. Each is a join;
+	// a few hundred keep PostgreSQL's planner busy for the whole statement
+	// timeout whatever the tables hold. Our services send one or two.
+	MaxConds = 8
+	// maxTerms caps every condition together (height bounds included).
+	maxTerms = 16
+)
 
 // ErrQuery marks a query historyd refuses (answered InvalidArgument).
 var ErrQuery = errors.New("history: query not supported")
@@ -63,9 +76,20 @@ func Parse(q string, containsKeys map[string]bool) (Plan, error) {
 	if strings.TrimSpace(q) == "" {
 		return p, fmt.Errorf("%w: query cannot be empty", ErrQuery)
 	}
+	if len(q) > MaxQueryBytes {
+		return p, fmt.Errorf("%w: query is %d bytes; at most %d", ErrQuery, len(q), MaxQueryBytes)
+	}
+	// PostgreSQL stores neither a NUL byte nor broken UTF-8, so no stored
+	// attribute can equal or contain such a value.
+	if !utf8.ValidString(q) || strings.IndexByte(q, 0) >= 0 {
+		return p, fmt.Errorf("%w: query must be valid UTF-8 without NUL bytes", ErrQuery)
+	}
 	ast, err := syntax.Parse(q)
 	if err != nil {
 		return p, fmt.Errorf("%w: %v", ErrQuery, err)
+	}
+	if len(ast) > maxTerms {
+		return p, fmt.Errorf("%w: %d conditions; at most %d", ErrQuery, len(ast), maxTerms)
 	}
 	for _, c := range ast {
 		switch c.Tag {
@@ -98,6 +122,9 @@ func Parse(q string, containsKeys map[string]bool) (Plan, error) {
 				return p, fmt.Errorf("%w: %s supports = and CONTAINS only", ErrQuery, c.Tag)
 			}
 		}
+	}
+	if len(p.Conds) > MaxConds {
+		return p, fmt.Errorf("%w: %d attribute conditions; at most %d", ErrQuery, len(p.Conds), MaxConds)
 	}
 	return p, nil
 }

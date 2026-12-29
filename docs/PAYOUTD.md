@@ -61,15 +61,15 @@ Requests are JSON-RPC 1.0 or 2.0 objects, or a batch of up to 50, with positiona
 | `getblockcount`, `getblockchaininfo`, `getwalletinfo` | Chain height and the account's balance. |
 | `getnewaddress` | The payout account's own address (to top it up). |
 
-Errors use Bitcoin Core's codes: -5 invalid address, -3 bad amount, -6 insufficient funds, -8 bad parameter, -4 refused (a cap, or the node), -32601 unknown method. Not supported: `subtractfeefrom` (the payout account pays the fee) and named params.
+Errors use Bitcoin Core's codes: -5 invalid address, -3 bad amount, -6 insufficient funds, -8 bad parameter, -4 refused (a cap, or the node), -32601 unknown method. Not supported: `subtractfeefrom` (the payout account pays the fee) and named params. A request carrying a browser's `Origin` or `Sec-Fetch-Site` header is refused with 403: pool software sends neither, and a web page must never reach the wallet with credentials a browser has cached.
 
 ## What keeps it from paying twice
 
 Bitcoin's `sendmany` has no idempotency key, so a pool that times out and retries could pay twice. `payoutd` prevents that in three ways:
 
-- **Retries return the first txid.** A `sendmany` with the same recipients, amounts and comment as one made within `--dedupe-window` (30 minutes) gets the first one's txid back, and nothing is sent.
+- **Retries return the first txid.** A `sendmany` with the same recipients, amounts and comment as one made within `--dedupe-window` (30 minutes) gets the first one's txid back, and nothing is sent. A send that is still waiting for a block is never paid again, however long ago it was made: if the chain halts or slows, the retry keeps getting the first txid until that send is in a block or known dead.
 - **Every send is on disk first.** It is written to `--ledger` and synced before it is broadcast, so a crash or restart can't forget a payment the node may already have taken. Keep the ledger file.
-- **A send can't land late.** Each transaction carries a timeout height (`--timeout-blocks`, 100). After that height it can no longer land, so a send that was lost in transit is known dead, and only then does a retry pay again.
+- **A send can't land late.** Each transaction carries a timeout height (`--timeout-blocks`, 100). After that height it can no longer land, so a send that was lost in transit is known dead, and only then does a retry pay again. "Known dead" means two blocks past the timeout height and still not found, since a node indexes a block's transactions just after committing it. The node behind `--grpc` must keep its transaction index on (`[tx_index] indexer = "kv"`, the default): with it off, a send that landed looks lost.
 
 Sends go out one at a time, at consecutive sequences, so several payouts in quick succession don't refuse each other. A sequence mismatch is retried once.
 

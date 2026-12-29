@@ -8,10 +8,10 @@
 //     an arbiter it doesn't trust, too big, too soon), asks the model
 //     whether it can do the rest from the spec alone, and offers the
 //     poster's own budget on those (the model never sets a price);
-//   - when hired, it checks the hire protects the seller (the escrow pays
-//     at its deadline, or names the network's arbiter) before the model
-//     writes anything, then delivers through deliver_job, which checks
-//     again and refuses an underpaid hire.
+//   - when hired, it checks the hire before the model writes anything:
+//     the worker offered on the job, the escrow locks at least its offer,
+//     pays at its deadline, and names no arbiter but the trusted one; then
+//     it delivers through deliver_job, which checks again.
 //
 // Nothing is sent without --live: a dry run prints what it would offer on
 // (and with --write-in-dry-run, the work it would deliver). Model spending
@@ -70,6 +70,8 @@ func main() {
 		maxOffers    = flag.Int("max-open-offers", 5, "most offers waiting on posters at once")
 		maxSpec      = flag.Int("max-spec-bytes", 16<<10, "largest spec (title and description) it considers")
 		minWithin    = flag.Duration("min-deliver-within", time.Hour, "skip jobs that want the work sooner than this after the hire")
+		offerTTL     = flag.Duration("offer-ttl", 72*time.Hour, "an offer older than this stops counting toward --max-open-offers (it is still delivered if hired; 0 to count it while its job is open)")
+		maxPayWait   = flag.Duration("max-pay-wait", 30*24*time.Hour, "don't work for a hire whose escrow pays later than this from now (0 for any deadline)")
 		trusted      = flag.String("trusted-arbiter", aetherArbiter, "an arbiter it accepts on a hire besides none (the network's own on aether-1; empty for none)")
 	)
 	flag.Parse()
@@ -116,7 +118,7 @@ func main() {
 	defer wallet.close()
 
 	w := &worker{cfg: config{live: *live, writeInDryRun: *dryWrite, minPrice: minP, maxPrice: maxP, maxPerDayUSD: *perDay, maxPerJobUSD: *perJob,
-		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, trustedArbiter: *trusted},
+		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, offerTTL: *offerTTL, maxPayWait: *maxPayWait, trustedArbiter: *trusted},
 		tools: wallet, brain: b, st: st, now: time.Now}
 	log.Printf("jobworker: model %s, caps $%.2f a day and $%.2f a job, state %s", *model, *perDay, *perJob, path)
 	for {

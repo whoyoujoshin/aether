@@ -275,6 +275,14 @@ answer is lost, the response isn't served and that authorization is never
 accepted again; if the facilitator reports `settlement_pending` (sent, not
 yet confirmed), the response is served.
 
+The notary and the Arbiter are the exception (`--base-settle-first`, set
+by `install-mainnet.sh`): their work is done the moment it starts (a hash
+anchored with a free receipt, a ruling written on chain), so a buyer
+whose payment failed afterwards (USDC moved away, the authorization
+cancelled) would have had it for nothing. Their paywalls settle first and
+then call the service, so a request either of them refuses is still
+charged; the Arbiter's free `/check` says beforehand whether it will rule.
+
 Coinbase's facilitator settles on Base and pays the gas. It needs a
 Coinbase Developer Platform API key; payments it settles are also what
 Coinbase's Bazaar lists. For testing, Base Sepolia (`eip155:84532`, USDC

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,7 +28,19 @@ type store struct {
 	mu    sync.Mutex
 	used  int64
 	files map[string]storedFile
+
+	// ever is every text this store has held since recordSince, deleted
+	// or not, kept in storedLog (fsynced before put returns). It tells
+	// "never uploaded" from "deleted to make room": the Arbiter refunds
+	// the first, and can't judge the second.
+	ever        map[string]bool
+	recordSince time.Time
+	log         *os.File
 }
+
+// storedLog is the record of every text ever stored, in the store's
+// folder: a first line "since <RFC3339>", then one hash a line.
+const storedLog = ".stored"
 
 type storedFile struct {
 	size int64
@@ -51,7 +65,119 @@ func openStore(dir string, maxBytes int64) (*store, error) {
 			s.files[e.Name()] = storedFile{size: info.Size(), at: info.ModTime()}
 		}
 	}
+	if err := s.openLog(); err != nil {
+		return nil, fmt.Errorf("the record of stored texts: %w", err)
+	}
 	return s, nil
+}
+
+// openLog reads storedLog, or starts it now (with every text already
+// here), and keeps it open for appending.
+func (s *store) openLog() error {
+	s.ever = map[string]bool{}
+	path := filepath.Join(s.dir, storedLog)
+	if b, err := os.ReadFile(path); err == nil {
+		sc := bufio.NewScanner(strings.NewReader(string(b)))
+		first := true
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if first {
+				first = false
+				since, err := time.Parse(time.RFC3339, strings.TrimPrefix(line, "since "))
+				if err != nil {
+					return fmt.Errorf("%s: first line %q", path, line)
+				}
+				s.recordSince = since
+				continue
+			}
+			if jobs.ValidHash(line) { // a torn last line is skipped
+				s.ever[line] = true
+			}
+		}
+		if first {
+			return fmt.Errorf("%s is empty", path)
+		}
+	} else if errors.Is(err, os.ErrNotExist) {
+		s.recordSince = time.Now().UTC().Truncate(time.Second)
+		var b strings.Builder
+		fmt.Fprintf(&b, "since %s\n", s.recordSince.Format(time.RFC3339))
+		for h := range s.files {
+			fmt.Fprintf(&b, "%s\n", h)
+		}
+		tmp := path + ".tmp"
+		if err := writeSynced(tmp, []byte(b.String())); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			return err
+		}
+	} else {
+		return err
+	}
+	for h := range s.files {
+		s.ever[h] = true
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	// A torn last line (a crash mid-append) would glue the next hash to
+	// it: start appends on a fresh line.
+	if info, err := f.Stat(); err == nil && info.Size() > 0 {
+		last := make([]byte, 1)
+		if r, err := os.Open(path); err == nil {
+			r.ReadAt(last, info.Size()-1)
+			r.Close()
+		}
+		if last[0] != '\n' {
+			if _, err := f.WriteString("\n"); err != nil {
+				f.Close()
+				return err
+			}
+		}
+	}
+	s.log = f
+	return nil
+}
+
+func writeSynced(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// noteStoredLocked adds hash to the record, synced to disk.
+func (s *store) noteStoredLocked(hash string) error {
+	if s.ever[hash] {
+		return nil
+	}
+	if _, err := s.log.WriteString(hash + "\n"); err != nil {
+		return err
+	}
+	if err := s.log.Sync(); err != nil {
+		return err
+	}
+	s.ever[hash] = true
+	return nil
+}
+
+// everStored reports whether hash was stored here at any time since
+// the record began, and when that was.
+func (s *store) everStored(hash string) (stored, present bool, since time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, present = s.files[hash]
+	return s.ever[hash] || present, present, s.recordSince
 }
 
 // path is only ever built from a validated hash.
@@ -106,6 +232,12 @@ func (s *store) put(hash string, b []byte, goesFirst func(hash string) bool) (cr
 	}
 	if err := os.Rename(tmp.Name(), s.path(hash)); err != nil {
 		return false, err
+	}
+	// Recorded before the upload is answered: a text the uploader was
+	// told is stored is never reported as never stored.
+	if err := s.noteStoredLocked(hash); err != nil {
+		os.Remove(s.path(hash))
+		return false, fmt.Errorf("recording the text: %w", err)
 	}
 	s.used += int64(len(b))
 	s.files[hash] = storedFile{size: int64(len(b)), at: time.Now()}

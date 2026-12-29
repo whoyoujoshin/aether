@@ -333,8 +333,14 @@ func (h *handler) notarize(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, out)
 }
 
-// receipt is free: every receipt for a hash (with ?agent=, only that
-// leaf's).
+// maxReceiptsPerLookup is the most receipts one GET /receipt answers with.
+// A hash can be notarized under any number of agent labels, and each
+// receipt walks its whole batch, so a free lookup is bounded: past it the
+// answer says how many were left out, and ?agent= names the one wanted.
+const maxReceiptsPerLookup = 16
+
+// receipt is free: the receipts for a hash, at most maxReceiptsPerLookup
+// (with ?agent=, only that leaf's).
 func (h *handler) receipt(w http.ResponseWriter, r *http.Request) {
 	hash, err := notary.ParseHash(strings.TrimSpace(r.URL.Query().Get("hash")))
 	if err != nil {
@@ -358,7 +364,16 @@ func (h *handler) receipt(w http.ResponseWriter, r *http.Request) {
 	out := struct {
 		Hash     string `json:"hash"`
 		Receipts []item `json:"receipts"`
+		// More is how many of the hash's receipts were left out, and Next
+		// how to get one of them.
+		More int    `json:"more,omitempty"`
+		Next string `json:"next,omitempty"`
 	}{Hash: fmt.Sprintf("%x", hash), Receipts: []item{}}
+	if len(leaves) > maxReceiptsPerLookup {
+		out.More = len(leaves) - maxReceiptsPerLookup
+		out.Next = "this hash was notarized under more agent labels than one answer lists; add &agent=<label> for that label's receipt"
+		leaves = leaves[:maxReceiptsPerLookup]
+	}
 	for _, l := range leaves {
 		st, rc, _ := h.svc.status(l)
 		if st == "unknown" {

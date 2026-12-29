@@ -97,17 +97,26 @@ type jobDetail struct {
 	Expired         bool     `json:"expired"`
 	Spec            *specDTO `json:"spec"`
 	SellerProtected *bool    `json:"sellerProtected"`
-	Hire            *struct {
-		Seller  string `json:"seller"`
-		Amount  string `json:"amount"`
-		Arbiter string `json:"arbiter"`
-	} `json:"hire"`
+	Hire            *hireDTO `json:"hire"`
+	Offers          []struct {
+		Seller string `json:"seller"`
+		Price  string `json:"price"`
+	} `json:"offers"`
 	Escrow *struct {
 		Status string `json:"status"`
 	} `json:"escrow"`
 	Deliveries []struct {
 		Seller string `json:"seller"`
 	} `json:"deliveries"`
+}
+
+// hireDTO is the escrow that hired a seller, as get_job reports it.
+type hireDTO struct {
+	Seller    string `json:"seller"`
+	Amount    string `json:"amount"` // coins, e.g. "200000uaeth"
+	Arbiter   string `json:"arbiter"`
+	OnExpiry  string `json:"onExpiry"`  // "release" or "refund"
+	ExpiresAt int64  `json:"expiresAt"` // unix seconds
 }
 
 type actionResult struct {
@@ -118,15 +127,21 @@ type actionResult struct {
 }
 
 type config struct {
-	live           bool
-	writeInDryRun  bool
-	minPrice       *big.Rat // AETH
-	maxPrice       *big.Rat // AETH
-	maxPerDayUSD   float64
-	maxPerJobUSD   float64
-	maxOpenOffers  int
-	maxSpecBytes   int
-	minDeliver     time.Duration
+	live          bool
+	writeInDryRun bool
+	minPrice      *big.Rat // AETH
+	maxPrice      *big.Rat // AETH
+	maxPerDayUSD  float64
+	maxPerJobUSD  float64
+	maxOpenOffers int
+	maxSpecBytes  int
+	minDeliver    time.Duration
+	// offerTTL is how long an offer counts toward maxOpenOffers (0: for
+	// as long as its job is open).
+	offerTTL time.Duration
+	// maxPayWait is how far off a hire's deadline, when it pays, may be
+	// (0: any).
+	maxPayWait     time.Duration
 	trustedArbiter string // the hire's arbiter the worker accepts besides none
 }
 
@@ -247,6 +262,7 @@ func (w *worker) room(id string, cost float64) error {
 
 func (w *worker) skip(id, reason string) error {
 	r, _ := w.st.job(id)
+	reason = oneLine(reason)
 	r.Status, r.Reason, r.At = jobSkipped, reason, w.now()
 	log.Printf("job %s: skipped: %s", id, reason)
 	return w.st.put(id, r)
@@ -297,7 +313,7 @@ func (w *worker) consider(ctx context.Context, j jobSummary) error {
 
 	r, _ := w.st.job(j.ID)
 	if r.Status != "offering" {
-		if w.st.count(jobOffered) >= w.cfg.maxOpenOffers && w.cfg.live {
+		if w.openOffers() >= w.cfg.maxOpenOffers && w.cfg.live {
 			return nil // try again once an offer is settled
 		}
 		if err := w.room(j.ID, w.brain.ceiling(view, false)); err != nil {
@@ -310,6 +326,13 @@ func (w *worker) consider(ctx context.Context, j jobSummary) error {
 			}
 		}
 		if err != nil {
+			if u.CostUSD > 0 {
+				// The model answered, but with nothing usable (a refusal,
+				// a cut-off or malformed answer). Asking again every round
+				// would spend the job's whole cap on a spec written to
+				// cause exactly that.
+				return w.skip(j.ID, "the model's answer couldn't be used: "+err.Error())
+			}
 			return fmt.Errorf("assessing: %w", err)
 		}
 		if !d.Take {
@@ -317,6 +340,7 @@ func (w *worker) consider(ctx context.Context, j jobSummary) error {
 		}
 		r, _ = w.st.job(j.ID)
 		// Posters see who does the work: every offer says it is AI-written.
+		d.Reason = oneLine(d.Reason)
 		r.Status, r.Reason, r.Price, r.Note, r.At = "offering", d.Reason, price, clip("AI-written. "+d.Note, 100), w.now()
 		if !w.cfg.live {
 			r.Status = w.offered()
@@ -388,6 +412,7 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 		return fmt.Errorf("get_job: %w", err)
 	}
 	decline := func(reason string) error {
+		reason = oneLine(reason)
 		r.Status, r.Reason, r.At = jobDeclined, reason, w.now()
 		log.Printf("job %s: not delivering: %s", id, reason)
 		return w.st.put(id, r)
@@ -403,6 +428,12 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 		return decline("the hire doesn't protect the seller (it refunds at its deadline, or names an arbiter this worker doesn't trust)")
 	case detail.Spec == nil:
 		return decline("the host doesn't have the spec")
+	}
+	// agentmcp's sellerProtected and deliver_job leave gaps a worker
+	// nobody watches can't afford; these are checked here, before the
+	// model is paid to write.
+	if reason := w.hireProblem(&detail); reason != "" {
+		return decline(reason)
 	}
 	view := viewOf(id, detail.Spec)
 	if r.Status != jobWritten {
@@ -448,6 +479,116 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 	default:
 		return decline(fmt.Sprintf("delivery %s: %s %s", res.Status, res.ErrorCode, res.Message))
 	}
+}
+
+// hireProblem says why a hire isn't one to work for, or "".
+//
+//   - A poster needs no offer to hire: the first escrow with the job's
+//     terms is the hire, whoever it pays and whatever it locks. So the
+//     worker must have an offer on the job (which means it passed every
+//     filter and the model's assessment), and the escrow must lock at
+//     least that offer's price in AETH. deliver_job compares the two only
+//     when there is an offer, and only after the work is written.
+//   - The escrow must pay the seller at its deadline. agentmcp also calls
+//     a hire protected when it names the network's arbiter, whatever
+//     happens at the deadline; but an arbiter rules only when asked (and
+//     paid), which this worker never does, so such a hire that refunds at
+//     its deadline is free work.
+//   - An arbiter, if named, must be the one the operator trusts.
+//   - The deadline, when the escrow pays, must not be too far off.
+func (w *worker) hireProblem(d *jobDetail) string {
+	h := d.Hire
+	offer := ""
+	for _, o := range d.Offers {
+		if o.Seller == w.self {
+			offer = o.Price
+		}
+	}
+	if offer == "" {
+		return "hired without an offer from this worker on the job"
+	}
+	want, ok := uaethOfPrice(offer)
+	if !ok {
+		return fmt.Sprintf("this account's offer %q isn't an amount of AETH", offer)
+	}
+	got, ok := uaethOfCoins(h.Amount)
+	if !ok || got.Cmp(want) < 0 {
+		return fmt.Sprintf("the escrow locks %q, less than the offer of %s", h.Amount, offer)
+	}
+	if h.Arbiter != "" && h.Arbiter != w.cfg.trustedArbiter {
+		return "the hire names an arbiter this worker doesn't trust: " + h.Arbiter
+	}
+	if h.OnExpiry != "release" {
+		return "the escrow refunds the buyer at its deadline"
+	}
+	if w.cfg.maxPayWait > 0 && h.ExpiresAt > w.now().Add(w.cfg.maxPayWait).Unix() {
+		return fmt.Sprintf("the escrow's deadline is over %s away", w.cfg.maxPayWait)
+	}
+	return ""
+}
+
+// openOffers counts the offers still waiting on posters, leaving out those
+// older than offerTTL: a poster who never hires, closes or lets its job
+// expire would otherwise hold a place for good.
+func (w *worker) openOffers() int {
+	if w.cfg.offerTTL <= 0 {
+		return w.st.count(jobOffered)
+	}
+	return w.st.countSince(jobOffered, w.now().Add(-w.cfg.offerTTL))
+}
+
+// uaethOfPrice reads an offer's price, "1.5 AETH", in uaeth.
+func uaethOfPrice(price string) (*big.Int, bool) {
+	m := budgetPattern.FindStringSubmatch(price)
+	if m == nil {
+		return nil, false
+	}
+	v, ok := new(big.Rat).SetString(m[1])
+	if !ok {
+		return nil, false
+	}
+	v.Mul(v, big.NewRat(1_000_000, 1))
+	if !v.IsInt() {
+		return nil, false
+	}
+	return v.Num(), true
+}
+
+var coinPattern = regexp.MustCompile(`^([0-9]{1,40})([a-zA-Z][a-zA-Z0-9/:._-]{1,127})$`)
+
+// uaethOfCoins reads the uaeth in an escrow's amount, coins such as
+// "200000uaeth" (zero if it holds none); false if it isn't coins.
+func uaethOfCoins(coins string) (*big.Int, bool) {
+	total := new(big.Int)
+	if strings.TrimSpace(coins) == "" {
+		return total, false
+	}
+	for _, c := range strings.Split(coins, ",") {
+		m := coinPattern.FindStringSubmatch(strings.TrimSpace(c))
+		if m == nil {
+			return nil, false
+		}
+		if m[2] == "uaeth" {
+			n, _ := new(big.Int).SetString(m[1], 10)
+			total.Add(total, n)
+		}
+	}
+	return total, true
+}
+
+// oneLine makes text a poster or the model wrote safe for a log line and
+// short enough for the state file: control characters become spaces.
+func oneLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == 0x85 || r == 0x2028 || r == 0x2029 {
+			return ' '
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > 400 {
+		s = string(r[:400]) + "…"
+	}
+	return strings.TrimSpace(s)
 }
 
 // maxWorkBytes is the largest delivery the worker sends (the board takes

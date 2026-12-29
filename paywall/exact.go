@@ -225,6 +225,10 @@ func (p *Paywall) serveExactDecoded(w http.ResponseWriter, r *http.Request, pay 
 		p.paymentRequired(w, r, x402.ReasonTransaction, "an exact payment's transaction must have an empty memo", "")
 		return
 	}
+	// The whole body, before the payment is settled (held_body.go).
+	if !p.holdBody(w, r) {
+		return
+	}
 	req := p.exactRequirement()
 	if hash := exactTxHash(pay); hash != "" {
 		req = x402.WithSettlementID(req, ExactSettlementID(p.cfg.Exact.Service, hash))

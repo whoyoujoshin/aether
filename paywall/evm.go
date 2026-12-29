@@ -50,6 +50,16 @@ type EVMConfig struct {
 	// (FileRedeemed), so one authorization buys one response among them;
 	// nil uses the paywall's Store.
 	Redeemed RedeemedStore
+	// SettleFirst settles the authorization before the upstream is called,
+	// for an upstream whose work is the product whether or not the buyer
+	// ever reads the response (a notarization, a ruling, a model call).
+	// Served first, such an upstream has done its work by the time
+	// settlement fails, and a buyer can make it fail at will after the
+	// verify passed: move the USDC away, cancel the authorization, or use
+	// its nonce elsewhere. The cost: a request the upstream then refuses
+	// or fails has been paid for, so offer a free check of the request
+	// (as the arbiter's /check) beside it.
+	SettleFirst bool
 }
 
 // evmMinValidity is how long an authorization must still be valid when it
@@ -144,6 +154,11 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 		p.paymentRequired(w, r, reason, "payment not accepted: "+reason, "")
 		return
 	}
+	// The whole body, before the facilitator or the upstream is called
+	// (held_body.go).
+	if !p.holdBody(w, r) {
+		return
+	}
 	// The facilitator catalogs what the payment carries (the bazaar
 	// extension), and the buyer only echoes it: send this paywall's own
 	// resource and description, never what a buyer wrote.
@@ -189,6 +204,58 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 	// answer decides, and a served request is settled (paidContext).
 	r, done := paidContext(r)
 	defer done()
+
+	// settle asks the facilitator once and reports whether the payment
+	// counts as made; if not, it has answered the buyer.
+	settle := func() (x402.SettleResponse, bool) {
+		s, err := c.Facilitator.Settle(r.Context(), pay, req)
+		switch {
+		case err != nil:
+			// The answer was lost, so the authorization may have been used:
+			// it is never accepted here again, and the response isn't served.
+			keep = true
+			logEVM(req, payer, fmt.Sprintf("not served, settle answer lost (authorization retired): %v", err))
+			http.Error(w, "the payment facilitator didn't answer; this payment won't be accepted again, so sign a new one if it didn't settle", http.StatusBadGateway)
+			return s, false
+		case s.Success:
+			keep = true
+			logEVM(req, payer, "settled in "+s.Transaction)
+		case s.ErrorReason == x402.SettlementPending && s.Transaction != "":
+			// Broadcast; it may still confirm (the spec's non-terminal case).
+			// Served: a buyer who paid isn't left without the response.
+			keep = true
+			logEVM(req, payer, "settlement pending in "+s.Transaction+"; served")
+		default:
+			logEVM(req, payer, "not settled: "+s.ErrorReason)
+			p.paymentRequired(w, r, s.ErrorReason, "payment not settled: "+s.ErrorReason, "")
+			return s, false
+		}
+		if s.Payer == "" {
+			s.Payer = payer
+		}
+		if s.Network == "" {
+			s.Network = req.Network
+		}
+		s.Amount = req.Amount
+		return s, true
+	}
+
+	if c.SettleFirst {
+		// The upstream's work is the product: paid for before it starts.
+		s, ok := settle()
+		if !ok {
+			return
+		}
+		settlement, _ := EncodeHeader(s)
+		w.Header().Set(HeaderPaymentResponseV2, settlement)
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		if rec.status >= 400 {
+			logEVM(req, payer, fmt.Sprintf("charged (settled first), upstream answered %d", rec.status))
+		}
+		return
+	}
+
 	buf := &heldResponse{header: http.Header{}, status: http.StatusOK}
 	// Payer(w) names who pays while the upstream runs; the header is
 	// replaced by the settlement's, or removed if nothing settles.
@@ -211,40 +278,13 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 		return
 	}
 
-	s, err := c.Facilitator.Settle(r.Context(), pay, req)
-	switch {
-	case err != nil:
-		// The answer was lost, so the authorization may have been used:
-		// it is never accepted here again, and the response isn't served.
-		keep = true
-		logEVM(req, payer, fmt.Sprintf("not served, settle answer lost (authorization retired): %v", err))
-		http.Error(w, "the payment facilitator didn't answer; this payment won't be accepted again, so sign a new one if it didn't settle", http.StatusBadGateway)
-		return
-	case s.Success:
-		keep = true
-		logEVM(req, payer, "settled in "+s.Transaction)
-	case s.ErrorReason == x402.SettlementPending && s.Transaction != "":
-		// Broadcast; it may still confirm (the spec's non-terminal case).
-		// Served: a buyer who paid isn't left without the response.
-		keep = true
-		logEVM(req, payer, "settlement pending in "+s.Transaction+"; served")
-	default:
-		logEVM(req, payer, "not settled: "+s.ErrorReason)
-		p.paymentRequired(w, r, s.ErrorReason, "payment not settled: "+s.ErrorReason, "")
+	s, ok := settle()
+	if !ok {
 		return
 	}
-	if s.Payer == "" {
-		s.Payer = payer
-	}
-	if s.Network == "" {
-		s.Network = req.Network
-	}
-	s.Amount = req.Amount
 	settlement, _ := EncodeHeader(s)
 	buf.header.Set(HeaderPaymentResponseV2, settlement)
-	if status < 400 {
-		p.attachOfferReceipt(buf.header, r, paidRequest{scheme: "exact", network: req.Network, payer: s.Payer, payment: s.Transaction}, status)
-	}
+	p.attachOfferReceipt(buf.header, r, paidRequest{scheme: "exact", network: req.Network, payer: s.Payer, payment: s.Transaction}, status)
 	buf.writeTo(w)
 }
 

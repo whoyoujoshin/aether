@@ -301,6 +301,11 @@ RestartSec=2
 [Install]
 WantedBy=multi-user.target
 UNIT
+  # Settled before the notary queues the hash: an anchored hash's receipt
+  # is free at /receipt, so a payment that fails afterwards would be a
+  # free notarization.
+  not_base=$(base_flags notary)
+  [ -z "$not_base" ] || not_base="$not_base --base-settle-first"
   units+=(aether-svc-paywall-notary)
   cat > /etc/systemd/system/aether-svc-paywall-notary.service <<UNIT
 [Unit]
@@ -308,7 +313,7 @@ Description=Aether paywall: Aether notary (holds no key)
 After=network-online.target aether-svc-notary.service
 
 [Service]
-ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$NOTARY_PAYWALL_PORT --upstream http://127.0.0.1:$NOTARY_PORT --pay-to $PAY_TO --price "$NOTARY_PRICE" --grpc $GRPC --chain-id $CHAIN_ID --name "Aether notary" --description "Proof that a SHA-256 hash existed by a block of aether-1: batched into a Merkle tree whose root is written on chain, with a receipt anyone can check from the chain. POST {hash, agent?}." --free /help,/receipt,/verify --public-url $PUBLIC/notary --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$(base_flags notary)$(bazaar_flag notary)
+ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$NOTARY_PAYWALL_PORT --upstream http://127.0.0.1:$NOTARY_PORT --pay-to $PAY_TO --price "$NOTARY_PRICE" --grpc $GRPC --chain-id $CHAIN_ID --name "Aether notary" --description "Proof that a SHA-256 hash existed by a block of aether-1: batched into a Merkle tree whose root is written on chain, with a receipt anyone can check from the chain. POST {hash, agent?}." --free /help,/receipt,/verify --public-url $PUBLIC/notary --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$not_base$(bazaar_flag notary)
 $(base_cred notary)
 $(hardening 64M)
 
@@ -335,6 +340,11 @@ if [ "$ARBITER" = yes ]; then
     checks_flag=" --job-checks runner --job-check-runner $ARBITER_JOB_CHECK_RUNNER --job-check-pubkey $ARBITER_JOB_CHECK_PUBKEY"
     hmac_line="LoadCredentialEncrypted=jobcheck-hmac:$ARBITER_JOB_CHECK_HMAC_CREDENTIAL"
   fi
+  # The paywall below settles Base payments before the Arbiter is asked
+  # (--base-settle-first), so the Arbiter is told nobody is charged only
+  # for a ruling.
+  arb_settled=""
+  [ -z "$(base_flags arbiter)" ] || arb_settled=" --base-settled-first"
   units+=(aether-svc-arbiter)
   cat > /etc/systemd/system/aether-svc-arbiter.service <<UNIT
 [Unit]
@@ -342,7 +352,7 @@ Description=Aether Arbiter: rules on job board escrows that name it (holds a key
 After=network-online.target aether-svc-jobboard.service
 
 [Service]
-ExecStart=$BIN_DIR/arbiter --listen 127.0.0.1:$ARBITER_PORT --grpc $GRPC --chain-id $CHAIN_ID --keyring-dir /var/lib/aether-arbiter/keyring --dir /var/lib/aether-arbiter/rulings --job-board http://127.0.0.1:$JOBBOARD_PORT/jobs --public-url $PUBLIC/arbiter$judge_flag$checks_flag
+ExecStart=$BIN_DIR/arbiter --listen 127.0.0.1:$ARBITER_PORT --grpc $GRPC --chain-id $CHAIN_ID --keyring-dir /var/lib/aether-arbiter/keyring --dir /var/lib/aether-arbiter/rulings --job-board http://127.0.0.1:$JOBBOARD_PORT/jobs --public-url $PUBLIC/arbiter$judge_flag$checks_flag$arb_settled
 LoadCredentialEncrypted=keyring:$ARBITER_CREDENTIAL
 $judge_line
 $hmac_line
@@ -362,7 +372,10 @@ RestartSec=2
 WantedBy=multi-user.target
 UNIT
   arb_base=$(base_flags arbiter)
-  [ -z "$arb_base" ] || arb_base="$arb_base --base-max-timeout 600"
+  # Settled before the Arbiter looks: a ruling is broadcast whether or not
+  # the buyer reads the answer, so a payment that fails afterwards would
+  # be a free ruling. /check (free) runs every test but the judgment.
+  [ -z "$arb_base" ] || arb_base="$arb_base --base-max-timeout 600 --base-settle-first"
   units+=(aether-svc-paywall-arbiter)
   cat > /etc/systemd/system/aether-svc-paywall-arbiter.service <<UNIT
 [Unit]
@@ -370,7 +383,7 @@ Description=Aether paywall: Aether Arbiter (holds no key)
 After=network-online.target aether-svc-arbiter.service
 
 [Service]
-ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$ARBITER_PAYWALL_PORT --upstream http://127.0.0.1:$ARBITER_PORT --pay-to $PAY_TO --price "$ARBITER_PRICE" --grpc $GRPC --chain-id $CHAIN_ID --name "Aether Arbiter" --description "A neutral arbiter for the Aether job board: name its address as a hire's arbiter, then POST {jobId} for a ruling that releases or refunds the escrow. Checked jobs by their check, others by Claude against the spec; each ruling's sha256 is in the settling transaction's memo. Ask GET /check?job=<id> free first; a USDC payment on Base is taken only for a ruling." --free /help,/check,/ruling,/rulings --public-url $PUBLIC/arbiter --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$arb_base$(bazaar_flag arbiter)
+ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$ARBITER_PAYWALL_PORT --upstream http://127.0.0.1:$ARBITER_PORT --pay-to $PAY_TO --price "$ARBITER_PRICE" --grpc $GRPC --chain-id $CHAIN_ID --name "Aether Arbiter" --description "A neutral arbiter for the Aether job board: name its address as a hire's arbiter, then POST {jobId} for a ruling that releases or refunds the escrow. Checked jobs by their check, others by Claude against the spec; each ruling's sha256 is in the settling transaction's memo. Ask GET /check?job=<id> free first; on Base the USDC is taken before the Arbiter looks, so a refused request is still charged." --free /help,/check,/ruling,/rulings --public-url $PUBLIC/arbiter --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$arb_base$(bazaar_flag arbiter)
 $(base_cred arbiter)
 $(hardening 64M)
 

@@ -86,6 +86,17 @@ func newRPCError(code int, format string, args ...any) *rpcError {
 	return &rpcError{Code: code, Message: fmt.Sprintf(format, args...)}
 }
 
+const (
+	// codeTxInMempoolCache is the SDK's CheckTx code for a transaction the
+	// node already has.
+	codeTxInMempoolCache = 19
+	// expiryMargin is how many blocks past its timeout height a send must
+	// be before "not found" counts as dead: a node indexes a block's
+	// transactions after committing it, so a send included at its timeout
+	// height can be missing from the index for a moment.
+	expiryMargin = 2
+)
+
 // payer sends payouts one transaction at a time.
 type payer struct {
 	chain  chain
@@ -102,7 +113,11 @@ type payer struct {
 // makes) is refused: the chain refuses credits to it, since no Aether key
 // can sign for it.
 func checkAddress(addr string) error {
-	addr = strings.TrimSpace(addr)
+	// No trimming: the address is used as given (as a map key, in the
+	// own-account and duplicate checks, and by the signer).
+	if strings.TrimSpace(addr) != addr {
+		return fmt.Errorf("%q has whitespace around it", addr)
+	}
 	hrp, bz, err := bech32.DecodeAndConvert(addr)
 	if err != nil {
 		return fmt.Errorf("%q is not a valid aether1 address: %v", addr, err)
@@ -233,8 +248,17 @@ func (p *payer) send(ctx context.Context, outs []payout, comment string) (string
 	if err != nil {
 		return "", newRPCError(rpcMiscError, "reading the chain's height: %v", err)
 	}
-	if prev := p.ledger.recent(key, now.Add(-p.limits.DedupeWindow)); prev != nil {
-		if !p.dead(ctx, prev, tip) {
+	// Every earlier send of this batch that is inside the window, or that
+	// may still land however old it is (a halted or slow chain keeps a
+	// send in the mempool past the window), newest first.
+	since := now.Add(-p.limits.DedupeWindow)
+	for _, prev := range p.ledger.earlier(key, since) {
+		if p.dead(ctx, prev, tip) {
+			continue
+		}
+		// dead brought prev's status up to date: one older than the
+		// window counts only while it still isn't in a block.
+		if prev.Status == statusSent || !prev.At.Before(since) {
 			return prev.TxID, nil
 		}
 	}
@@ -276,7 +300,9 @@ func (p *payer) send(ctx context.Context, outs []payout, comment string) (string
 			p.nextSeq = nil
 			return "", newRPCError(rpcMiscError, "broadcasting %s: %v (it may still land: gettransaction %s, or retry the same sendmany, which won't pay twice)", tx.Hash, err, tx.Hash)
 		}
-		if code == 0 {
+		if code == 0 || code == codeTxInMempoolCache {
+			// "Already in the mempool cache" means the node holds this very
+			// transaction: it may land, so it is no refusal.
 			next := seq + 1
 			p.nextSeq = &next
 			return tx.Hash, nil
@@ -327,7 +353,7 @@ func (p *payer) dead(ctx context.Context, e *entry, tip int64) bool {
 		e.Status, e.Height, e.Error = statusFailed, d.Height, fmt.Sprintf("code %d: %s", d.Code, d.RawLog)
 		_ = p.ledger.put(e)
 		return true
-	case errors.Is(err, wallet.ErrTransactionNotFound) && uint64(tip) > e.Timeout:
+	case errors.Is(err, wallet.ErrTransactionNotFound) && uint64(tip) > e.Timeout+expiryMargin:
 		e.Status = statusExpired
 		_ = p.ledger.put(e)
 		return true

@@ -60,9 +60,18 @@ func methodNotFound(h http.Handler) http.Handler {
 			Method string          `json:"method"`
 		}
 		trimmed := bytes.TrimSpace(body)
+		if len(trimmed) > 0 && trimmed[0] == '[' {
+			// A batch would run every call in it for one request's share
+			// of the caller's rate limit. MCP dropped batching in
+			// 2025-06-18; this server takes one message per request.
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"JSON-RPC batches are not supported: send one request per HTTP request"}}`+"\n")
+			return
+		}
 		if len(trimmed) == 0 || trimmed[0] != '{' || json.Unmarshal(trimmed, &call) != nil ||
 			len(call.ID) == 0 || string(call.ID) == "null" || call.Method == "" {
-			h.ServeHTTP(w, r) // a notification, a batch or not JSON: the SDK answers
+			h.ServeHTTP(w, r) // a notification or not JSON: the SDK answers
 			return
 		}
 		cw := &catch400{ResponseWriter: w}
