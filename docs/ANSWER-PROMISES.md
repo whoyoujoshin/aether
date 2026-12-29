@@ -75,7 +75,9 @@ missing from what was signed.
    scheme: an `aether-memo` or `exact` payment may be presented again, a
    prepaid charge is put back, a pull charge is taken off, a Base USDC
    authorization is never settled, and an escrowed call's escrow may be
-   presented again.
+   presented again. (A paywall run with `--base-settle-first` charges
+   Base buyers before the upstream is asked, so it can't keep a promise
+   to them: the two together are refused at start.)
 3. **One free retry.** Presenting the same payment again is the retry.
    `agentmcp`'s `fetch_paid` does it once by itself (after 2 s); if the
    second answer breaks the promise too it reports the 502 and says the

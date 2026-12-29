@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"cosmossdk.io/math"
 	"github.com/stretchr/testify/require"
 
 	"github.com/whoyoujoshin/aether/crypto/mldsa65"
+	"github.com/whoyoujoshin/aether/x402"
 )
 
 func TestPromise_CheckAnswer(t *testing.T) {
@@ -138,6 +140,24 @@ func TestPromise_NeedsAKeyToSignIt(t *testing.T) {
 	_, err = New(Config{PayTo: h.payee.address, Price: h.pw.cfg.Price, Network: "aether-testnet-1", Lookup: h.ledger.lookup,
 		Receipts: &ReceiptConfig{Sign: h.payee.sign}, Promise: &AnswerPromise{}})
 	require.Error(t, err)
+}
+
+// A Base payment settled before the upstream is asked is charged whatever
+// the answer: a seller can't promise an answer and take payment that way.
+func TestPromise_NotWithBasePaymentsSettledFirst(t *testing.T) {
+	h := newNarrowRig(t, nil)
+	cfg := Config{PayTo: h.payee.address, Price: h.pw.cfg.Price, Network: "aether-testnet-1", Lookup: h.ledger.lookup,
+		Receipts: &ReceiptConfig{Sign: h.payee.sign}, Promise: quotePromise(),
+		EVM: &EVMConfig{Network: x402.NetworkBaseSepolia, PayTo: evmPayee, Price: math.NewInt(1000), Facilitator: a3PendingEVM{}, SettleFirst: true}}
+	_, err := New(cfg)
+	require.ErrorContains(t, err, "SettleFirst")
+	// Either alone is fine.
+	cfg.EVM.SettleFirst = false
+	_, err = New(cfg)
+	require.NoError(t, err)
+	cfg.EVM.SettleFirst, cfg.Promise = true, nil
+	_, err = New(cfg)
+	require.NoError(t, err)
 }
 
 // The promise is in the offer the seller already signs (the JWS of

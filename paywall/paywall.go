@@ -265,6 +265,13 @@ func New(cfg Config) (*Paywall, error) {
 		if cfg.Receipts == nil && (cfg.OfferReceipts == nil || cfg.OfferReceipts.Key == nil) {
 			return nil, errors.New("an answer promise needs a key to sign it: the offer-receipt key (OfferReceipts) or the receipt key (Receipts)")
 		}
+		// A promise is kept by not charging for an answer that breaks
+		// it. A Base payment settled before the upstream is asked has
+		// been charged by then, and its authorization can't be
+		// presented again.
+		if cfg.EVM != nil && cfg.EVM.SettleFirst {
+			return nil, errors.New("an answer promise can't be kept for Base payments settled before serving (EVM.SettleFirst): a withheld answer would already be paid for. Drop one of the two")
+		}
 	}
 	if cfg.Retrieval != nil {
 		if err := cfg.Retrieval.check(); err != nil {
