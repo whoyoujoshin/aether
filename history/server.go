@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
@@ -17,6 +18,7 @@ import (
 	txtypes "github.com/cosmos/cosmos-sdk/types/tx"
 	"github.com/cosmos/gogoproto/proto"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
 )
 
@@ -47,6 +49,12 @@ type Server struct {
 	// Ready reports why searches can't be served right now (gaps, lag), or
 	// nil. Callers get Unavailable and fall back to their own node.
 	Ready func() error
+	// Through, when set, is the highest height the follower has checked
+	// against the chain. Searches answer only up to it: the sink writes each
+	// block on its own, so a block above it may be missing transactions while
+	// a later block is already there, and a caller that scans on from the
+	// newest result it has seen would never look at the missing ones again.
+	Through func() int64
 
 	// slots, when set by Limit, caps the searches running at once; one more
 	// is refused Unavailable at once instead of waiting, so a burst from the
@@ -64,6 +72,17 @@ func (s *Server) Limit(n int) {
 	s.slots = make(chan struct{}, n)
 }
 
+// Separate returns a server answering from the same database with its own
+// limit of n searches at once, for a second listener: searches arriving
+// through the public endpoint must not use up the slots our own services
+// search through.
+func (s *Server) Separate(n int) *Server {
+	c := &Server{Store: s.Store, TxConfig: s.TxConfig, Times: s.Times, ContainsKeys: s.ContainsKeys,
+		Ready: s.Ready, Through: s.Through}
+	c.Limit(n)
+	return c
+}
+
 // acquire takes a slot or refuses Unavailable; the returned func gives it back.
 func (s *Server) acquire() (func(), error) {
 	if s.slots == nil {
@@ -75,6 +94,62 @@ func (s *Server) acquire() (func(), error) {
 	default:
 		return nil, status.Errorf(codes.Unavailable, "busy: %d searches already running, try again shortly", cap(s.slots))
 	}
+}
+
+// A search's slot is given back when its handler returns. Over gRPC that is
+// before the answer is written: a caller that reads slowly would hold the
+// built answer in memory with no slot, and any number of them could. With
+// SlotStats installed on the gRPC server (grpc.StatsHandler) the slot is kept
+// until the call has ended, so slots also bound the answers held in memory.
+type slotHolder struct {
+	mu      sync.Mutex
+	release func()
+	ended   bool
+}
+
+type slotKey struct{}
+
+type slotStats struct{}
+
+// SlotStats is the grpc.StatsHandler that keeps a search's slot until its
+// answer is written or the call is gone.
+func SlotStats() stats.Handler { return slotStats{} }
+
+func (slotStats) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context {
+	return context.WithValue(ctx, slotKey{}, &slotHolder{})
+}
+
+func (slotStats) HandleRPC(ctx context.Context, st stats.RPCStats) {
+	if _, ok := st.(*stats.End); !ok {
+		return
+	}
+	if h, ok := ctx.Value(slotKey{}).(*slotHolder); ok {
+		h.mu.Lock()
+		release := h.release
+		h.release, h.ended = nil, true
+		h.mu.Unlock()
+		if release != nil {
+			release()
+		}
+	}
+}
+
+func (slotStats) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context { return ctx }
+func (slotStats) HandleConn(context.Context, stats.ConnStats)                       {}
+
+// handBack gives a slot back now, or when the call ends if SlotStats is
+// installed.
+func handBack(ctx context.Context, release func()) {
+	if h, ok := ctx.Value(slotKey{}).(*slotHolder); ok {
+		h.mu.Lock()
+		if !h.ended && h.release == nil {
+			h.release = release
+			h.mu.Unlock()
+			return
+		}
+		h.mu.Unlock()
+	}
+	release()
 }
 
 // NewServer builds a server with the default CONTAINS keys.
@@ -115,20 +190,28 @@ func (s *Server) GetTxsEvent(ctx context.Context, req *txtypes.GetTxsEventReques
 	if err != nil {
 		return nil, err
 	}
-	defer release()
-	page, limit := int(req.Page), int(req.Limit)
-	if page <= 0 {
-		page = 1
-	}
-	if limit <= 0 {
-		limit = DefaultLimit
-	}
-	if limit > MaxLimit {
+	defer handBack(ctx, release)
+	limit := DefaultLimit
+	if req.Limit > 0 && req.Limit < MaxLimit {
+		limit = int(req.Limit)
+	} else if req.Limit >= MaxLimit {
 		limit = MaxLimit
 	}
+	// Compared before multiplying: a page chosen so (page-1)*limit wraps
+	// around would otherwise pass as some other page.
+	if req.Page > uint64(MaxOffset/limit)+1 {
+		return nil, status.Errorf(codes.InvalidArgument, "history: page %d is past %d results; narrow the query by tx.height", req.Page, MaxOffset)
+	}
+	page := max(int(req.Page), 1)
 	offset := (page - 1) * limit
-	if offset > MaxOffset {
-		return nil, status.Errorf(codes.InvalidArgument, "history: page %d is past %d results; narrow the query by tx.height", page, MaxOffset)
+	if s.Through != nil {
+		through := s.Through()
+		if through < 1 {
+			return nil, status.Error(codes.Unavailable, "history: no block checked yet")
+		}
+		if plan.MaxHeight == 0 || plan.MaxHeight > through {
+			plan.MaxHeight = through
+		}
 	}
 	desc := req.OrderBy == txtypes.OrderBy_ORDER_BY_DESC
 	rows, more, err := s.Store.Search(ctx, plan, desc, limit, offset)
@@ -161,10 +244,19 @@ func (s *Server) GetTx(ctx context.Context, req *txtypes.GetTxRequest) (*txtypes
 	if err != nil {
 		return nil, err
 	}
-	defer release()
-	rows, _, err := s.Store.Search(ctx, Plan{Hash: strings.ToUpper(req.Hash)}, false, 1, 0)
+	defer handBack(ctx, release)
+	// The same bytes can be in more than one block (refused in one, accepted
+	// in a later one). A kv node keeps one result per hash: a later inclusion
+	// replaces an earlier one unless it failed and the earlier one succeeded.
+	rows, _, err := s.Store.Search(ctx, Plan{Hash: strings.ToUpper(req.Hash)}, false, maxInclusions, 0)
+	if errors.Is(err, ErrPageTooLarge) { // several large inclusions: the oldest alone
+		rows, _, err = s.Store.Search(ctx, Plan{Hash: strings.ToUpper(req.Hash)}, false, 1, 0)
+	}
 	if err != nil {
 		return nil, searchErr(err)
+	}
+	if len(rows) > 1 {
+		rows = []Row{keptInclusion(rows)}
 	}
 	if len(rows) == 0 {
 		// Not served from here doesn't mean it doesn't exist: the newest block
@@ -178,7 +270,31 @@ func (s *Server) GetTx(ctx context.Context, req *txtypes.GetTxRequest) (*txtypes
 	return &txtypes.GetTxResponse{Tx: txs[0], TxResponse: resps[0]}, nil
 }
 
+// maxInclusions is how many inclusions of one hash GetTx looks at.
+const maxInclusions = 8
+
+// keptInclusion picks, from one hash's inclusions oldest first, the one a kv
+// index would hold (state/txindex/kv Index).
+func keptInclusion(rows []Row) Row {
+	failed := func(r Row) bool {
+		var txr abci.TxResult
+		return proto.Unmarshal(r.Result, &txr) != nil || txr.Result.Code != abci.CodeTypeOK
+	}
+	cur, curFailed := rows[0], failed(rows[0])
+	for _, r := range rows[1:] {
+		f := failed(r)
+		if f && !curFailed {
+			continue
+		}
+		cur, curFailed = r, f
+	}
+	return cur
+}
+
 func searchErr(err error) error {
+	if errors.Is(err, ErrPageTooLarge) {
+		return status.Error(codes.ResourceExhausted, "history: this page's transactions are too large to send together; ask with a smaller limit")
+	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
 		strings.Contains(err.Error(), "statement timeout") {
 		return status.Error(codes.DeadlineExceeded, "history: search took too long; narrow it by tx.height")

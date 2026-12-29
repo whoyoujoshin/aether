@@ -344,14 +344,19 @@ func aboutText(hash string) (*jobs.AboutText, error) {
 	if v, ok := aboutCache.Load(hash); ok {
 		return v.(*jobs.AboutText), nil
 	}
+	if textMissing(hash) {
+		return nil, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	b, err := jobText(ctx, hash, jobs.MaxAboutBytes)
 	if err != nil || b == nil {
+		noteTextMissing(hash)
 		return nil, err
 	}
 	a, err := jobs.DecodeAbout(b)
 	if err != nil {
+		noteTextMissing(hash)
 		return nil, err
 	}
 	aboutCache.Store(hash, &a)
