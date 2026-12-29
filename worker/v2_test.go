@@ -429,3 +429,49 @@ func TestSpecNotYetOnTheHostIsLookedAtAgain(t *testing.T) {
 		t.Fatal("no offer once the host had the spec")
 	}
 }
+
+// Questions are public memos the model writes under the operator's
+// account, so they are sent only with --ask-questions. Without it the
+// model is told it can't ask, and an "ask" all the same is a skip whose
+// reason says why.
+func TestWithoutAskQuestionsAnAskIsASkip(t *testing.T) {
+	for _, live := range []bool{true, false} {
+		f, b := newWallet(t), &fakeBrain{complete: true, costEach: 0.01, ceilingUSD: 0.1, actions: map[string][]string{"j1": {actAsk, actTake}}}
+		f.add("j1", goodSpec("Seat rule summary"))
+		w := newTestWorker(t, f, b, live, "")
+		w.cfg.askQuestions = false
+		tick(t, w)
+		tick(t, w)
+		tick(t, w)
+		if f.called("ask_about_job") != 0 || f.called("offer_on_job") != 0 || len(f.asked) != 0 {
+			t.Fatalf("live %v: asked %d times, offered %d", live, f.called("ask_about_job"), f.called("offer_on_job"))
+		}
+		if len(b.assessed) != 1 || b.views[0].MayAsk {
+			t.Fatalf("live %v: assessed %d times, mayAsk %v", live, len(b.assessed), b.views[0].MayAsk)
+		}
+		r, _ := w.st.job("j1")
+		if r.Status != jobSkipped || r.Question != "" || !strings.Contains(r.Reason, "questions are off (--ask-questions)") {
+			t.Fatalf("live %v: record %+v", live, r)
+		}
+	}
+}
+
+// Publishing a profile announces the account on the chain, so a worker
+// with no profile configured (the default: no --profile) publishes none,
+// however long it runs and whatever else it does.
+func TestWithoutProfileNothingIsPublished(t *testing.T) {
+	f, b := newWallet(t), &fakeBrain{take: true, complete: true, ceilingUSD: 0.1}
+	f.add("j1", goodSpec("Seat rule summary"))
+	path := filepath.Join(t.TempDir(), "state.json")
+	w := newTestWorker(t, f, b, true, path)
+	tick(t, w)
+	tick(t, w)
+	w = newTestWorker(t, f, b, true, path) // a restart
+	tick(t, w)
+	if f.called("describe_agent") != 0 || len(f.profiles) != 0 || w.st.profile() != "" {
+		t.Fatalf("published %d times, state profile %q", f.called("describe_agent"), w.st.profile())
+	}
+	if f.offers["j1"] == "" {
+		t.Fatal("the worker made no offer")
+	}
+}

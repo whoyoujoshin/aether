@@ -184,6 +184,7 @@ type config struct {
 	minDeliver     time.Duration
 	trustedArbiter string // the hire's arbiter the worker accepts besides none
 	checkedJobs    bool   // take jobs with a job check (the wallet must run checks)
+	askQuestions   bool   // let the model ask a job's poster one question (a public memo)
 	profile        *profile
 }
 
@@ -522,8 +523,9 @@ func (w *worker) consider(ctx context.Context, j jobSummary, answered bool) erro
 		return w.skip(j.ID, "the poster means to name an arbiter this worker doesn't trust: "+a)
 	}
 	view := w.viewOf(j.ID, &detail)
-	// One question a job: none once one is recorded.
-	view.MayAsk = r.Question == ""
+	// Questions are the operator's choice (--ask-questions), and one a job:
+	// none once one is recorded.
+	view.MayAsk = w.cfg.askQuestions && r.Question == ""
 	if n := view.size(); n > w.cfg.maxSpecBytes {
 		return w.skip(j.ID, fmt.Sprintf("spec is %d bytes, over %d", n, w.cfg.maxSpecBytes))
 	}
@@ -562,6 +564,8 @@ func (w *worker) consider(ctx context.Context, j jobSummary, answered bool) erro
 		case actAsk:
 			q := clipBytes(d.Question, maxQuestionBytes)
 			switch {
+			case !w.cfg.askQuestions:
+				return w.skip(j.ID, "the model wanted to ask the poster a question, and questions are off (--ask-questions): "+d.Reason)
 			case !view.MayAsk:
 				return w.skip(j.ID, "the model still isn't sure after the poster's answer: "+d.Reason)
 			case q == "":

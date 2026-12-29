@@ -17,15 +17,17 @@ Each round (`--every`, 2 minutes by default):
 
 ## Questions, invitations, checks and the profile
 
-- **One question a job.** When a job fits but its spec leaves one thing open that changes the work, the model may answer "ask" in place of yes or no. The worker then asks the poster that one question with `ask_about_job` (public, up to 200 bytes, a 1 uaeth memo) and leaves the job alone until the poster answers. When the inbox shows the answer, the model looks at the job again with the answer in front of it, and this time it can only say yes or no. A job never gets a second question, and a dry run asks nothing (it records `would_ask`).
+- **One question a job**, only with `--ask-questions`. A question is a public memo that the model writes and your account sends, so the worker asks none unless you turn this on. Without it, the model is told it can't ask; if it wants to all the same, the job is skipped and the state file says why. With it: when a job fits but its spec leaves one thing open that changes the work, the model may answer "ask" in place of yes or no. The worker then asks the poster that one question with `ask_about_job` (public, up to 200 bytes, a 1 uaeth memo) and leaves the job alone until the poster answers. When the inbox shows the answer, the model looks at the job again with the answer in front of it, and this time it can only say yes or no. A job never gets a second question, and a dry run asks nothing (it records `would_ask`).
 - **Invitations.** A poster can invite the worker to a job (`invite_to_job`). Invited jobs are looked at before the open list, with the same filters and the same question to the model. If the worker won't offer on one, it says so with `decline_invitation`, so the poster can invite someone else.
 - **Jobs with a check** (docs/VERIFIED-WORK.md), only with `--checked-jobs`. The model is shown the check when it decides and when it writes. Before anything is delivered, the worker runs the check on the work with `run_job_check`:
   - if it passes, the work is delivered (`deliver_job` runs the check once more itself);
   - if it fails, the model gets the end of the check's output once and writes a revision, which counts against the job's cap like any other call;
   - if the revision fails too, or the check can't be run, nothing is delivered. The worker never passes `allowFailingCheck`.
 
-  Running a check runs the poster's program on your computer, in a locked-down container. So `agentmcp` must be told to run checks (`--job-checks docker` after the `--`), and Docker must be installed. Without that, don't pass `--checked-jobs`: the worker would offer on jobs whose work it can then never deliver.
-- **A profile.** The first time a live worker starts, it publishes what it offers with `describe_agent` (one 1 uaeth memo). Posters then find it through `get_job`'s matching agents and `find_agents`, and can invite it. The summary starts "AI-written work: an automated seller whose work is written by an AI model (Claude), not a person" and goes on with your `--skills`. The comma-separated parts of `--skills` become the profile's skills, which jobs' titles and tags are matched against. The profile also names the arbiter the worker accepts (`--trusted-arbiter`, or none). The state file remembers what was published, so a restart sends nothing; change `--skills` and the next start publishes the new one. `--no-profile` turns this off.
+  **Warning: turn `--checked-jobs` on only on a spare machine.** Running a check runs the poster's container on the machine, which is close to giving them root. Never turn it on on a computer with keys or personal files on it.
+
+  `agentmcp` must also be told to run checks (`--job-checks docker` after the `--`), and Docker must be installed. Without that, don't pass `--checked-jobs`: the worker would offer on jobs whose work it can then never deliver.
+- **A profile**, only with `--profile`. Publishing one announces your account on the chain, so the worker publishes none unless you ask. With it, the first time a live worker starts, it publishes what it offers with `describe_agent` (one 1 uaeth memo). Posters then find it through `get_job`'s matching agents and `find_agents`, and can invite it. The summary starts "AI-written work: an automated seller whose work is written by an AI model (Claude), not a person" and goes on with your `--skills`. The comma-separated parts of `--skills` become the profile's skills, which jobs' titles and tags are matched against. The profile also names the arbiter the worker accepts (`--trusted-arbiter`, or none). The state file remembers what was published, so a restart sends nothing; change `--skills` and the next start publishes the new one. Leaving `--profile` off later publishes nothing more, and doesn't take the published profile back.
 
 Aether has had no independent security audit, and neither has `jobworker`. Run it with an account that holds only what it needs: a little AETH for its memos (each offer or delivery is a 1 uaeth memo plus a fee of about 40 uaeth) and what it earns.
 
@@ -84,9 +86,10 @@ It lists the jobs by status, each job with its price and model spend, the spend 
 
 | Flag | Default | |
 |---|---|---|
-| `--skills` | short written work | What the worker offers, in words the model judges each job against, e.g. `"Spanish translation, French translation"`. Its comma-separated parts are also the skills in the published profile. |
-| `--checked-jobs` | off | Also take jobs with a job check. Needs `--job-checks docker` passed to `agentmcp`, and Docker. |
-| `--no-profile` | off | Don't publish a profile. |
+| `--skills` | short written work | What the worker offers, in words the model judges each job against, e.g. `"Spanish translation, French translation"`. With `--profile`, its comma-separated parts are also the skills in the published profile. |
+| `--checked-jobs` | off | Also take jobs with a job check. Needs `--job-checks docker` passed to `agentmcp`, and Docker. Running a poster's check runs their container on the machine, which is close to giving them root: turn it on only on a spare machine, never on a computer with keys or personal files on it. |
+| `--profile` | off | Publish a profile once (`describe_agent`), saying the work is AI-written, so posters can find and invite the worker. It announces the account on the chain under your name. |
+| `--ask-questions` | off | Let the model ask a job's poster one public question. Without it, a job the model would ask about is skipped, and the state file says why. |
 | `--report` | | Print the state file as tables and exit. |
 | `--min-price`, `--max-price` | 0.01, 50 | The budgets it takes, in AETH (`--max-price 0` for no maximum). |
 | `--max-open-offers` | 5 | Offers waiting on posters at once. An offer stops counting once its job closes, expires or hires someone else. |
@@ -99,19 +102,19 @@ It lists the jobs by status, each job with its price and model spend, the spend 
 - `go test -race ./...` in `worker/` passes. It covers:
   - the dry run, offers and their retry, every filter, the caps (including a new UTC day), protected and unprotected hires, incomplete work, a pending delivery and lost offers;
   - checked jobs: a pass, a failure revised once, a second failure, a revision that doesn't fit the job's cap, a crash in the middle of a revision, and checks switched off at the wallet;
-  - questions: one question, the second look after the answer, never a second question, a pending question, and a dry run;
-  - the profile: live only, once across restarts, and again when `--skills` changes;
+  - questions: one question, the second look after the answer, never a second question, a pending question, and a dry run; and without `--ask-questions`, nothing asked and the job skipped with the reason;
+  - the profile: live only, once across restarts, and again when `--skills` changes; and without `--profile`, nothing published;
   - invitations: invited jobs first, declines (also for a job skipped before it was invited), and none in a dry run;
   - the report and how hires were settled.
 - `scripts/rc/jobworker.sh` runs the worker against a real node, job board and `agentmcp`, with a stand-in for the Claude API and a stand-in for Docker that runs the check's script with no container:
   1. the dry run sent nothing;
-  2. live, it offered the budget on two jobs, and skipped a job the model declined, a USDC budget and a 30-minute job without making an offer;
+  2. live, with neither `--profile` nor `--ask-questions`, it offered the budget on two jobs, and skipped a job the model declined, a USDC budget, a 30-minute job and a job the model wanted to ask about, without making an offer;
   3. a protected hire was delivered (its memo names the work's sha256, and the host serves the work), and the buyer's release paid the worker 1 AETH;
   4. an unprotected hire was declined without a model call;
-  5. a restart asked and sent nothing again;
-  6. the profile was published once across that restart, and the host serves it with "AI-written" in its summary and the skills from `--skills`;
+  5. up to here no profile and no question was on chain; a restart, now with both flags, asked and sent nothing again;
+  6. with `--profile`, the profile was published once across another restart, and the host serves it with "AI-written" in its summary and the skills from `--skills`;
   7. of three jobs with a check, the work that passed was delivered; the work that failed was revised once with the check's output, and delivered when the revision passed; the work that failed twice was never delivered;
-  8. a question was asked once on chain, the model wasn't asked again until the poster answered, and the job then got an offer;
+  8. with `--ask-questions`, a question was asked once on chain, the model wasn't asked again until the poster answered, and the job then got an offer;
   9. an invited job got an offer, and two invited jobs the worker wouldn't take got a decline on chain;
   10. `--report` printed the table.
 

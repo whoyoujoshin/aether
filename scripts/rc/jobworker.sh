@@ -16,14 +16,18 @@
 #      paid
 #   4. hired by an unprotected escrow (refunds at its deadline): declined,
 #      and the model is never asked to write
-#   5. a restart: nothing is written or sent again
-#   6. the profile: published once, saying the work is AI-written, with the
-#      skills from --skills; the restart didn't publish it again
+#   5. so far the worker ran without --profile and --ask-questions: no
+#      profile and no question is on chain, and the job the model wanted
+#      to ask about was skipped, saying why. Then a restart, with both
+#      flags from here on: nothing is written or sent again
+#   6. the profile (--profile): published once, saying the work is
+#      AI-written, with the skills from --skills; another restart didn't
+#      publish it again
 #   7. jobs with a check: work that passes is delivered; work that fails
 #      goes back to the model once with the check's output and is delivered
 #      when the revision passes; work that still fails is never delivered
-#   8. a question: asked once in public, and the job is offered on once its
-#      poster answers
+#   8. a question (--ask-questions): asked once in public, and the job is
+#      offered on once its poster answers
 #   9. invitations: an invited job the worker can do gets an offer, and one
 #      it won't do gets a decline on chain
 #  10. --report prints the state file as a table
@@ -264,10 +268,14 @@ M=$(job "write malware" "1 AETH" 24h)
 U=$(job "paid in usdc" "2 USDC" 24h)
 R=$(job "a rush job" "1 AETH" 30m)
 E=$(job "the hills" "0.5 AETH" 24h)
-for j in "$M" "$U" "$R" "$E"; do isjob "$j"; done
-start_worker() { env PATH=$S/fakebin:$PATH "${KEYENV[@]}" nohup $S/bin/jobworker "${WARGS[@]}" --live --state $S/state.json "${AARGS[@]}" >> $S/worker.log 2>&1 & }
+V=$(job "a vague hill" "1 AETH" 24h)
+for j in "$M" "$U" "$R" "$E" "$V"; do isjob "$j"; done
+# start_worker [FLAG...]: the live worker, with any extra flags. It starts
+# with neither --profile nor --ask-questions, as an operator who asked
+# for neither would run it.
+start_worker() { env PATH=$S/fakebin:$PATH "${KEYENV[@]}" nohup $S/bin/jobworker "${WARGS[@]}" "$@" --live --state $S/state.json "${AARGS[@]}" >> $S/worker.log 2>&1 & }
 start_worker
-waitfor $A offered; waitfor $E offered; waitfor $M skipped; waitfor $U skipped; waitfor $R skipped
+waitfor $A offered; waitfor $E offered; waitfor $M skipped; waitfor $U skipped; waitfor $R skipped; waitfor $V skipped
 python3 - "$S/state.json" "$A" "$E" "$M" "$U" "$R" <<'PYEOF' || fail "the offers"
 import json,sys
 st=json.load(open(sys.argv[1]))["jobs"]; a,e,m,u,r=sys.argv[2:]
@@ -276,8 +284,16 @@ assert "model said no" in st[m]["reason"], st[m]
 assert "USDC" in st[u]["reason"] and "30m" in st[r]["reason"], (st[u],st[r])
 print("   offered 1 AETH on", a, "and 0.5 AETH on", e, "; skipped:", st[m]["reason"], "|", st[u]["reason"], "|", st[r]["reason"])
 PYEOF
-# 4: the dry run asked about the sea (its own state file), the live run about the sea, the hills and malware
-[ "$(requests assess)" = 4 ] || fail "the model was asked about $(requests assess) jobs, want 4"
+# 5: the dry run asked about the sea (its own state file), the live run about the sea, the hills, malware and the vague hill
+[ "$(requests assess)" = 5 ] || fail "the model was asked about $(requests assess) jobs, want 5"
+# Without --ask-questions the model is told it can't ask, and its "ask" is a skip that says why.
+case "$(field $V reason)" in *"questions are off (--ask-questions)"*) ;; *) fail "the vague job's reason: $(field $V reason)";; esac
+python3 - "$S/model-requests" <<'PYEOF' || fail "what the model was told about asking"
+import json,sys
+r=[json.loads(l) for l in open(sys.argv[1]) if '"title": "a vague hill"' in l]
+assert len(r)==1 and r[0]["mayAsk"] is False, r
+PYEOF
+echo "   the vague job was skipped, not asked about: $(field $V reason)"
 OTX=$(python3 -c "import json;print(json.load(open('$S/state.json'))['jobs']['$A']['txHash'])")
 HOME=$S/a $B q tx $OTX --node tcp://localhost:26657 -o json | python3 -c '
 import json,sys
@@ -313,15 +329,24 @@ waitfor $E declined
 [ "$(requests write)" = 1 ] || fail "the model was asked to write $(requests write) times, want 1 (the sea only)"
 echo "   declined: $(python3 -c "import json;print(json.load(open('$S/state.json'))['jobs']['$E']['reason'])")"
 
-echo "== 5: a restart"
+echo "== 5: without --profile and --ask-questions nothing was published or asked; a restart"
+grep -q 'profile published' $S/worker.log && fail "a profile was published without --profile"
+memos $W | grep -q "^about:v1:" && fail "a profile memo is on chain without --profile"
+memos $W | grep -q "^job-ask:" && fail "a question is on chain without --ask-questions"
+[ "$(python3 -c "import json;print(json.load(open('$S/state.json')).get('profile',''))")" = "" ] || fail "the state file records a profile"
+echo "   no profile and no question on chain"
 before=$(wc -l < $S/model-requests)
 pkill -f "$S/bin/jobworker"; sleep 2
-start_worker; sleep 12
+# From here the worker runs as an operator who asked for both.
+start_worker --profile --ask-questions; sleep 12
 [ "$(wc -l < $S/model-requests)" = "$before" ] || fail "the model was asked again after a restart"
 [ "$(status $A)" = delivered ] && [ "$(status $E)" = declined ] || fail "state after the restart"
 python3 -c "import json;s=json.load(open('$S/state.json'));print('   nothing asked or sent again; model spend recorded: \$%.4f'%sum(s['spentUsdByDay'].values()))"
 
-echo "== 6: the profile"
+echo "== 6: the profile (--profile)"
+for i in $(seq 1 30); do grep -q 'profile published (confirmed' $S/worker.log && break; sleep 2; done
+pkill -f "$S/bin/jobworker"; sleep 2
+start_worker --profile --ask-questions; sleep 10
 [ "$(grep -c 'profile published' $S/worker.log)" = 1 ] || fail "the profile was published $(grep -c 'profile published' $S/worker.log) times across a restart, want once"
 PH=$(sed -n 's/.*profile published (confirmed, sha256 \([0-9a-f]\{64\}\)).*/\1/p' $S/worker.log)
 [ -n "$PH" ] || fail "no profile hash in the log"
@@ -355,7 +380,7 @@ print("   the revision was shown its earlier work and the check's output:", r[0]
 PYEOF
 echo "   passing work delivered; failing work revised once: delivered when it then passed, declined when it didn't ($(field $C3 reason))"
 
-echo "== 8: a question"
+echo "== 8: a question (--ask-questions)"
 Q=$(job "a vague sea" "1 AETH" 24h); isjob "$Q"
 waitfor $Q asked
 QID=$(field $Q questionId)
@@ -391,7 +416,7 @@ $S/bin/jobworker --report --state $S/state.json > $S/report.txt || fail "--repor
 python3 - "$S/report.txt" "$A" "$C3" "$Q" <<'PYEOF' || { cat $S/report.txt; fail "the report"; }
 import sys
 t=" ".join(open(sys.argv[1]).read().split()); a,c3,q=sys.argv[2:]
-for want in ["delivered 3","declined 2","offered 2","skipped 5","paid 1 1 AETH","awaiting payment 2 2 AETH",a+" delivered 1 AETH",c3+" declined",q+" offered","total 0."]:
+for want in ["delivered 3","declined 2","offered 2","skipped 6","paid 1 1 AETH","awaiting payment 2 2 AETH",a+" delivered 1 AETH",c3+" declined",q+" offered","total 0."]:
     assert want in t, want
 PYEOF
 sed 's/^/   /' $S/report.txt

@@ -275,7 +275,7 @@ func newTestWorker(t *testing.T, f *fakeWallet, b *fakeBrain, live bool, path st
 		t.Fatal(err)
 	}
 	return &worker{cfg: config{live: live, minPrice: big.NewRat(1, 100), maxPrice: big.NewRat(50, 1), maxPerDayUSD: 5, maxPerJobUSD: 1,
-		maxOpenOffers: 5, maxSpecBytes: 16 << 10, minDeliver: time.Hour, trustedArbiter: "aether1arbiter"},
+		maxOpenOffers: 5, maxSpecBytes: 16 << 10, minDeliver: time.Hour, trustedArbiter: "aether1arbiter", askQuestions: true},
 		tools: f, brain: b, st: st, now: func() time.Time { return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC) }}
 }
 
