@@ -5,6 +5,10 @@ import { useApi } from "../hooks";
 import { AddressLink, BlockLink, CopyButton, TxHash } from "../components/Hash";
 import { ErrorBanner } from "../components/ui";
 import { amountIn, assetOf, int, shortDenom } from "../format";
+import { useNetwork } from "../network";
+
+const X402_LISTING = "https://x402-list.com/services/aether-aethchain-org-aether-1-paid-services";
+const MCP_TC_LISTING = "https://mcp.tc/i/whoyoujoshin-aether";
 
 /** What a service was paid, in its own asset (the backend sends a decimal for a known asset, base units otherwise). */
 function volumeText(s: ServiceListing): string {
@@ -326,6 +330,7 @@ function usdc(units: string): string {
 export default function Services() {
   const dir = useApi(api.services, [], 60000);
   const pay = useAetherPay();
+  const net = useNetwork();
   const services = dir.data?.services ?? [];
 
   return (
@@ -334,6 +339,18 @@ export default function Services() {
         <div>
           <h1 className="page-title">Services</h1>
           <div className="page-sub">Paid APIs listed on chain. Each one is checked: its manifest names the account that listed it as payee.</div>
+          {net.loaded && net.mainnet && (
+            <div className="listed-on-row">
+              <a className="listed-on" href={X402_LISTING} target="_blank" rel="noopener noreferrer">
+                <img src="/x402-list-logo.svg" alt="x402 List" width={36} height={36} />
+                Listed on x402 List
+              </a>
+              <a className="listed-on" href={MCP_TC_LISTING} target="_blank" rel="noopener noreferrer">
+                <img src="/mcp-tc-logo.png" alt="mcp.tc" width={36} height={36} />
+                Listed on mcp.tc
+              </a>
+            </div>
+          )}
         </div>
         {dir.data && (
           <div

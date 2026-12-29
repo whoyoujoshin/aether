@@ -116,6 +116,10 @@ type Config struct {
 	// refund claim. A refunded memo or exact payment is not served
 	// again. Nil (the default) leaves retries after a 5xx unchanged.
 	Refunded func(scheme, payment string) bool
+	// MaxRequestBody is the largest request body a memo, exact or EVM
+	// payment may come with (default DefaultMaxRequestBody). The body is
+	// read whole before the payment is taken (held_body.go).
+	MaxRequestBody int64
 }
 
 // RedeemedStore remembers which invoices have been used.
@@ -346,6 +350,12 @@ func (p *Paywall) Middleware(next http.Handler) http.Handler {
 		}
 		if p.cfg.Now().After(inv.expiry) {
 			p.paymentRequired(w, r, ErrInvoiceExpired, "this invoice can no longer be redeemed", "")
+			return
+		}
+
+		// The whole body, before the payment is looked up or used
+		// (held_body.go).
+		if !p.holdBody(w, r) {
 			return
 		}
 

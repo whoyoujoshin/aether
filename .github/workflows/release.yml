@@ -59,6 +59,8 @@ jobs:
           go build -o dist/validatorkeygen${{ matrix.ext }} ./cmd/validatorkeygen
           go build -o dist/minerwatch${{ matrix.ext }} ./cmd/minerwatch
           go build -o dist/chainwatch${{ matrix.ext }} ./cmd/chainwatch
+          go build -o dist/payoutd${{ matrix.ext }} ./cmd/payoutd
+          (cd worker && go build -o ../dist/jobworker${{ matrix.ext }} .)
 
       - name: Package archive
         run: |
@@ -243,7 +245,7 @@ jobs:
 
           Anyone can mine, and a miner with enough native work earns a validator seat ([docs/SEAT-RULE.md](https://github.com/whoyoujoshin/aether/blob/main/docs/SEAT-RULE.md)). How the chain starts and how to join: [docs/SOLO-LAUNCH.md](https://github.com/whoyoujoshin/aether/blob/main/docs/SOLO-LAUNCH.md) and [docs/OPERATOR.md](https://github.com/whoyoujoshin/aether/blob/main/docs/OPERATOR.md).
 
-          Includes: `aetherd` (the node), `powminer` (native PoW miner), `wallet` (CLI wallet), `validatorkeygen` (registers a node's consensus key to a miner), `minerwatch` (alerts for a miner or validator), `chainwatch` (height, halt and safe-to-stop alerts), and the service programs (`faucet`, `explorer`, `agentmcp`, `paywall`).
+          Includes: `aetherd` (the node), `powminer` (native PoW miner), `wallet` (CLI wallet), `validatorkeygen` (registers a node's consensus key to a miner), `minerwatch` (alerts for a miner or validator), `chainwatch` (height, halt and safe-to-stop alerts), `payoutd` (lets mining pool software pay aether1 addresses through Bitcoin-style `sendmany`; docs/PAYOUTD.md), `jobworker` (a seller on the job board whose work Claude does, driving `agentmcp`; docs/JOBWORKER.md), and the service programs (`faucet`, `explorer`, `agentmcp`, `paywall`).
 
           `Aether-Pay-Setup-*.exe` is Aether Pay, the desktop wallet for Windows, on `aether-1`. It keeps its keys on your computer in `%APPDATA%\aether-pay-desktop\keyring`, encrypted with a password you choose on first launch, and signs with ML-DSA-44 there; it reads and sends through Aether's public node unless you give it your own (Settings → Network). It isn't code-signed yet, so Windows SmartScreen warns on first run: choose "More info", then "Run anyway". It updates itself from these releases. A version from the retired testnet (`0.2.x-testnet`) doesn't update to it: install this one by hand. Its Mine tab opens a new account through the account opener, and once Aether's channel to Osmosis is open, Send moves AETH to an Osmosis address.
 

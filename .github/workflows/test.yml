@@ -77,6 +77,14 @@ jobs:
           test -z "$(gofmt -l .)"
           go vet ./...
           go test ./... -count=1 -timeout 10m
+      - name: Test the job worker (its own module, worker/)
+        env:
+          GOTOOLCHAIN: go1.26.10
+        working-directory: worker
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./... -count=1 -timeout 5m
       - name: Test the isolated job-check runner
         env:
           GOTOOLCHAIN: go1.26.10

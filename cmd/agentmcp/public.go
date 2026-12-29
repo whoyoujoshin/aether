@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/whoyoujoshin/aether/jobs"
+	"github.com/whoyoujoshin/aether/wallet"
 )
 
 // Public read-only MCP over Streamable HTTP.
@@ -111,12 +113,40 @@ func toolGetJobPublic(ctx context.Context, _ *mcp.CallToolRequest, in getJobInpu
 		return nil, getJobOutput{}, err
 	}
 	out.YourRole = ""
+	for i := range out.Deliveries {
+		if out.Deliveries[i].URL != "" {
+			out.Deliveries[i].URL = publicBlobURL(out.Deliveries[i].Hash)
+		}
+	}
 	if out.State == jobs.StateOpen {
 		out.Next = "open: taking offers. " + publicJobNext
 	} else {
 		out.Next = publicJobNext
 	}
 	return nil, out, nil
+}
+
+// publicBlobURL is where a caller can read a job text. The hosted server
+// reads the board from its own host (--job-board http://127.0.0.1:...),
+// an address that means nothing to a caller and shouldn't be told to
+// one: on aether-1 the public board is named instead, elsewhere nothing.
+func publicBlobURL(hash string) string {
+	u, err := url.Parse(jobBoardURL)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	internal := strings.EqualFold(u.Hostname(), "localhost")
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil {
+		ip = ip.Unmap()
+		internal = ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()
+	}
+	if !internal {
+		return jobBoardURL + "/blobs/" + hash
+	}
+	if onMainnet() && wallet.MainnetNetwork.JobBoard != "" {
+		return strings.TrimRight(wallet.MainnetNetwork.JobBoard, "/") + "/blobs/" + hash
+	}
+	return ""
 }
 
 // publicToolNames is what newPublicServer exposes, in registration
@@ -218,7 +248,22 @@ func newPublicServer() *mcp.Server {
 		Name:        "verify_notarization",
 		Description: verifyNotarizationDescription,
 	}), coded(toolVerifyNotarization))
+	server.AddReceivingMiddleware(leaveOutOutputSchemas, publicCallDeadline)
 	return server
+}
+
+// publicCallTimeout is the longest one call on the public server runs.
+const publicCallTimeout = 45 * time.Second
+
+// publicCallDeadline gives every call a deadline: a call holds one of
+// the shared in-flight slots until it returns, and without one a slow
+// node or host behind a tool would hold it for as long as it liked.
+func publicCallDeadline(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		ctx, cancel := context.WithTimeout(ctx, publicCallTimeout)
+		defer cancel()
+		return next(ctx, method, req)
+	}
 }
 
 // publicMux serves Streamable HTTP at /mcp, the same tools as A2A
@@ -236,8 +281,8 @@ func publicMux(server *mcp.Server) http.Handler {
 		DisableLocalhostProtection: true,
 	})
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", h)
-	mux.Handle("/mcp/", h)
+	mux.Handle("/mcp", methodNotFound(h))
+	mux.Handle("/mcp/", methodNotFound(h))
 	mux.HandleFunc("/a2a", handleA2A)
 	mux.HandleFunc("/healthz", handlePublicHealth)
 	mux.HandleFunc("GET /{$}", handlePublicRoot)

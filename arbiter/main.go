@@ -101,12 +101,14 @@ func main() {
 	maxModelDay := flag.Int("max-model-rulings-per-day", 40, "times the model is asked in a UTC day, whether or not the ask ends in a ruling (0: no limit)")
 	maxModelJobDay := flag.Int("max-model-asks-per-job-per-day", defaultModelAsksPerJobDay, "times the model is asked about one job in a UTC day (0: no limit)")
 	maxUnruledDay := flag.Int("max-unruled-asks-per-day", defaultUnruledAsksPerDay, "asks of the model in a UTC day that may end without a ruling before requests charged only for a ruling (paid in USDC on Base) are refused unruled_limit until midnight UTC; requests paid in AETH are still taken, up to --max-model-rulings-per-day (0: no limit)")
+	baseSettledFirst := flag.Bool("base-settled-first", false, "the paywall in front settles USDC payments on Base before the request reaches the arbiter (paywall --base-settle-first): every payer is then charged whether or not a ruling is made, so --max-unruled-asks-per-day no longer applies to anyone and /help says so")
 	confirmWait := flag.Duration("confirm-wait", 30*time.Second, "how long a ruling request waits for its settlement's block before answering 202")
 	noCalls := flag.Bool("no-calls", false, "don't rule on escrowed calls (docs/ESCROWED-CALLS.md), only on the job board's hires")
 	callGrace := flag.Duration("call-evidence-grace", 10*time.Minute, "how long a seller whose record of an escrowed call can't be read has, from the first request about it, before the call is ruled on without the record")
 	callNotarizeWithin := flag.Duration("call-notarize-within", 15*time.Minute, "how soon after a call's receipt is signed its hash must be notarized on chain for the notarization to pin it")
 	callNotaries := flag.String("call-notaries", "", "notary accounts trusted beside the network's own (comma-separated), for a devnet")
 	callAllowPrivate := flag.Bool("call-allow-private", false, "read sellers' call records from private and loopback addresses too (local devnets only)")
+	minDeliver := flag.Duration("min-deliver-within", minDeliverWithin, "the least time after a hire before a job with nothing delivered is refunded as late, whatever its spec's deliverWithin says")
 	feeSetting := wallet.FeeFlags(flag.CommandLine)
 	metricsAddr := flag.String("metrics-addr", "", "loopback address for Prometheus /metrics (empty: off). A bare port binds 127.0.0.1")
 	flag.Parse()
@@ -133,16 +135,18 @@ func main() {
 	}
 
 	svc := &service{
-		chain:          &walletChain{w: w, c: client, key: *key, addr: acc.Address, chainID: *chainID, fee: *feeSetting},
-		board:          jobs.FromClient(func() (*wallet.Client, error) { return wallet.NewClient(*grpcEndpoint) }),
-		texts:          &hostTexts{base: strings.TrimRight(*jobBoard, "/"), http: &http.Client{Timeout: 20 * time.Second}},
-		store:          st,
-		now:            time.Now,
-		maxJudgeBytes:  *maxJudge,
-		maxModelDay:    *maxModelDay,
-		maxModelJobDay: *maxModelJobDay,
-		maxUnruledDay:  *maxUnruledDay,
-		confirmWait:    *confirmWait,
+		chain:            &walletChain{w: w, c: client, key: *key, addr: acc.Address, chainID: *chainID, fee: *feeSetting},
+		board:            jobs.FromClient(func() (*wallet.Client, error) { return wallet.NewClient(*grpcEndpoint) }),
+		texts:            &hostTexts{base: strings.TrimRight(*jobBoard, "/"), http: &http.Client{Timeout: 20 * time.Second}},
+		store:            st,
+		now:              time.Now,
+		maxJudgeBytes:    *maxJudge,
+		maxModelDay:      *maxModelDay,
+		maxModelJobDay:   *maxModelJobDay,
+		maxUnruledDay:    *maxUnruledDay,
+		baseSettledFirst: *baseSettledFirst,
+		confirmWait:      *confirmWait,
+		minDeliver:       *minDeliver,
 	}
 	if !*noCalls {
 		svc.calls = newCallDeps(client, w, *key, acc.Address, *chainID, *callGrace, *callNotarizeWithin, strings.Split(*callNotaries, ","), *callAllowPrivate)
@@ -201,7 +205,8 @@ func main() {
 	go svc.run(ctx, 10*time.Second)
 	go svc.runProbes(ctx)
 
-	h := &handler{svc: svc, publicURL: strings.TrimRight(*publicURL, "/"), checksOn: svc.checks != nil || svc.remote != nil}
+	h := &handler{svc: svc, publicURL: strings.TrimRight(*publicURL, "/"), checksOn: svc.checks != nil || svc.remote != nil,
+		checkSlots: make(chan struct{}, maxChecksInFlight)}
 	srv := &http.Server{Addr: *listen, Handler: h.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
 		<-ctx.Done()
@@ -302,6 +307,15 @@ func (c *walletChain) Address() string { return c.addr }
 func (c *walletChain) ChainID() string { return c.chainID }
 
 func (c *walletChain) Height(context.Context) (int64, error) { return c.c.GetLatestHeight() }
+
+// TipTime is when the node's newest block was made.
+func (c *walletChain) TipTime(ctx context.Context) (time.Time, error) {
+	st, err := c.c.ChainStatus(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Parse(time.RFC3339, st.BlockTime)
+}
 
 func (c *walletChain) Escrow(ctx context.Context, id uint64) (*escrow.Escrow, error) {
 	return c.c.Escrow(ctx, id)
@@ -411,6 +425,43 @@ type hostTexts struct {
 	http *http.Client
 }
 
+// Stored asks the host whether it ever stored hash
+// (GET /blobs/<hash>/stored). A host without that record (404 on the
+// path, from before it was added) can't tell, which is an error.
+func (h *hostTexts) Stored(ctx context.Context, hash string) (bool, time.Time, error) {
+	if !jobs.ValidHash(hash) {
+		return false, time.Time{}, fmt.Errorf("%q isn't a sha256", hash)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.base+"/blobs/"+hash+"/stored", nil)
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	res, err := h.http.Do(req)
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return false, time.Time{}, fmt.Errorf("the host answered %d (does it keep a record of stored texts?)", res.StatusCode)
+	}
+	var got struct {
+		Hash        string `json:"hash"`
+		Stored      *bool  `json:"stored"`
+		RecordSince string `json:"recordSince"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&got); err != nil {
+		return false, time.Time{}, fmt.Errorf("the host's answer doesn't decode: %w", err)
+	}
+	if got.Hash != hash || got.Stored == nil {
+		return false, time.Time{}, errors.New("the host's answer isn't about this text")
+	}
+	since, err := time.Parse(time.RFC3339, got.RecordSince)
+	if err != nil {
+		return false, time.Time{}, fmt.Errorf("the host's recordSince %q doesn't parse", got.RecordSince)
+	}
+	return *got.Stored, since, nil
+}
+
 func (h *hostTexts) Get(ctx context.Context, hash string, max int) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.base+"/blobs/"+hash, nil)
 	if err != nil {
@@ -443,7 +494,14 @@ type handler struct {
 	svc       *service
 	publicURL string
 	checksOn  bool
+	// checkSlots bounds the free /check requests in flight (nil: no bound).
+	checkSlots chan struct{}
 }
+
+// maxChecksInFlight is how many free /check requests run at once; the
+// rest are answered busy. Each reads the board, an escrow and up to two
+// texts.
+const maxChecksInFlight = 4
 
 func (h *handler) routes() http.Handler {
 	mux := http.NewServeMux()
@@ -576,7 +634,29 @@ var callHow = map[string]string{
 
 // checkCall is free: whether a paid request about this call would get a
 // ruling, and how. POST it the same body as the paid request.
+// checkSlot takes one of the free checks' slots, or answers busy: a free
+// check of a job or of a call reads the chain and other hosts, so only a
+// few run at once. release gives the slot back.
+func (h *handler) checkSlot(w http.ResponseWriter) (release func(), ok bool) {
+	if h.checkSlots == nil {
+		return func() {}, true
+	}
+	select {
+	case h.checkSlots <- struct{}{}:
+		return func() { <-h.checkSlots }, true
+	default:
+		h.refused(w, &refusal{HTTP: http.StatusServiceUnavailable, Code: "busy", Message: "busy with other checks; ask again shortly",
+			Retry: time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339)})
+		return nil, false
+	}
+}
+
 func (h *handler) checkCall(w http.ResponseWriter, r *http.Request, req callRequest) {
+	release, ok := h.checkSlot(w)
+	if !ok {
+		return
+	}
+	defer release()
 	method, err := h.svc.precheckCall(r.Context(), req)
 	if err != nil {
 		h.refused(w, err)
@@ -605,7 +685,14 @@ func (h *handler) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("job")))
-	method, err := h.svc.precheck(r.Context(), id)
+	release, ok := h.checkSlot(w)
+	if !ok {
+		return
+	}
+	defer release()
+	cctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	method, err := h.svc.precheck(cctx, id)
 	if err != nil {
 		h.refused(w, err)
 		return
@@ -683,6 +770,12 @@ func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
 			checks = "on: a checked job is decided by running its check on the latest delivery, in a locked-down container on this host"
 		}
 	}
+	before := "GET /check?job=<id> (free) runs every test but the judgment: a payment in USDC on Base is settled only after a ruling, while a payment in AETH is settled before the request is served, so ask /check first when paying in AETH"
+	limits := "the model is asked a limited number of times a UTC day (daily_limit) and about one job (job_limit); once a number of the day's asks have ended without a ruling, requests paid in USDC on Base, which are charged only for a ruling, are refused unruled_limit until midnight UTC, and requests paid in AETH are still taken"
+	if h.svc.baseSettledFirst {
+		before = "GET /check?job=<id> (free) runs every test but the judgment. Every payment, in AETH or in USDC on Base, is settled before the request is served, so a request that ends without a ruling is still charged: ask /check first"
+		limits = "the model is asked a limited number of times a UTC day (daily_limit) and about one job (job_limit)"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"service": "Aether Arbiter",
 		"what":    "A neutral arbiter for the Aether job board. Name its address as the arbiter when you hire (hire_for_job arbiter, or as a seller trustArbiter / a bond's arbiters); when buyer and seller disagree, either asks it for a ruling, and it releases the escrow to the seller or refunds it to the buyer. Every ruling's sha256 is in the memo of the transaction that settles the escrow.",
@@ -691,14 +784,15 @@ func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
 		"ruling": map[string]string{
 			"request":  `POST / {"jobId": "<the job's 16 hex digits>"} (paid; anyone may ask, and the ruling is the same whoever does)`,
 			"response": "200 with the ruling once its transaction is in a block, or 202 while it's on its way; any other answer means no ruling was made",
-			"before":   "GET /check?job=<id> (free) runs every test but the judgment: a payment in USDC on Base is settled only after a ruling, while a payment in AETH is settled before the request is served, so ask /check first when paying in AETH",
-			"limits":   "the model is asked a limited number of times a UTC day (daily_limit) and about one job (job_limit); once a number of the day's asks have ended without a ruling, requests paid in USDC on Base, which are charged only for a ruling, are refused unruled_limit until midnight UTC, and requests paid in AETH are still taken",
+			"before":   before,
+			"limits":   limits,
 			"rules":    "only on a job whose hire names this arbiter, once the job board shows the seller offered, its offer accepts this arbiter, and it was hired for no more than its offer; one ruling per job, final",
 		},
 		"decides": map[string]string{
 			"checked jobs": checks,
 			"other jobs":   judging,
 			"nothing yet":  "refunded once the spec's deliverWithin has passed since the hire; before that, turned down",
+			"unjudgeable":  "a latest delivery whose text was never uploaded to the job board host, or one longer than this arbiter reads, is refunded once the spec's deliverWithin has passed (and, for one never uploaded, an hour after its memo); before that, turned down",
 			"bonds":        "a refund also pays the buyer from the seller's bonds that name this arbiter (x/escrow, from block 331,200)",
 			"record":       "get_job's arbiterRecord shows how often it was named, by how many posters, and how it ruled",
 		},

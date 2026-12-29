@@ -97,10 +97,42 @@ func (c *RPC) TransfersTo(ctx context.Context, token, to string, fromBlock, toBl
 	return out, nil
 }
 
+// ErrRateLimited is a node answering HTTP 429.
+var ErrRateLimited = errors.New("rate limited")
+
+// IsRateLimited reports whether err is a node refusing a call for how
+// often it is asked, not for what was asked: HTTP 429, or an RPC error
+// saying so. mainnet.base.org answers "request limit reached". Some nodes
+// use code -32005 for this too, which is also what others use for a range
+// that is too large, so the words decide.
+func IsRateLimited(err error) bool {
+	if errors.Is(err, ErrRateLimited) {
+		return true
+	}
+	var re *rpcError
+	if !errors.As(err, &re) {
+		return false
+	}
+	if re.Code == 429 || re.Code == -32016 || re.Code == -32029 {
+		return true
+	}
+	m := strings.ToLower(re.Message)
+	for _, s := range []string{"rate limit", "request limit", "too many requests", "over rate", "throttl", "requests per", "rate-limit"} {
+		if strings.Contains(m, s) {
+			return true
+		}
+	}
+	return false
+}
+
 // rangeTooLarge reports whether err is a node refusing an eth_getLogs
 // call for covering too many blocks or matching too many logs. Nodes
-// word it differently and several use code -32005 (limit exceeded).
+// word it differently and several use code -32005 (limit exceeded). A
+// rate limit is not one: halving the range would only ask more often.
 func rangeTooLarge(err error) bool {
+	if IsRateLimited(err) {
+		return false
+	}
 	var re *rpcError
 	if !errors.As(err, &re) {
 		return false
@@ -139,7 +171,15 @@ const (
 	// DefaultLogBudget is how many requests one refresh of one address
 	// may make: a first read of BaseWindow takes about 32.
 	DefaultLogBudget = 64
-	minLogChunk      = 16
+	// DefaultLogPace is the least time between two eth_getLogs calls of
+	// one refresh, so a first read doesn't burst into a public node's
+	// rate limit: about 8 s for a whole window.
+	DefaultLogPace = 250 * time.Millisecond
+	// partialTTL is how long a partial answer (the budget ran out, or the
+	// node stopped answering partway) is served before the next refresh
+	// goes on reading further back.
+	partialTTL  = time.Minute
+	minLogChunk = 16
 )
 
 // TransferReader reads token's transfers to addresses, keeping each
@@ -155,7 +195,10 @@ type TransferReader struct {
 	Chunk uint64
 	// Budget is the most requests one refresh makes (DefaultLogBudget).
 	Budget int
-	TTL    time.Duration // 10 minutes
+	// Pace is the least time between two eth_getLogs calls of one refresh
+	// (DefaultLogPace; negative: none).
+	Pace time.Duration
+	TTL  time.Duration // 10 minutes
 	// MaxAddresses bounds how many addresses are followed at once (64).
 	MaxAddresses int
 	// RefreshTimeout bounds one refresh (60 s), which runs apart from the
@@ -221,7 +264,11 @@ func (r *TransferReader) To(ctx context.Context, addr string) (Transfers, error)
 	}
 	e.used = now
 	if e.inflight == nil {
-		if e.have && e.err == nil && now.Sub(e.at) < ttl {
+		fresh := ttl
+		if e.val.Partial && fresh > partialTTL {
+			fresh = partialTTL
+		}
+		if e.have && e.err == nil && now.Sub(e.at) < fresh {
 			v := e.val
 			r.mu.Unlock()
 			return v, nil
@@ -310,12 +357,21 @@ func (r *TransferReader) read(ctx context.Context, addr string, prev Transfers, 
 		stop = prev.ToBlock + 1
 	}
 	joined := !have
+	var last time.Time // the previous eth_getLogs call, for Pace
 	for {
-		lo, chunks, exhausted, err := r.readDown(ctx, addr, out.FromBlock, stop, &budget)
-		if err != nil {
-			return Transfers{}, err
-		}
+		lo, chunks, exhausted, err := r.readDown(ctx, addr, out.FromBlock, stop, &budget, &last)
 		got = append(got, chunks...)
+		if err != nil {
+			// What was read is the recent end of the window, without gaps:
+			// keep it, marked partial, and let the next refresh go on from
+			// there, instead of starting over (a rate limit would then
+			// never be got past).
+			if len(chunks) == 0 && out.FromBlock == latest+1 {
+				return Transfers{}, err
+			}
+			out.FromBlock = lo
+			break
+		}
 		out.FromBlock = lo
 		if exhausted {
 			break
@@ -350,7 +406,8 @@ func (r *TransferReader) read(ctx context.Context, addr string, prev Transfers, 
 
 // readDown reads blocks stop..below-1, newest chunk first, and returns the
 // lowest block it covered. exhausted is set when the budget ran out first.
-func (r *TransferReader) readDown(ctx context.Context, addr string, below, stop uint64, budget *int) (lo uint64, chunks [][]Transfer, exhausted bool, err error) {
+// On an error it still returns what it read before it, down to lo.
+func (r *TransferReader) readDown(ctx context.Context, addr string, below, stop uint64, budget *int, last *time.Time) (lo uint64, chunks [][]Transfer, exhausted bool, err error) {
 	lo = below
 	for lo > stop {
 		if *budget <= 0 {
@@ -361,22 +418,47 @@ func (r *TransferReader) readDown(ctx context.Context, addr string, below, stop 
 		if lo-stop > chunk {
 			from = lo - chunk
 		}
+		if err := r.pace(ctx, last); err != nil {
+			return lo, chunks, false, err
+		}
 		*budget--
 		ts, err := r.RPC.TransfersTo(ctx, r.Token, addr, from, lo-1)
 		if err != nil {
 			if rangeTooLarge(err) && lo-from > 1 {
 				if chunk/2 < minLogChunk {
-					return 0, nil, false, fmt.Errorf("the node refuses even %d-block log ranges: %w", chunk, err)
+					return lo, chunks, false, fmt.Errorf("the node refuses even %d-block log ranges: %w", chunk, err)
 				}
 				r.halveChunk(chunk)
 				continue
 			}
-			return 0, nil, false, err
+			return lo, chunks, false, err
 		}
 		chunks = append(chunks, ts)
 		lo = from
 	}
 	return lo, chunks, false, nil
+}
+
+// pace waits until Pace has passed since the previous call, then notes
+// this one.
+func (r *TransferReader) pace(ctx context.Context, last *time.Time) error {
+	gap := r.Pace
+	if gap == 0 {
+		gap = DefaultLogPace
+	}
+	if gap > 0 && !last.IsZero() {
+		if wait := gap - time.Since(*last); wait > 0 {
+			t := time.NewTimer(wait)
+			select {
+			case <-t.C:
+			case <-ctx.Done():
+				t.Stop()
+				return ctx.Err()
+			}
+		}
+	}
+	*last = time.Now()
+	return nil
 }
 
 func (r *TransferReader) chunkSize() uint64 {

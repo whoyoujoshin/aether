@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"time"
 
@@ -16,7 +17,20 @@ type Store struct {
 	chainID string
 	// Timeout bounds each search (Postgres statement_timeout).
 	Timeout time.Duration
+	// MaxPageBytes bounds the stored results one search may load (0: no
+	// bound). A page past it is refused with ErrPageTooLarge once it holds
+	// more than one row; a single row is always served.
+	MaxPageBytes int64
 }
+
+// DefaultMaxPageBytes is MaxPageBytes unless set: several times a full page of
+// ordinary transactions (a few kilobytes each), far under what megabyte
+// transactions would add up to.
+const DefaultMaxPageBytes = 8 << 20
+
+// ErrPageTooLarge: the page's results are larger than MaxPageBytes. A smaller
+// limit gets through.
+var ErrPageTooLarge = errors.New("history: page too large")
 
 // Open connects to the database named by a lib/pq connection string, e.g.
 // "host=/var/run/postgresql dbname=aether_history user=aether sslmode=disable".
@@ -28,12 +42,12 @@ func Open(conn, chainID string) (*Store, error) {
 	db.SetMaxOpenConns(16)
 	db.SetMaxIdleConns(8)
 	db.SetConnMaxIdleTime(5 * time.Minute)
-	return &Store{db: db, chainID: chainID, Timeout: 5 * time.Second}, nil
+	return &Store{db: db, chainID: chainID, Timeout: 5 * time.Second, MaxPageBytes: DefaultMaxPageBytes}, nil
 }
 
 // NewStore wraps an open database (tests).
 func NewStore(db *sql.DB, chainID string) *Store {
-	return &Store{db: db, chainID: chainID, Timeout: 5 * time.Second}
+	return &Store{db: db, chainID: chainID, Timeout: 5 * time.Second, MaxPageBytes: DefaultMaxPageBytes}
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -69,6 +83,7 @@ func (s *Store) Search(ctx context.Context, p Plan, desc bool, limit, offset int
 	}
 	defer rows.Close()
 	var out []Row
+	var size int64
 	for rows.Next() {
 		var r Row
 		var idx int64
@@ -76,6 +91,15 @@ func (s *Store) Search(ctx context.Context, p Plan, desc bool, limit, offset int
 			return nil, false, err
 		}
 		r.Index = uint32(idx)
+		// The extra row (limit+1) only says more follow; it isn't served.
+		if len(out) < limit {
+			size += int64(len(r.Result))
+			if s.MaxPageBytes > 0 && size > s.MaxPageBytes && len(out) > 0 {
+				return nil, false, ErrPageTooLarge
+			}
+		} else {
+			r.Result = nil
+		}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -108,6 +132,14 @@ func (s *Store) BlockTimes(ctx context.Context, heights []int64) (map[int64]time
 		out[h] = t.UTC()
 	}
 	return out, rows.Err()
+}
+
+// PutTxResult replaces a stored transaction's result bytes (the follower's
+// repair of a transaction whose events the sink couldn't store as they are).
+func (s *Store) PutTxResult(ctx context.Context, height int64, index uint32, result []byte) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE tx_results SET tx_result = $4 WHERE index = $3
+AND block_id = (SELECT rowid FROM blocks WHERE height = $2 AND chain_id = $1)`, s.chainID, height, int64(index), result)
+	return err
 }
 
 // BlockInfo is a block's header time and transaction count, from the chain.

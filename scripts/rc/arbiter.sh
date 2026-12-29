@@ -124,7 +124,7 @@ python3 $S/stub.py $S > $S/stub.log 2>&1 &
 start_arbiter() {
   CREDENTIALS_DIRECTORY=$S/creds ANTHROPIC_API_KEY=stand-in nohup $S/bin/arbiter --listen 127.0.0.1:8502 --grpc localhost:9090 --chain-id $CID \
     --keyring-dir $S/arbiter-kr --dir $S/rulings --job-board http://127.0.0.1:8404/jobs --public-url http://127.0.0.1:8517 \
-    --model-base-url http://127.0.0.1:8599 >> $S/arbiter.log 2>&1 &
+    --model-base-url http://127.0.0.1:8599 --min-deliver-within 1m >> $S/arbiter.log 2>&1 &
   for i in $(seq 1 30); do curl -sf localhost:8502/help >/dev/null && return; sleep 1; done
   fail "the arbiter didn't start"
 }

@@ -131,6 +131,20 @@ function Shell() {
           >
             Listed on Glama
           </a>
+          {(!net.loaded || net.mainnet) && (
+            <a
+              href="https://x402-list.com/services/aether-aethchain-org-aether-1-paid-services"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Listed on x402 List
+            </a>
+          )}
+          {(!net.loaded || net.mainnet) && (
+            <a href="https://mcp.tc/i/whoyoujoshin-aether" target="_blank" rel="noopener noreferrer">
+              Listed on mcp.tc
+            </a>
+          )}
           <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">
             IP geolocation by DB-IP
           </a>

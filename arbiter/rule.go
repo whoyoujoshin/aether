@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"cosmossdk.io/math"
+
 	"github.com/whoyoujoshin/aether/jobcheck"
 	"github.com/whoyoujoshin/aether/jobs"
 	"github.com/whoyoujoshin/aether/wallet"
@@ -35,6 +37,11 @@ const (
 	methodCheck      = "check"       // the job's own check, run on the delivery
 	methodModel      = "model"       // a model read the spec and the delivery
 	methodNoDelivery = "no-delivery" // nothing delivered by the spec's deliverWithin
+	// A delivery memo whose text the seller never uploaded, past the
+	// spec's deliverWithin and uploadGrace after the memo.
+	methodNeverUploaded = "never-uploaded"
+	// A latest delivery longer than this arbiter reads, past deliverWithin.
+	methodUnreadable = "unreadable-delivery"
 
 	statusPending    = "pending"    // decided and sent; the escrow isn't settled yet
 	statusSettled    = "settled"    // the escrow was settled by this ruling
@@ -126,6 +133,9 @@ type board interface {
 // (checked; nil when the host doesn't have it).
 type texts interface {
 	Get(ctx context.Context, hash string, max int) ([]byte, error)
+	// Stored says whether the host ever stored the text with this hash,
+	// as far back as its record goes (since; zero for always).
+	Stored(ctx context.Context, hash string) (stored bool, since time.Time, err error)
 }
 
 // refusal is a request the arbiter turns down without ruling: the paywall
@@ -163,8 +173,15 @@ type service struct {
 	// before requests that are charged only for a ruling are turned away
 	// from the model (0: no limit). See unruledLimit.
 	maxUnruledDay int
-	confirmWait   time.Duration
-	metrics       *arbiterMetrics
+	// baseSettledFirst: the paywall settles Base payments before serving
+	// (paywall --base-settle-first), so nobody is charged only for a
+	// ruling and unruledLimit never applies.
+	baseSettledFirst bool
+	confirmWait      time.Duration
+	// minDeliver replaces minDeliverWithin when positive (a devnet's
+	// rehearsal, whose jobs are due in a minute).
+	minDeliver time.Duration
+	metrics    *arbiterMetrics
 	// calls is what rulings on escrowed calls read (calls.go); nil: off.
 	calls *callDeps
 
@@ -220,10 +237,22 @@ func (s *service) precheck(ctx context.Context, jobID string) (string, error) {
 // returning the ruling so far with its Method only.
 func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, error) {
 	me := s.chain.Address()
+	// The node's newest block first: what is read after it is at least as
+	// new, and a node that has fallen behind is refused (tip).
+	asOf, behind := s.tip(ctx)
+	if behind != nil {
+		return nil, behind
+	}
 	// Read the board as of now: a job, hire or delivery made seconds ago
 	// must count, and the scan cache keeps a fresh read to the newest
-	// blocks. Rulings come one at a time, so this doesn't pile up.
-	all, err := s.board.Fresh(ctx, 0)
+	// blocks. Rulings come one at a time, so this doesn't pile up. A free
+	// check (dry) settles nothing and may use a board a few seconds old,
+	// so that any number of them cost the node one scan.
+	var maxAge time.Duration
+	if dry {
+		maxAge = checkBoardAge
+	}
+	all, err := s.board.Fresh(ctx, maxAge)
 	if err != nil {
 		return nil, refuse(http.StatusServiceUnavailable, "board_unavailable", "couldn't read the job board from the chain: %v", err)
 	}
@@ -273,11 +302,12 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 	// it ever show more, every one must accept. Addresses are compared as
 	// written, so another spelling of this address is refused too.
 	offered := false
+	var offer jobs.Offer
 	for _, o := range job.Offers {
 		if o.Seller != e.Payee {
 			continue
 		}
-		offered = true
+		offered, offer = true, o
 		if !o.AcceptsArbiter(me) {
 			return nil, refuse(http.StatusConflict, "hire_unchecked",
 				"the seller's offer on job %s accepts %s, not this arbiter (%s); the arbiter rules only on hires the seller took on",
@@ -303,11 +333,15 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 	}
 
 	if len(job.Deliveries) == 0 {
-		return s.noDelivery(ctx, r, spec, hire)
+		return s.noDelivery(ctx, r, spec, hire, asOf, offer, e.Amount.AmountOf(wallet.BaseDenom))
 	}
 	latest := job.Deliveries[len(job.Deliveries)-1]
 	delivery, err := s.texts.Get(ctx, latest.Hash, jobs.MaxDeliveryBytes)
-	if err != nil || delivery == nil {
+	if err == nil && delivery == nil {
+		r.DeliveryHash, r.DeliveryTx = latest.Hash, latest.TxHash
+		return s.neverUploaded(ctx, r, spec, hire, latest, asOf)
+	}
+	if err != nil {
 		return nil, refuse(http.StatusServiceUnavailable, "delivery_unavailable", "the job board host doesn't have the latest delivery (%s) right now (%v); ask again later", latest.Hash, err)
 	}
 	r.DeliveryHash, r.DeliveryTx = latest.Hash, latest.TxHash
@@ -354,7 +388,7 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 		return nil, refuse(http.StatusConflict, "judge_off", "this arbiter only rules on checked jobs right now")
 	}
 	if len(delivery) > s.maxJudgeBytes {
-		return nil, refuse(http.StatusConflict, "too_long", "the delivery is %d bytes; this arbiter judges deliveries up to %d", len(delivery), s.maxJudgeBytes)
+		return s.unreadable(ctx, r, spec, hire, len(delivery), asOf)
 	}
 	j, err := s.askModel(ctx, jobID, "job "+jobID, dry, func(jctx context.Context) (Judgment, error) {
 		return s.judge.Judge(jctx, spec, delivery)
@@ -425,9 +459,62 @@ func (s *service) askModel(ctx context.Context, key, what string, dry bool, ask 
 		return nil, refuse(http.StatusConflict, "model_declined", "%v; no ruling was made", err)
 	}
 	if err != nil {
-		return nil, refuse(http.StatusServiceUnavailable, "judge_error", "the model couldn't judge it: %v", err)
+		// What the API answered stays in the log: an error body can name
+		// the operator's organization, its limits or the state of its key,
+		// and the requester needs none of it.
+		log.Printf("ruling for %s: the model couldn't judge it: %v", what, err)
+		why := "it returned no ruling"
+		if errors.Is(err, errModelUnavailable) {
+			why = "its API is unavailable"
+		}
+		return nil, refuse(http.StatusServiceUnavailable, "judge_error", "the model couldn't judge it (%s); no ruling was made, ask again later", why)
 	}
 	return &j, nil
+}
+
+// tipTimer is a chain that can say when its newest block was made
+// (walletChain; a test's chain without it is taken to be at the tip).
+type tipTimer interface {
+	TipTime(ctx context.Context) (time.Time, error)
+}
+
+// maxTipAge is how old the node's newest block may be for a ruling to be
+// made from what the node shows. Blocks come every 5 to 6 seconds; a node
+// whose newest is minutes old has fallen behind or the chain has stopped,
+// and either way a delivery, a hire or a settlement may exist that it
+// doesn't show.
+const maxTipAge = 2 * time.Minute
+
+// checkBoardAge is how old a board a free /check may answer from.
+const checkBoardAge = 5 * time.Second
+
+// tip is the time of the node's newest block, never later than the
+// arbiter's own clock, or a refusal when the node is behind. Everything
+// that depends on time passing on chain (noDelivery) uses it, not the
+// arbiter's clock: the arbiter reads one node, and a ruling made from a
+// node that stopped hours ago would refund a seller who delivered on time
+// in a block the node hasn't seen, then be signed again until it landed.
+func (s *service) tip(ctx context.Context) (time.Time, *refusal) {
+	now := s.now()
+	tt, ok := s.chain.(tipTimer)
+	if !ok {
+		return now, nil
+	}
+	tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	at, err := tt.TipTime(tctx)
+	cancel()
+	if err != nil {
+		log.Printf("reading the node's newest block: %v", err)
+		return time.Time{}, refuse(http.StatusServiceUnavailable, "chain_unavailable", "couldn't read the node's newest block; ask again later")
+	}
+	if age := now.Sub(at); age > maxTipAge {
+		return time.Time{}, refuse(http.StatusServiceUnavailable, "chain_behind",
+			"the arbiter's node's newest block is %s old: it has fallen behind or the chain has stopped, so the job may have changed since; no ruling is made until it has caught up", age.Round(time.Second))
+	}
+	if at.After(now) {
+		return now, nil
+	}
+	return at, nil
 }
 
 // unruledLimit turns a request away from the model when it would be
@@ -451,7 +538,7 @@ func (s *service) askModel(ctx context.Context, key, what string, dry bool, ask 
 // payer came past no paywall (the operator, on the local port) and is
 // not limited.
 func (s *service) unruledLimit(ctx context.Context, today time.Time, midnight string) *refusal {
-	if s.maxUnruledDay <= 0 || !chargedOnlyForARuling(payerOf(ctx)) {
+	if s.maxUnruledDay <= 0 || s.baseSettledFirst || !chargedOnlyForARuling(payerOf(ctx)) {
 		return nil
 	}
 	unruled := s.store.unruledAsksOn(today, s.store.modelRulingsOn(today))
@@ -519,31 +606,157 @@ func (s *service) runCheck(ctx context.Context, jobID string, c jobs.Check, deli
 }
 
 // noDelivery refunds a hire whose seller delivered nothing in the time the
-// spec asked for.
-func (s *service) noDelivery(ctx context.Context, r *Ruling, spec jobs.Spec, hire *jobs.Hire) (*Ruling, error) {
+// spec asked for. asOf is the time of the node's newest block (tip): the
+// seller is late only once the chain itself is past the time the work was
+// due, with nothing delivered in it. offer is the seller's offer and
+// hired the hire's uaeth.
+func (s *service) noDelivery(ctx context.Context, r *Ruling, spec jobs.Spec, hire *jobs.Hire, asOf time.Time, offer jobs.Offer, hired math.Int) (*Ruling, error) {
 	within, ok := parseWithin(spec.DeliverWithin)
 	if !ok {
 		return nil, refuse(http.StatusConflict, "nothing_delivered",
 			"nothing is delivered yet, and the spec sets no deliverWithin this arbiter can read (%q), so there is no time by which the seller was late; the escrow's deadline decides it", spec.DeliverWithin)
 	}
-	tx, err := s.chain.Tx(ctx, hire.TxHash)
-	if err != nil {
-		return nil, refuse(http.StatusServiceUnavailable, "chain_unavailable", "reading the hire %s: %v", hire.TxHash, err)
+	// A hire may be for less than the seller offered (CheckHire refuses
+	// only more). The seller never agreed to work at that price, so not
+	// delivering isn't being late: a refund here would take its bonds and
+	// mark its record for a job it didn't take.
+	if price, err := wallet.ParseAmount(offer.Price); err != nil || hired.LT(price) {
+		return nil, refuse(http.StatusConflict, "hire_below_offer",
+			"nothing is delivered, and the hire (%s AETH) is less than the seller's offer (%s): the seller didn't agree to work for that, so it isn't late; the escrow's deadline decides it",
+			wallet.FormatAeth(hired), offer.Price)
 	}
-	hired, err := time.Parse(time.RFC3339, tx.Timestamp)
-	if err != nil {
-		return nil, refuse(http.StatusServiceUnavailable, "chain_unavailable", "the hire's block time %q doesn't parse", tx.Timestamp)
+	hiredAt, due, bad := s.dueOf(ctx, hire, within)
+	if bad != nil {
+		return nil, bad
 	}
-	due := hired.Add(within)
-	if s.now().Before(due) {
+	if asOf.Before(due) {
 		return nil, &refusal{HTTP: http.StatusConflict, Code: "not_due", Retry: due.UTC().Format(time.RFC3339),
-			Message: fmt.Sprintf("nothing is delivered yet, but the spec gives the seller %s from the hire (%s), so until %s", spec.DeliverWithin, hired.UTC().Format(time.RFC3339), due.UTC().Format(time.RFC3339))}
+			Message: fmt.Sprintf("nothing is delivered yet, but the spec gives the seller %s from the hire (%s), so until %s", spec.DeliverWithin, hiredAt.UTC().Format(time.RFC3339), due.UTC().Format(time.RFC3339))}
 	}
 	r.Method, r.Verdict = methodNoDelivery, verdictRefund
-	r.Reasons = fmt.Sprintf("Nothing was delivered within %s of the hire (hired %s, due %s), as the spec asked.", spec.DeliverWithin, hired.UTC().Format(time.RFC3339), due.UTC().Format(time.RFC3339))
+	r.Reasons = fmt.Sprintf("Nothing was delivered within %s of the hire (hired %s, due %s), as the spec asked.", spec.DeliverWithin, hiredAt.UTC().Format(time.RFC3339), due.UTC().Format(time.RFC3339))
 	r.DecidedAt = s.now().UTC().Format(time.RFC3339)
 	return r, nil
 }
+
+// dueOf is when a hire's work was due: within (raised to the floor) after
+// the hire's block.
+func (s *service) dueOf(ctx context.Context, hire *jobs.Hire, within time.Duration) (hiredAt, due time.Time, bad *refusal) {
+	floor := minDeliverWithin
+	if s.minDeliver > 0 {
+		floor = s.minDeliver
+	}
+	if within < floor {
+		within = floor
+	}
+	hiredAt, err := s.blockTime(ctx, hire.TxHash, "the hire")
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	return hiredAt, hiredAt.Add(within), nil
+}
+
+func (s *service) blockTime(ctx context.Context, txHash, what string) (time.Time, *refusal) {
+	tx, err := s.chain.Tx(ctx, txHash)
+	if err != nil {
+		return time.Time{}, refuse(http.StatusServiceUnavailable, "chain_unavailable", "reading %s %s: %v", what, txHash, err)
+	}
+	at, err := time.Parse(time.RFC3339, tx.Timestamp)
+	if err != nil {
+		return time.Time{}, refuse(http.StatusServiceUnavailable, "chain_unavailable", "%s's block time %q doesn't parse", what, tx.Timestamp)
+	}
+	return at, nil
+}
+
+// uploadGrace is how long after a delivery memo's block the seller has to
+// upload its text before the arbiter treats it as never uploaded: the
+// host takes a text only once it has read the block naming it, so a
+// seller uploading at once can still be a little behind the memo.
+const uploadGrace = time.Hour
+
+// neverUploaded rules on a latest delivery whose text the host doesn't
+// have. If the host stored it at some point (since deleted to make room,
+// or its record doesn't reach back to the memo), nobody can judge it and
+// the escrow's deadline decides. If the host never stored it, the seller
+// named a text it never gave anyone: past the spec's deliverWithin, and
+// uploadGrace after the memo, that is nothing delivered, and is refunded.
+// Without this a seller hired with release at the deadline could post a
+// memo for bytes it never uploads, so that no ruling is ever possible and
+// the deadline pays it.
+func (s *service) neverUploaded(ctx context.Context, r *Ruling, spec jobs.Spec, hire *jobs.Hire, latest jobs.Delivery, asOf time.Time) (*Ruling, error) {
+	unavailable := func(why string) error {
+		return refuse(http.StatusServiceUnavailable, "delivery_unavailable",
+			"the job board host doesn't have the latest delivery (%s) right now: %s; ask again later", latest.Hash, why)
+	}
+	stored, since, err := s.texts.Stored(ctx, latest.Hash)
+	if err != nil {
+		return nil, unavailable(fmt.Sprintf("couldn't ask the host whether it ever stored it (%v)", err))
+	}
+	if stored {
+		return nil, unavailable("it stored that text before and has since deleted it to make room; the seller or buyer can upload it again")
+	}
+	memoAt, bad := s.blockTime(ctx, latest.TxHash, "the delivery")
+	if bad != nil {
+		return nil, bad
+	}
+	if !since.IsZero() && !memoAt.After(since) {
+		return nil, unavailable(fmt.Sprintf("the host's record of stored texts starts %s, after the delivery (%s)", since.UTC().Format(time.RFC3339), memoAt.UTC().Format(time.RFC3339)))
+	}
+	within, ok := parseWithin(spec.DeliverWithin)
+	if !ok {
+		return nil, unavailable(fmt.Sprintf("it never stored it, and the spec sets no deliverWithin this arbiter can read (%q), so there is no time by which the seller was late", spec.DeliverWithin))
+	}
+	hiredAt, due, bad := s.dueOf(ctx, hire, within)
+	if bad != nil {
+		return nil, bad
+	}
+	if graceEnd := memoAt.Add(uploadGrace); graceEnd.After(due) {
+		due = graceEnd
+	}
+	if asOf.Before(due) {
+		return nil, &refusal{HTTP: http.StatusConflict, Code: "not_due", Retry: due.UTC().Format(time.RFC3339),
+			Message: fmt.Sprintf("the latest delivery's text (%s) was never uploaded to the job board host; the seller has until %s (the spec's deliverWithin from the hire, and at least %s after the delivery memo) to upload it", latest.Hash, due.UTC().Format(time.RFC3339), uploadGrace)}
+	}
+	r.Method, r.Verdict = methodNeverUploaded, verdictRefund
+	r.Reasons = fmt.Sprintf("The latest delivery memo (%s) names a text the seller never uploaded to the job board host, so nothing was delivered within %s of the hire (hired %s, due %s).",
+		latest.TxHash, spec.DeliverWithin, hiredAt.UTC().Format(time.RFC3339), due.UTC().Format(time.RFC3339))
+	r.DecidedAt = s.now().UTC().Format(time.RFC3339)
+	return r, nil
+}
+
+// unreadable rules on a latest delivery longer than this arbiter reads
+// (maxJudgeBytes, published in /help). Before the spec's deliverWithin
+// has passed the seller can still deliver one it reads, so no ruling
+// yet; after it, the seller chose a delivery nobody can judge here, and
+// it is refunded. Without this a seller hired with release at the
+// deadline could deliver filler past the limit so that no ruling is ever
+// possible and the deadline pays it.
+func (s *service) unreadable(ctx context.Context, r *Ruling, spec jobs.Spec, hire *jobs.Hire, size int, asOf time.Time) (*Ruling, error) {
+	tooLong := fmt.Sprintf("the delivery is %d bytes; this arbiter judges deliveries up to %d", size, s.maxJudgeBytes)
+	within, ok := parseWithin(spec.DeliverWithin)
+	if !ok {
+		return nil, refuse(http.StatusConflict, "too_long", "%s, and the spec sets no deliverWithin it can read (%q); the escrow's deadline decides it", tooLong, spec.DeliverWithin)
+	}
+	hiredAt, due, bad := s.dueOf(ctx, hire, within)
+	if bad != nil {
+		return nil, bad
+	}
+	if asOf.Before(due) {
+		return nil, &refusal{HTTP: http.StatusConflict, Code: "too_long", Retry: due.UTC().Format(time.RFC3339),
+			Message: fmt.Sprintf("%s. The seller can deliver a shorter one until %s; after that a delivery this arbiter can't read is refunded", tooLong, due.UTC().Format(time.RFC3339))}
+	}
+	r.Method, r.Verdict = methodUnreadable, verdictRefund
+	r.Reasons = fmt.Sprintf("The latest delivery is %d bytes, longer than the %d this arbiter judges (published in its /help), and the spec's deliverWithin (%s from the hire, %s, due %s) has passed, so nothing it can judge was delivered in time.",
+		size, s.maxJudgeBytes, spec.DeliverWithin, hiredAt.UTC().Format(time.RFC3339), due.UTC().Format(time.RFC3339))
+	r.DecidedAt = s.now().UTC().Format(time.RFC3339)
+	return r, nil
+}
+
+// minDeliverWithin is the least time after a hire before the arbiter
+// refunds it as late, whatever the spec's deliverWithin says. The buyer
+// writes the spec: "1ns" would refund a hire, and take the seller's bonds,
+// in the block after it was made.
+const minDeliverWithin = 10 * time.Minute
 
 var withinRe = regexp.MustCompile(`^\s*(\d{1,4})\s*(h|hr|hrs|hour|hours|d|day|days|w|wk|week|weeks)\s*$`)
 

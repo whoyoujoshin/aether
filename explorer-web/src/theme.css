@@ -1202,6 +1202,29 @@ a.btn-red, a.btn-outline {
 
 /* --- services (4c) --- */
 
+.listed-on-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin-top: 12px;
+}
+.listed-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.listed-on:hover {
+  color: var(--text-2);
+}
+.listed-on img {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  flex: none;
+}
 .svc-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
