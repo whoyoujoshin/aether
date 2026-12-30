@@ -36,6 +36,8 @@ Proposed first set (decision 1):
 | miners | 0.0005 AETH | the epoch's leaderboard by seat work, who validates, voting power | the chain's own story (seats follow work); light on the node |
 | verify | 0.0005 AETH | whether an ML-DSA-44 signature is valid, and its key's aether1 address | the post-quantum claim, as a service; no chain read at all |
 | address | 0.001 AETH | one address in one call: balances, its 10 latest transfers, grants, session keys, miner standing, escrows | added second, once Tokyo's memory was known (below) |
+| seller | 0.001 AETH | should I pay this account? its directory listings with real purchases and payers (the opener's transfers aren't counted), USDC payments on Base, bonds and bond takes, job-board record as seller and poster, linked ERC-8004 agent, and signals that restate those numbers | added 2026-12-30: a buyer's check before paying a stranger, the trust layer as one call |
+| jobmatch | 0.0005 AETH | the open jobs that fit a seller's skills, with budget, deadline, job check, stated arbiter, offers so far and the poster's record of paying | added 2026-12-30: brings sellers to the job board, which has posters and few sellers |
 
 Left out at first:
 
@@ -55,6 +57,19 @@ Left out at first:
   The paywalls settle x402 payments themselves. There is no public
   facilitator on aether-1; a third-party seller runs `cmd/facilitator`
   ([FACILITATOR.md](FACILITATOR.md)).
+
+**seller and jobmatch** read what the explorer and the hosted MCP already
+read, through the same code (the directory, the job board, bonds and
+ERC-8004 links), cached in agentservices: the directory for 5 minutes,
+the board for 30 seconds, settled escrows and job specs for good. A
+section the chain or Base can't answer is named in `unavailable`, never
+shown as zero, and jobmatch answers 502 rather than an empty list when the
+board can't be read. They need the job board's host for job titles
+(`install-mainnet.sh` points agentservices at the local one when
+`JOBBOARD=yes`). After installing, route `/svc/seller` and `/svc/jobmatch`
+in Caddy like the others (ports 8418 and 8419), set Base prices if wanted
+(`BASE_PRICES="... seller=0.005 jobmatch=0.002"`), and list both from the
+payee's machine with `paywall list`.
 
 **What a buyer pays:** the price plus the network fee. Wallets pay the
 minimum gas price (0.0001 uaeth per gas) on their 400,000 gas limit, so a
