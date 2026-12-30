@@ -61,3 +61,25 @@ func TestKeyFileRoundTrip(t *testing.T) {
 	require.Equal(t, k.Seed(), got.Seed())
 	require.Equal(t, k.Public().DIDKey(), kid)
 }
+
+func TestParseDIDKey_RoundTrip(t *testing.T) {
+	k, err := Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	did := k.Public().DIDKey()
+	for _, s := range []string{did, strings.TrimSuffix(did, "#0")} {
+		pub, err := ParseDIDKey(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(pub.Key) != string(k.Public().Key) {
+			t.Fatal("round trip changed the key")
+		}
+	}
+	for _, bad := range []string{"", "did:key:z6Mk", "did:jwk:!!", "did:jwk:" + base64.RawURLEncoding.EncodeToString([]byte(`{"kty":"OKP"}`))} {
+		if _, err := ParseDIDKey(bad); err == nil {
+			t.Fatalf("ParseDIDKey(%q) accepted", bad)
+		}
+	}
+}

@@ -81,6 +81,18 @@
 # 600 s for a Base authorization since a ruling can take minutes) and
 # passes /help, /check, /ruling and /rulings free.
 #
+# Signed x402 offer-receipts (ML-DSA-65, docs/X402-OFFER-RECEIPT.md), off
+# unless OFFER_RECEIPTS names the services to turn them on for, one key
+# each, bound to PAY_TO by the payee's own signature:
+#
+#   OFFER_RECEIPTS="hello"   # then the rest, one at a time
+#
+# For each NAME it needs the key sealed with systemd-creds as
+# $OFFER_RECEIPT_CREDS/offer-receipt-NAME (credential name offer-receipt)
+# and the payee's binding of that key as $OFFER_RECEIPT_AUTH_DIR/NAME.json
+# (`paywall offer-receipt-authorize`, run where the payee's key is). The
+# steps are in docs/PAID-SERVICES-MAINNET.md, "Signed offers and receipts".
+#
 # Each service with a description in scripts/agentservices/bazaar/<name>.json
 # gets it in every 402 as x402's bazaar extension (copied to
 # /etc/aether-svc/bazaar/), so the facilitator that settles its Base
@@ -125,6 +137,9 @@ ARBITER_JOB_CHECK_RUNNER=${ARBITER_JOB_CHECK_RUNNER:-}
 ARBITER_JOB_CHECK_PUBKEY=${ARBITER_JOB_CHECK_PUBKEY:-}
 ARBITER_JOB_CHECK_HMAC_CREDENTIAL=${ARBITER_JOB_CHECK_HMAC_CREDENTIAL:-}
 JOBCHECKD=${JOBCHECKD:-no}
+OFFER_RECEIPTS=${OFFER_RECEIPTS:-}
+OFFER_RECEIPT_CREDS=${OFFER_RECEIPT_CREDS:-/etc/credstore.encrypted}
+OFFER_RECEIPT_AUTH_DIR=${OFFER_RECEIPT_AUTH_DIR:-/etc/aether-svc/offer-receipt}
 BAZAAR_SRC=$REPO/scripts/agentservices/bazaar
 BAZAAR_DIR=/etc/aether-svc/bazaar
 [ -f "$LIST" ] || { echo "run from the repo checkout (no $LIST)" >&2; exit 1; }
@@ -161,6 +176,18 @@ if [ "$ARBITER" = yes ]; then
   fi
 fi
 
+for n in $OFFER_RECEIPTS; do
+  known=no
+  grep -v '^#' "$LIST" | cut -d'|' -f1 | grep -qx -- "$n" && known=yes
+  [ "$n" = notary ] && [ "$NOTARY" = yes ] && known=yes
+  [ "$n" = arbiter ] && [ "$ARBITER" = yes ] && known=yes
+  [ $known = yes ] || { echo "OFFER_RECEIPTS names $n, which this run doesn't install" >&2; exit 1; }
+  [ -f "$OFFER_RECEIPT_CREDS/offer-receipt-$n" ] || { echo "OFFER_RECEIPTS=$n needs its key sealed as $OFFER_RECEIPT_CREDS/offer-receipt-$n (systemd-creds encrypt --name=offer-receipt)" >&2; exit 1; }
+  a=$OFFER_RECEIPT_AUTH_DIR/$n.json
+  [ -f "$a" ] || { echo "OFFER_RECEIPTS=$n needs the payee's binding as $a (paywall offer-receipt-authorize)" >&2; exit 1; }
+  grep -q "\"payTo\": *\"$PAY_TO\"" "$a" || { echo "$a doesn't bind to PAY_TO=$PAY_TO" >&2; exit 1; }
+done
+
 if [ "$JOBCHECKD" = yes ]; then
   echo "jobcheckd is never installed on Tokyo, London, or sync4. Put it on its own dedicated server with scripts/jobcheck/install.sh (docs/JOB-CHECK-RUNNER.md)." >&2
   exit 1
@@ -182,6 +209,18 @@ base_flags() {
 # bazaar_flag NAME: --bazaar-file for NAME, if it has a description.
 bazaar_flag() {
   [ "$BAZAAR" = yes ] && [ -f "$BAZAAR_SRC/$1.json" ] && printf ' --bazaar-file %s/%s.json' "$BAZAAR_DIR" "$1"
+  true
+}
+# or_flags NAME / or_cred NAME: the offer-receipt flags and the unit line
+# loading NAME's key, if OFFER_RECEIPTS names it. The paywall checks the
+# binding at start and refuses one that doesn't match its key and payee.
+or_on() { case " $OFFER_RECEIPTS " in *" $1 "*) return 0 ;; esac; return 1; }
+or_flags() {
+  or_on "$1" && printf ' --offer-receipt-key %%d/offer-receipt --offer-receipt-authorization %s/%s.json' "$OFFER_RECEIPT_AUTH_DIR" "$1"
+  true
+}
+or_cred() {
+  or_on "$1" && echo "LoadCredentialEncrypted=offer-receipt:$OFFER_RECEIPT_CREDS/offer-receipt-$1"
   true
 }
 # base_cred NAME: the unit line loading the API key, for a service priced on Base.
@@ -313,8 +352,9 @@ Description=Aether paywall: Aether notary (holds no key)
 After=network-online.target aether-svc-notary.service
 
 [Service]
-ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$NOTARY_PAYWALL_PORT --upstream http://127.0.0.1:$NOTARY_PORT --pay-to $PAY_TO --price "$NOTARY_PRICE" --grpc $GRPC --chain-id $CHAIN_ID --name "Aether notary" --description "Proof that a SHA-256 hash existed by a block of aether-1: batched into a Merkle tree whose root is written on chain, with a receipt anyone can check from the chain. POST {hash, agent?}." --free /help,/receipt,/verify --public-url $PUBLIC/notary --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$not_base$(bazaar_flag notary)
+ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$NOTARY_PAYWALL_PORT --upstream http://127.0.0.1:$NOTARY_PORT --pay-to $PAY_TO --price "$NOTARY_PRICE" --grpc $GRPC --chain-id $CHAIN_ID --name "Aether notary" --description "Proof that a SHA-256 hash existed by a block of aether-1: batched into a Merkle tree whose root is written on chain, with a receipt anyone can check from the chain. POST {hash, agent?}." --free /help,/receipt,/verify --public-url $PUBLIC/notary --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$not_base$(bazaar_flag notary)$(or_flags notary)
 $(base_cred notary)
+$(or_cred notary)
 $(hardening 64M)
 
 [Install]
@@ -383,8 +423,9 @@ Description=Aether paywall: Aether Arbiter (holds no key)
 After=network-online.target aether-svc-arbiter.service
 
 [Service]
-ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$ARBITER_PAYWALL_PORT --upstream http://127.0.0.1:$ARBITER_PORT --pay-to $PAY_TO --price "$ARBITER_PRICE" --grpc $GRPC --chain-id $CHAIN_ID --name "Aether Arbiter" --description "A neutral arbiter for the Aether job board: name its address as a hire's arbiter, then POST {jobId} for a ruling that releases or refunds the escrow. Checked jobs by their check, others by Claude against the spec; each ruling's sha256 is in the settling transaction's memo. Ask GET /check?job=<id> free first; on Base the USDC is taken before the Arbiter looks, so a refused request is still charged." --free /help,/check,/ruling,/rulings --public-url $PUBLIC/arbiter --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$arb_base$(bazaar_flag arbiter)
+ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$ARBITER_PAYWALL_PORT --upstream http://127.0.0.1:$ARBITER_PORT --pay-to $PAY_TO --price "$ARBITER_PRICE" --grpc $GRPC --chain-id $CHAIN_ID --name "Aether Arbiter" --description "A neutral arbiter for the Aether job board: name its address as a hire's arbiter, then POST {jobId} for a ruling that releases or refunds the escrow. Checked jobs by their check, others by Claude against the spec; each ruling's sha256 is in the settling transaction's memo. Ask GET /check?job=<id> free first; on Base the USDC is taken before the Arbiter looks, so a refused request is still charged." --free /help,/check,/ruling,/rulings --public-url $PUBLIC/arbiter --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$arb_base$(bazaar_flag arbiter)$(or_flags arbiter)
 $(base_cred arbiter)
+$(or_cred arbiter)
 $(hardening 64M)
 
 [Install]
@@ -403,8 +444,9 @@ Description=Aether paywall: $title (holds no key)
 After=network-online.target aether-svc-agentservices.service
 
 [Service]
-ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:$UPSTREAM_PORT/$name --pay-to $PAY_TO --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$(base_flags "$name")$(bazaar_flag "$name")
+ExecStart=$BIN_DIR/paywall --listen 127.0.0.1:$port --upstream http://127.0.0.1:$UPSTREAM_PORT/$name --pay-to $PAY_TO --price "$price" --grpc $GRPC --chain-id $CHAIN_ID --name "$title" --description "$desc" --free /help --public-url $PUBLIC/$name --mime-type application/json --settlement-claims /var/lib/aether-svc/claims$(base_flags "$name")$(bazaar_flag "$name")$(or_flags "$name")
 $(base_cred "$name")
+$(or_cred "$name")
 $(hardening 64M)
 
 [Install]
@@ -480,6 +522,21 @@ if [ "$ARBITER" = yes ]; then
   printf '%-8s help %s  unpaid %s  v2 header %s  rulings %s  account %s\n' arbiter "$ah" "$ap" "$av" "$ar" "$ARBITER_ADDR"
   [ "$ah" = 200 ] && [ "$ap" = 402 ] && [ "$av" = 1 ] && [ "$ar" = 200 ] || fail=1
 fi
+# or_signed URL [curl args]: 1 if the unpaid 402 carries signed offers.
+or_signed() {
+  local h
+  h=$(curl -s -o /dev/null -D - --max-time 5 "${@:2}" "$1" | tr -d '\r' | sed -n 's/^[Pp]ayment-[Rr]equired: //p')
+  printf '%s' "$h" | base64 -d 2>/dev/null | grep -c '"offer-receipt"' || true
+}
+for n in $OFFER_RECEIPTS; do
+  case $n in
+    notary) got=$(or_signed "http://127.0.0.1:$NOTARY_PAYWALL_PORT/" -X POST -H 'Content-Type: application/json' -d '{"hash":"0000000000000000000000000000000000000000000000000000000000000000"}') ;;
+    arbiter) got=$(or_signed "http://127.0.0.1:$ARBITER_PAYWALL_PORT/" -X POST -H 'Content-Type: application/json' -d '{"jobId":"0000000000000000"}') ;;
+    *) port=$(grep -v '^#' "$LIST" | awk -F'|' -v n="$n" '$1==n {print $2}'); got=$(or_signed "http://127.0.0.1:$port/") ;;
+  esac
+  printf '%-8s signed offers %s\n' "$n" "$([ "${got:-0}" -ge 1 ] && echo yes || echo NO)"
+  [ "${got:-0}" -ge 1 ] || fail=1
+done
 if [ $fail = 1 ]; then
   echo "Some checks failed (000: not answering). Why: journalctl -u aether-svc-paywall-<name> -n 20 --no-pager" >&2
   exit 1
