@@ -50,17 +50,67 @@ type liveMarket struct {
 	agents   *erc8004.Reader // nil: Base isn't read
 	jobsHost string          // the job board host's /jobs URL; "" for none
 
-	calls   paywall.CallOutcomes // how settled call escrows ended
-	settled sync.Map             // escrow id -> jobs.EscrowState, settled ones only
-	specs   sync.Map             // spec hash -> *jobs.Spec
-	misses  sync.Map             // spec hash -> time of the host's 404
+	calls paywall.CallOutcomes // how settled call escrows ended
+
+	// One connection to the node for every read, dialled on first use and
+	// dropped (closed, so a read stuck on it ends) when a read times out.
+	connMu sync.Mutex
+	conn   *wallet.Client
+
+	// Bounded caches: a spammer posting many jobs can't grow them past
+	// these sizes (agentservices runs under MemoryMax).
+	settled *boundedCache[uint64, jobs.EscrowState] // settled escrows: they never change
+	open    *boundedCache[uint64, timedState]       // open escrows, for openStateTTL
+	specs   *boundedCache[string, *jobs.Spec]       // checked against their hash
+	misses  *boundedCache[string, time.Time]        // the host's 404s
 }
 
-// marketReadTimeout bounds each chain read a market makes.
-const marketReadTimeout = 20 * time.Second
+type timedState struct {
+	st jobs.EscrowState
+	at time.Time
+}
+
+// marketReadTimeout bounds each chain read a market makes (a variable
+// for tests).
+var marketReadTimeout = 20 * time.Second
+
+const (
+	// openStateTTL is how long an open escrow's state is reused: as long
+	// as the board itself is.
+	openStateTTL = 30 * time.Second
+	// Cache sizes. Specs are at most jobs.MaxSpecBytes (16 KiB) each, so
+	// the spec cache stays under about 32 MiB.
+	maxCachedSpecs    = 2048
+	maxCachedMisses   = 4096
+	maxCachedEscrows  = 20000
+	maxCachedOpenEscr = 4096
+)
 
 func newLiveMarket(dial func() (*wallet.Client, error), chainID, jobsHost, baseRPC string) *liveMarket {
-	m := &liveMarket{dial: dial, board: jobs.FromClient(dial), jobsHost: strings.TrimRight(jobsHost, "/")}
+	m := &liveMarket{
+		dial: dial, jobsHost: strings.TrimRight(jobsHost, "/"),
+		settled: newBoundedCache[uint64, jobs.EscrowState](maxCachedEscrows),
+		open:    newBoundedCache[uint64, timedState](maxCachedOpenEscr),
+		specs:   newBoundedCache[string, *jobs.Spec](maxCachedSpecs),
+		misses:  newBoundedCache[string, time.Time](maxCachedMisses),
+	}
+	// The board's scans go through the same bounded reads, so a node that
+	// stops answering fails a refresh (and frees the board's lock) instead
+	// of holding it for good.
+	m.board = &jobs.Board{
+		Scan: func(_ context.Context, from int64) ([]wallet.IncomingPayment, error) {
+			return readOn(m, func(c *wallet.Client) ([]wallet.IncomingPayment, error) {
+				return c.GetIncomingPayments(jobs.Address(), from, jobs.ScanLimit)
+			})
+		},
+		Escrows: func(ctx context.Context, from int64) ([]wallet.EscrowCreated, error) {
+			return readOn(m, func(c *wallet.Client) ([]wallet.EscrowCreated, error) {
+				ctx, cancel := context.WithTimeout(ctx, marketReadTimeout)
+				defer cancel()
+				return c.EscrowsCreatedWithTerms(ctx, jobs.TermsPrefix, from, jobs.ScanLimit)
+			})
+		},
+	}
 	if baseRPC != "off" {
 		m.agents = erc8004.NewReader(baseRPC)
 	}
@@ -76,17 +126,17 @@ func newLiveMarket(dial func() (*wallet.Client, error), chainID, jobsHost, baseR
 		TTL:      5 * time.Minute,
 		ScanBase: scanBase,
 		Scan: func() ([]wallet.IncomingPayment, error) {
-			return withClient(dial, func(c *wallet.Client) ([]wallet.IncomingPayment, error) {
+			return readOn(m, func(c *wallet.Client) ([]wallet.IncomingPayment, error) {
 				return c.GetIncomingPayments(directory.Address(), 1, 5000)
 			})
 		},
 		ScanPayee: func(address string, since int64) ([]wallet.IncomingPayment, error) {
-			return withClient(dial, func(c *wallet.Client) ([]wallet.IncomingPayment, error) {
+			return readOn(m, func(c *wallet.Client) ([]wallet.IncomingPayment, error) {
 				return c.GetIncomingPayments(address, since, 5000)
 			})
 		},
 		LatestHeight: func() (int64, error) {
-			return withClient(dial, func(c *wallet.Client) (int64, error) { return c.GetLatestHeight() })
+			return readOn(m, func(c *wallet.Client) (int64, error) { return c.GetLatestHeight() })
 		},
 		SellerBonds: func(sellers []string) (map[string]jobs.SellerBonds, error) {
 			return m.SellerBonds(context.Background(), sellers)
@@ -96,20 +146,47 @@ func newLiveMarket(dial func() (*wallet.Client, error), chainID, jobsHost, baseR
 	return m
 }
 
-// withClient dials, runs f and closes, with marketReadTimeout.
-func withClient[T any](dial func() (*wallet.Client, error), f func(*wallet.Client) (T, error)) (T, error) {
+// client is the market's connection to the node, dialled on first use.
+func (m *liveMarket) client() (*wallet.Client, error) {
+	m.connMu.Lock()
+	defer m.connMu.Unlock()
+	if m.conn != nil {
+		return m.conn, nil
+	}
+	c, err := m.dial()
+	if err != nil {
+		return nil, err
+	}
+	m.conn = c
+	return c, nil
+}
+
+// drop closes c, if it is still the market's connection, so the next read
+// dials afresh. Closing it ends every read still waiting on it.
+func (m *liveMarket) drop(c *wallet.Client) {
+	m.connMu.Lock()
+	if m.conn == c {
+		m.conn = nil
+	}
+	m.connMu.Unlock()
+	c.Close()
+}
+
+// readOn runs f on the market's connection with marketReadTimeout. A read
+// that runs over drops the connection: the node isn't answering, and
+// closing it ends f rather than leaving it (and its goroutine) waiting.
+func readOn[T any](m *liveMarket, f func(*wallet.Client) (T, error)) (T, error) {
+	var zero T
+	c, err := m.client()
+	if err != nil {
+		return zero, err
+	}
 	type result struct {
 		v   T
 		err error
 	}
 	ch := make(chan result, 1)
 	go func() {
-		c, err := dial()
-		if err != nil {
-			ch <- result{err: err}
-			return
-		}
-		defer c.Close()
 		v, err := f(c)
 		ch <- result{v, err}
 	}()
@@ -119,7 +196,7 @@ func withClient[T any](dial func() (*wallet.Client, error), f func(*wallet.Clien
 	case r := <-ch:
 		return r.v, r.err
 	case <-t.C:
-		var zero T
+		m.drop(c)
 		return zero, fmt.Errorf("the node didn't answer within %s", marketReadTimeout)
 	}
 }
@@ -137,21 +214,30 @@ func (m *liveMarket) Board(ctx context.Context) ([]jobs.Job, error) {
 // jobs.RecordWindow of them.
 func (m *liveMarket) EscrowState(ctx context.Context) jobs.EscrowStateFunc {
 	return func(h jobs.Hire) (jobs.EscrowState, error) {
-		if v, ok := m.settled.Load(h.EscrowID); ok {
-			return v.(jobs.EscrowState), nil
+		if st, ok := m.settled.get(h.EscrowID); ok {
+			return st, nil
 		}
-		st, err := withClient(m.dial, func(c *wallet.Client) (jobs.EscrowState, error) {
+		if t, ok := m.open.get(h.EscrowID); ok && time.Since(t.at) < openStateTTL {
+			return t.st, nil
+		}
+		st, err := readOn(m, func(c *wallet.Client) (jobs.EscrowState, error) {
 			return jobs.EscrowStatus(ctx, c, h.EscrowID)
 		})
-		if err == nil && (st.Status == jobs.EscrowReleased || st.Status == jobs.EscrowRefunded) {
-			m.settled.Store(h.EscrowID, st)
+		if err != nil {
+			return st, err
 		}
-		return st, err
+		if st.Status == jobs.EscrowReleased || st.Status == jobs.EscrowRefunded {
+			m.settled.put(h.EscrowID, st)
+			m.open.del(h.EscrowID)
+		} else {
+			m.open.put(h.EscrowID, timedState{st, time.Now()})
+		}
+		return st, nil
 	}
 }
 
 func (m *liveMarket) SellerBonds(ctx context.Context, sellers []string) (map[string]jobs.SellerBonds, error) {
-	return withClient(m.dial, func(c *wallet.Client) (map[string]jobs.SellerBonds, error) {
+	return readOn(m, func(c *wallet.Client) (map[string]jobs.SellerBonds, error) {
 		ctx, cancel := context.WithTimeout(ctx, marketReadTimeout)
 		defer cancel()
 		escrows, err := c.EscrowsCreatedWithTerms(ctx, jobs.BondTermsPrefix, 1, jobs.ScanLimit)
@@ -179,7 +265,7 @@ func (m *liveMarket) SellerBonds(ctx context.Context, sellers []string) (map[str
 // sellerCalls is each seller's call-dispute record (escrowed calls), as
 // the explorer reads it.
 func (m *liveMarket) sellerCalls(sellers []string) (map[string]paywall.CallDisputes, error) {
-	return withClient(m.dial, func(c *wallet.Client) (map[string]paywall.CallDisputes, error) {
+	return readOn(m, func(c *wallet.Client) (map[string]paywall.CallDisputes, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), marketReadTimeout)
 		defer cancel()
 		created, err := c.EscrowsCreatedWithTerms(ctx, paywall.CallTermsPrefix, 1, jobs.ScanLimit)
@@ -220,10 +306,10 @@ func (m *liveMarket) Spec(ctx context.Context, hash string) *jobs.Spec {
 	if m.jobsHost == "" || !jobs.ValidHash(hash) {
 		return nil
 	}
-	if v, ok := m.specs.Load(hash); ok {
-		return v.(*jobs.Spec)
+	if sp, ok := m.specs.get(hash); ok {
+		return sp
 	}
-	if v, ok := m.misses.Load(hash); ok && time.Since(v.(time.Time)) < specMissTTL {
+	if at, ok := m.misses.get(hash); ok && time.Since(at) < specMissTTL {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -238,7 +324,7 @@ func (m *liveMarket) Spec(ctx context.Context, hash string) *jobs.Spec {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		m.misses.Store(hash, time.Now())
+		m.misses.put(hash, time.Now())
 		return nil
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, jobs.MaxSpecBytes+1))
@@ -249,7 +335,59 @@ func (m *liveMarket) Spec(ctx context.Context, hash string) *jobs.Spec {
 	if err != nil {
 		return nil
 	}
-	m.specs.Store(hash, &s)
-	m.misses.Delete(hash)
+	m.specs.put(hash, &s)
+	m.misses.del(hash)
 	return &s
+}
+
+// boundedCache is a map that never holds more than max entries: when full,
+// a put evicts an arbitrary quarter of them. Rarely-read entries go as
+// readily as common ones, which is fine for what it holds (every entry
+// can be read again from the chain or the job board host).
+type boundedCache[K comparable, V any] struct {
+	mu  sync.Mutex
+	max int
+	m   map[K]V
+}
+
+func newBoundedCache[K comparable, V any](max int) *boundedCache[K, V] {
+	return &boundedCache[K, V]{max: max, m: map[K]V{}}
+}
+
+func (c *boundedCache[K, V]) get(k K) (V, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.m[k]
+	return v, ok
+}
+
+func (c *boundedCache[K, V]) put(k K, v V) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.m[k]; !ok && len(c.m) >= c.max {
+		drop := c.max / 4
+		if drop < 1 {
+			drop = 1
+		}
+		for old := range c.m {
+			if drop == 0 {
+				break
+			}
+			delete(c.m, old)
+			drop--
+		}
+	}
+	c.m[k] = v
+}
+
+func (c *boundedCache[K, V]) del(k K) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.m, k)
+}
+
+func (c *boundedCache[K, V]) len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.m)
 }

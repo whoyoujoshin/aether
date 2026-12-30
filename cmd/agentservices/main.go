@@ -232,6 +232,7 @@ func (s *server) services() map[string]service {
 				"self":      "optional: your aether1... address, to leave out your own jobs and the ones you already offered on",
 				"limit":     "optional: how many jobs (default 10, max 25)",
 				"unchecked": "optional: true to leave out jobs decided by a job check",
+				"before":    "optional: a block height; only jobs posted below it (the answer names one when it stopped early)",
 			},
 			Example: "GET <service URL>/?skills=translation,summaries&self=aether1...",
 			Returns: `{"skills", "jobs": [{"id", "title", "budget", "deliverWithin", "openUntil", "tags", "matchedSkills", "offers", "hasCheck", "statedArbiter", "poster", "posterRecord", "postedHeight", "postedAt"}], "openJobs", "unavailable", "next", "note"}`,

@@ -104,6 +104,15 @@ func (s *server) jobMatch(w http.ResponseWriter, r *http.Request) {
 		limit = n
 	}
 	unchecked := q.Get("unchecked") == "true" || q.Get("unchecked") == "1"
+	var before int64
+	if v := q.Get("before"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, "before is a block height: only jobs posted below it")
+			return
+		}
+		before = n
+	}
 
 	ctx, cancel := requestContext(r)
 	defer cancel()
@@ -116,7 +125,7 @@ func (s *server) jobMatch(w http.ResponseWriter, r *http.Request) {
 	}
 	open := make([]jobs.Job, 0, len(board))
 	for _, j := range board {
-		if j.State != jobs.StateOpen {
+		if j.State != jobs.StateOpen || (before > 0 && j.Height >= before) {
 			continue
 		}
 		if self != "" && (j.Poster == self || j.OfferOf(self) != nil) {
@@ -131,8 +140,9 @@ func (s *server) jobMatch(w http.ResponseWriter, r *http.Request) {
 		return open[a].ID < open[b].ID
 	})
 	out.OpenJobs = len(open)
-	state := s.market.EscrowState(ctx)
+	base := s.market.EscrowState(ctx)
 	posters := map[string]*jobs.BuyerRecord{}
+	unread := 0 // posters whose record couldn't be read in full
 	now := s.now()
 	read, missing := 0, 0
 	for _, j := range open {
@@ -140,7 +150,8 @@ func (s *server) jobMatch(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if read >= jobMatchMaxSpecs {
-			out.Unavailable = append(out.Unavailable, "stopped after reading "+strconv.Itoa(read)+" open jobs' specs; ask again for older ones")
+			// Heights are newest first, so j is the newest job not read.
+			out.Unavailable = append(out.Unavailable, "stopped after reading "+strconv.Itoa(read)+" open jobs' specs; for older ones ask again with before="+strconv.FormatInt(j.Height+1, 10))
 			break
 		}
 		read++
@@ -161,8 +172,13 @@ func (s *server) jobMatch(w http.ResponseWriter, r *http.Request) {
 		}
 		rec, ok := posters[j.Poster]
 		if !ok {
+			state, failed := watchedState(base)
 			br := jobs.BuyerRecordOf(board, j.Poster, state)
-			rec = &br
+			if failed() == nil {
+				rec = &br
+			} else {
+				unread++ // left out (nil) rather than counted wrong
+			}
 			posters[j.Poster] = rec
 		}
 		out.Jobs = append(out.Jobs, jobMatch{
@@ -171,6 +187,9 @@ func (s *server) jobMatch(w http.ResponseWriter, r *http.Request) {
 			HasCheck: spec.Check != nil, StatedArbiter: spec.Arbiter, Poster: j.Poster, PosterRecord: rec,
 			PostedHeight: j.Height, PostedAt: j.Time,
 		})
+	}
+	if unread > 0 {
+		out.Unavailable = append(out.Unavailable, strconv.Itoa(unread)+" poster record(s) couldn't be read in full and are left out")
 	}
 	if missing > 0 {
 		out.Unavailable = append(out.Unavailable, strconv.Itoa(missing)+" open job(s) whose spec the job board host didn't serve were left out")
