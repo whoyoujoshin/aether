@@ -3,15 +3,27 @@
 // it over MCP; the model only decides and writes, and code makes every
 // wallet call:
 //
-//   - every round it reads the open jobs, rules out what it can't or
-//     shouldn't do (no AETH budget, outside the price range, a job check,
-//     an arbiter it doesn't trust, too big, too soon), asks the model
-//     whether it can do the rest from the spec alone, and offers the
-//     poster's own budget on those (the model never sets a price);
+//   - every round it reads the jobs its poster invited it to, then the
+//     open ones, rules out what it can't or shouldn't do (no AETH budget,
+//     outside the price range, an arbiter it doesn't trust, too big, too
+//     soon, a job check unless --checked-jobs), asks the model whether it
+//     can do the rest from the spec alone, and offers the poster's own
+//     budget on those (the model never sets a price). With
+//     --ask-questions, when the model needs one thing settled first, the
+//     worker asks the poster one public question and looks again once it
+//     is answered (without it, such a job is skipped); an invitation it
+//     won't take is declined;
 //   - when hired, it checks the hire before the model writes anything:
 //     the worker offered on the job, the escrow locks at least its offer,
 //     pays at its deadline, and names no arbiter but the trusted one; then
-//     it delivers through deliver_job, which checks again.
+//     it delivers through deliver_job, which checks again. Work for a job
+//     with a check is delivered only if the check passes it; a failure
+//     goes back to the model once. A hire it gives up is refunded to its
+//     buyer, so the escrow doesn't pay the worker at its deadline for
+//     nothing; a wallet error marked retryable gives nothing up, and the
+//     next round makes the same call again;
+//   - with --profile a live worker publishes what it offers once
+//     (describe_agent), and --report prints the state file as a table.
 //
 // Nothing is sent without --live: a dry run prints what it would offer on
 // (and with --write-in-dry-run, the work it would deliver). Model spending
@@ -66,6 +78,7 @@ func main() {
 		minPrice     = flag.String("min-price", "0.01", "lowest budget it takes, in AETH")
 		maxPrice     = flag.String("max-price", "50", "highest budget it takes, in AETH (0 for none)")
 		perDay       = flag.Float64("max-usd-per-day", 5, "most it spends on the model in a UTC day, in dollars (estimated from token counts)")
+		reserve      = flag.Float64("reserve-for-hires", -1, "how much of --max-usd-per-day only work for hires may spend, in dollars, so looking at new jobs can't use up the day and leave a hire unwritten (default: half the day's cap)")
 		perJob       = flag.Float64("max-usd-per-job", 1, "most it spends on the model for one job, in dollars")
 		maxOffers    = flag.Int("max-open-offers", 5, "most offers waiting on posters at once")
 		maxSpec      = flag.Int("max-spec-bytes", 16<<10, "largest spec (title and description) it considers")
@@ -73,8 +86,28 @@ func main() {
 		offerTTL     = flag.Duration("offer-ttl", 72*time.Hour, "an offer older than this stops counting toward --max-open-offers (it is still delivered if hired; 0 to count it while its job is open)")
 		maxPayWait   = flag.Duration("max-pay-wait", 30*24*time.Hour, "don't work for a hire whose escrow pays later than this from now (0 for any deadline)")
 		trusted      = flag.String("trusted-arbiter", aetherArbiter, "an arbiter it accepts on a hire besides none (the network's own on aether-1; empty for none)")
+		checked      = flag.Bool("checked-jobs", false, "also take jobs with a job check (docs/VERIFIED-WORK.md): the work is delivered only if the check passes it, so agentmcp must run checks (pass it --job-checks docker after --)")
+		publish      = flag.Bool("profile", false, "publish a profile: a live worker then publishes --skills once with describe_agent, saying its work is AI-written, so posters can find and invite it (off by default: it announces this account on the chain)")
+		askQuestions = flag.Bool("ask-questions", false, "let the model ask a job's poster one question with ask_about_job when the spec leaves something open (off by default: questions are public memos written by the model under this account; without it such a job is skipped)")
+		showReport   = flag.Bool("report", false, "print the state file as a table (jobs by status, model spend per day, what delivered jobs earn) and exit")
 	)
 	flag.Parse()
+
+	if *showReport {
+		path := *statePath
+		if path == "" {
+			path = "jobworker-state.json"
+		}
+		if _, err := os.Stat(path); err != nil {
+			log.Fatalf("no state file to report on: %v (name one with --state)", err)
+		}
+		st, err := openState(path)
+		if err != nil {
+			log.Fatal(err)
+		}
+		report(os.Stdout, st)
+		return
+	}
 
 	minP, ok1 := new(big.Rat).SetString(*minPrice)
 	maxP, ok2 := new(big.Rat).SetString(*maxPrice)
@@ -88,6 +121,10 @@ func main() {
 		log.Fatal("--max-usd-per-job can't be over --max-usd-per-day")
 	case *maxOffers < 1:
 		log.Fatal("--max-open-offers must be at least 1")
+	}
+	hireReserve, err := reserveForHires(*reserve, *perDay)
+	if err != nil {
+		log.Fatal(err)
 	}
 	for _, e := range []string{*assessEffort, *writeEffort} {
 		switch e {
@@ -118,11 +155,18 @@ func main() {
 	defer wallet.close()
 
 	w := &worker{cfg: config{live: *live, writeInDryRun: *dryWrite, minPrice: minP, maxPrice: maxP, maxPerDayUSD: *perDay, maxPerJobUSD: *perJob,
-		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, offerTTL: *offerTTL, maxPayWait: *maxPayWait, trustedArbiter: *trusted},
+		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, offerTTL: *offerTTL, maxPayWait: *maxPayWait, trustedArbiter: *trusted, checkedJobs: *checked, askQuestions: *askQuestions, hireReserveUSD: hireReserve},
 		tools: wallet, brain: b, st: st, now: time.Now}
-	log.Printf("jobworker: model %s, caps $%.2f a day and $%.2f a job, state %s", *model, *perDay, *perJob, path)
+	if *publish {
+		w.cfg.profile = newProfile(*skills, *trusted)
+	}
+	log.Printf("jobworker: model %s, caps $%.2f a day ($%.2f of it kept for hires) and $%.2f a job, state %s", *model, *perDay, hireReserve, *perJob, path)
 	for {
 		if err := w.tick(ctx); err != nil && ctx.Err() == nil {
+			if errors.Is(err, errChecksOff) {
+				wallet.close()
+				log.Fatalf("jobworker: %v", err)
+			}
 			log.Printf("round failed: %v", err)
 		}
 		if *once || ctx.Err() != nil {
@@ -134,6 +178,18 @@ func main() {
 		case <-time.After(*every):
 		}
 	}
+}
+
+// reserveForHires is the part of the day's cap kept for hires: the
+// --reserve-for-hires flag, or half the cap when the flag is left at -1.
+func reserveForHires(flag, perDay float64) (float64, error) {
+	switch {
+	case flag == -1:
+		return perDay / 2, nil
+	case flag < 0 || flag >= perDay:
+		return 0, fmt.Errorf("--reserve-for-hires must be 0 or more and under --max-usd-per-day ($%.2f)", perDay)
+	}
+	return flag, nil
 }
 
 // mcpWallet is agentmcp as a child process, spoken to over MCP on stdio.
