@@ -44,6 +44,24 @@ func final(err error) (*toolError, bool) {
 	return nil, false
 }
 
+// checkUnavailableRounds is how many rounds a hire waits on a check that
+// couldn't be run at all before the worker gives it up and refunds it.
+// agentmcp answers JOB_CHECK_UNAVAILABLE, not retryable, for any runner
+// failure, a docker pull that timed out included, so a passing registry
+// outage would otherwise cost the hire.
+const checkUnavailableRounds = 3
+
+// waitOnCheck reports whether a final refusal from run_job_check or
+// deliver_job is a check that couldn't be run and the hire has rounds
+// left to wait on it; it counts the round.
+func waitOnCheck(te *toolError, r *jobRecord) bool {
+	if te.Code != "JOB_CHECK_UNAVAILABLE" || r.CheckUnavailable+1 >= checkUnavailableRounds {
+		return false
+	}
+	r.CheckUnavailable++
+	return true
+}
+
 // brain is the model. It decides and writes; it never calls a tool.
 type brain interface {
 	// assess says whether the worker can do a job from its spec alone.
@@ -837,6 +855,12 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 		var run checkRun
 		if err := w.tools.call(ctx, "run_job_check", map[string]any{"jobId": id, "content": r.Work}, &run); err != nil {
 			if te, ok := final(err); ok {
+				if waitOnCheck(te, &r) {
+					if perr := w.st.put(id, r); perr != nil {
+						return perr
+					}
+					return fmt.Errorf("run_job_check (round %d of %d): %w", r.CheckUnavailable, checkUnavailableRounds, err)
+				}
 				return decline("the job's check couldn't be run, so nothing is delivered: " + te.Error())
 			}
 			// The work stays written: the next round runs the check again.
@@ -901,6 +925,12 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 	var res actionResult
 	if err := w.tools.call(ctx, "deliver_job", map[string]any{"jobId": id, "content": r.Work}, &res); err != nil {
 		if te, ok := final(err); ok {
+			if waitOnCheck(te, &r) {
+				if perr := w.st.put(id, r); perr != nil {
+					return perr
+				}
+				return fmt.Errorf("deliver_job (round %d of %d): %w", r.CheckUnavailable, checkUnavailableRounds, err)
+			}
 			return decline("delivery refused: " + te.Error())
 		}
 		// The work stays written, and deliver_job is safe to repeat: it
