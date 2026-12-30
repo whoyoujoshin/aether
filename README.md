@@ -423,7 +423,23 @@ Webhook URLs and the HMAC secret come from `--webhook` / `--discord-webhook` / `
 | `tip_stalled` / `tip_resumed` | the highest synced height does not move for `--stall-after` (3m), or no watched node is synced for that long |
 | `node_behind` / `node_synced` | a node reports `catching_up`, or its height is more than `--behind-blocks` (10) behind the tip |
 | `rpc_unreachable` / `rpc_recovered` | `--unreachable-after` (3) failed polls, then the first success |
+| `http_down` / `http_recovered` | a `--probe` failed `--unreachable-after` (3) polls in a row (no answer within `--probe-timeout`, 15s, or a status it doesn't expect), then the first good answer |
 | `validator_unsafe_to_stop` / `validator_safe_to_stop` | stopping that validator would leave the others at or under 2/3 of the voting power (CometBFT needs strictly more than 2/3 to commit), or it is back under that line |
+
+**The public services, from outside.** On 2026-12-19 Tokyo's public side (RPC, the hosted MCP, the paid services, the job board) was dark for seven hours while the chain kept making blocks, and nothing watched it. `--probe name=URL` GETs a URL every poll and expects 200; `name@402=URL` expects a paywall's 402 (a 200 there means it stopped asking for money), and `name@200,404=URL` takes either. Redirects are reported, not followed. Run it on a host other than the one it watches (sync4 for Tokyo), with probes only or beside `--node`/`--rpc`:
+
+```bash
+chainwatch --rpc https://rpc.aethchain.org --state /var/lib/chainwatch/public.json \
+  --probe explorer=https://explorer.aethchain.org/api/liveness \
+  --probe mcp=https://mcp.aethchain.org/healthz \
+  --probe rest=https://rest.aethchain.org/cosmos/base/tendermint/v1beta1/blocks/latest \
+  --probe jobs=https://explorer.aethchain.org/jobs/healthz \
+  --probe hello@402=https://explorer.aethchain.org/svc/hello/ \
+  --probe notary=https://explorer.aethchain.org/svc/notary/help \
+  --probe arbiter=https://explorer.aethchain.org/svc/arbiter/help
+```
+
+Check each URL by hand first (`curl -s -o /dev/null -w '%{http_code}\n' <url>`) and give the probe the status it answers when healthy.
 
 `--safe-to-stop` prints the same verdict for every validator and exits 0 when every one of them can be stopped one at a time, or 2 when any cannot. With `--validator` the exit code is about that validator only. A validator at exactly 1/3 is unsafe: the others hold exactly 2/3, and that does not commit.
 
@@ -494,7 +510,7 @@ aetherd query governance proposal <proposal-id>
 | `clients/vectors` | Generates the shared test vectors both clients are checked against |
 | `cmd/powminer` | Native PoW nonce search against live state |
 | `cmd/minerwatch` | Webhook alerts for a miner or validator: submissions, selection, balance, stalls |
-| `cmd/chainwatch` | RPC height and halt alerts, and whether any one validator can be stopped |
+| `cmd/chainwatch` | RPC height and halt alerts, whether any one validator can be stopped, and HTTP probes of the public services |
 | `cmd/auxpowd` | Merged-mining bridge for Litecoin pools (`createauxblock` / `submitauxblock`) |
 | `cmd/auxpowtest` | Valid test AuxPoW construction; `--auxpowd` acts as a pool against the bridge |
 | `cmd/scryptbench` | Scrypt throughput benchmarks |
