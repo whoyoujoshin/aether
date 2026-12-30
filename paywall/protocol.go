@@ -158,6 +158,16 @@ type Extra struct {
 	CallURL              string   `json:"callUrl,omitempty"`
 	SignedOffer          string   `json:"signedOffer,omitempty"`
 
+	// Answer is what the seller promises about the paid answer
+	// (promise.go). The same promise is in the offers it signs: check it
+	// there before relying on it.
+	Answer *AnswerPromise `json:"answer,omitempty"`
+	// RetrievePath and RetrieveURL: where a paid response can be read
+	// again by its buyer for 24 hours (retrieve.go), less the purchase
+	// ID. RetrieveURL is set only with Config.PublicURL.
+	RetrievePath string `json:"retrievePath,omitempty"`
+	RetrieveURL  string `json:"retrieveUrl,omitempty"`
+
 	Instructions string `json:"instructions"`
 
 	// Aether, if set, states the payee's bonds (bondinfo.go). No scheme

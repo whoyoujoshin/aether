@@ -201,6 +201,7 @@ What the Aether Arbiter ([ARBITER.md](ARBITER.md)) rules, in order:
 | The seller's record has the receipt but not the response | the record | refund, `no-response` | no |
 | The seller's record can't be read at all, and it signed a receipt for a served call | the buyer's copy of the receipt, the buyer's signed claim, and the seller unreachable through the whole grace | with a claim: refund, `no-response`; without one: `no_grounds` | no |
 | The stored response isn't the one it signed for | hashes | refund, `hash-mismatch` | no |
+| The seller's signed offer for this call promised what the answer would be, and the stored response breaks it | the buyer's copy of the signed offer (`offer`), whose invoice is in the escrow's terms; the response, held to the promise at the receipt's time ([ANSWER-PROMISES.md](ANSWER-PROMISES.md)) | refund, `promise-broken` | no |
 | None of the above, and no claim | | no ruling: `no_grounds` | no |
 | A claim, but the receipt isn't pinned to serving time | not notarized within 15 minutes of the receipt, and the buyer holds no matching receipt | refund, `not-notarized` | no |
 | Claim `nothing` | the stored response matches the pinned receipt | release, `delivered`; the response is handed to the buyer in the answer | no |
@@ -462,6 +463,19 @@ take escrows, then change its manifest and say it never agreed to that
 arbiter. So every escrow offer is also signed (`extra.signedOffer`): the
 seller's receipt key over the invoice, the arbiters and the window. The
 buyer keeps it and shows it to the arbiter.
+
+**An offer the seller didn't sign.** Buyers refuse it by default, before
+anything is locked: `agentmcp`'s `fetch_paid` and the TypeScript and
+Python clients' `fetchPaid` / `fetch_paid` (and `aether_call_paid_api`)
+answer `ESCROW_OFFER_UNSIGNED` for an escrow offer with no
+`extra.signedOffer`. Without it nothing shows the seller agreed to the
+arbiter, and the arbiter rules on a "the answer is bad" claim only where
+the seller did. A buyer that wants the escrow all the same, on a devnet
+against a paywall run with `--escrow-unsigned`, passes
+`allowUnsignedEscrow` (`allow_unsigned_escrow` in the TypeScript and
+Python tools, `allowUnsignedEscrow` / `allow_unsigned_escrow` in their
+libraries). The opt-in is only for a missing signed offer: one that is
+present and doesn't check out is refused either way.
 
 **A read replayed as a claim.** The buyer signs to read its stored
 response from the seller, and signs again to make a claim to the arbiter.

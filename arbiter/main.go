@@ -621,13 +621,15 @@ func (h *handler) ruleRequest(w http.ResponseWriter, r *http.Request) {
 
 // callHow says how each method decides a call.
 var callHow = map[string]string{
-	methodNoReceipt:    "by a refund: the seller signed no receipt for this escrow",
-	methodServerError:  "by a refund: the seller's receipt says it answered with a server error",
-	methodNoResponse:   "by a refund: the seller can't show the response its receipt commits to",
-	methodHashMismatch: "by a refund: the response the seller shows isn't the one its receipt commits to",
-	methodUnpinned:     "by a refund: nothing but the seller's own record shows what it answered",
-	methodDelivered:    "by a release: the seller kept the response its receipt commits to, and it is handed to the buyer",
-	methodModel:        "by Claude reading the request and the response against what the service says it sells (it may decline, and then no ruling is made)",
+	methodNoReceipt:     "by a refund: the seller signed no receipt for this escrow",
+	methodServerError:   "by a refund: the seller's receipt says it answered with a server error",
+	methodNoResponse:    "by a refund: the seller can't show the response its receipt commits to",
+	methodHashMismatch:  "by a refund: the response the seller shows isn't the one its receipt commits to",
+	methodPromiseBroken: "by a refund: the response breaks the answer promise of the seller's signed offer for this call",
+	methodRefused:       "by a refund: the seller's receipt says it refused the call",
+	methodUnpinned:      "by a refund: nothing but the seller's own record shows what it answered",
+	methodDelivered:     "by a release: the seller kept the response its receipt commits to, and it is handed to the buyer",
+	methodModel:         "by Claude reading the request and the response against what the service says it sells (it may decline, and then no ruling is made)",
 }
 
 // checkCall is free: whether a paid request about this call would get a

@@ -22,8 +22,18 @@ export { AetherClient, transfers, decodeSendGrant } from "./client.js";
 export { feeFor, autoFeeFor, parseGasPrices, GasPriceAboveCeilingError, MAX_AUTO_GAS_PRICE, GAS_PRICE_ABOVE_CEILING } from "./fees.js";
 export type { Fee, GasPrice } from "./fees.js";
 export type { TransactionInfo, IncomingPayment, SendResult, TxStatus, Transfer, SendGrant } from "./client.js";
-export { fetchPaid, paidFetch, presentPayment, signingMessage, memoFor, depositMemo, serviceSlug, memoPaymentHeader, prepaidPaymentHeader, pullSigningMessage, pullPaymentHeader, PaymentError, SCHEME_MEMO, SCHEME_PREPAID, SCHEME_PULL, SCHEME_ESCROW, DEPOSIT_MEMO_PREFIX, PULL_GRANT_SECONDS } from "./paywall.js";
+export { fetchPaid, paidFetch, presentPayment, presentAgain, retrieveKept, signingMessage, memoFor, depositMemo, serviceSlug, memoPaymentHeader, prepaidPaymentHeader, pullSigningMessage, pullPaymentHeader, PaymentError, SCHEME_MEMO, SCHEME_PREPAID, SCHEME_PULL, SCHEME_ESCROW, DEPOSIT_MEMO_PREFIX, PULL_GRANT_SECONDS } from "./paywall.js";
 export type { FetchPaidOptions, FetchPaidResult, PaymentRequired, PaymentRequirements, RequestFields } from "./paywall.js";
+export {
+  promiseProblem, promiseHash, samePromise, checkAnswer, trimAnswerSpace, unserved, isPromiseBroken, verifyOffer, offerPromise, caip2Network, readSignedPromise, decodeOfferKey,
+  OFFER_RECEIPT_EXTENSION, OFFER_ALG, MAX_PROMISE_FIELDS, MAX_PROMISE_FIELD, ERR_PROMISE_BROKEN, BROKEN_EMPTY, BROKEN_NOT_JSON, BROKEN_MISSING_FIELD, BROKEN_NO_TIMESTAMP, BROKEN_STALE,
+} from "./promise.js";
+export type { AnswerPromise, AnswerFreshness, PromiseBroken, SignedOffer } from "./promise.js";
+export {
+  purchaseId, purchasePayment, isPurchaseId, paidReadMessage, paidAuthHeader, paidRecordUrl, retrievePaid, NotKeptError,
+  PAID_PATH_PREFIX, PURCHASE_HEADER, PAID_AUTH_HEADER, PAID_STATUS_HEADER, PAID_RESPONSE_TTL_SECONDS, ERR_PAID_AUTH_REQUIRED, ERR_PAID_AUTH_REPLAYED, ERR_NO_PURCHASE,
+} from "./retrieve.js";
+export type { Retrieved } from "./retrieve.js";
 export {
   CALL_TERMS_PREFIX, CALL_PATH_PREFIX, CALL_AUTH_HEADER, MAX_ESCROW_ARBITERS, CLAIM_NOTHING, CLAIM_BAD, MAX_CLAIM_DETAIL,
   hashHex, receiptHeaderHash, callTerms, isCallTerms, readEscrowOffer, escrowExpiresIn, escrowExpiresAt, escrowOfferMessage, decodeEscrowOffer, verifyEscrowOffer, escrowOfferMatches,

@@ -234,3 +234,29 @@ func TestCall_AFailedReadOfAClearedWaitStartsItAgain(t *testing.T) {
 	close(stop)
 	wg.Wait()
 }
+
+// A receipt's time is in whole seconds; the paywall checked the answer's
+// freshness against its own clock a moment earlier. An answer dated just
+// inside what the paywall allows is not refunded on that rounding
+// (release-desk review, item 6).
+func TestCall_APromiseKeptAtThePaywallIsKeptAtTheArbiter(t *testing.T) {
+	promise := &paywall.AnswerPromise{Fields: []string{"report"}, Freshness: &paywall.AnswerFreshness{Field: "asOf", MaxAgeSeconds: 60}}
+	for name, offset := range map[string]time.Duration{
+		// 299.6 s ahead of the paywall's clock: within the 5 minutes a
+		// clock may be ahead.
+		"dated just inside the future bound": 299600 * time.Millisecond,
+	} {
+		w := newCallWorld(t, func(c *paywall.Config) { c.Promise = promise })
+		w.now = w.now.Add(900 * time.Millisecond)
+		w.answer = fmt.Sprintf(`{"report":"all good","asOf":%q}`, w.now.Add(offset).UTC().Format(time.RFC3339Nano))
+		id, o, receipt, body := w.call()
+		if string(body) != w.answer {
+			t.Fatalf("%s: the paywall didn't serve it: %s", name, body)
+		}
+		_, _, err := w.svc.ruleCall(context.Background(), callRequest{EscrowID: id, Receipt: receipt, Offer: o.SignedOffer})
+		wantRefusal(t, err, "no_grounds")
+		if len(w.chain.sends) != 0 {
+			t.Fatalf("%s: an answer the paywall rightly served was refunded", name)
+		}
+	}
+}

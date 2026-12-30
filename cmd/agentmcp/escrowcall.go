@@ -68,6 +68,35 @@ func pickArbiter(offer paywall.EscrowOffer, asked string) (string, error) {
 	return "", newError(codeArbiterNotKnown, fmt.Sprintf("the service's arbiters (%s) aren't ones this network's operators run, so a refund would depend on someone only the seller vouches for. Nothing was paid: pass escrowArbiter to accept one of them, or pay without escrow", strings.Join(offer.Arbiters, ", ")))
 }
 
+// checkSignedEscrowOffer holds an escrow offer to the seller's signature
+// before anything is locked. The signed offer (the 402's
+// extra.signedOffer) is the seller's consent to the arbiter: without it
+// an arbiter that the seller's record doesn't back has nothing the
+// seller agreed to and rules on nothing (call_unchecked), so the escrow
+// would pay the seller at its deadline whatever was served. An offer
+// with none is refused unless the caller opts in (allowUnsignedEscrow:
+// devnets, and sellers run with --escrow-unsigned); one that doesn't
+// check out is always refused.
+func checkSignedEscrowOffer(ctx context.Context, offer paywall.EscrowOffer, allowUnsigned bool) error {
+	if offer.SignedOffer == "" {
+		if allowUnsigned {
+			return nil
+		}
+		return newError(codeEscrowOfferUnsigned, "the service's escrow offer isn't signed (no extra.signedOffer), so nothing shows the seller agreed to its arbiter: in a dispute the arbiter could have nothing to rule on, and the escrow would pay the seller anyway. Nothing was paid: pay without escrow, or pass allowUnsignedEscrow to lock the price all the same (for devnets)")
+	}
+	so, err := paywall.DecodeEscrowOffer(offer.SignedOffer)
+	if err == nil {
+		err = so.VerifyWith(ctx, accountKeys)
+	}
+	if err == nil && !so.Matches(chainID, offer) {
+		err = errors.New("it isn't the offer the server made")
+	}
+	if err != nil {
+		return newError(codePaymentUnsupported, "the service's signed escrow offer doesn't check out ("+err.Error()+"). Nothing was paid")
+	}
+	return nil
+}
+
 func fetchEscrow(ctx context.Context, in fetchPaidInput, u *url.URL, method, bodyHash string, rec *fetchRecord, maxAsset wallet.Asset, maxAmount math.Int) (fetchPaidOutput, error) {
 	if granter != "" {
 		return fetchPaidOutput{}, newError(codeEscrowGrantMode, "escrowed calls aren't available in grant mode: an escrow from the granter's account would be outside the grant's cap. Nothing was paid")
@@ -99,21 +128,8 @@ func fetchEscrow(ctx context.Context, in fetchPaidInput, u *url.URL, method, bod
 		if err != nil {
 			return fetchPaidOutput{}, err
 		}
-		// The seller's signed offer is its consent to the arbiter: one
-		// that doesn't check out would be useless in a dispute, so it is
-		// refused before anything is locked. A seller that signs nothing
-		// sends none.
-		if offer.SignedOffer != "" {
-			so, err := paywall.DecodeEscrowOffer(offer.SignedOffer)
-			if err == nil {
-				err = so.VerifyWith(ctx, accountKeys)
-			}
-			if err == nil && !so.Matches(chainID, offer) {
-				err = errors.New("it isn't the offer the server made")
-			}
-			if err != nil {
-				return fetchPaidOutput{}, newError(codePaymentUnsupported, "the service's signed escrow offer doesn't check out ("+err.Error()+"). Nothing was paid")
-			}
+		if err := checkSignedEscrowOffer(ctx, offer, in.AllowUnsignedEscrow); err != nil {
+			return fetchPaidOutput{}, err
 		}
 		fresh := &fetchRecord{
 			URL: in.URL, Method: method, BodyHash: bodyHash, Invoice: offer.Invoice, PayTo: offer.PayTo,
@@ -234,6 +250,7 @@ func fetchEscrow(ctx context.Context, in fetchPaidInput, u *url.URL, method, bod
 		}
 		return fetchPaidOutput{}, refusedEscrow(reason, res, id, made.TxHash, rec.Escrow.Arbiter)
 	}
+	res = presentAgain(ctx, in, method, proof, res)
 
 	out := res.output("paid")
 	out.Payment = payment

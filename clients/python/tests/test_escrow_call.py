@@ -456,9 +456,30 @@ class EscrowedCallTest(unittest.TestCase):
             self.buy(prepay="1 AETH")
         self.assertEqual(e.exception.code, "INVALID_ARGUMENT")
 
+    def test_an_unsigned_offer_is_refused_unless_the_caller_allows_it(self):
+        self.seller.tamper = lambda req: req["extra"].pop("signedOffer")
+        self.refused("ESCROW_OFFER_UNSIGNED")
+        self.assertEqual(self.chain.escrows, {}, "nothing is locked for an offer the seller didn't sign")
+        # The toolkit: refused by default, with the code; taken with allow_unsigned_escrow.
+        kit = AetherToolkit(self.client, self.buyer, max_per_payment="0.5 AETH", daily_budget="1 AETH", allow_private=True,
+                            opener_url=None, job_board=None, erc8004_rpc=None)
+        args = {"url": self.seller.url, "max_amount": "0.05 AETH", "method": "POST", "body": self.BODY.decode(), "escrow": True}
+        out = kit.call("aether_call_paid_api", args)
+        self.assertEqual(out["error"]["code"], "ESCROW_OFFER_UNSIGNED")
+        self.assertIn("Nothing was paid", out["error"]["message"])
+        self.assertEqual((self.chain.escrows, kit.spending_status()["spentLast24h"]), ({}, "0 AETH"))
+        out = kit.call("aether_call_paid_api", {**args, "allow_unsigned_escrow": True})
+        self.assertEqual((out["status"], out["httpStatus"]), ("paid", 200))
+        self.assertEqual(len(self.chain.escrows), 1)
+        # Allowing unsigned offers doesn't let through a signed one that doesn't check out.
+        self.seller.tamper = lambda req: req["extra"].update(signedOffer="bm90IGpzb24=")
+        with self.assertRaises(PaymentError) as e:
+            self.buy(allow_unsigned_escrow=True)
+        self.assertEqual(e.exception.code, "PAYMENT_UNSUPPORTED")
+
     def test_an_unsigned_offer_is_taken_and_the_stored_response_is_read_back(self):
         self.seller.tamper = lambda req: req["extra"].pop("signedOffer")
-        r = self.buy()
+        r = self.buy(allow_unsigned_escrow=True)
         self.assertIsNone(r.signed_offer)
         # The buyer's signed read gets the response, and it matches the receipt.
         c = get_escrowed_call(self.client, self.buyer, self.seller.url, r.escrow_id, call_url=self.seller.base + "/x402/call/",

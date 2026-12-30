@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -346,6 +345,9 @@ type EscrowOffer struct {
 	RefundAtExpiry bool
 	// CallURL is the offer's callUrl, unchecked: see CallRecordURL.
 	CallURL string
+	// Answer is the offer's answer promise (extra.answer), unchecked like
+	// the rest until SignedOffer is.
+	Answer *AnswerPromise
 	// SignedOffer is the offer signed by the seller's receipt key ("" from
 	// a seller that signs nothing), unchecked: DecodeEscrowOffer,
 	// VerifyWith and Matches check it.
@@ -359,17 +361,9 @@ type EscrowOffer struct {
 // is the seller's word, and a signed read request must not be sent to
 // wherever an offer points.
 func CallRecordURL(serviceURL, callURL string, id uint64) (string, error) {
-	su, err := url.Parse(serviceURL)
-	if err != nil || su.Host == "" || (su.Scheme != "http" && su.Scheme != "https") {
-		return "", fmt.Errorf("%q is not an http(s) URL", serviceURL)
-	}
-	base := su.Scheme + "://" + su.Host + CallPathPrefix
-	if callURL != "" {
-		cu, err := url.Parse(callURL)
-		if err != nil || cu.Scheme != su.Scheme || cu.Host != su.Host || cu.RawQuery != "" || cu.Fragment != "" || !strings.HasSuffix(cu.Path, CallPathPrefix) {
-			return "", fmt.Errorf("the service's callUrl %q is not under %s://%s", callURL, su.Scheme, su.Host)
-		}
-		base = cu.Scheme + "://" + cu.Host + cu.Path
+	base, err := recordBase(serviceURL, callURL, CallPathPrefix, "callUrl")
+	if err != nil {
+		return "", err
 	}
 	return base + strconv.FormatUint(id, 10), nil
 }
@@ -419,7 +413,10 @@ func ReadEscrowOffer(req PaymentRequirements) (EscrowOffer, error) {
 		return o, fmt.Errorf("the offer's onExpiry %q is neither release nor any", req.Extra.OnExpiry)
 	}
 	o.PayTo, o.Denom, o.Invoice, o.Price = req.PayTo, req.Asset, req.Extra.Invoice, price
-	o.CallURL, o.SignedOffer = req.Extra.CallURL, req.Extra.SignedOffer
+	if err := req.Extra.Answer.Validate(); err != nil {
+		return o, fmt.Errorf("the offer's answer promise is malformed: %w", err)
+	}
+	o.CallURL, o.SignedOffer, o.Answer = req.Extra.CallURL, req.Extra.SignedOffer, req.Extra.Answer
 	o.Arbiters, o.Window, o.Max = append([]string(nil), req.Extra.Arbiters...), window, max
 	return o, nil
 }
@@ -621,29 +618,10 @@ func EncodeCallAuth(network, payTo string, id uint64, account string, timestamp 
 // callReader is who a valid HeaderCallAuth is from ("" if the header is
 // absent or doesn't verify).
 func (p *Paywall) callReader(r *http.Request, id uint64) string {
-	h := r.Header.Get(HeaderCallAuth)
-	if h == "" {
-		return ""
-	}
-	var a CallAuth
-	if err := DecodeHeader(h, &a); err != nil {
-		return ""
-	}
-	if d := p.cfg.Now().Sub(time.Unix(a.Timestamp, 0)); d > signedRequestWindow || d < -signedRequestWindow {
-		return ""
-	}
-	pub, err := decodePubKey(a.PubKey)
-	if err != nil {
-		return ""
-	}
-	sig, err := base64.StdEncoding.DecodeString(a.Signature)
-	if err != nil || !pub.VerifySignature(CallReadMessage(p.cfg.Network, p.cfg.PayTo, id, a.Account, a.Timestamp), sig) {
-		return ""
-	}
-	if ok, err := wallet.SignsFor(r.Context(), p.cfg.AccountKeys, a.Account, pub.Key); err != nil || !ok {
-		return ""
-	}
-	return a.Account
+	who, _ := p.signedAccount(r, HeaderCallAuth, func(account string, ts int64) []byte {
+		return CallReadMessage(p.cfg.Network, p.cfg.PayTo, id, account, ts)
+	})
+	return who
 }
 
 // CallView is what CallPathPrefix<id> answers: the call's record and, for

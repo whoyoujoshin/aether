@@ -88,6 +88,10 @@ type OfferPayload struct {
 	PayTo       string `json:"payTo"`
 	Amount      string `json:"amount"`
 	ValidUntil  int64  `json:"validUntil,omitempty"`
+	// Answer is what the seller promises about the paid answer
+	// (promise.go): an Aether addition to the payload, absent unless the
+	// seller promises something.
+	Answer *AnswerPromise `json:"answer,omitempty"`
 }
 
 // OfferReceiptPayload is the canonical signed receipt (§5.2).
@@ -133,6 +137,9 @@ func offerPayloadMap(p OfferPayload) map[string]any {
 	}
 	if p.ValidUntil != 0 {
 		m["validUntil"] = p.ValidUntil
+	}
+	if p.Answer != nil {
+		m["answer"] = p.Answer.payloadMap()
 	}
 	return m
 }
@@ -358,6 +365,9 @@ func VerifyOffer(compact string, pub *mldsa65.PublicKey) (*ParsedJWS, OfferPaylo
 	}
 	if o.ResourceURL == "" || o.Scheme == "" || o.Network == "" || o.Asset == "" || o.PayTo == "" || o.Amount == "" {
 		return nil, OfferPayload{}, errors.New("offer: missing a required payload field")
+	}
+	if o.Answer, err = promiseFromPayload(p.Payload["answer"]); err != nil {
+		return nil, OfferPayload{}, fmt.Errorf("offer: %w", err)
 	}
 	return p, o, nil
 }
