@@ -2,7 +2,8 @@
 // halt alerts: the chain tip stopped advancing, a node fell behind or
 // reports catching_up, an RPC stopped answering, or a validator now
 // holds so much voting power that stopping it would drop the others to
-// 2/3 or less.
+// 2/3 or less. --probe adds plain HTTP checks for the public services
+// beside the chain (http_down, http_recovered).
 //
 // It is the sibling of cmd/minerwatch (submissions, seats, signing_low,
 // power_concentrated) and is meant to run beside it on the seed. Alerts
@@ -12,6 +13,8 @@
 //
 //	chainwatch --node seed=http://127.0.0.1:26657 --node sync3=http://sync3:26657 \
 //	  --stall-after 3m --state /root/chainwatch.state
+//	chainwatch --rpc https://rpc.aethchain.org --probe mcp=https://mcp.aethchain.org/healthz \
+//	  --probe hello@402=https://explorer.aethchain.org/svc/hello/
 //	chainwatch --rpc http://127.0.0.1:26657 --safe-to-stop
 //	chainwatch --rpc http://127.0.0.1:26657 --safe-to-stop --validator B7F08625
 package main
@@ -32,6 +35,9 @@ import (
 
 func main() {
 	var nodes nodeList
+	var probes probeList
+	flag.Var(&probes, "probe", "HTTP check, as name=https://host/path (expects 200), name@402=URL, or name@200,402=URL (repeat for each)")
+	probeTimeout := flag.Duration("probe-timeout", 15*time.Second, "how long a probe may take before it counts as down")
 	flag.Var(&nodes, "node", "node to watch, as name=http://host:26657 (repeat for each); the name is what alerts call it")
 	rpcFlag := flag.String("rpc", "", "single RPC base URL; with --safe-to-stop this is the node to ask, and otherwise it is watched as the name \"rpc\"")
 	tipFrom := flag.String("tip-from", "", "name of the node whose height is the network tip when it is synced; empty: the highest height among synced nodes")
@@ -66,8 +72,8 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	if len(nodes) == 0 {
-		log.Fatal("nothing to watch: pass --node name=http://host:26657 or --rpc http://host:26657")
+	if len(nodes) == 0 && (len(probes) == 0 || *safeToStop) {
+		log.Fatal("nothing to watch: pass --node name=http://host:26657, --rpc http://host:26657 or --probe name=https://host/path")
 	}
 	seen := map[string]bool{}
 	for _, n := range nodes {
@@ -75,6 +81,13 @@ func main() {
 			log.Fatalf("duplicate node name %q", n.Name)
 		}
 		seen[n.Name] = true
+	}
+	seenProbe := map[string]bool{}
+	for _, p := range probes {
+		if seen[p.Name] || seenProbe[p.Name] {
+			log.Fatalf("duplicate name %q: every node and probe needs its own", p.Name)
+		}
+		seenProbe[p.Name] = true
 	}
 	if *tipFrom != "" && !seen[*tipFrom] {
 		log.Fatalf("--tip-from %q is not one of the node names", *tipFrom)
@@ -115,10 +128,14 @@ func main() {
 		unreachableAfter: *unreachableAfter, unsafeAlerts: *unsafeAlerts,
 		now: time.Now, rpc: rpc, out: func(e event) { del.deliver(ctx, e) },
 		statePath: *statePath, st: st,
+		probes: probes, probe: httpProber(*probeTimeout),
 	}
-	names := make([]string, len(nodes))
-	for i, n := range nodes {
-		names[i] = n.Name
+	var names []string
+	for _, n := range nodes {
+		names = append(names, n.Name)
+	}
+	for _, p := range probes {
+		names = append(names, p.Name+" (http)")
 	}
 	log.Printf("watching %s every %s", strings.Join(names, ", "), *interval)
 	for {

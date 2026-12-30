@@ -78,12 +78,13 @@ type nodeState struct {
 // diskState is saved after every poll with --state, so a restart does
 // not repeat an alert that is still true.
 type diskState struct {
-	Nodes        map[string]*nodeState `json:"nodes"`
-	TipHeight    int64                 `json:"tipHeight"`
-	TipSince     time.Time             `json:"tipSince,omitempty"`
-	Stalled      bool                  `json:"stalled"`
-	NoTipSince   time.Time             `json:"noTipSince,omitempty"`
-	UnsafeToStop map[string]bool       `json:"unsafeToStop,omitempty"`
+	Nodes        map[string]*nodeState  `json:"nodes"`
+	TipHeight    int64                  `json:"tipHeight"`
+	TipSince     time.Time              `json:"tipSince,omitempty"`
+	Stalled      bool                   `json:"stalled"`
+	NoTipSince   time.Time              `json:"noTipSince,omitempty"`
+	UnsafeToStop map[string]bool        `json:"unsafeToStop,omitempty"`
+	Probes       map[string]*probeState `json:"probes,omitempty"`
 }
 
 type watcher struct {
@@ -99,9 +100,24 @@ type watcher struct {
 	out              func(event)
 	statePath        string
 	st               diskState
+	probes           []probeCfg
+	probe            prober
 }
 
 func (w *watcher) poll(ctx context.Context) {
+	w.pollNodes(ctx)
+	w.pollProbes(ctx)
+	if ctx.Err() == nil && w.statePath != "" {
+		if err := saveState(w.statePath, w.st); err != nil {
+			log.Printf("save state: %v", err)
+		}
+	}
+}
+
+func (w *watcher) pollNodes(ctx context.Context) {
+	if len(w.nodes) == 0 {
+		return
+	}
 	samples := make([]sample, len(w.nodes))
 	for i, n := range w.nodes {
 		view, err := w.rpc.Status(ctx, n.URL)
@@ -119,11 +135,6 @@ func (w *watcher) poll(ctx context.Context) {
 	w.observe(w.now(), samples)
 	if w.unsafeAlerts {
 		w.observePower(ctx, samples)
-	}
-	if w.statePath != "" {
-		if err := saveState(w.statePath, w.st); err != nil {
-			log.Printf("save state: %v", err)
-		}
 	}
 }
 
@@ -298,13 +309,6 @@ func nodeBehind(s sample, tip int64, tipOK bool, behindBlocks int64) (bool, stri
 	}
 	return false, ""
 }
-
-// behindMessage's height branch currently has a nonsense "alert after"
-// calculation. I'll fix that in the function itself — wait, I already
-// wrote a bad expression. Let me fix behindMessage properly below by
-// rewriting... I'll replace the function in a follow-up edit if I leave
-// this comment. Actually I'll fix it now by not leaving the bad version.
-// The function above is wrong. I'll overwrite the file section with search_replace.
 
 func (w *watcher) observePower(ctx context.Context, samples []sample) {
 	src, ok := pickValSource(samples, w.tipFrom)
