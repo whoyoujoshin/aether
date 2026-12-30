@@ -8,7 +8,8 @@
 // AETHER_RPC_URL (default the network's public node), AETHER_CHAIN_ID
 // (default the network's), and
 // AETHER_USDC_PATH / AETHER_USDC_BASE_DENOM / AETHER_USDC_ISSUER for USDC
-// once a path is open. Only MCP messages go to stdout.
+// once a path is open. AETHER_OSMOSIS_REST (comma-separated) registers
+// quote_swap; without it the tool is absent. Only MCP messages go to stdout.
 
 import { readFileSync } from "node:fs";
 import { serveMcp } from "../mcpServer.js";
@@ -29,6 +30,8 @@ serveMcp({
   usdcBaseDenom: env("AETHER_USDC_BASE_DENOM"),
   usdcIssuer: env("AETHER_USDC_ISSUER"),
   erc8004Rpc: env("AETHER_ERC8004_RPC"),
+  osmosisRest: env("AETHER_OSMOSIS_REST")?.split(",").map((s) => s.trim()).filter(Boolean),
+  osmosisPool: env("AETHER_OSMOSIS_POOL") ? Number(env("AETHER_OSMOSIS_POOL")) : undefined,
   version,
 }).catch((e) => {
   process.stderr.write(`aether-mcp: ${(e as Error).message}\n`);

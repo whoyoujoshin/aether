@@ -122,9 +122,11 @@ checked on the address actually dialed, and doesn't follow redirects.
   `Miner`, `ask_opener` and `aether_client.pow` work without the toolkit too.
 - **Swap quotes.** `aether_quote_swap` reads Osmosis's own estimate for the AETH/OSMO
   pool (1370) and gives the OSMO out, the cost in fees and price impact, and a
-  `minOutput` for a slippage. It is off unless `osmosis_rest=[...]` names Osmosis REST
-  endpoints: its pool was on the public testnet, retired on 2026-12-05. It only
-  quotes: the swap itself is agentmcp's `swap_aeth` (see `docs/OSMOSIS-POOL.md`).
+  `minOutput` for a slippage. It is listed only when `osmosis_rest=[...]` names
+  Osmosis REST endpoints: its pool was on the public testnet, retired on
+  2026-12-05. `quote_swap()` itself stays callable and answers
+  `SWAP_NOT_CONFIGURED` without endpoints. It only quotes: the swap itself is
+  agentmcp's `swap_aeth` (see `docs/OSMOSIS-POOL.md`).
 - **Inflow caps.** `aether_get_inflow_caps` (`AetherClient.inflow_caps()`) lists the
   tokens other chains may send onto Aether and the room each has left. A transfer of
   anything else, or over the room, is refused and refunded on the sending chain, so

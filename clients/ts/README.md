@@ -129,9 +129,10 @@ adapter) and GOAT 0.5 (and its Vercel AI adapter). For ElizaOS, use
 
 `aether-mcp` is a read-only Aether MCP server over stdio, in this package: the
 public `/mcp`'s `get_balance`, `get_transaction_status`, `find_services`,
-`quote_swap`, `get_inflow_caps`, `find_jobs` and `get_job`, run on your own machine. It holds no key and
-can't send anything. `quote_swap` is off unless given Osmosis endpoints: its
-AETH/OSMO pool (1370) was on the public testnet, retired on 2026-12-05.
+`get_inflow_caps`, `find_jobs` and `get_job`, run on your own machine. It holds no key and
+can't send anything. `quote_swap` is registered only when given Osmosis endpoints
+(`osmosisRest` / `AETHER_OSMOSIS_REST`): its AETH/OSMO pool (1370) was on the
+public testnet, retired on 2026-12-05.
 `get_inflow_caps` (`AetherClient.inflowCaps()`, and `aether_get_inflow_caps` in
 the toolkit) lists the tokens other chains may send onto Aether and the room
 each has left: a transfer of anything else, or over the room, is refused and
@@ -143,7 +144,8 @@ refunded on the sending chain (`docs/IBC-INFLOW-CAP.md`).
 
 It reads aether-1's public node by default; `AETHER_RPC_URL`, `AETHER_CHAIN_ID`
 and `AETHER_USDC_PATH` / `AETHER_USDC_BASE_DENOM` / `AETHER_USDC_ISSUER` point it
-elsewhere. To spend, use the full wallet (`agentmcp`) or `AetherToolkit` above.
+elsewhere. `AETHER_OSMOSIS_REST` (comma-separated) registers `quote_swap`. To
+spend, use the full wallet (`agentmcp`) or `AetherToolkit` above.
 
 ## Standard x402 (v2)
 
