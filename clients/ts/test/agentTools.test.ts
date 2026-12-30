@@ -71,13 +71,16 @@ test("agent tools: an uncertain send is never repeated under its key", async () 
 
 test("agent tools: read-only without a key; specs and dispatch", async () => {
   const ro = setup({ key: false }).kit;
-  assert.deepEqual(ro.specs().map((t) => t.name), ["aether_get_balance", "aether_get_transaction_status", "aether_find_paid_services", "aether_quote_swap", "aether_get_inflow_caps", "aether_get_escrowed_call", "aether_find_jobs", "aether_get_job", "aether_get_agent_profile", "aether_find_agents", "aether_verify_identity"]);
+  assert.deepEqual(ro.specs().map((t) => t.name), ["aether_get_balance", "aether_get_transaction_status", "aether_find_paid_services", "aether_get_inflow_caps", "aether_get_escrowed_call", "aether_find_jobs", "aether_get_job", "aether_get_agent_profile", "aether_find_agents", "aether_verify_identity"]);
+  assert.equal(((await ro.quoteSwap({ amount: "1 AETH" })).error as { code: string }).code, "SWAP_NOT_CONFIGURED", "the method stays; the tool is just unlisted");
+  const withOsmo = new AetherToolkit(new AetherClient({ rpc: "http://127.0.0.1:1" }), undefined, { faucetUrl: null, osmosisRest: ["http://osmosis.test"] });
+  assert.ok(withOsmo.specs().some((t) => t.name === "aether_quote_swap"), "listed when Osmosis endpoints are set");
   assert.equal(code(await ro.sendPayment({ to: "aether1x", amount: "1 AETH", idempotency_key: "k" })), "READ_ONLY");
   assert.equal(code(await ro.getBalance()), "INVALID_ARGUMENT");
 
   const { kit, to } = setup();
   const openai = kit.toolSpecs() as { type: string; function: { name: string; parameters: { type: string } } }[];
-  assert.equal(openai.length, 41); // 5 read-only, the escrowed-call record, send, call, the escrowed call's release and dispute, open_account, 3 mining, testnet funds, 4 job reads (with the inbox and the wait for it), the agent profile, finding agents, identity proof and check, 13 job steps (with the invitation, its decline, the withdrawal, the question and its answer, and the repost), the job check, the ERC-8004 link, the name, the description, the bond
+  assert.equal(openai.length, 40); // 4 read-only (no quote_swap without Osmosis), the escrowed-call record, send, call, the escrowed call's release and dispute, open_account, 3 mining, testnet funds, 4 job reads (with the inbox and the wait for it), the agent profile, finding agents, identity proof and check, 13 job steps (with the invitation, its decline, the withdrawal, the question and its answer, and the repost), the job check, the ERC-8004 link, the name, the description, the bond
   for (const t of openai) assert.equal(t.function.parameters.type, "object");
   assert.equal((kit.toolSpecs("anthropic")[0].input_schema as { type: string }).type, "object");
   assert.equal((await kit.call("aether_send_payment", JSON.stringify({ to, amount: "0.1 AETH", idempotency_key: "k1" }))).status, "pending");

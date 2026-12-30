@@ -626,12 +626,17 @@ class AetherToolkit:
                 "query": {"type": "string", "description": "words to match (optional)"},
                 "max_price": {"type": "string", "description": "e.g. \"0.01 AETH\" (optional)"}}},
                 True, self.find_paid_services),
-            ToolSpec("aether_quote_swap", self.quote_swap.__doc__, {
+        ]
+        # Listed only when Osmosis endpoints are set: otherwise a call can only
+        # return SWAP_NOT_CONFIGURED. quote_swap() itself stays callable.
+        if self._quoter is not None:
+            s.append(ToolSpec("aether_quote_swap", self.quote_swap.__doc__, {
                 "type": "object", "required": ["amount"], "properties": {
                     "amount": {"type": "string", "description": "the AETH to swap, with its unit: \"1 AETH\" or \"1000000uaeth\""},
                     "slippage_percent": {"type": "number", "description":
                                          "how far below the quote a swap may fill, for minOutput (default 1, at most 50)"}}},
-                True, self.quote_swap),
+                True, self.quote_swap))
+        s += [
             ToolSpec("aether_get_inflow_caps", self.get_inflow_caps.__doc__, {"type": "object", "properties": {}},
                      True, self.get_inflow_caps),
             ToolSpec("aether_get_escrowed_call", self.get_escrowed_call.__doc__, {

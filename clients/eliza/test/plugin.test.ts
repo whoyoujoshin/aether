@@ -53,6 +53,10 @@ test("the plugin offers its actions and a wallet provider", async () => {
   ]);
   for (const a of plugin.actions!) {
     assert.ok(a.description.length > 20, a.name);
+    if (a.name === "AETHER_QUOTE_SWAP") {
+      assert.equal(await a.validate(runtime, msg("x")), false, "no Osmosis endpoints: quote_swap isn't offered");
+      continue;
+    }
     assert.equal(await a.validate(runtime, msg("x")), true, a.name);
   }
   assert.match(action("AETHER_SEND_PAYMENT").description, /never pays twice/);
@@ -117,6 +121,9 @@ test("settings build the toolkit: read-only without a mnemonic, limits and USDC 
   assert.equal(ro.key, undefined);
   assert.equal(ro.client.opts.rpc, "https://rpc.aethchain.org");
   assert.equal(ro.client.chainId, "aether-1");
+  assert.equal(ro.specs().some((s) => s.name === "aether_quote_swap"), false, "aether-1 default: no Osmosis endpoints");
+  const withOsmo = toolkitFromSettings(fakeRuntime({ AETHER_OSMOSIS_REST: "http://osmosis.test" }, []).runtime);
+  assert.equal(withOsmo.specs().some((s) => s.name === "aether_quote_swap"), true, "listed when AETHER_OSMOSIS_REST is set");
   const { mnemonic } = Key.generate();
   const kit = toolkitFromSettings(fakeRuntime({
     AETHER_MNEMONIC: mnemonic, AETHER_MAX_PER_PAYMENT: "0.2 USDC", AETHER_DAILY_BUDGET: "2 USDC",
@@ -168,7 +175,7 @@ test("quote_swap: the reply shows the quote and says it isn't a swap", async () 
   const { runtime } = fakeRuntime({}, ['{"amount": "1 AETH"}', '{"amount": "5 USDC"}']);
   await plugin.init!({}, runtime);
   const quote = plugin.actions!.find((a) => a.name === "AETHER_QUOTE_SWAP")!;
-  assert.equal(await quote.validate(runtime, msg("quote")), true, "read-only: offered without a key");
+  assert.equal(await quote.validate(runtime, msg("quote")), true, "read-only: offered without a key, once Osmosis endpoints are set");
 
   const r = await quote.handler(runtime, msg("what would 1 AETH get me in OSMO?"), undefined, {}, undefined);
   assert.equal(r!.success, true);

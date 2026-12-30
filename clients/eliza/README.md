@@ -3,8 +3,9 @@
 An [ElizaOS](https://github.com/elizaOS/eliza) plugin that gives an agent an
 [Aether](https://github.com/whoyoujoshin/aether) wallet: it can pay for APIs that
 charge per request (HTTP 402, x402), send AETH and USDC, check balances and
-transactions, find paid services in Aether's on-chain directory and quote AETH to
-OSMO swaps, within spending limits enforced in code.
+transactions, find paid services in Aether's on-chain directory, and quote AETH
+to OSMO swaps when Osmosis endpoints are set, within spending limits enforced in
+code.
 
 ```bash
 npm install elizaos-plugin-aether
@@ -42,7 +43,7 @@ Fund it with a little AETH from an account you hold: aether-1 has no faucet (the
 | `AETHER_SEND_PAYMENT` | Sends AETH (or USDC) to an address | yes |
 | `AETHER_CALL_PAID_API` | Calls an API, pays what it asks up to a maximum, returns the answer | yes |
 | `AETHER_REQUEST_TESTNET_FUNDS` | Asks a devnet's faucet (`AETHER_FAUCET_URL`) for starter AETH; off by default | no |
-| `AETHER_QUOTE_SWAP` | Quotes swapping AETH for OSMO (OSMO out, cost, a minOutput); quotes only, never swaps. Off here: its pool was on the retired testnet | no |
+| `AETHER_QUOTE_SWAP` | Quotes swapping AETH for OSMO (OSMO out, cost, a minOutput); quotes only, never swaps. Offered only when `AETHER_OSMOSIS_REST` names Osmosis endpoints: its pool was on the retired testnet | no |
 | `AETHER_GET_INFLOW_CAPS` | The tokens other chains may send onto Aether and the room each has left; more is refused and refunded on the sending chain | no |
 | `AETHER_OPEN_ACCOUNT` | Opens the agent's new account through the network's opener (solves its proof of work; 0.001 AETH, once per address) | no |
 | `AETHER_START_MINING` | Mines native work on one thread of this computer's CPU; each accepted find pays the agent's account, sent fee-free | no |
@@ -72,6 +73,8 @@ The `AETHER_WALLET` provider tells the agent its address and what's left of its 
 | `AETHER_RPC_URL` | `https://rpc.aethchain.org` | aether-1's public node. |
 | `AETHER_CHAIN_ID` | `aether-1` | |
 | `AETHER_FAUCET_URL` | unset (none) | A devnet faucet's `/request` URL. aether-1 has no faucet. |
+| `AETHER_OSMOSIS_REST` | unset (none) | Comma-separated Osmosis REST endpoints. Set: `AETHER_QUOTE_SWAP` is offered. Unset: it isn't. |
+| `AETHER_OSMOSIS_POOL` | `1370` | The AETH/OSMO pool `AETHER_QUOTE_SWAP` reads, when endpoints are set. |
 | `AETHER_OPENER_URL` | aether-1's opener | The account opener's `/request` URL; `none` turns `AETHER_OPEN_ACCOUNT` off. |
 | `AETHER_MINING` | `on` | `off` keeps the agent from mining on this computer's CPU. |
 | `AETHER_JOB_CHECKS` | unset (off) | `docker` lets the agent run job checks: the poster's program in a locked-down container (no network, read-only, memory and time limits) on this computer. Needs Docker and the check's image pulled by digest. |

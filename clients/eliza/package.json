@@ -92,6 +92,16 @@
         "description": "A devnet faucet's /request URL for AETHER_REQUEST_TESTNET_FUNDS (default none: aether-1 has no faucet, and the public testnet was retired on 2026-12-05).",
         "required": false
       },
+      "AETHER_OSMOSIS_REST": {
+        "type": "string",
+        "description": "Comma-separated Osmosis REST endpoints. Set: AETHER_QUOTE_SWAP is offered. Unset: it isn't (aether-1's default).",
+        "required": false
+      },
+      "AETHER_OSMOSIS_POOL": {
+        "type": "string",
+        "description": "The AETH/OSMO pool AETHER_QUOTE_SWAP reads, when endpoints are set (default 1370).",
+        "required": false
+      },
       "AETHER_USDC_PATH": {
         "type": "string",
         "description": "Denom trace of the USDC to accept, once aether-1's USDC path is open (e.g. transfer/channel-N for Circle's USDC from Injective). Unset: AETH only.",
