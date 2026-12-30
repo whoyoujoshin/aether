@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { AetherClient, DIRECTORY_ADDRESS, Key, findServices, paymentFits, ratingMemo, type IncomingPayment } from "../src/index.js";
+import { readFileSync } from "node:fs";
+import { AetherClient, DIRECTORY_ADDRESS, Key, OPENER_ACCOUNT, findServices, paymentFits, ratingMemo, type IncomingPayment } from "../src/index.js";
 
 test("findServices: reputation counts only paying raters, and splits out trusted ones", async () => {
   const payee = Key.random().address;
@@ -22,7 +23,7 @@ test("findServices: reputation counts only paying raters, and splits out trusted
       p(64, stranger, ratingMemo(url, 2)), // replaces stranger's 1
       p(65, friend, "x402-rate:9:" + url), // malformed
     ],
-    [payee]: [p(50, me, "inv", 20_000n), p(51, friend, "inv", 20_000n), p(52, stranger, "inv", 20_000n), p(53, payee, "self", 99n), p(54, sock, "inv", 20_000n, 5)],
+    [payee]: [p(40, OPENER_ACCOUNT, "", 20_000n), p(50, me, "inv", 20_000n), p(51, friend, "inv", 20_000n), p(52, stranger, "inv", 20_000n), p(53, payee, "self", 99n), p(54, sock, "inv", 20_000n, 5)],
   };
   const client = {
     chainId: "aether-testnet-1",
@@ -54,4 +55,9 @@ test("paymentFits: a shared payee attributes by the highest covered price", () =
   assert.equal(paymentFits(500n, 500n, siblings), true);
   assert.equal(paymentFits(500n, 1000n, siblings), false);
   assert.equal(paymentFits(2n, 1n, siblings), true);
+});
+
+test("the opener account matches the shared vector (clients/testdata/opener.json)", () => {
+  const file = JSON.parse(readFileSync(new URL("../../../testdata/opener.json", import.meta.url), "utf8"));
+  assert.equal(OPENER_ACCOUNT, file.mainnetAccount);
 });
