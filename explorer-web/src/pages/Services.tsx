@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, SellerBonds, ServiceListing } from "../api";
+import { api, EscrowedCalls, SellerBonds, ServiceListing } from "../api";
 import { fetchPaid, useAetherPay, type AetherProvider, type PaidResult } from "../aetherPay";
 import { useApi } from "../hooks";
 import { AddressLink, BlockLink, CopyButton, TxHash } from "../components/Hash";
@@ -103,6 +103,32 @@ function sameSite(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Escrowed calls: that the service sells them, and how its calls that went to an arbiter ended. */
+function EscrowTag({ e }: { e?: EscrowedCalls }) {
+  if (!e) return null;
+  const r = e.record;
+  const mins = Math.round(e.disputeWindowSeconds / 60);
+  const who = `${e.arbiters.length === 1 ? "Arbiter" : "Arbiters"}: ${e.arbiters.join(", ")}.`;
+  const how = `Escrowed calls: the price waits in an escrow for ${mins} minutes after the call, and an arbiter the seller accepts can refund it. ${who}`;
+  if (r.status === "unknown") {
+    return (
+      <span className="tag" style={{ color: "var(--bone)", background: "var(--cell)" }} title={`${how} This explorer didn't read how its calls ended.`}>
+        ⚖ escrowed calls
+      </span>
+    );
+  }
+  const record =
+    `${r.calls} escrowed call${r.calls === 1 ? "" : "s"} so far (a seller can pad this), ${r.open} open. ` +
+    `An arbiter was asked ${r.asked} time${r.asked === 1 ? "" : "s"}: ${r.refunded} refunded to the buyer, ${r.released} released to the seller.` +
+    (r.sellerRefunds ? ` The seller refunded ${r.sellerRefunds} itself.` : "") +
+    (r.status === "partial" ? ` ${r.unread ?? 0} settled calls weren't read this time.` : "");
+  return (
+    <span className="tag" style={{ color: r.refunded ? "var(--danger)" : "var(--bone)", background: "var(--cell)" }} title={`${how} ${record}`}>
+      ⚖ escrowed calls{r.asked ? ` · ${r.refunded} refunded of ${r.asked} disputed` : ""}
+    </span>
+  );
 }
 
 /** The payee's bond, said either way: bonded (⚖ when it names arbiters), no bond, or not read. */
@@ -248,6 +274,7 @@ function ServiceCard({ s, pay }: { s: ServiceListing; pay?: AetherProvider }) {
           </span>
         )}
         <BondTag b={s.bond} />
+        <EscrowTag e={s.escrowedCalls} />
       </div>
 
       <div

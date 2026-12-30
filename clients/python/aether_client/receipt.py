@@ -103,6 +103,36 @@ def _signs_for_payee(account: str, pub: bytes, keys) -> tuple:
         return False, f"reading the payee's key: {e}"
 
 
+def signed_for_payee(pay_to: str, pub: bytes, delegation, at: int, keys=None) -> Optional[str]:
+    """Why pub may not sign for pay_to at `at` (unix seconds), or None if it may: it is the payee's
+    key, or the payee delegated its receipts to it and the delegation hadn't expired. The rule for
+    receipts and for a seller's signed escrow offer (escrow_call) alike."""
+    direct, problem = _signs_for_payee(pay_to, pub, keys)
+    if problem:
+        return problem
+    if direct:
+        return None
+    signer = address_of(pub)
+    d = delegation
+    if not d:
+        return "signed by a key that isn't the payee's, with no delegation"
+    if d.get("payTo") != pay_to or d.get("signer") != signer:
+        return "the delegation is for another payee or key"
+    payee = _pub(d.get("payToPubKey"))
+    if not payee:
+        return "the delegation isn't signed by the payee's key"
+    by_payee, problem = _signs_for_payee(pay_to, payee, keys)
+    if problem:
+        return problem
+    if not by_payee:
+        return "the delegation isn't signed by the payee's key"
+    if not _sig_ok(payee, delegation_signing_message(d["payTo"], d["signer"], d["expires"]), d.get("signature")):
+        return "the delegation's signature is bad"
+    if at > d["expires"]:
+        return "signed after its delegation expired"
+    return None
+
+
 def verify_receipt(r: dict, keys=None) -> Optional[str]:
     """Why the receipt wasn't signed for its payee (directly or by delegation), or None if it was.
     Says nothing about whether it matches a purchase: see check_receipt.
@@ -119,28 +149,9 @@ def verify_receipt(r: dict, keys=None) -> Optional[str]:
         pub = _pub(r.get("signer"))
         if not pub:
             return "the signer isn't a base64 ML-DSA-44 public key"
-        direct, problem = _signs_for_payee(r["payTo"], pub, keys)
+        problem = signed_for_payee(r["payTo"], pub, r.get("delegation"), r["at"], keys)
         if problem:
             return problem
-        if not direct:
-            signer = address_of(pub)
-            d = r.get("delegation")
-            if not d:
-                return "signed by a key that isn't the payee's, with no delegation"
-            if d.get("payTo") != r["payTo"] or d.get("signer") != signer:
-                return "the delegation is for another payee or key"
-            payee = _pub(d.get("payToPubKey"))
-            if not payee:
-                return "the delegation isn't signed by the payee's key"
-            by_payee, problem = _signs_for_payee(r["payTo"], payee, keys)
-            if problem:
-                return problem
-            if not by_payee:
-                return "the delegation isn't signed by the payee's key"
-            if not _sig_ok(payee, delegation_signing_message(d["payTo"], d["signer"], d["expires"]), d.get("signature")):
-                return "the delegation's signature is bad"
-            if r["at"] > d["expires"]:
-                return "signed after its delegation expired"
         if not _sig_ok(pub, receipt_signing_message(r), r.get("signature")):
             return "bad signature"
     except (KeyError, TypeError, AttributeError):

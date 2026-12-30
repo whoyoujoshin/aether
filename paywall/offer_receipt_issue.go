@@ -26,7 +26,7 @@ func (p *Paywall) signedOffers(r *http.Request, accepts []offerAccept, validUnti
 		art, err := SignOffer(p.cfg.OfferReceipts, OfferPayload{
 			Version: offerReceiptVersion, ResourceURL: resource, Scheme: a.scheme,
 			Network: CAIP2Network(a.network), Asset: a.asset, PayTo: a.payTo,
-			Amount: a.amount, ValidUntil: validUntil,
+			Amount: a.amount, ValidUntil: validUntil, Answer: p.cfg.Promise,
 		}, i)
 		if err != nil {
 			return nil
