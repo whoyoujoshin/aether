@@ -233,13 +233,33 @@ def _strict_json(text: str):
     return json.loads(text, parse_constant=_no_constants)
 
 
+# The characters trimmed from both ends of an answer before it is held to a promise, and of a
+# transaction hash before it names a purchase. The set is written out, the same in the Go,
+# TypeScript and Python code, because each language's own trim takes a different one: this is
+# Unicode's White_Space, without U+001C to U+001F (which str.strip takes).
+ANSWER_SPACE = ("\t\n\v\f\r \x85\xa0\u1680" + "".join(chr(c) for c in range(0x2000, 0x200B))
+                + "\u2028\u2029\u202f\u205f\u3000")
+
+
+def trim_answer_space(s: str) -> str:
+    """s without the answer-space characters at its ends."""
+    return s.strip(ANSWER_SPACE)
+
+
+def unserved(status: int) -> bool:
+    """Whether a paywall counts a response with this status as not served (5xx, or 403): the payment
+    may be presented again."""
+    return status >= 500 or status == 403
+
+
 def check_answer(p, status: int, body, at: Optional[float] = None) -> Optional[PromiseBroken]:
     """Holds a paid answer to promise p: None if it keeps the promise, or if there is nothing to hold
-    it to (no promise, or a status that isn't 2xx: a failure is not an answer, and has its own
-    rules). at is when the answer was given (unix seconds): now for a buyer. body is bytes or str."""
-    if not p or status < 200 or status > 299:
+    it to: no promise, or a status that is "not served" already (5xx or 403), which nobody is charged
+    for. Every other status is held to the promise, 404, 400 and 429 included. at is when the answer
+    was given (unix seconds): now for a buyer. body is bytes or str."""
+    if not p or unserved(status):
         return None
-    text = (body.decode("utf-8", "replace") if isinstance(body, (bytes, bytearray)) else body).strip(" \t\r\n\v\f\x85\xa0")
+    text = trim_answer_space(body.decode("utf-8", "replace") if isinstance(body, (bytes, bytearray)) else body)
     fields, fr = p.get("fields") or [], p.get("freshness")
     at = time.time() if at is None else at
     if (p.get("nonEmpty") or fields or fr) and not text:

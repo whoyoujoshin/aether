@@ -17,6 +17,7 @@ type narrowFlagSet struct {
 	nonEmpty             *bool
 	fields, fresh        *string
 	paidDir, paidKeyFile *string
+	paidMaxMB            *int64
 }
 
 func addNarrowFlags(fs *flag.FlagSet) *narrowFlagSet {
@@ -26,6 +27,7 @@ func addNarrowFlags(fs *flag.FlagSet) *narrowFlagSet {
 		fresh:       fs.String("promise-fresh", "", `promise that a paid answer is fresh: field=age, e.g. "asOf=60s". The field holds the time the answer's data is from (RFC 3339, or unix seconds), and it is no older than the age when the answer is given`),
 		paidDir:     fs.String("paid-responses", "", "keep each paid response, encrypted, for 24 hours in this directory, and give it again only to the account that paid, on a request it signs (GET /x402/paid/<purchase id>, docs/PAID-RETRIEVAL.md). Needs --paid-responses-key. Paywalls paid to the same address may share it"),
 		paidKeyFile: fs.String("paid-responses-key", "", "file holding the key --paid-responses is encrypted under (made, mode 0600, if it isn't there). Keep it outside that directory and off its backups"),
+		paidMaxMB:   fs.Int64("paid-responses-max-mb", 0, "the most disk the kept responses may take, in MiB (0: 1024). Past it a paid response is served and not kept"),
 	}
 }
 
@@ -71,5 +73,9 @@ func (f *narrowFlagSet) retrieval() (*paywall.RetrievalConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("--paid-responses: %w", err)
 	}
+	if *f.paidMaxMB < 0 {
+		return nil, errors.New("--paid-responses-max-mb can't be negative")
+	}
+	store.SetMaxBytes(*f.paidMaxMB << 20) // 0: the default
 	return &paywall.RetrievalConfig{Store: store}, nil
 }

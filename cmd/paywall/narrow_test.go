@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -52,6 +53,11 @@ func TestNarrowFlags_Retrieval(t *testing.T) {
 	c, err = narrowFlags(t, "--paid-responses", t.TempDir(), "--paid-responses-key", filepath.Join(t.TempDir(), "k")).retrieval()
 	require.NoError(t, err)
 	require.NotNil(t, c.Store)
+	_, err = narrowFlags(t, "--paid-responses", t.TempDir(), "--paid-responses-key", filepath.Join(t.TempDir(), "k"), "--paid-responses-max-mb", "-1").retrieval()
+	require.Error(t, err)
+	c, err = narrowFlags(t, "--paid-responses", t.TempDir(), "--paid-responses-key", filepath.Join(t.TempDir(), "k"), "--paid-responses-max-mb", "1").retrieval()
+	require.NoError(t, err)
+	require.ErrorIs(t, c.Store.Put(paywall.PaidResponse{PurchaseID: strings.Repeat("ab", 32), Body: make([]byte, 2<<20)}), paywall.ErrPaidStoreFull)
 }
 
 // Kept paid responses are served by their own handler, never by the paid

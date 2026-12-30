@@ -25,12 +25,12 @@ export type { TransactionInfo, IncomingPayment, SendResult, TxStatus, Transfer, 
 export { fetchPaid, paidFetch, presentPayment, presentAgain, retrieveKept, signingMessage, memoFor, depositMemo, serviceSlug, memoPaymentHeader, prepaidPaymentHeader, pullSigningMessage, pullPaymentHeader, PaymentError, SCHEME_MEMO, SCHEME_PREPAID, SCHEME_PULL, SCHEME_ESCROW, DEPOSIT_MEMO_PREFIX, PULL_GRANT_SECONDS } from "./paywall.js";
 export type { FetchPaidOptions, FetchPaidResult, PaymentRequired, PaymentRequirements, RequestFields } from "./paywall.js";
 export {
-  promiseProblem, promiseHash, samePromise, checkAnswer, isPromiseBroken, verifyOffer, offerPromise, caip2Network, readSignedPromise, decodeOfferKey,
+  promiseProblem, promiseHash, samePromise, checkAnswer, trimAnswerSpace, unserved, isPromiseBroken, verifyOffer, offerPromise, caip2Network, readSignedPromise, decodeOfferKey,
   OFFER_RECEIPT_EXTENSION, OFFER_ALG, MAX_PROMISE_FIELDS, MAX_PROMISE_FIELD, ERR_PROMISE_BROKEN, BROKEN_EMPTY, BROKEN_NOT_JSON, BROKEN_MISSING_FIELD, BROKEN_NO_TIMESTAMP, BROKEN_STALE,
 } from "./promise.js";
 export type { AnswerPromise, AnswerFreshness, PromiseBroken, SignedOffer } from "./promise.js";
 export {
-  purchaseId, isPurchaseId, paidReadMessage, paidAuthHeader, paidRecordUrl, retrievePaid, NotKeptError,
+  purchaseId, purchasePayment, isPurchaseId, paidReadMessage, paidAuthHeader, paidRecordUrl, retrievePaid, NotKeptError,
   PAID_PATH_PREFIX, PURCHASE_HEADER, PAID_AUTH_HEADER, PAID_STATUS_HEADER, PAID_RESPONSE_TTL_SECONDS, ERR_PAID_AUTH_REQUIRED, ERR_PAID_AUTH_REPLAYED, ERR_NO_PURCHASE,
 } from "./retrieve.js";
 export type { Retrieved } from "./retrieve.js";

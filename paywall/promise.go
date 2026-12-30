@@ -199,16 +199,33 @@ type PromiseBroken struct {
 
 func (b *PromiseBroken) Error() string { return "the answer breaks the seller's promise: " + b.Detail }
 
+// AnswerSpace reports the characters trimmed from both ends of an answer
+// before it is held to a promise, and of a transaction hash before it
+// names a purchase. The set is written out, the same in the Go,
+// TypeScript and Python code, because each language's own "trim" takes a
+// different one: this is Unicode's White_Space (as Go's unicode.IsSpace),
+// without U+FEFF (which JavaScript trims) and without U+001C to U+001F
+// (which Python strips).
+func AnswerSpace(r rune) bool {
+	switch r {
+	case '\t', '\n', '\v', '\f', '\r', ' ', 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000:
+		return true
+	}
+	return r >= 0x2000 && r <= 0x200A
+}
+
 // CheckAnswer holds a paid answer to p: nil if it keeps the promise, or
-// if there is nothing to hold it to (no promise, or a status that isn't
-// 2xx: a failure is not an answer, and has its own rules). at is when
-// the answer was given: now for a paywall or a buyer, the receipt's time
-// for an arbiter.
+// if there is nothing to hold it to: no promise, or a status that is
+// "not served" already (Unserved: 5xx or 403), which nobody is charged
+// for. Every other status is held to the promise, 404, 400 and 429
+// included: an answer the buyer would be charged for is the promised
+// one, or it is not served. at is when the answer was given: now for a
+// paywall or a buyer; an arbiter uses BrokenAround.
 func (p *AnswerPromise) CheckAnswer(status int, body []byte, at time.Time) *PromiseBroken {
-	if p == nil || status < 200 || status > 299 {
+	if p == nil || Unserved(status) {
 		return nil
 	}
-	trimmed := bytes.TrimSpace(body)
+	trimmed := bytes.TrimFunc(body, AnswerSpace)
 	if p.NonEmpty || len(p.Fields) > 0 || p.Freshness != nil {
 		if len(trimmed) == 0 {
 			return &PromiseBroken{Reason: BrokenEmpty, Detail: "it is empty"}
@@ -260,6 +277,20 @@ func (p *AnswerPromise) CheckAnswer(status int, body []byte, at time.Time) *Prom
 		}
 	}
 	return nil
+}
+
+// BrokenAround holds an answer to p as CheckAnswer does, for a checker
+// that knows when the answer was given only to within slack: an arbiter,
+// which has the receipt's time in whole seconds where the paywall
+// checked against its clock. The promise is broken only if it is broken
+// at both ends of that span, so an answer the paywall rightly served
+// right at a bound is not refunded on the rounding.
+func (p *AnswerPromise) BrokenAround(status int, body []byte, at time.Time, slack time.Duration) *PromiseBroken {
+	b := p.CheckAnswer(status, body, at)
+	if b == nil || p.CheckAnswer(status, body, at.Add(-slack)) == nil || p.CheckAnswer(status, body, at.Add(slack)) == nil {
+		return nil
+	}
+	return b
 }
 
 func lookupField(doc map[string]any, path string) (any, bool) {

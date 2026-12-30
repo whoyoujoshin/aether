@@ -3,6 +3,7 @@ package paywall
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -45,7 +46,16 @@ func TestPromise_CheckAnswer(t *testing.T) {
 		"stale, unix":                {200, ok(`1798541000`), BrokenStale},
 		"dated next week":            {200, ok(`"2027-01-05T12:00:00Z"`), BrokenStale},
 		"a failure is not an answer": {500, "", ""},
-		"nor is a 404":               {404, "", ""},
+		"nor is a refusal":           {403, "", ""},
+		// What the buyer would be charged for is held to the promise,
+		// whatever its status (release-desk review, item 7).
+		"an empty 404":                 {404, "", BrokenEmpty},
+		"an empty 400":                 {400, "", BrokenEmpty},
+		"an empty 429":                 {429, "", BrokenEmpty},
+		"a 404 with an error body":     {404, `{"error":"no such pair"}`, BrokenMissingField},
+		"a 204":                        {204, "", BrokenEmpty},
+		"a redirect":                   {302, "", BrokenEmpty},
+		"a 404 that keeps the promise": {404, ok(`"2026-12-29T11:59:30Z"`), ""},
 	} {
 		got := p.CheckAnswer(c.status, []byte(c.body), at)
 		if c.want == "" {
@@ -127,10 +137,106 @@ func TestPromise_AKeptPromiseAndAnUpstreamFailurePassThrough(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.Equal(t, h.answer, string(body))
 
+	// What nobody is charged for keeps its own status.
+	for _, status := range []int{500, 503, 403} {
+		h.status, h.answer = status, `{"error":"down"}`
+		res, body, _ = h.buy("/quote")
+		require.Equal(t, status, res.StatusCode, "a failure the buyer isn't charged for keeps its own status")
+		require.Equal(t, h.answer, string(body))
+	}
+}
+
+// A promise can't be dodged with a status: an upstream that answers an
+// empty 404, 400 or 429 (which a paywall charges for) is held to the
+// promise like any answer, so the buyer isn't charged and the same
+// payment buys the real answer (release-desk review, item 7).
+func TestPromise_ANon2xxAnswerIsHeldToItToo(t *testing.T) {
+	for _, status := range []int{404, 400, 429, 204} {
+		for _, answer := range []string{"", `{"error":"no such pair"}`} {
+			h := newNarrowRig(t, func(c *Config) { c.Promise = quotePromise() })
+			h.status, h.answer = status, answer
+			pr := h.offer("/quote")
+			pay, _ := h.pay(pr)
+			res, body := h.get("/quote", map[string]string{HeaderPayment: pay})
+			require.Equal(t, http.StatusBadGateway, res.StatusCode, "%d %q: %s", status, answer, body)
+			_, broken := IsPromiseBroken(res.StatusCode, body)
+			require.True(t, broken, string(body))
+			require.True(t, Unserved(res.StatusCode))
+
+			h.status, h.answer = 200, h.fresh()
+			res, body = h.get("/quote", map[string]string{HeaderPayment: pay})
+			require.Equal(t, http.StatusOK, res.StatusCode, "the payment wasn't used up: %s", body)
+		}
+	}
+	// Without a promise a 404 is the upstream's answer, as before.
+	h := newNarrowRig(t, nil)
 	h.status, h.answer = 404, `{"error":"no such pair"}`
-	res, body, _ = h.buy("/quote")
-	require.Equal(t, http.StatusNotFound, res.StatusCode, "a failure keeps its own status: the promise is about answers")
+	res, body, _ := h.buy("/quote")
+	require.Equal(t, http.StatusNotFound, res.StatusCode)
 	require.Equal(t, h.answer, string(body))
+}
+
+// The characters trimmed before an answer is held to a promise are one
+// written-out set, the same in Go, TypeScript and Python: each
+// language's own trim takes a different one (release-desk review,
+// item 9).
+func TestPromise_TrimsOneSetOfSpace(t *testing.T) {
+	at := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	nonEmpty := &AnswerPromise{NonEmpty: true}
+	fields := &AnswerPromise{Fields: []string{"price"}}
+	trimmed := []rune{'\t', '\n', '\v', '\f', '\r', ' ', 0x85, 0xA0, 0x1680, 0x2000, 0x2005, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000}
+	for _, r := range trimmed {
+		require.True(t, AnswerSpace(r), "%U", r)
+		pad := string(r)
+		b := nonEmpty.CheckAnswer(200, []byte(pad+pad), at)
+		require.NotNil(t, b, "%U alone is an empty answer", r)
+		require.Equal(t, BrokenEmpty, b.Reason)
+		require.Nil(t, fields.CheckAnswer(200, []byte(pad+`{"price":1}`+pad), at), "%U around the answer is trimmed", r)
+	}
+	// Not space: JavaScript's trim takes U+FEFF, Python's strip takes
+	// U+001C to U+001F, and neither is White_Space.
+	for _, r := range []rune{0xFEFF, 0x1C, 0x1D, 0x1E, 0x1F, 0x200B, 0x180E, 0x2060, 0} {
+		require.False(t, AnswerSpace(r), "%U", r)
+		pad := string(r)
+		require.Nil(t, nonEmpty.CheckAnswer(200, []byte(pad), at), "%U alone is not an empty answer", r)
+		b := fields.CheckAnswer(200, []byte(pad+`{"price":1}`), at)
+		require.NotNil(t, b, "%U before the answer is not trimmed", r)
+		require.Equal(t, BrokenNotJSON, b.Reason)
+	}
+}
+
+// An arbiter knows when an answer was given only to the second, and a
+// little after the paywall checked it. An answer the paywall rightly
+// served right at a bound is not broken for the arbiter (release-desk
+// review, item 6).
+func TestPromise_BrokenAroundAllowsForTheReceiptsRounding(t *testing.T) {
+	p := &AnswerPromise{Freshness: &AnswerFreshness{Field: "asOf", MaxAgeSeconds: 60}}
+	receipt := time.Unix(1_798_545_600, 0)
+	body := func(at time.Time) []byte {
+		return []byte(fmt.Sprintf(`{"asOf":%q}`, at.UTC().Format(time.RFC3339Nano)))
+	}
+	const slack = 2 * time.Second
+
+	// Dated 299.6 s after the paywall's check at receipt+0.9 s: inside
+	// the 5 minutes a clock may be ahead, by the paywall's clock.
+	ahead := body(receipt.Add(900*time.Millisecond + 299600*time.Millisecond))
+	require.Nil(t, p.CheckAnswer(200, ahead, receipt.Add(900*time.Millisecond)), "the paywall served it")
+	require.NotNil(t, p.CheckAnswer(200, ahead, receipt), "at the receipt's whole second it looks too far ahead")
+	require.Nil(t, p.BrokenAround(200, ahead, receipt, slack))
+
+	// Exactly as old as allowed when the paywall checked, a moment
+	// before the receipt's second.
+	old := body(receipt.Add(-100*time.Millisecond - 60*time.Second))
+	require.Nil(t, p.CheckAnswer(200, old, receipt.Add(-100*time.Millisecond)))
+	require.NotNil(t, p.CheckAnswer(200, old, receipt))
+	require.Nil(t, p.BrokenAround(200, old, receipt, slack))
+
+	// Broken by more than the rounding is broken.
+	require.NotNil(t, p.BrokenAround(200, body(receipt.Add(-70*time.Second)), receipt, slack))
+	require.NotNil(t, p.BrokenAround(200, body(receipt.Add(6*time.Minute)), receipt, slack))
+	// What doesn't depend on the time is broken either way.
+	require.NotNil(t, p.BrokenAround(200, []byte(`{}`), receipt, slack))
+	require.Nil(t, p.BrokenAround(200, body(receipt), receipt, slack))
 }
 
 func TestPromise_NeedsAKeyToSignIt(t *testing.T) {

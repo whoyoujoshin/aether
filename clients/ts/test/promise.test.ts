@@ -31,6 +31,7 @@ const P = load("promises.json") as {
 const R = load("paidretrieval.json") as {
   paidPath: string; purchaseHeader: string; authHeader: string; statusHeader: string; ttlSeconds: number; errors: string[]; keys: KeyV[];
   purchases: { network: string; payTo: string; scheme: string; payer: string; payment: string; id: string }[];
+  spellings: { network: string; payTo: string; scheme: string; payer: string; payment: string; id: string; as: string; same?: boolean }[];
   reads: { key: string; network: string; payTo: string; id: string; account: string; timestamp: number; message: string; header: string }[];
   urls: { service: string; retrieveUrl: string; id: string; url?: string; ok: boolean }[];
 };
@@ -143,6 +144,30 @@ test("pay-once retrieval: purchase IDs match Go's", () => {
   }
   assert.equal(new Set(R.purchases.map((p) => p.id)).size, R.purchases.length, "each is its own purchase");
   assert.ok(!isPurchaseId("42") && !isPurchaseId(R.purchases[0].id.toUpperCase()));
+});
+
+// A transaction hash is read as the paywall reads it: a buyer holding it
+// in lower case, or with space around it, names the same purchase; only
+// a to z change case; a request ID or an escrow id is taken as it is.
+test("pay-once retrieval: a transaction hash's spelling doesn't change the purchase", () => {
+  assert.ok(R.spellings.some((p) => p.same) && R.spellings.some((p) => !p.same));
+  assert.ok(R.spellings.some((p) => p.same && p.payment !== p.as && p.payment.toUpperCase() !== p.as), "a spelling with space around it");
+  for (const p of R.spellings) {
+    const id = purchaseId(p.network, p.payTo, p.scheme, p.payer, p.payment);
+    assert.equal(id, p.id, JSON.stringify(p));
+    assert.equal(id === purchaseId(p.network, p.payTo, p.scheme, p.payer, p.as), p.same === true, JSON.stringify(p));
+  }
+});
+
+// Bytes are read as Go reads them: a leading U+FEFF is part of the
+// answer, not trimmed (TextDecoder drops it unless told not to).
+test("answer promises: a byte-order mark is not space", () => {
+  const bom = new Uint8Array([0xef, 0xbb, 0xbf]);
+  const doc = new TextEncoder().encode('{"price":1}');
+  const withBom = new Uint8Array([...bom, ...doc]);
+  assert.equal(checkAnswer({ fields: ["price"] }, 200, doc, 0), undefined);
+  assert.equal(checkAnswer({ fields: ["price"] }, 200, withBom, 0)?.reason, "not_json");
+  assert.equal(checkAnswer({ nonEmpty: true }, 200, bom, 0), undefined);
 });
 
 test("pay-once retrieval: signed read requests are byte for byte Go's", () => {

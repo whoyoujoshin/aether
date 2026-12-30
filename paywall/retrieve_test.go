@@ -382,8 +382,7 @@ func TestRetrieve_AUsedSignatureStaysUsedAcrossARestart(t *testing.T) {
 	// The record is pruned once the signatures are too old to be taken
 	// anyway: the first after its window, then the second.
 	used := func() int {
-		entries, err := os.ReadDir(filepath.Join(dir, usedDir))
-		require.NoError(t, err)
+		entries, _ := os.ReadDir(filepath.Join(dir, usedDir, id))
 		return len(entries)
 	}
 	require.Equal(t, 2, used())
@@ -393,6 +392,8 @@ func TestRetrieve_AUsedSignatureStaysUsedAcrossARestart(t *testing.T) {
 	_, err = store.Sweep(h.now.Add(usedFor + time.Second))
 	require.NoError(t, err)
 	require.Equal(t, 0, used())
+	_, err = os.Stat(filepath.Join(dir, usedDir, id))
+	require.ErrorIs(t, err, os.ErrNotExist, "a purchase's folder goes with its last record")
 	// Pruned, and still refused: its timestamp is stale by then.
 	h.now = h.now.Add(usedFor + time.Second)
 	status, _ = read(restart(), fresh)
@@ -405,11 +406,12 @@ func TestRetrieve_OneSignatureOpensOnceUnderARace(t *testing.T) {
 	store, dir := newPaidStore(t)
 	_ = dir
 	now := time.Unix(1_800_000_000, 0)
+	raceID := strings.Repeat("ab", 32)
 	const n = 16
 	wins := make(chan bool, n)
 	for i := 0; i < n; i++ {
 		go func() {
-			ok, err := store.TakeSignature("c2lnbmF0dXJl", now)
+			ok, err := store.TakeSignature(raceID, []byte("signature"), now)
 			wins <- ok && err == nil
 		}()
 	}
@@ -424,6 +426,6 @@ func TestRetrieve_OneSignatureOpensOnceUnderARace(t *testing.T) {
 	// A store that can't be written serves nothing.
 	bad := &PaidStore{dir: filepath.Join(t.TempDir(), "file")}
 	require.NoError(t, os.WriteFile(bad.dir, []byte("x"), 0o600))
-	_, err := bad.TakeSignature("other", now)
+	_, err := bad.TakeSignature(raceID, []byte("other"), now)
 	require.Error(t, err)
 }

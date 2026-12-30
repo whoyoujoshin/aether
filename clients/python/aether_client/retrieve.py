@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .keys import Key
+from .promise import trim_answer_space
 from .receipt import RECEIPT_HEADER
 
 PAID_PATH_PREFIX = "/x402/paid/"  # where a paywall serves kept paid responses: + the purchase ID
@@ -44,7 +45,21 @@ def _lines(domain: str, *fields) -> bytes:
 def purchase_id(network: str, pay_to: str, scheme: str, payer: str, payment: str) -> str:
     """Names one paid response: the hex SHA-256 of the network, the payee, the scheme, the payer and
     the payment (a transaction hash, a request ID or an escrow id), a line each under a domain line."""
-    return hashlib.sha256(_lines(_PURCHASE_DOMAIN, network, pay_to, scheme, payer, payment)).hexdigest()
+    return hashlib.sha256(_lines(_PURCHASE_DOMAIN, network, pay_to, scheme, payer, purchase_payment(scheme, payment))).hexdigest()
+
+
+_TX_HASH_SCHEMES = frozenset({"aether-memo", "exact", "upto"})
+_UPPER_A_TO_Z = {c: c - 32 for c in range(ord("a"), ord("z") + 1)}
+
+
+def purchase_payment(scheme: str, payment: str) -> str:
+    """A payment as a purchase ID names it. Where the payment is a transaction hash (aether-memo,
+    exact, upto) it is the hash as the paywall reads it: without the space around it and with a to z
+    in upper case (only those: str.upper would also change other letters), so a hash held in lower
+    case names the same purchase. A request ID or an escrow id is taken as it is."""
+    if scheme not in _TX_HASH_SCHEMES:
+        return payment
+    return trim_answer_space(payment).translate(_UPPER_A_TO_Z)
 
 
 def is_purchase_id(s) -> bool:

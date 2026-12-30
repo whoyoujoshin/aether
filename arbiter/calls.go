@@ -91,6 +91,9 @@ const (
 	// the grace are not an unreachable seller.
 	waitProbes     = 5
 	minFailedReads = 3
+	// promiseTimeSlack is how far the paywall's check of an answer's
+	// freshness may have been from the receipt's whole-second time.
+	promiseTimeSlack = 2 * time.Second
 	// servingSlack is added to the longest a paywall serves one request
 	// for (paywall.PaidRequestTimeout) before a record still marked as
 	// being served is taken for a call that never finished.
@@ -564,7 +567,10 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 	// arithmetic: no claim and no model. A seller's own paywall refuses
 	// to serve such an answer, so this is for one that didn't.
 	if offer != nil && offer.Answer != nil && paywall.CallTerms(offer.Invoice, receipt.Method, receipt.RequestHash) == e.Terms {
-		if b := offer.Answer.CheckAnswer(receipt.Status, body, time.Unix(receipt.At, 0)); b != nil {
+		// The receipt's time is in whole seconds and was taken a moment
+		// after the paywall's own check: broken means broken on both
+		// sides of it.
+		if b := offer.Answer.BrokenAround(receipt.Status, body, time.Unix(receipt.At, 0), promiseTimeSlack); b != nil {
 			return decided(methodPromiseBroken, verdictRefund, "The seller's signed offer for this call promised what the answer would be, and the response its receipt commits to breaks that promise: %s. A call answered against the seller's own promise counts as not served.", b.Detail)
 		}
 	}

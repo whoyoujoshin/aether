@@ -32,8 +32,24 @@ paywall ... --receipt-key <name> --keyring-dir <dir> \
 | `--promise-fresh field=age` | `field` holds the time the answer's data is from (RFC 3339, or unix seconds or milliseconds), and it is no older than `age` (whole seconds) when the answer is given. A time more than 5 minutes in the future is not fresh either |
 
 Any one of the three is a promise. It needs a signing key:
-`--receipt-key` or `--offer-receipt-key`. A promise only covers answers:
-a response that isn't 2xx is a failure, with its own rules.
+`--receipt-key` or `--offer-receipt-key`.
+
+**A promise covers every response the buyer would be charged for.** A
+5xx or a 403 is "not served" already (nobody pays for it), so it keeps
+its own status. Every other status is held to the promise, 404, 400 and
+429 included: an upstream can't get around its seller's promise by
+answering an empty 404. If such a response happens to hold the promised
+answer it is served as it is; otherwise it is answered 502
+`promise_broken` like any broken answer. A seller whose upstream answers
+404 for "no such thing" as part of the service should promise only what
+those answers hold too, or leave promises off.
+
+Space around the answer doesn't count: before the check, the paywall
+(and the Go, TypeScript and Python buyers, with the same written-out
+set) trims Unicode's white space from both ends: tab, line feed,
+vertical tab, form feed, carriage return, space, U+0085, U+00A0, U+1680,
+U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and U+3000. A byte-order
+mark (U+FEFF) is not space: an answer that starts with one is not JSON.
 
 ## Where the promise is signed
 
@@ -95,7 +111,11 @@ the signed offer (`{"escrowId": ..., "offer": "<extra.signedOffer>"}`),
 the Arbiter checks the response the seller's own record shows, under the
 seller's own receipt, against the promise at the time the receipt was
 signed, and refunds a broken one (`promise-broken`). The offer must be
-the one for that call: its invoice is in the escrow's terms.
+the one for that call: its invoice is in the escrow's terms. The receipt's time is in whole seconds and
+is taken a moment after the paywall's own check, so the arbiter allows 2
+seconds either way: it refunds only an answer that breaks the promise at
+both ends of that span, never one the paywall rightly served right at a
+bound.
 
 A buyer holding an answer can check it itself:
 `promise.CheckAnswer(status, body, time.Now())`.

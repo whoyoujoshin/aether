@@ -26,6 +26,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/whoyoujoshin/aether/wallet"
+	"github.com/whoyoujoshin/aether/x402"
 )
 
 // Pay-once retrieval: a buyer that paid and lost the response (the
@@ -77,9 +78,10 @@ const (
 
 // Retrieval errors, in the JSON answer's "error".
 const (
-	ErrPaidAuthRequired = "auth_required" // no valid signed request from an account
-	ErrPaidAuthReplayed = "auth_replayed" // this signature was used already: sign again
-	ErrNoPurchase       = "no_purchase"   // nothing kept under that ID for the signer
+	ErrPaidAuthRequired = "auth_required"  // no valid signed request from an account
+	ErrPaidAuthReplayed = "auth_replayed"  // this signature was used already: sign again
+	ErrNoPurchase       = "no_purchase"    // nothing kept under that ID for the signer
+	ErrPaidTooManyReads = "too_many_reads" // MaxPaidReads of this purchase within ten minutes
 )
 
 // PurchaseID names one paid response: the hex SHA-256 of the network,
@@ -87,8 +89,29 @@ const (
 // a request ID or an escrow id), a line each under a domain line. A
 // buyer can compute it from what it paid.
 func PurchaseID(network, payTo, scheme, payer, payment string) string {
-	sum := sha256.Sum256(lines(purchaseDomain, network, payTo, scheme, payer, payment))
+	sum := sha256.Sum256(lines(purchaseDomain, network, payTo, scheme, payer, PurchasePayment(scheme, payment)))
 	return hex.EncodeToString(sum[:])
+}
+
+// PurchasePayment is a payment as a purchase ID names it. Where the
+// payment is a transaction hash (aether-memo, exact, upto) it is the
+// hash as the paywall reads it: without the space around it (the
+// AnswerSpace characters) and with a to z in upper case, so a buyer that
+// holds the hash in lower case names the same purchase. A request ID or
+// an escrow id is taken as it is.
+func PurchasePayment(scheme, payment string) string {
+	switch scheme {
+	case Scheme, x402.SchemeExact, x402.SchemeUpto:
+	default:
+		return payment
+	}
+	b := []byte(strings.TrimFunc(payment, AnswerSpace))
+	for i, c := range b {
+		if c >= 'a' && c <= 'z' {
+			b[i] = c - ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 // PaidResponse is one kept paid response.
@@ -120,6 +143,50 @@ type PaidStore struct {
 	dir  string
 	aead cipher.AEAD
 	mu   sync.Mutex
+	// max bounds the kept responses' total size on disk; held is this
+	// process's count of it, taken from the directory when the store is
+	// opened and at every Sweep (other paywalls may share the store).
+	max, held int64
+}
+
+// DefaultPaidStoreBytes is the most a paid-responses store holds unless
+// SetMaxBytes says otherwise.
+const DefaultPaidStoreBytes = 1 << 30
+
+// ErrPaidStoreFull is Put's answer when keeping a response would take
+// the store past its size limit. The response is served all the same;
+// it just isn't kept.
+var ErrPaidStoreFull = errors.New("paywall: the paid-responses store is full")
+
+// SetMaxBytes sets the most the store's kept responses may take on disk
+// (DefaultPaidStoreBytes if n is zero or less).
+func (s *PaidStore) SetMaxBytes(n int64) {
+	if n <= 0 {
+		n = DefaultPaidStoreBytes
+	}
+	s.mu.Lock()
+	s.max = n
+	s.mu.Unlock()
+}
+
+// measure counts the kept responses' bytes from the directory.
+func (s *PaidStore) measure() {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return
+	}
+	var total int64
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".paid") {
+			continue
+		}
+		if info, err := e.Info(); err == nil {
+			total += info.Size()
+		}
+	}
+	s.mu.Lock()
+	s.held = total
+	s.mu.Unlock()
 }
 
 // LoadOrCreatePaidKey reads the store key at path, making a random one
@@ -176,7 +243,9 @@ func OpenPaidStore(dir string, key []byte) (*PaidStore, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &PaidStore{dir: dir, aead: aead}, nil
+	s := &PaidStore{dir: dir, aead: aead, max: DefaultPaidStoreBytes}
+	s.measure()
+	return s, nil
 }
 
 func isPurchaseID(id string) bool { return isHexHash(id) }
@@ -214,7 +283,18 @@ func (s *PaidStore) Put(r PaidResponse) error {
 	out = s.aead.Seal(out, nonce, plain, sealAAD(r.PurchaseID, r.Expires))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return writeDurably(s.file(r.PurchaseID), out)
+	var old int64
+	if info, err := os.Stat(s.file(r.PurchaseID)); err == nil {
+		old = info.Size()
+	}
+	if s.held-old+int64(len(out)) > s.max {
+		return ErrPaidStoreFull
+	}
+	if err := writeDurably(s.file(r.PurchaseID), out); err != nil {
+		return err
+	}
+	s.held += int64(len(out)) - old
+	return nil
 }
 
 // Get opens what is kept under id: nil if there is nothing, or it has
@@ -261,7 +341,10 @@ func (s *PaidStore) Get(id string, now time.Time) (*PaidResponse, error) {
 func (s *PaidStore) remove(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_ = os.Remove(s.file(id))
+	info, err := os.Stat(s.file(id))
+	if os.Remove(s.file(id)) == nil && err == nil {
+		s.held -= info.Size()
+	}
 }
 
 // Sweep deletes every expired entry (and files too short to be one) and
@@ -291,6 +374,7 @@ func (s *PaidStore) Sweep(now time.Time) (int, error) {
 			removed++
 		}
 	}
+	s.measure()
 	return removed, nil
 }
 
@@ -403,42 +487,50 @@ func EncodePaidAuth(network, payTo, id, account string, timestamp int64, sign Si
 // signedAccount is the account that signed header h of r over the
 // message msg builds for it, now (within signedRequestWindow) and with
 // the key that signs for it on chain. "" if the header is absent or
-// doesn't verify. sig is the signature, for a caller that takes each
-// one once.
-func (p *Paywall) signedAccount(r *http.Request, h string, msg func(account string, timestamp int64) []byte) (account, sig string) {
+// doesn't verify. sig is the signature's bytes, for a caller that takes
+// each one once: the bytes, not the header's text, because one signature
+// has many base64 spellings (line breaks are skipped, and the unused
+// bits of the last character can be anything).
+func (p *Paywall) signedAccount(r *http.Request, h string, msg func(account string, timestamp int64) []byte) (account string, sig []byte) {
 	v := r.Header.Get(h)
 	if v == "" {
-		return "", ""
+		return "", nil
 	}
 	var a PaidAuth // CallAuth has the same shape
 	if err := DecodeHeader(v, &a); err != nil {
-		return "", ""
+		return "", nil
 	}
 	if d := p.cfg.Now().Sub(time.Unix(a.Timestamp, 0)); d > signedRequestWindow || d < -signedRequestWindow {
-		return "", ""
+		return "", nil
 	}
 	pub, err := decodePubKey(a.PubKey)
 	if err != nil {
-		return "", ""
+		return "", nil
 	}
 	raw, err := base64.StdEncoding.DecodeString(a.Signature)
 	if err != nil || !pub.VerifySignature(msg(a.Account, a.Timestamp), raw) {
-		return "", ""
+		return "", nil
 	}
 	if ok, err := wallet.SignsFor(r.Context(), p.cfg.AccountKeys, a.Account, pub.Key); err != nil || !ok {
-		return "", ""
+		return "", nil
 	}
-	return a.Account, a.Signature
+	return a.Account, raw
 }
 
 // The replay record: each retrieval signature opens the store once. A
 // used signature is remembered for as long as its timestamp could still
 // be accepted, in a file of its own beside the kept responses
-// (<dir>/used/<sha256 of the signature>.sig, holding when it may be
-// forgotten), written and fsynced before the response is given. So a
-// paywall that restarts, and every paywall sharing the store, still
-// refuses a signature that was used: the record doesn't live in one
-// process's memory.
+// (<dir>/used/<purchase ID>/<sha256 of the signature's bytes>.sig,
+// holding when it may be forgotten), written and fsynced before the
+// response is given. So a paywall that restarts, and every paywall
+// sharing the store, still refuses a signature that was used: the record
+// doesn't live in one process's memory.
+//
+// A record is written only for a signature that opens a kept purchase of
+// its signer (the handler looks the purchase up first), and at most
+// MaxPaidReads of them are live for one purchase: the free endpoint
+// can't be made to fill the disk by signing with fresh keys, or by one
+// buyer signing over and over.
 
 const usedDir = "used"
 
@@ -447,21 +539,64 @@ const usedDir = "used"
 // until signedRequestWindow past it.
 const usedFor = 2 * signedRequestWindow
 
-func (s *PaidStore) usedFile(sig string) string {
-	sum := sha256.Sum256([]byte(sig))
-	return filepath.Join(s.dir, usedDir, hex.EncodeToString(sum[:])+".sig")
+// MaxPaidReads is how many times one kept response is read again within
+// usedFor (ten minutes). A buyer collecting a lost reply needs one.
+const MaxPaidReads = 32
+
+// ErrTooManyReads is TakeSignature's answer past MaxPaidReads.
+var ErrTooManyReads = errors.New("paywall: this purchase was read too many times in a short while")
+
+func (s *PaidStore) usedFile(id string, sig []byte) string {
+	sum := sha256.Sum256(sig)
+	return filepath.Join(s.dir, usedDir, id, hex.EncodeToString(sum[:])+".sig")
 }
 
-// TakeSignature records a retrieval signature as used, durably: true if
-// this is its first use, false if it was used already (by this process,
-// an earlier one, or another paywall on the same store). On an error
-// nothing may be served: a use that can't be recorded could be repeated.
-func (s *PaidStore) TakeSignature(sig string, now time.Time) (bool, error) {
-	dir := filepath.Join(s.dir, usedDir)
+// usedUntil is when a used record may be forgotten, zero if the file
+// doesn't say.
+func usedUntil(path string) time.Time {
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) < 8 {
+		return time.Time{}
+	}
+	return time.Unix(int64(binary.BigEndian.Uint64(b)), 0)
+}
+
+// TakeSignature records a retrieval signature (its bytes) for purchase
+// id as used, durably: true if this is its first use, false if it was
+// used already (by this process, an earlier one, or another paywall on
+// the same store). On an error nothing may be served: a use that can't
+// be recorded could be repeated. ErrTooManyReads when the purchase
+// already has MaxPaidReads live records.
+func (s *PaidStore) TakeSignature(id string, sig []byte, now time.Time) (bool, error) {
+	if !isPurchaseID(id) {
+		return false, errors.New("paywall: not a purchase ID")
+	}
+	dir := filepath.Join(s.dir, usedDir, id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return false, err
 	}
-	final := s.usedFile(sig)
+	final := s.usedFile(id, sig)
+	if _, err := os.Lstat(final); err == nil {
+		return false, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	live := 0
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".sig") {
+			continue
+		}
+		// One that doesn't say when it ends counts: the sweep drops it
+		// by its file's age.
+		if until := usedUntil(filepath.Join(dir, e.Name())); until.IsZero() || !now.After(until) {
+			live++
+		}
+	}
+	if live >= MaxPaidReads {
+		return false, ErrTooManyReads
+	}
 	var until [8]byte
 	binary.BigEndian.PutUint64(until[:], uint64(now.Add(usedFor).Unix()))
 	tmp, err := os.CreateTemp(dir, "take-*.tmp")
@@ -495,9 +630,25 @@ func (s *PaidStore) TakeSignature(sig string, now time.Time) (bool, error) {
 }
 
 // sweepUsed forgets the signatures whose timestamps are too old to be
-// accepted again, and what a crash left half-written.
+// accepted again, what a crash left half-written, and the folders of
+// purchases with no record left.
 func (s *PaidStore) sweepUsed(now time.Time) {
-	dir := filepath.Join(s.dir, usedDir)
+	top := filepath.Join(s.dir, usedDir)
+	entries, err := os.ReadDir(top)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		dir := filepath.Join(top, e.Name())
+		sweepUsedDir(dir, now)
+		_ = os.Remove(dir) // only if it is empty
+	}
+}
+
+func sweepUsedDir(dir string, now time.Time) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -562,7 +713,26 @@ func (p *Paywall) PaidHandler() http.Handler {
 			fail(http.StatusUnauthorized, ErrPaidAuthRequired, "a paid response is read again only by the account that paid for it: sign this request with its key now ("+HeaderPaidAuth+"). The purchase ID alone opens nothing")
 			return
 		}
-		first, err := store.TakeSignature(sig, p.cfg.Now())
+		rec, err := store.Get(id, p.cfg.Now())
+		if err != nil {
+			log.Printf("paywall: reading paid response %s: %v", id, err)
+			fail(http.StatusServiceUnavailable, "store_unavailable", "the paid-responses store can't be read right now")
+			return
+		}
+		// Another account's purchase reads exactly as no purchase. This
+		// comes before the signature is recorded as used: a request that
+		// opens nothing writes nothing, so signing with fresh keys
+		// (which costs nothing) can't fill the disk.
+		if rec == nil || rec.Payer != who || rec.PayTo != p.cfg.PayTo || rec.Network != p.cfg.Network {
+			fail(http.StatusNotFound, ErrNoPurchase, "nothing is kept under that purchase ID for this account: it was never kept, it is another account's, or its 24 hours are over")
+			return
+		}
+		first, err := store.TakeSignature(id, sig, p.cfg.Now())
+		if errors.Is(err, ErrTooManyReads) {
+			w.Header().Set("Retry-After", strconv.Itoa(int(usedFor/time.Second)))
+			fail(http.StatusTooManyRequests, ErrPaidTooManyReads, fmt.Sprintf("this purchase was read %d times in the last %s: try again later", MaxPaidReads, usedFor))
+			return
+		}
 		if err != nil {
 			log.Printf("paywall: recording a retrieval signature: %v", err)
 			fail(http.StatusServiceUnavailable, "store_unavailable", "the paid-responses store can't be written right now, so nothing is served: sign again later")
@@ -570,17 +740,6 @@ func (p *Paywall) PaidHandler() http.Handler {
 		}
 		if !first {
 			fail(http.StatusUnauthorized, ErrPaidAuthReplayed, "this signed request was used already: sign a new one")
-			return
-		}
-		rec, err := store.Get(id, p.cfg.Now())
-		if err != nil {
-			log.Printf("paywall: reading paid response %s: %v", id, err)
-			fail(http.StatusServiceUnavailable, "store_unavailable", "the paid-responses store can't be read right now")
-			return
-		}
-		// Another account's purchase reads exactly as no purchase.
-		if rec == nil || rec.Payer != who || rec.PayTo != p.cfg.PayTo || rec.Network != p.cfg.Network {
-			fail(http.StatusNotFound, ErrNoPurchase, "nothing is kept under that purchase ID for this account: it was never kept, it is another account's, or its 24 hours are over")
 			return
 		}
 		if rec.ContentType != "" {

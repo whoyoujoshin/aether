@@ -16,6 +16,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { base64 } from "@scure/base";
 import type { Key } from "./keys.js";
+import { trimAnswerSpace } from "./promise.js";
 import { RECEIPT_HEADER } from "./receipt.js";
 
 /** Where a paywall serves kept paid responses: PAID_PATH_PREFIX + the purchase ID. */
@@ -47,7 +48,23 @@ const lines = (domain: string, ...fields: string[]) => utf8.encode(domain + fiel
  * or an escrow id), a line each under a domain line.
  */
 export function purchaseId(network: string, payTo: string, scheme: string, payer: string, payment: string): string {
-  return bytesToHex(sha256(lines(PURCHASE_DOMAIN, network, payTo, scheme, payer, payment)));
+  return bytesToHex(sha256(lines(PURCHASE_DOMAIN, network, payTo, scheme, payer, purchasePayment(scheme, payment))));
+}
+
+/** The schemes whose payment is a transaction hash. */
+const TX_HASH_SCHEMES = new Set(["aether-memo", "exact", "upto"]);
+
+/**
+ * A payment as a purchase ID names it. Where the payment is a transaction
+ * hash (aether-memo, exact, upto) it is the hash as the paywall reads it:
+ * without the space around it and with a to z in upper case (only those:
+ * toUpperCase would also change other letters), so a hash held in lower
+ * case names the same purchase. A request ID or an escrow id is taken as
+ * it is.
+ */
+export function purchasePayment(scheme: string, payment: string): string {
+  if (!TX_HASH_SCHEMES.has(scheme)) return payment;
+  return trimAnswerSpace(payment).replace(/[a-z]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 32));
 }
 
 /** Whether id has the form of a purchase ID. */

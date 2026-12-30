@@ -201,14 +201,36 @@ function answerTime(v: unknown): number | undefined {
 }
 
 /**
+ * The characters trimmed from both ends of an answer before it is held to
+ * a promise, and of a transaction hash before it names a purchase. The
+ * set is written out, the same in the Go, TypeScript and Python code,
+ * because each language's own trim takes a different one: this is
+ * Unicode's White_Space, without U+FEFF (which String.prototype.trim
+ * takes) and with U+0085 (which it doesn't).
+ */
+const ANSWER_SPACE = "\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000";
+const ANSWER_SPACE_ENDS = new RegExp(`^[${ANSWER_SPACE}]+|[${ANSWER_SPACE}]+$`, "g");
+
+/** s without the answer-space characters at its ends. */
+export function trimAnswerSpace(s: string): string {
+  return s.replace(ANSWER_SPACE_ENDS, "");
+}
+
+/** Whether a paywall counts a response with this status as not served (5xx, or 403): the payment may be presented again. */
+export function unserved(status: number): boolean {
+  return status >= 500 || status === 403;
+}
+
+/**
  * Holds a paid answer to p: undefined if it keeps the promise, or if
- * there is nothing to hold it to (no promise, or a status that isn't 2xx:
- * a failure is not an answer, and has its own rules). atSeconds is when
- * the answer was given (unix seconds): now for a buyer.
+ * there is nothing to hold it to: no promise, or a status that is "not
+ * served" already (5xx or 403), which nobody is charged for. Every other
+ * status is held to the promise, 404, 400 and 429 included. atSeconds is
+ * when the answer was given (unix seconds): now for a buyer.
  */
 export function checkAnswer(p: AnswerPromise | undefined | null, status: number, body: Uint8Array | string, atSeconds: number = Date.now() / 1000): PromiseBroken | undefined {
-  if (!p || status < 200 || status > 299) return undefined;
-  const text = (typeof body === "string" ? body : new TextDecoder().decode(body)).trim();
+  if (!p || unserved(status)) return undefined;
+  const text = trimAnswerSpace(typeof body === "string" ? body : new TextDecoder("utf-8", { ignoreBOM: true }).decode(body));
   const fields = p.fields ?? [];
   const fr = p.freshness ?? undefined;
   if ((p.nonEmpty || fields.length > 0 || fr) && text === "") return { reason: BROKEN_EMPTY, field: "", detail: "it is empty" };

@@ -127,6 +127,23 @@ class RetrievalVectors(unittest.TestCase):
         self.assertEqual(len({p["id"] for p in R["purchases"]}), len(R["purchases"]))
         self.assertFalse(is_purchase_id("42") or is_purchase_id(R["purchases"][0]["id"].upper()) or is_purchase_id(None))
 
+    def test_a_transaction_hashs_spelling_does_not_change_the_purchase(self):
+        """A transaction hash is read as the paywall reads it: a buyer holding it in lower case, or
+        with space around it, names the same purchase; only a to z change case; a request ID or an
+        escrow id is taken as it is."""
+        self.assertEqual({bool(p.get("same")) for p in R["spellings"]}, {True, False})
+        self.assertTrue(any(p.get("same") and p["payment"].upper() != p["as"] for p in R["spellings"]))
+        for p in R["spellings"]:
+            got = purchase_id(p["network"], p["payTo"], p["scheme"], p["payer"], p["payment"])
+            self.assertEqual(got, p["id"], p)
+            self.assertEqual(got == purchase_id(p["network"], p["payTo"], p["scheme"], p["payer"], p["as"]), bool(p.get("same")), p)
+
+    def test_a_byte_order_mark_is_not_space(self):
+        doc = b'{"price":1}'
+        self.assertIsNone(check_answer({"fields": ["price"]}, 200, doc, 0))
+        self.assertEqual(check_answer({"fields": ["price"]}, 200, b"\xef\xbb\xbf" + doc, 0).reason, "not_json")
+        self.assertIsNone(check_answer({"nonEmpty": True}, 200, b"\xef\xbb\xbf", 0))
+
     def test_signed_reads_are_byte_for_byte_gos(self):
         self.assertTrue(R["reads"])
         for r in R["reads"]:

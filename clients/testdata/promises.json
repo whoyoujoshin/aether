@@ -489,7 +489,7 @@
       "broken": false
     },
     {
-      "name": "a failure is not held to the promise",
+      "name": "a 500 is not held to the promise",
       "promise": {
         "nonEmpty": true,
         "fields": [
@@ -507,7 +507,79 @@
       "broken": false
     },
     {
-      "name": "a 404 is not held to the promise",
+      "name": "a 502 is not held to the promise",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 502,
+      "body": "",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "a 503 is not held to the promise",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 503,
+      "body": "",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "a 599 is not held to the promise",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 599,
+      "body": "",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "a 403 is not held to the promise",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 403,
+      "body": "",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "an empty 404 breaks it",
       "promise": {
         "nonEmpty": true,
         "fields": [
@@ -522,10 +594,125 @@
       "status": 404,
       "body": "",
       "at": 1800000000,
-      "broken": false
+      "broken": true,
+      "reason": "empty"
     },
     {
-      "name": "a redirect is not held to the promise",
+      "name": "an empty 400 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 400,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 429 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 429,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 401 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 401,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 402 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 402,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 409 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 409,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 204 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 204,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 302 breaks it",
       "promise": {
         "nonEmpty": true,
         "fields": [
@@ -540,7 +727,1338 @@
       "status": 302,
       "body": "",
       "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 304 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 304,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 100 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 100,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 199 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 199,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 300 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 300,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "an empty 499 breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 499,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "a 404 with an error body breaks it",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 404,
+      "body": "{\"error\":\"no such pair\"}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "missing_field",
+      "field": "price"
+    },
+    {
+      "name": "a 404 with an error body is non-empty",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 404,
+      "body": "{\"error\":\"no such pair\"}",
+      "at": 1800000000,
       "broken": false
+    },
+    {
+      "name": "kept: a 404 that holds the promised answer",
+      "promise": {
+        "nonEmpty": true,
+        "fields": [
+          "price",
+          "quote.venue"
+        ],
+        "freshness": {
+          "field": "asOf",
+          "maxAgeSeconds": 60
+        }
+      },
+      "status": 404,
+      "body": "{\"price\":\"1.25\",\"quote\":{\"venue\":\"osmosis\"},\"asOf\":\"2027-01-15T07:59:50Z\"}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+0009 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\t",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+0009 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\t{\"price\":1,\"quote\":{\"venue\":\"x\"}}\t\t",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+000A alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\n",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+000A around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\n{\"price\":1,\"quote\":{\"venue\":\"x\"}}\n\n",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+000B alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u000b",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+000B around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\u000b{\"price\":1,\"quote\":{\"venue\":\"x\"}}\u000b\u000b",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+000C alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\f",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+000C around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\f{\"price\":1,\"quote\":{\"venue\":\"x\"}}\f\f",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+000D alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\r",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+000D around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\r{\"price\":1,\"quote\":{\"venue\":\"x\"}}\r\r",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+0020 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+0020 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+0085 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+0085 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+00A0 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+00A0 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+1680 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+1680 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2000 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2000 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2001 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2001 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2002 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2002 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2003 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2003 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2004 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2004 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2005 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2005 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2006 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2006 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2007 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2007 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2008 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2008 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2009 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2009 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+200A alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+200A around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2028 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u2028",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2028 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\u2028{\"price\":1,\"quote\":{\"venue\":\"x\"}}\u2028\u2028",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+2029 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u2029",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+2029 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\u2029{\"price\":1,\"quote\":{\"venue\":\"x\"}}\u2029\u2029",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+202F alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+202F around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+205F alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": " ",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+205F around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": " {\"price\":1,\"quote\":{\"venue\":\"x\"}}  ",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: U+3000 alone is an empty answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "　",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
+    },
+    {
+      "name": "space: kept, U+3000 around the answer is trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "　{\"price\":1,\"quote\":{\"venue\":\"x\"}}　　",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+FEFF alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "﻿",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+FEFF before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "﻿{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+FEFF after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}﻿",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+FEFF then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "﻿{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+001C alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u001c",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+001C before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\u001c{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+001C after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}\u001c",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+001C then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u001c{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+001D alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u001d",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+001D before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\u001d{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+001D after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}\u001d",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+001D then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u001d{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+001E alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u001e",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+001E before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\u001e{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+001E after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}\u001e",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+001E then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u001e{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+001F alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u001f",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+001F before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\u001f{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+001F after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}\u001f",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+001F then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u001f{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+200B alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "​",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+200B before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "​{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+200B after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}​",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+200B then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "​{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+180E alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "᠎",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+180E before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "᠎{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+180E after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}᠎",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+180E then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "᠎{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+2060 alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "⁠",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+2060 before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "⁠{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+2060 after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}⁠",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+2060 then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "⁠{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+0000 alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u0000",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+0000 before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\u0000{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+0000 after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}\u0000",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+0000 then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\u0000{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+0008 alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\b",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+0008 before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "\b{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+0008 after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}\b",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+0008 then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "\b{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+007F alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+007F before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+007F after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+007F then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: kept, U+FFFD alone is an answer",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "�",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "not space: U+FFFD before the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "�{\"price\":1,\"quote\":{\"venue\":\"x\"}}",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: U+FFFD after the answer is not trimmed",
+      "promise": {
+        "fields": [
+          "price",
+          "quote.venue"
+        ]
+      },
+      "status": 200,
+      "body": "{\"price\":1,\"quote\":{\"venue\":\"x\"}}�",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "not_json"
+    },
+    {
+      "name": "not space: kept, U+FFFD then the empty object is not the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "�{}",
+      "at": 1800000000,
+      "broken": false
+    },
+    {
+      "name": "space: a mix around the empty object",
+      "promise": {
+        "nonEmpty": true
+      },
+      "status": 200,
+      "body": "　\u2028 {} \n",
+      "at": 1800000000,
+      "broken": true,
+      "reason": "empty"
     },
     {
       "name": "fields: an empty body",

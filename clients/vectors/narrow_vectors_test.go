@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -201,9 +202,31 @@ func buildPromises(t *testing.T) promiseVectors {
 	check("JSON empty array", nonEmpty, 200, "[]")
 	check("kept: an object with spaces inside is not the empty object", nonEmpty, 200, "{ }")
 	check("kept: zero is an answer", nonEmpty, 200, "0")
-	check("a failure is not held to the promise", full, 500, "")
-	check("a 404 is not held to the promise", full, 404, "")
-	check("a redirect is not held to the promise", full, 302, "")
+	// What nobody is charged for (5xx, 403) is not held to the promise;
+	// every other status is.
+	for _, status := range []int{500, 502, 503, 599, 403} {
+		check(fmt.Sprintf("a %d is not held to the promise", status), full, status, "")
+	}
+	for _, status := range []int{404, 400, 429, 401, 402, 409, 204, 302, 304, 100, 199, 300, 499} {
+		check(fmt.Sprintf("an empty %d breaks it", status), full, status, "")
+	}
+	check("a 404 with an error body breaks it", full, 404, `{"error":"no such pair"}`)
+	check("a 404 with an error body is non-empty", nonEmpty, 404, `{"error":"no such pair"}`)
+	check("kept: a 404 that holds the promised answer", full, 404, `{"price":"1.25","quote":{"venue":"osmosis"},"asOf":"`+rfc(10)+`"}`)
+	// The space trimmed around an answer is one written-out set.
+	for _, r := range []rune{'\t', '\n', '\v', '\f', '\r', ' ', 0x85, 0xA0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000} {
+		require.True(t, paywall.AnswerSpace(r))
+		check(fmt.Sprintf("space: U+%04X alone is an empty answer", r), nonEmpty, 200, string(r))
+		check(fmt.Sprintf("space: kept, U+%04X around the answer is trimmed", r), fields, 200, string(r)+`{"price":1,"quote":{"venue":"x"}}`+string(r)+string(r))
+	}
+	for _, r := range []rune{0xFEFF, 0x1C, 0x1D, 0x1E, 0x1F, 0x200B, 0x180E, 0x2060, 0x0, 0x8, 0x7F, 0xFFFD} {
+		require.False(t, paywall.AnswerSpace(r))
+		check(fmt.Sprintf("not space: kept, U+%04X alone is an answer", r), nonEmpty, 200, string(r))
+		check(fmt.Sprintf("not space: U+%04X before the answer is not trimmed", r), fields, 200, string(r)+`{"price":1,"quote":{"venue":"x"}}`)
+		check(fmt.Sprintf("not space: U+%04X after the answer is not trimmed", r), fields, 200, `{"price":1,"quote":{"venue":"x"}}`+string(r))
+		check(fmt.Sprintf("not space: kept, U+%04X then the empty object is not the empty object", r), nonEmpty, 200, string(r)+"{}")
+	}
+	check("space: a mix around the empty object", nonEmpty, 200, "\u3000\u2028 {}\u00a0\u0085\n")
 	check("fields: an empty body", fields, 200, "")
 	check("fields: not JSON", fields, 200, "price: 1.25")
 	check("fields: an array", fields, 200, `[{"price":1}]`)
@@ -480,6 +503,9 @@ type nrPurchase struct {
 	Payer   string `json:"payer"`
 	Payment string `json:"payment"`
 	ID      string `json:"id"`
+	// In spellings: whether naming the payment as As gives the same ID.
+	As   string `json:"as,omitempty"`
+	Same bool   `json:"same,omitempty"`
 }
 
 type nrRead struct {
@@ -511,6 +537,7 @@ type retrievalVectors struct {
 	Errors         []string     `json:"errors"`
 	Keys           []ecKey      `json:"keys"`
 	Purchases      []nrPurchase `json:"purchases"`
+	Spellings      []nrPurchase `json:"spellings"`
 	Reads          []nrRead     `json:"reads"`
 	URLs           []nrURL      `json:"urls"`
 }
@@ -537,6 +564,34 @@ func buildRetrieval(t *testing.T) retrievalVectors {
 	} {
 		p.ID = paywall.PurchaseID(p.Network, p.PayTo, p.Scheme, p.Payer, p.Payment)
 		v.Purchases = append(v.Purchases, p)
+	}
+	// A transaction hash is read as the paywall reads it: trimmed (the
+	// answer-space set) and with a to z in upper case. Other payments
+	// are taken as they are.
+	spelled := func(scheme, payment, same string) {
+		p := nrPurchase{Network: network, PayTo: addr["seller"], Scheme: scheme, Payer: addr["buyer"], Payment: payment}
+		p.ID = paywall.PurchaseID(p.Network, p.PayTo, p.Scheme, p.Payer, p.Payment)
+		p.Same = p.ID == paywall.PurchaseID(p.Network, p.PayTo, p.Scheme, p.Payer, same)
+		p.As = same
+		v.Spellings = append(v.Spellings, p)
+	}
+	for _, scheme := range []string{paywall.Scheme, "exact", "upto"} {
+		spelled(scheme, strings.ToLower(tx), tx)
+		spelled(scheme, "  "+tx+"\n", tx)
+		spelled(scheme, "\t"+strings.ToLower(tx)+"\r\n", tx)
+		spelled(scheme, "\u3000\u2028"+strings.ToLower(tx)+"\u00a0\u0085", tx)
+		spelled(scheme, "9f86D081884c7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00a08", tx)
+		spelled(scheme, "\ufeff"+tx, tx)          // not space: another purchase
+		spelled(scheme, tx+"\x1f", tx)            // not space
+		spelled(scheme, "stra\u00dfe", "STRASSE") // only a to z change case
+		spelled(scheme, "stra\u00dfe", "STRA\u00dfE")
+		spelled(scheme, "\u0131d", "ID") // a dotless i is not an I
+		spelled(scheme, "9f 86", "9F 86")
+	}
+	for _, scheme := range []string{paywall.SchemeEscrow, "aether-prepaid", "aether-pull"} {
+		spelled(scheme, "req-a", "REQ-A")
+		spelled(scheme, " req-a ", "req-a")
+		spelled(scheme, "req-a", "req-a")
 	}
 	id := v.Purchases[0].ID
 	for _, key := range []string{"buyer", "stranger"} {
