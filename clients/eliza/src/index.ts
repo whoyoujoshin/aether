@@ -57,6 +57,10 @@ export function toolkitFromSettings(runtime: IAgentRuntime): AetherToolkit {
     // loopback, private and other internal addresses: local devnets only.
     // Off by default, since the model names the URL.
     allowPrivate: ["yes", "true", "on", "1"].includes(setting(runtime, "AETHER_FETCH_ALLOW_PRIVATE").toLowerCase()),
+    // AETHER_OSMOSIS_REST: comma-separated Osmosis REST endpoints. Unset:
+    // AETHER_QUOTE_SWAP is not offered (aether-1's default).
+    osmosisRest: setting(runtime, "AETHER_OSMOSIS_REST").split(",").map((s) => s.trim()).filter(Boolean),
+    ...(setting(runtime, "AETHER_OSMOSIS_POOL") ? { osmosisPool: Number(setting(runtime, "AETHER_OSMOSIS_POOL")) } : {}),
   });
 }
 
@@ -415,8 +419,9 @@ async function extractArgs(runtime: IAgentRuntime, spec: ToolSpec, def: ActionDe
   return args;
 }
 
-// Every tool, for the actions' descriptions.
-const ALL_SPECS = new AetherToolkit(new AetherClient({ rpc: DEFAULT_RPC }), Key.random()).specs();
+// Every tool, for the actions' descriptions. quote_swap is listed only with
+// Osmosis endpoints, so this dummy toolkit is given one; it is never called.
+const ALL_SPECS = new AetherToolkit(new AetherClient({ rpc: DEFAULT_RPC }), Key.random(), { osmosisRest: ["http://osmosis.invalid"] }).specs();
 
 function toAction(def: ActionDef): Action {
   const describe = (kit?: AetherToolkit) => kit?.specs().find((s) => s.name === def.tool);
@@ -457,7 +462,8 @@ export const walletProvider: Provider = {
     const kit = toolkits.get(runtime);
     if (!kit) return { text: "" };
     if (!kit.key) {
-      return { text: "Aether: read-only (no wallet key). You can check balances and transactions, search paid services and quote AETH to OSMO swaps.", values: { aetherAddress: "" } };
+      const quote = kit.specs().some((s) => s.name === "aether_quote_swap") ? " and quote AETH to OSMO swaps" : "";
+      return { text: `Aether: read-only (no wallet key). You can check balances and transactions, search paid services${quote}.`, values: { aetherAddress: "" } };
     }
     const s = kit.spendingStatus();
     return {
