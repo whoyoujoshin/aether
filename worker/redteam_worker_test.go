@@ -24,7 +24,7 @@ func (b *hostileBrain) assess(_ context.Context, j jobView) (decision, usage, er
 	if b.assessErr != nil {
 		return decision{}, usage{CostUSD: b.costEach}, b.assessErr
 	}
-	return decision{Take: true, Reason: b.reason, Note: b.note}, usage{CostUSD: b.costEach}, nil
+	return decision{Action: actTake, Reason: b.reason, Note: b.note}, usage{CostUSD: b.costEach}, nil
 }
 
 func (b *hostileBrain) write(_ context.Context, j jobView) (work, usage, error) {
@@ -209,15 +209,30 @@ func TestRedteam_Sound_HugeOrEmptyWorkIsNotDelivered(t *testing.T) {
 	}
 }
 
-// The model sees a job's title, description, budget, deliverWithin and
-// tags, and nothing else: not its id, poster, the state file or the
-// worker's settings.
+// The model sees a job's title, description, budget, deliverWithin, tags,
+// its check (the work has to pass it; such a job is taken only with
+// --checked-jobs) and the public questions with their answers, and
+// nothing else: not its id, poster, arbiter, who asked a question, the
+// state file or the worker's settings.
 func TestRedteam_Sound_ModelSeesOnlyTheSpec(t *testing.T) {
-	got := jobJSON(viewOf("deadbeefdeadbeef", &specDTO{Title: "T", Description: "D", Budget: "1 AETH", DeliverWithin: "24h", Tags: []string{"a"},
-		Arbiter: "aether1arb", Check: map[string]any{"program": "zzcheck"}}))
-	for _, leak := range []string{"deadbeef", "aether1arb", "zzcheck", "program"} {
+	w := &worker{self: selfAddr}
+	d := &jobDetail{Poster: "aether1poster", Spec: &specDTO{Title: "T", Description: "D", Budget: "1 AETH", DeliverWithin: "24h", Tags: []string{"a"},
+		Arbiter: "aether1arb", Check: map[string]any{"program": "zzcheck"}}}
+	d.Questions = append(d.Questions, struct {
+		ID     string `json:"id"`
+		Asker  string `json:"asker"`
+		Text   string `json:"text"`
+		Answer string `json:"answer"`
+	}{"qid123", "aether1asker", "Which?", "This one."})
+	got := jobJSON(w.viewOf("deadbeefdeadbeef", d))
+	for _, leak := range []string{"deadbeef", "aether1arb", "aether1poster", "aether1asker", "qid123", selfAddr} {
 		if strings.Contains(got, leak) {
 			t.Fatalf("the model is shown %q: %s", leak, got)
+		}
+	}
+	for _, shown := range []string{"zzcheck", "Which?", "This one."} {
+		if !strings.Contains(got, shown) {
+			t.Fatalf("the model isn't shown %q: %s", shown, got)
 		}
 	}
 }
