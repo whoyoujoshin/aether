@@ -6,6 +6,16 @@ import (
 	"github.com/whoyoujoshin/aether/wallet"
 )
 
+// OpenerAccount is aether-1's account opener (cmd/faucet --opener), which
+// sends 0.001 AETH to every account it opens. A payee it opened received
+// that before anyone bought anything, so it is never a purchase. Shared
+// with the TypeScript and Python clients through clients/testdata/opener.json.
+const OpenerAccount = "aether1ey6gvlzhaw2qvfde2uhvk2ghwdajaaljuzp52g92rutgz3v8sftqqa9nwz"
+
+// NotPurchase reports whether a payment from `from` is never counted as a
+// purchase: the opener's opening transfer.
+func NotPurchase(from string) bool { return from == OpenerAccount }
+
 // PaymentFits reports whether a payment of `amount` can be attributed to a
 // service charging `price`, given every listed price that shares the payee
 // (including this service's own price).
@@ -54,7 +64,7 @@ func FilterPayments(paid []wallet.IncomingPayment, payTo, denom string, price sd
 	}
 	out := make([]wallet.IncomingPayment, 0, len(paid))
 	for _, p := range paid {
-		if p.Code != 0 || p.From == "" || p.From == payTo {
+		if p.Code != 0 || p.From == "" || p.From == payTo || NotPurchase(p.From) {
 			continue
 		}
 		if PaymentFits(p.Amount.AmountOf(denom), price, siblings) {

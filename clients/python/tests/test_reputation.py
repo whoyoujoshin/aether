@@ -3,7 +3,10 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from pathlib import Path
+
 from aether_client import DIRECTORY_ADDRESS, IncomingPayment, Key, RatingSummary, find_services, payment_fits, rating_memo
+from aether_client.directory import OPENER_ACCOUNT
 
 
 class Reputation(unittest.TestCase):
@@ -32,7 +35,7 @@ class Reputation(unittest.TestCase):
                                 p(61, friend, rating_memo(url + "/", 3)), p(62, stranger, rating_memo(url, 1)),
                                 p(63, sock, rating_memo(url, 1)), p(64, stranger, rating_memo(url, 2)),
                                 p(65, friend, "x402-rate:9:" + url)],
-            payee: [p(50, me, "inv", 20_000), p(51, friend, "inv", 20_000), p(52, stranger, "inv", 20_000),
+            payee: [p(40, OPENER_ACCOUNT, "", 20_000), p(50, me, "inv", 20_000), p(51, friend, "inv", 20_000), p(52, stranger, "inv", 20_000),
                     p(53, payee, "self", 99), p(54, sock, "inv", 20_000, 5)],
         }
 
@@ -66,3 +69,9 @@ class Reputation(unittest.TestCase):
         self.assertTrue(payment_fits(500, 500, siblings))
         self.assertFalse(payment_fits(500, 1000, siblings))
         self.assertTrue(payment_fits(2, 1, siblings))
+
+
+class OpenerVector(unittest.TestCase):
+    def test_opener_account_matches_the_shared_vector(self):
+        data = json.loads((Path(__file__).resolve().parents[2] / "testdata" / "opener.json").read_text())
+        self.assertEqual(OPENER_ACCOUNT, data["mainnetAccount"])

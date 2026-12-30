@@ -41,7 +41,7 @@ export {
   presentEscrowPayment, releaseCallEscrow, getEscrowedCall, disputeBody, disputeCall,
 } from "./escrowCall.js";
 export type { EscrowOffer, SignedEscrowOffer, ReleaseCallEscrowResult, CallRecord, EscrowedCall, GetEscrowedCallOptions, DisputeFields, DisputeCallOptions, DisputeCallResult } from "./escrowCall.js";
-export { findServices, readSellerBonds, fetchManifest, normalizeURL, rateService, ratingMemo, paymentFits, DIRECTORY_ADDRESS, ANNOUNCE_PREFIX, DELIST_PREFIX, MANIFEST_PATH, RATE_PREFIX, DEFAULT_WINDOW } from "./directory.js";
+export { findServices, readSellerBonds, fetchManifest, normalizeURL, rateService, ratingMemo, paymentFits, DIRECTORY_ADDRESS, ANNOUNCE_PREFIX, DELIST_PREFIX, MANIFEST_PATH, RATE_PREFIX, DEFAULT_WINDOW, OPENER_ACCOUNT, NOT_PURCHASE_SENDERS } from "./directory.js";
 export type { Manifest, Service, Rating, RatingSummary, Reputation, FindServicesOptions } from "./directory.js";
 export { withdrawPrepaid } from "./withdraw.js";
 export { safeFetch, isInternalAddress, PrivateAddressError, UnsupportedUrlError, PRIVATE_ADDRESS, type SafeFetchOptions } from "./safeFetch.js";

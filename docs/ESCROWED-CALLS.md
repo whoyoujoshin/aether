@@ -195,7 +195,8 @@ What the Aether Arbiter ([ARBITER.md](ARBITER.md)) rules, in order:
 | Case | Evidence | Ruling | Model |
 |---|---|---|---|
 | The seller signed no receipt for this escrow | its record holds the call with no receipt, or (with the seller's signed offer for this escrow) answers "no such call"; the buyer shows none | refund, `no-receipt` | no |
-| The seller's record says the call is being served now | the record's `serving` mark | no ruling yet: `evidence_unavailable`, for at most 16 minutes from the arbiter's first sight of it | no |
+| The seller's record can't be read at all, and no receipt exists | the seller's signed offer for this escrow, the buyer's signed claim, and the seller unreachable through the whole grace | with a claim: refund, `no-receipt`; without one: `no_grounds` | no |
+| The seller's record says the call is being served now | the record's `serving` mark | no ruling yet: `evidence_unavailable`, for at most 16 minutes from the arbiter's first sight of it (dropping out and coming back doesn't renew it) | no |
 | The receipt's status is 500 or more, or 403 | the signed receipt | refund, `server-error` or `refused` | no |
 | The seller's record has the receipt but not the response | the record | refund, `no-response` | no |
 | The seller's record can't be read at all, and it signed a receipt for a served call | the buyer's copy of the receipt, the buyer's signed claim, and the seller unreachable through the whole grace | with a claim: refund, `no-response`; without one: `no_grounds` | no |
@@ -210,12 +211,21 @@ The refunds read from the seller's own signed receipt or its own record
 need no claim and nobody's word: anyone may ask. A claim is the buyer's,
 signed (`not_buyer` otherwise), because `nothing` ends in a release:
 without the signature a seller could ask for its own early payment. A
-record that can't be read is different: the seller signed that it served
-the call, the buyer may well hold the response, and anyone can ask for a
+record that can't be read is different: the buyer may well hold the
+response (with or without a receipt in hand), and anyone can ask for a
 ruling, so only the buyer's signed claim turns an unreachable seller into
 a refund. "Unreachable" means through the grace: the arbiter reads the
 record again five times over the 10 minutes, any read that works ends
-the wait, and at least three must have failed.
+the wait, and at least three must have failed. The grace starts at the
+first read that failed. An earlier ask that found the call being served
+doesn't count towards it, and the arbiter's own reads cover such a call
+too.
+
+Receipts carry whole seconds. If the buyer shows the receipt of a try
+that wasn't served and the seller's record holds a receipt of the same
+second or later, the record's is the one ruled on: an unserved try frees
+the escrow for another, a served one ends it, so the served one came
+last.
 
 **Which receipt is ruled on.** The buyer's copy, where it has one: it is
 what the buyer got. The seller's record replaces it only where the
@@ -547,8 +557,10 @@ weaker protection of its own).
   then is ruled against on the buyer's signed claim. The design didn't
   say what happens when the evidence can't be fetched.
 - **Review fixes** (after the first draft): the buyer's receipt is the
-  one ruled on; an unreadable record needs the buyer's claim and a seller
-  unreachable through the grace; a listing alone is no consent; the
+  one ruled on (a same-second served retry in the seller's record wins
+  over an unserved try); an unreadable record needs the buyer's claim,
+  receipt or not, and a seller unreachable through a grace counted from
+  the first failed read; a listing alone is no consent; the
   record is written before the upstream is asked; one test of "not
   served" for paywall and arbiter; responses are held, never streamed.
 - **Buyers can't be refused for their record before serving** (under

@@ -474,7 +474,7 @@ func toolGetEscrowedCall(ctx context.Context, _ *mcp.CallToolRequest, in getEscr
 
 type disputeCallInput struct {
 	EscrowID       uint64 `json:"escrowId" jsonschema:"the call's escrow (fetch_paid's payment.escrowId)"`
-	Claim          string `json:"claim,omitempty" jsonschema:"what went wrong: \"nothing\" (no response arrived) or \"bad\" (the response isn't what the service sells). Left out, the arbiter rules only on the record: it refunds a call the seller signed no receipt for, answered with a server error, or can't show the response of"`
+	Claim          string `json:"claim,omitempty" jsonschema:"what went wrong: \"nothing\" (no response arrived) or \"bad\" (the response isn't what the service sells). Left out, the arbiter rules only on the record: it refunds a call the seller signed no receipt for, answered with a server error, or can't show the response of. A seller whose record can't be read at all is ruled against only on a claim"`
 	Detail         string `json:"detail,omitempty" jsonschema:"with claim bad: what is wrong with the answer, in your words (up to 2000 bytes). The arbiter and the ruling's readers see it"`
 	ArbiterURL     string `json:"arbiterUrl,omitempty" jsonschema:"where the escrow's arbiter takes ruling requests; left out for an arbiter this network's operators run"`
 	MaxAmount      string `json:"maxAmount,omitempty" jsonschema:"required unless checkOnly: the most to pay the arbiter for the ruling, WITH its unit, e.g. \"20 AETH\". The arbiter's fee is its own: it can be more than the call cost"`

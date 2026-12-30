@@ -201,6 +201,12 @@ def find_services(client: AetherClient, query: str = "", max_price: Optional[str
     return out
 
 
+# aether-1's account opener, which sends 0.001 AETH to every account it
+# opens: never a purchase (Go directory.OpenerAccount; clients/testdata/opener.json).
+OPENER_ACCOUNT = "aether1ey6gvlzhaw2qvfde2uhvk2ghwdajaaljuzp52g92rutgz3v8sftqqa9nwz"
+NOT_PURCHASE_SENDERS = frozenset({OPENER_ACCOUNT})
+
+
 def payment_fits(amount: int, price: int, siblings: list) -> bool:
     """A payment of amount is attributed to price when price is the highest sibling price it covers."""
     if price <= 0 or amount < price:
@@ -240,7 +246,8 @@ def _assess(client, services, directory_payments, trusted, window):
         for s, price in zip(group, prices):
             first_paid, payments, volume = {}, 0, 0
             for p in paid:
-                if p.code != 0 or not p.sender or p.sender == pay_to or p.height < since:
+                if (p.code != 0 or not p.sender or p.sender == pay_to or p.sender in NOT_PURCHASE_SENDERS
+                        or p.height < since):
                     continue
                 if not unique and not payment_fits(p.amount, price, prices):
                     continue
