@@ -60,11 +60,17 @@ Left out at first:
 
 **seller and jobmatch** read what the explorer and the hosted MCP already
 read, through the same code (the directory, the job board, bonds and
-ERC-8004 links), cached in agentservices: the directory for 5 minutes,
-the board for 30 seconds, settled escrows and job specs for good. A
-section the chain or Base can't answer is named in `unavailable`, never
-shown as zero, and jobmatch answers 502 rather than an empty list when the
-board can't be read. They need the job board's host for job titles
+ERC-8004 links), over one connection to the node, cached in
+agentservices: the directory for 5 minutes, the board and open escrows for
+30 seconds, settled escrows and job specs until a size cap (2,048 specs,
+20,000 escrows). Every chain read gives up after 20 seconds and drops the
+connection, so a node that stops answering fails a request instead of
+holding it. A section the chain or Base can't answer is named in
+`unavailable`, never shown as zero: a seller's or poster's record with an
+escrow that couldn't be read is left out, not shown with that hire as
+open. jobmatch answers 502 rather than an empty list when the board can't
+be read, reads at most 300 open jobs' specs a call, and names a `before`
+height to ask with for older ones. They need the job board's host for job titles
 (`install-mainnet.sh` points agentservices at the local one when
 `JOBBOARD=yes`). After installing, route `/svc/seller` and `/svc/jobmatch`
 in Caddy like the others (ports 8418 and 8419), set Base prices if wanted

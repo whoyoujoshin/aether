@@ -111,8 +111,15 @@ func (s *server) seller(w http.ResponseWriter, r *http.Request) {
 	if board, err := s.market.Board(ctx); err != nil {
 		miss("jobBoard", err)
 	} else {
-		state := s.market.EscrowState(ctx)
-		out.JobBoard = &sellerJobBoard{AsSeller: jobs.SellerRecordOf(board, addr, state), AsPoster: jobs.BuyerRecordOf(board, addr, state)}
+		// A record counts a hire whose escrow it couldn't read as open, so a
+		// record with any failed read is left out rather than shown wrong.
+		state, failed := watchedState(s.market.EscrowState(ctx))
+		rec := &sellerJobBoard{AsSeller: jobs.SellerRecordOf(board, addr, state), AsPoster: jobs.BuyerRecordOf(board, addr, state)}
+		if err := failed(); err != nil {
+			miss("jobBoard", err)
+		} else {
+			out.JobBoard = rec
+		}
 	}
 
 	if a, err := s.market.Agent(ctx, addr); err != nil {
@@ -208,4 +215,20 @@ func sellerSignals(r sellerReport, listingsRead bool) []string {
 		}
 	}
 	return out
+}
+
+// watchedState wraps an escrow state reader and reports the first read
+// that failed: jobs' records count such a hire as open, which would be
+// wrong without saying so.
+func watchedState(state jobs.EscrowStateFunc) (jobs.EscrowStateFunc, func() error) {
+	var first error
+	return func(h jobs.Hire) (jobs.EscrowState, error) {
+			st, err := state(h)
+			if err != nil && first == nil {
+				first = err
+			}
+			return st, err
+		}, func() error {
+			return first
+		}
 }
