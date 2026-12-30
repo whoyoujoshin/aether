@@ -437,8 +437,8 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 				Message: fmt.Sprintf("the seller's record of the call paid by escrow %d can't be read right now. It has until %s to answer; ask again then, and if it stayed unreachable the call is ruled on without it", id, until.UTC().Format(time.RFC3339))}
 		}
 	} else if !dry && (view == nil || view.Serving == 0) {
-		// The seller's service answered: any wait is over.
-		s.store.clearEvidenceWait(key)
+		// The seller's service answered: any unreachable window is over.
+		s.store.sellerReached(key, s.now())
 	}
 
 	r := &Ruling{
@@ -683,7 +683,7 @@ func (s *service) probeWaits(ctx context.Context) {
 			// Still being served: the first sight of that stays.
 			_, _ = s.store.servingSeen(key, at, s.now())
 		default:
-			s.store.clearEvidenceWait(key)
+			s.store.sellerReached(key, s.now())
 		}
 	}
 }

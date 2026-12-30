@@ -204,6 +204,32 @@ func (s *store) servingSeen(key string, at callWait, now time.Time) (*callWait, 
 	return &at, nil
 }
 
+// sellerReached records that the seller's record of key's call was read
+// and doesn't say the call is being served. Any unreachable window is
+// over, and the arbiter stops reading it again. A first sight of the call
+// being served is kept, though, with nothing left to probe: a seller whose
+// record says "not serving" to one read and "serving" to the next doesn't
+// get a new serving window each time.
+func (s *store) sellerReached(key string, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok := s.waits[key]
+	if !ok {
+		return
+	}
+	if w.Serving == "" {
+		next := map[string]callWait{}
+		for k, v := range s.waits {
+			if k != key {
+				next[k] = v
+			}
+		}
+		_ = s.saveWaits(next)
+		return
+	}
+	_ = s.saveWaits(s.withWait(key, callWait{First: w.Serving, Serving: w.Serving}, now))
+}
+
 func (s *store) clearEvidenceWait(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

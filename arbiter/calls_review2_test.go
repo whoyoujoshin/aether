@@ -148,8 +148,10 @@ func TestCall_ProbesCoverACallSeenBeingServed(t *testing.T) {
 	w.down = false
 	_ = os.Remove(filepath.Join(w.callsDir, fmt.Sprintf("%d.json", id)))
 	w.svc.probeWaits(context.Background())
-	if w.svc.store.evidenceWait(key) != nil {
-		t.Fatal("the wait outlived a read that found the call finished")
+	// Only the first sight of it being served stays, with nothing left to
+	// read again.
+	if wait := w.svc.store.evidenceWait(key); wait != nil && (len(wait.URLs) != 0 || wait.Failed != 0 || wait.Serving != seen) {
+		t.Fatalf("the wait outlived a read that found the call finished: %+v", wait)
 	}
 }
 
@@ -258,5 +260,34 @@ func TestCall_APromiseKeptAtThePaywallIsKeptAtTheArbiter(t *testing.T) {
 		if len(w.chain.sends) != 0 {
 			t.Fatalf("%s: an answer the paywall rightly served was refunded", name)
 		}
+	}
+}
+
+// A seller whose record says "not serving" to one of the arbiter's reads
+// and "serving" to the next doesn't get a new serving window: the first
+// sight is kept when a read finds the call not being served.
+func TestCall_ANotServingReadDoesNotRenewTheServingWindow(t *testing.T) {
+	w := newCallWorld(t)
+	id, o := w.lock()
+	w.serving(id, o)
+	req := callRequest{EscrowID: id}
+	_, _, err := w.svc.ruleCall(context.Background(), req)
+	r := wantRefusal(t, err, "evidence_unavailable")
+	until := w.now.Add(paywall.PaidRequestTimeout + servingSlack)
+	if r.Retry != until.Format(time.RFC3339) {
+		t.Fatalf("retry %s", r.Retry)
+	}
+	// A probe finds the record no longer saying "being served".
+	record := filepath.Join(w.callsDir, fmt.Sprintf("%d.json", id))
+	_ = os.Remove(record)
+	w.now = w.now.Add(4 * time.Minute)
+	w.svc.probeWaits(context.Background())
+	// The record says "being served" again, with a fresh time.
+	w.now = w.now.Add(4 * time.Minute)
+	w.serving(id, o)
+	_, _, err = w.svc.ruleCall(context.Background(), req)
+	r = wantRefusal(t, err, "evidence_unavailable")
+	if r.Retry != until.Format(time.RFC3339) {
+		t.Fatalf("the serving window moved: retry %s, want %s", r.Retry, until.Format(time.RFC3339))
 	}
 }

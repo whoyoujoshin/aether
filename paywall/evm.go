@@ -256,6 +256,11 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 		return
 	}
 
+	if p.cfg.Promise != nil {
+		// The held answer is checked against the promise below, so it has
+		// to arrive as the bytes the promise is about, not compressed.
+		r.Header.Del("Accept-Encoding")
+	}
 	buf := &heldResponse{header: http.Header{}, status: http.StatusOK}
 	// Payer(w) names who pays while the upstream runs; the header is
 	// replaced by the settlement's, or removed if nothing settles.
@@ -276,6 +281,20 @@ func (p *Paywall) serveEVM(w http.ResponseWriter, r *http.Request, pay x402.Paym
 		buf.header.Del(HeaderPaymentResponseV2)
 		buf.writeTo(w) // the request failed: nothing is settled, nothing charged
 		return
+	}
+
+	if c := p.cfg.Promise; c != nil {
+		// The promise is in the Base offer too (signedOffers): an answer
+		// that breaks it is answered 502 promise_broken and never settled,
+		// so the same authorization buys a good answer later.
+		if broken := c.CheckAnswer(status, buf.body.Bytes(), p.cfg.Now()); broken != nil {
+			logEVM(req, payer, "not charged: the upstream's answer broke this service's promise ("+broken.Detail+")")
+			log.Printf("paywall: the upstream's answer to %s %s paid on %s by %s broke this service's promise (%s): answered 502 in its place, nothing settled", r.Method, r.URL.Path, req.Network, payer, broken.Detail)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write(promiseBrokenBody(broken))
+			return
+		}
 	}
 
 	s, ok := settle()
