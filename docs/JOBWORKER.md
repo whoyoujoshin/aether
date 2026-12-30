@@ -33,7 +33,7 @@ Each round (`--every`, 2 minutes by default):
 - **Jobs with a check** (docs/VERIFIED-WORK.md), only with `--checked-jobs`. The model is shown the check when it decides and when it writes. Before anything is delivered, the worker runs the check on the work with `run_job_check`:
   - if it passes, the work is delivered (`deliver_job` runs the check once more itself);
   - if it fails, the model gets the end of the check's output once and writes a revision, which counts against the job's cap like any other call;
-  - if the revision fails too, or the check can't be run, nothing is delivered. The worker never passes `allowFailingCheck`.
+  - if the revision fails too, or the check can't be run, nothing is delivered. The worker never passes `allowFailingCheck`. A check that can't be run at all (`JOB_CHECK_UNAVAILABLE`, for example a `docker pull` that timed out) is tried again for up to three rounds before the hire is declined, so a passing registry outage doesn't cost it.
 
   **Warning: turn `--checked-jobs` on only on a spare machine.** Running a check runs the poster's container on the machine, which is close to giving them root. Never turn it on on a computer with keys or personal files on it.
 

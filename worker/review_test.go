@@ -422,3 +422,43 @@ func TestClipCutsOnce(t *testing.T) {
 		t.Fatalf("20 clips of a 40 KB text took %s", d)
 	}
 }
+
+// A check that can't be run at all (JOB_CHECK_UNAVAILABLE: agentmcp's
+// answer for any runner failure, a docker pull that timed out included)
+// is waited on for checkUnavailableRounds rounds before the hire is given
+// up, from run_job_check and from deliver_job's own run of the check.
+func TestCheckUnavailableIsWaitedOn(t *testing.T) {
+	unavailable := func() error { return &toolError{Code: "JOB_CHECK_UNAVAILABLE", Message: "docker pull timed out"} }
+	for _, tool := range []string{"run_job_check", "deliver_job"} {
+		t.Run(tool+" recovers", func(t *testing.T) {
+			f, b := newWallet(t), &fakeBrain{take: true, complete: true, costEach: 0.01, ceilingUSD: 0.1}
+			f.addChecked("j1", goodSpec("A sum"), passCheck)
+			w := hired(t, f, b, "j1", "")
+			f.fail[tool] = []error{unavailable(), unavailable()}
+			for i := 0; i < checkUnavailableRounds-1; i++ {
+				tick(t, w)
+				if r, _ := w.st.job("j1"); r.Status == jobDeclined || r.RefundOwed || f.called("refund_escrow") != 0 {
+					t.Fatalf("round %d: the hire was given up: %+v", i, r)
+				}
+			}
+			tick(t, w)
+			if r, _ := w.st.job("j1"); r.Status != jobDelivered || len(b.written) != 1 {
+				t.Fatalf("record %+v, written %d", r, len(b.written))
+			}
+		})
+		t.Run(tool+" stays down", func(t *testing.T) {
+			f, b := newWallet(t), &fakeBrain{take: true, complete: true, costEach: 0.01, ceilingUSD: 0.1}
+			f.addChecked("j1", goodSpec("A sum"), passCheck)
+			w := hired(t, f, b, "j1", "")
+			for i := 0; i < checkUnavailableRounds; i++ {
+				f.fail[tool] = append(f.fail[tool], unavailable())
+			}
+			for i := 0; i < checkUnavailableRounds; i++ {
+				tick(t, w)
+			}
+			if r, _ := w.st.job("j1"); r.Status != jobDeclined || !r.Refunded || len(b.written) != 1 {
+				t.Fatalf("record %+v, written %d", r, len(b.written))
+			}
+		})
+	}
+}

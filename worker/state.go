@@ -51,6 +51,9 @@ type jobRecord struct {
 	CheckPassed bool `json:"checkPassed,omitempty"`
 	// Revised: the model was given a failing check's output once.
 	Revised bool `json:"revised,omitempty"`
+	// CheckUnavailable counts rounds in which the job's check couldn't be
+	// run at all (JOB_CHECK_UNAVAILABLE), up to checkUnavailableRounds.
+	CheckUnavailable int `json:"checkUnavailable,omitempty"`
 	// InviteDeclined: the poster's invitation was declined on chain.
 	InviteDeclined bool `json:"inviteDeclined,omitempty"`
 	// Settled is how a delivered hire's escrow ended: paid or refunded.
