@@ -153,6 +153,11 @@ The facilitator refuses the payment, with the reason in brackets, unless all of 
      sponsored payments.
    A mismatch, a missing allowance, or a rate-limit breach fails closed.
 7. `timeout_height`, if set, is above the latest block (`..._expired`).
+   A facilitator MAY also require one, refusing a transaction with none,
+   or with one further ahead than the payment's window allows, as one that
+   could be held and broadcast long after the request (`..._timeout`).
+   Aether's facilitator, when configured to, accepts up to the latest
+   height plus clamp(`maxTimeoutSeconds`, 60, 600) plus 40 blocks.
 8. The signer info's sequence is at least the account's current sequence
    (`..._sequence`), so a transaction already included is refused. A later
    sequence is allowed for a payer whose earlier transactions wait in the

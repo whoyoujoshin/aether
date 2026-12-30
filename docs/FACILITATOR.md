@@ -76,6 +76,14 @@ protocol is the one in [x402/scheme_exact_cosmos.md](x402/scheme_exact_cosmos.md
 | `--fee-sponsor-max-fee` | 1000 uaeth when sponsoring | 1000 |
 | `--fee-sponsor-max-gas` | 400000 when sponsoring | 400000 |
 | `--fee-sponsor-per-payer` | 10 a minute when sponsoring | 10 |
+| `--require-timeout` | off | on once your buyers sign a timeout height (Aether's clients have since v1.0.24) |
+
+With `--require-timeout` an exact payment needs a `timeout_height`, at
+most latest + clamp(`maxTimeoutSeconds`, 60, 600) + 40: the buyers' own
+rule plus 20 blocks for a buyer whose node is ahead. A payment with none,
+or one further ahead, could be held and broadcast long after the request;
+it's refused `invalid_exact_cosmos_payload_timeout`. The paywall's
+in-process facilitator takes the same as `--exact-require-timeout`.
 
 `X-Forwarded-For` is believed only when the connection comes from a
 `--trusted-proxies` address. A caller who reaches the port directly

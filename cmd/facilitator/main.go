@@ -48,6 +48,7 @@ func main() {
 	grpcEndpoint := flag.String("grpc", "localhost:9090", "node gRPC endpoint")
 	chainID := flag.String("chain-id", "aether-1", "chain payments are on")
 	maxConcurrent := flag.Int("max-concurrent", 32, "most /verify and /settle requests handled at once (each simulates on the node); more get 503")
+	requireTimeout := flag.Bool("require-timeout", false, "refuse an exact payment with no timeout_height, or one further ahead than its window allows (latest + clamp(maxTimeoutSeconds, 60, 600) + 40), so a payment can't be held and broadcast long after the request. Off by default: buyers built before v1.0.24 sign none")
 	settleTimeout := flag.Duration("settle-timeout", 80*time.Second, "how long /settle waits for the transaction to land in a block (a requirement's maxTimeoutSeconds, when larger, wins); the default answers before @x402/core's 90s facilitator timeout")
 	verifyTimeout := flag.Duration("verify-timeout", 20*time.Second, "how long /verify may spend checking a payment against the node")
 	claimsDir := flag.String("claims-dir", "", "directory of settlement claims (docs/x402/scheme_exact_cosmos.md, Settlement), shared by every facilitator instance on this host: a payment settles once, under one settlementId, and a retry after a restart reconciles instead of re-broadcasting. Empty keeps claims in memory, which forgets them on restart")
@@ -90,6 +91,7 @@ func main() {
 	f.SettleTimeout = *settleTimeout
 	f.Claims = claims
 	f.Sponsor = sponsor
+	f.RequireTimeout = *requireTimeout
 
 	srvCfg := newServer(f, serverConfig{
 		claimsDir:     *claimsDir,

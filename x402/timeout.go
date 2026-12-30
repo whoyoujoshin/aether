@@ -42,3 +42,17 @@ func ExactTimeoutHeight(latest int64, maxTimeoutSeconds int) uint64 {
 	}
 	return uint64(latest) + uint64(s) + ExactTimeoutMarginBlocks
 }
+
+// RequireTimeoutSlackBlocks is how far past a buyer's own rule a
+// timeout_height may sit before a facilitator that requires one refuses
+// it: the buyer's node may be a few blocks ahead of the facilitator's.
+const RequireTimeoutSlackBlocks = 20
+
+// RequireTimeoutLimit is the furthest timeout_height a facilitator with
+// RequireTimeout accepts, given its own latest height: what
+// ExactTimeoutHeight gives a buyer at that height, plus
+// RequireTimeoutSlackBlocks. A payment signed by Aether's clients is
+// always under it; one meant to be held for later is not.
+func RequireTimeoutLimit(latest int64, maxTimeoutSeconds int) uint64 {
+	return ExactTimeoutHeight(latest, maxTimeoutSeconds) + RequireTimeoutSlackBlocks
+}
