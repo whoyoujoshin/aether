@@ -240,7 +240,8 @@ func TestHelp_SaysWhenBaseIsSettledFirst(t *testing.T) {
 		rec := httptest.NewRecorder()
 		(&handler{svc: w.svc}).help(rec, httptest.NewRequest(http.MethodGet, "/help", nil))
 		var got struct {
-			Ruling map[string]string `json:"ruling"`
+			Charged string            `json:"charged"`
+			Ruling  map[string]string `json:"ruling"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
@@ -252,6 +253,13 @@ func TestHelp_SaysWhenBaseIsSettledFirst(t *testing.T) {
 		}
 		if !first && !strings.Contains(before, onlyAfter) {
 			t.Fatalf("settled after, /help doesn't say so: %q", before)
+		}
+		// The top-level line says plainly whether a request turned down is charged.
+		if first && !strings.Contains(got.Charged, "still charged and not refunded") {
+			t.Fatalf("settled first, /help's charged line doesn't say a turned-down request is charged: %q", got.Charged)
+		}
+		if !first && !strings.Contains(got.Charged, "a request turned down costs nothing") {
+			t.Fatalf("settled after, /help's charged line doesn't say a turned-down Base request is free: %q", got.Charged)
 		}
 	}
 }

@@ -772,7 +772,9 @@ func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
 	}
 	before := "GET /check?job=<id> (free) runs every test but the judgment: a payment in USDC on Base is settled only after a ruling, while a payment in AETH is settled before the request is served, so ask /check first when paying in AETH"
 	limits := "the model is asked a limited number of times a UTC day (daily_limit) and about one job (job_limit); once a number of the day's asks have ended without a ruling, requests paid in USDC on Base, which are charged only for a ruling, are refused unruled_limit until midnight UTC, and requests paid in AETH are still taken"
+	charged := "for a ruling only when paying in USDC on Base: such a payment is settled after the ruling, so a request turned down costs nothing. A payment in AETH is settled before the request is served, so a request turned down (a job this arbiter can't rule on, too early, already ruled) is still charged: ask GET /check?job=<id> first"
 	if h.svc.baseSettledFirst {
+		charged = "for every request, ruled or not: a payment in AETH or in USDC on Base is settled before the request is served, so a request turned down (a job this arbiter can't rule on, too early, already ruled) is still charged and not refunded. Ask GET /check?job=<id> (free) first: it runs every test but the judgment"
 		before = "GET /check?job=<id> (free) runs every test but the judgment. Every payment, in AETH or in USDC on Base, is settled before the request is served, so a request that ends without a ruling is still charged: ask /check first"
 		limits = "the model is asked a limited number of times a UTC day (daily_limit) and about one job (job_limit)"
 	}
@@ -781,6 +783,7 @@ func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
 		"what":    "A neutral arbiter for the Aether job board. Name its address as the arbiter when you hire (hire_for_job arbiter, or as a seller trustArbiter / a bond's arbiters); when buyer and seller disagree, either asks it for a ruling, and it releases the escrow to the seller or refunds it to the buyer. Every ruling's sha256 is in the memo of the transaction that settles the escrow.",
 		"arbiter": h.svc.chain.Address(),
 		"chainId": h.svc.chain.ChainID(),
+		"charged": charged,
 		"ruling": map[string]string{
 			"request":  `POST / {"jobId": "<the job's 16 hex digits>"} (paid; anyone may ask, and the ruling is the same whoever does)`,
 			"response": "200 with the ruling once its transaction is in a block, or 202 while it's on its way; any other answer means no ruling was made",

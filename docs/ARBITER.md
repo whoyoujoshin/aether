@@ -195,7 +195,8 @@ same refusal a paid request would get. Ask it first, however you pay:
   after it would let a buyer whose payment then fails (USDC moved away,
   the authorization cancelled) have the ruling for nothing. The offer
   allows 10 minutes, since a ruling waits for the model and for its
-  block.
+  block. `/help`'s top-level `charged` line says which way this Arbiter
+  charges, so a requester sees it before paying.
 - **AETH** (20 AETH) is settled before the request is served, so a refusal
   after paying keeps the payment. `/check` is how you know beforehand.
 
