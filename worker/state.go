@@ -54,8 +54,15 @@ type jobRecord struct {
 	// InviteDeclined: the poster's invitation was declined on chain.
 	InviteDeclined bool `json:"inviteDeclined,omitempty"`
 	// Settled is how a delivered hire's escrow ended: paid or refunded.
-	Settled string    `json:"settled,omitempty"`
-	At      time.Time `json:"at"`
+	Settled string `json:"settled,omitempty"`
+	// EscrowID is the escrow of a hire the worker declined; RefundOwed
+	// while it still has to be refunded to its buyer, Refunded once it
+	// is, and RefundNote says how that went.
+	EscrowID   uint64    `json:"escrowId,omitempty"`
+	RefundOwed bool      `json:"refundOwed,omitempty"`
+	Refunded   bool      `json:"refunded,omitempty"`
+	RefundNote string    `json:"refundNote,omitempty"`
+	At         time.Time `json:"at"`
 }
 
 // state is the worker's state file: every job it has looked at and the
@@ -162,6 +169,21 @@ func (s *state) unsettled() []string {
 	var ids []string
 	for id, r := range s.Jobs {
 		if r.Status == jobDelivered && r.Settled == "" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// refundsOwed lists the declined hires whose escrow is still to be
+// refunded.
+func (s *state) refundsOwed() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var ids []string
+	for id, r := range s.Jobs {
+		if r.RefundOwed {
 			ids = append(ids, id)
 		}
 	}

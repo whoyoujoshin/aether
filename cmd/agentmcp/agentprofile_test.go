@@ -339,11 +339,22 @@ func TestInviteToJob(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, job.Poster, pinbox.Account)
 	require.Equal(t, jobs.InboxAwaitingOffers, pinbox.Items[0].Kind)
+	// The agent's own inbox says whether this server runs job checks; an
+	// inbox read by address, or on the keyless server, doesn't.
+	require.Equal(t, "off", sinbox.JobChecks)
+	require.Empty(t, pinbox.JobChecks)
+	was := jobCheckRunner
+	jobCheckRunner = jobs.DockerRunner{}
+	_, cinbox, err := toolJobInbox(ctx, nil, jobInboxInput{})
+	jobCheckRunner = was
+	require.NoError(t, err)
+	require.Equal(t, "docker", cinbox.JobChecks)
 	_, _, err = toolJobInboxPublic(ctx, nil, publicAddressInput{})
 	requireCode(t, err, codeInvalidArgument)
 	_, pub, err := toolJobInboxPublic(ctx, nil, publicAddressInput{Address: seller})
 	require.NoError(t, err)
 	require.Equal(t, jobs.InboxInvited, pub.Items[0].Kind)
+	require.Empty(t, pub.JobChecks)
 	got, err := a2aSkills["job_inbox"](ctx, []byte(`{"address":"`+seller+`"}`))
 	require.NoError(t, err)
 	require.Equal(t, 1, got.(jobInboxOutput).Act)

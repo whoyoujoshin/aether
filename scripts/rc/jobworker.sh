@@ -8,7 +8,8 @@
 # check wants that line. Job checks run through a stand-in for docker that
 # runs the check's script here, with no container.
 #
-#   1. a dry run sends nothing, and makes the worker's key
+#   1. a dry run sends nothing, and makes the worker's key; --checked-jobs
+#      with an agentmcp that has checks off refuses to start
 #   2. live: the worker offers the budget on the jobs it can do and skips
 #      the rest (the model's no, a USDC budget, a rush job) without an offer
 #   3. hired by a protected escrow (pays at its deadline, no arbiter): the
@@ -25,7 +26,8 @@
 #      publish it again
 #   7. jobs with a check: work that passes is delivered; work that fails
 #      goes back to the model once with the check's output and is delivered
-#      when the revision passes; work that still fails is never delivered
+#      when the revision passes; work that still fails is never delivered,
+#      and that hire's escrow is refunded to the buyer
 #   8. a question (--ask-questions): asked once in public, and the job is
 #      offered on once its poster answers
 #   9. invitations: an invited job the worker can do gets an offer, and one
@@ -261,6 +263,16 @@ W=$(sed -n 's/.*working as \(aether1[a-z0-9]*\).*/\1/p' $S/dry.log | head -1)
 grep -q "would take it at 1 AETH" $S/dry.log || fail "the dry run didn't say what it would offer: $(cat $S/dry.log)"
 [ "$(python3 -c "import json;print(json.load(open('$S/dry.json'))['jobs']['$A']['status'])")" = would_offer ] || fail "dry state"
 echo "   worker $W; would offer 1 AETH on $A, sent nothing"
+# --checked-jobs with an agentmcp that doesn't run checks: the worker stops
+# before it looks at a job.
+NOCHECKS=("${AARGS[@]:0:${#AARGS[@]}-2}")
+before=$(wc -l < $S/model-requests)
+if env "${KEYENV[@]}" $S/bin/jobworker "${WARGS[@]}" --once --state $S/nochecks.json "${NOCHECKS[@]}" > $S/nochecks.log 2>&1; then
+  cat $S/nochecks.log; fail "--checked-jobs ran with an agentmcp that has checks off"
+fi
+grep -q -- '--checked-jobs needs an agentmcp that runs job checks' $S/nochecks.log || { cat $S/nochecks.log; fail "the refusal doesn't say why"; }
+[ "$(wc -l < $S/model-requests)" = "$before" ] || fail "the model was asked although checks are off"
+echo "   --checked-jobs without --job-checks docker on agentmcp: refused to start"
 send miner $W 2000000uaeth >/dev/null
 
 echo "== 2: live: offers and skips"
@@ -328,6 +340,8 @@ escrow buyer $W 500000uaeth "job:$E" refund 72h >/dev/null
 waitfor $E declined
 [ "$(requests write)" = 1 ] || fail "the model was asked to write $(requests write) times, want 1 (the sea only)"
 echo "   declined: $(python3 -c "import json;print(json.load(open('$S/state.json'))['jobs']['$E']['reason'])")"
+# That escrow refunds the buyer at its deadline by itself: the worker sends no refund.
+[ "$(field $E refundOwed)" = "" ] && [ "$(field $E refunded)" = "" ] || fail "a refund was recorded for an escrow that refunds by itself"
 
 echo "== 5: without --profile and --ask-questions nothing was published or asked; a restart"
 grep -q 'profile published' $S/worker.log && fail "a profile was published without --profile"
@@ -365,7 +379,14 @@ C3=$(job "a sum always wrong" "1 AETH" 24h "" checked)
 for j in "$C1" "$C2" "$C3"; do isjob "$j"; done
 for j in $C1 $C2 $C3; do waitfor $j offered; done
 for j in $C1 $C2 $C3; do escrow buyer $W 1000000uaeth "job:$j" release 72h >/dev/null; done
+b0=$(bal $(HOME=$S/a $B keys show buyer -a $KR --home $H))
 waitfor $C1 delivered; waitfor $C2 delivered; waitfor $C3 declined
+# The declined hire's escrow paid the worker at its deadline: the worker
+# refunds it, so the buyer doesn't pay for work that never came.
+for i in $(seq 1 30); do [ "$(field $C3 refunded)" = True ] && break; sleep 2; done
+[ "$(field $C3 refunded)" = True ] && [ "$(field $C3 refundOwed)" = "" ] || fail "the declined hire wasn't refunded: $(field $C3 refundNote)"
+[ $(( $(bal $(HOME=$S/a $B keys show buyer -a $KR --home $H)) - b0 )) = 1000000 ] || fail "the buyer didn't get the declined hire's 1 AETH back"
+[ "$(field $C1 refunded)" = "" ] && [ "$(field $C2 refunded)" = "" ] || fail "a delivered hire was refunded"
 AH=$(printf 'answer: 42' | sha256sum | cut -c1-64)
 for j in $C1 $C2; do [ "$(memo $(field $j txHash))" = "job-deliver:$j:$AH" ] || fail "the checked delivery of $j on chain"; done
 [ "$(field $C1 revised)" = "" ] && [ "$(field $C2 revised)" = True ] && [ "$(field $C3 revised)" = True ] || fail "which jobs were revised"
@@ -378,7 +399,7 @@ for x in r:
     assert x["earlier"]=="answer: 41" and "FAIL: want the line answer: 42, got: answer: 41" in x["checkOutput"], x
 print("   the revision was shown its earlier work and the check's output:", r[0]["checkOutput"].strip())
 PYEOF
-echo "   passing work delivered; failing work revised once: delivered when it then passed, declined when it didn't ($(field $C3 reason))"
+echo "   passing work delivered; failing work revised once: delivered when it then passed, declined when it didn't ($(field $C3 reason)), and that hire's escrow $(field $C3 escrowId) was $(field $C3 refundNote)"
 
 echo "== 8: a question (--ask-questions)"
 Q=$(job "a vague sea" "1 AETH" 24h); isjob "$Q"
@@ -416,7 +437,7 @@ $S/bin/jobworker --report --state $S/state.json > $S/report.txt || fail "--repor
 python3 - "$S/report.txt" "$A" "$C3" "$Q" <<'PYEOF' || { cat $S/report.txt; fail "the report"; }
 import sys
 t=" ".join(open(sys.argv[1]).read().split()); a,c3,q=sys.argv[2:]
-for want in ["delivered 3","declined 2","offered 2","skipped 6","paid 1 1 AETH","awaiting payment 2 2 AETH",a+" delivered 1 AETH",c3+" declined",q+" offered","total 0."]:
+for want in ["delivered 3","declined 2","offered 2","skipped 6","paid 1 1 AETH","awaiting payment 2 2 AETH",a+" delivered 1 AETH",c3+" declined","escrow refunded to the buyer",q+" offered","total 0."]:
     assert want in t, want
 PYEOF
 sed 's/^/   /' $S/report.txt

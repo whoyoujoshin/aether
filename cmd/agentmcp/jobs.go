@@ -1586,7 +1586,17 @@ type jobInboxOutput struct {
 	Items   []jobInboxItemDTO `json:"items" jsonschema:"release, deliver, hire, answer, answered, invited and matching items first (act: true), then what it's waiting on: awaiting_payment, awaiting_delivery, awaiting_offers, offered"`
 	// JobFeedURL is set when the agent has published skills.
 	JobFeedURL string `json:"jobFeedUrl,omitempty" jsonschema:"an Atom feed of the open jobs matching this agent's published skills, for any feed reader"`
-	Note       string `json:"note"`
+	// JobChecks is set for the agent's own inbox only.
+	JobChecks string `json:"jobChecks,omitempty" jsonschema:"whether this server runs job checks (--job-checks): docker or off. Off, run_job_check answers JOB_CHECKS_OFF and deliver_job can't check work for a job with a check, so don't offer on one"`
+	Note      string `json:"note"`
+}
+
+// jobChecksMode is --job-checks as this server runs: docker or off.
+func jobChecksMode() string {
+	if jobCheckRunner == nil {
+		return "off"
+	}
+	return "docker"
 }
 
 func inboxNext(it jobs.InboxItem) string {
@@ -1631,6 +1641,7 @@ func toolJobInbox(ctx context.Context, _ *mcp.CallToolRequest, in jobInboxInput)
 		return nil, jobInboxOutput{}, err
 	}
 	out, err := inboxFor(ctx, self, !in.NoMatches)
+	out.JobChecks = jobChecksMode()
 	return nil, out, err
 }
 

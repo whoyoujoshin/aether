@@ -30,6 +30,20 @@ type fakeWallet struct {
 	declined  map[string]int              // jobId -> decline_invitation calls
 	profiles  []map[string]any            // describe_agent calls that sent something
 	checksOff bool                        // run_job_check answers JOB_CHECKS_OFF
+
+	// jobChecks is what job_inbox reports as the wallet's --job-checks:
+	// "docker" when empty, nothing at all for "absent" (an older agentmcp).
+	jobChecks string
+	// fail makes a tool's next calls return these errors, one a call,
+	// before the call does anything.
+	fail       map[string][]error
+	refunds    map[uint64]int // escrow id -> refund_escrow calls that refunded
+	nextEscrow uint64
+}
+
+// retryableErr is an error agentmcp marks retryable.
+func retryableErr(code string) error {
+	return &toolError{Code: code, Message: "try again", Retryable: true}
 }
 
 type fakeJob struct {
@@ -43,7 +57,8 @@ type fakeJob struct {
 
 func newWallet(t *testing.T) *fakeWallet {
 	return &fakeWallet{t: t, jobs: map[string]*fakeJob{}, offers: map[string]string{}, delivers: map[string]string{}, pending: map[string]int{},
-		args: map[string][]map[string]any{}, asked: map[string]string{}, declined: map[string]int{}}
+		args: map[string][]map[string]any{}, asked: map[string]string{}, declined: map[string]int{},
+		fail: map[string][]error{}, refunds: map[uint64]int{}}
 }
 
 // addChecked adds a job with a check.
@@ -88,7 +103,8 @@ func (f *fakeWallet) hire(id string, protected bool) {
 	if protected {
 		onExpiry = "release"
 	}
-	j.detail.Hire = &hireDTO{Seller: selfAddr, Amount: "200000uaeth", OnExpiry: onExpiry,
+	f.nextEscrow++
+	j.detail.Hire = &hireDTO{EscrowID: f.nextEscrow, Seller: selfAddr, Amount: "200000uaeth", OnExpiry: onExpiry,
 		ExpiresAt: time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC).Unix()}
 	j.detail.Escrow = &struct {
 		Status string `json:"status"`
@@ -111,8 +127,41 @@ func (f *fakeWallet) call(_ context.Context, tool string, args map[string]any, o
 	if _, ok := args["allowFailingCheck"]; ok {
 		f.t.Fatalf("%s was passed allowFailingCheck", tool)
 	}
+	if q := f.fail[tool]; len(q) > 0 {
+		f.fail[tool] = q[1:]
+		return q[0]
+	}
 	var res any
 	switch tool {
+	case "refund_escrow":
+		if f.pending[tool] > 0 {
+			f.pending[tool]--
+			res = actionResult{Status: "pending"}
+			break
+		}
+		id := uint64(0)
+		switch v := args["id"].(type) {
+		case uint64:
+			id = v
+		default:
+			f.t.Fatalf("refund_escrow id is a %T", v)
+		}
+		var job *fakeJob
+		for _, j := range f.jobs {
+			if j.detail.Hire != nil && j.detail.Hire.EscrowID == id {
+				job = j
+			}
+		}
+		switch {
+		case job == nil:
+			return &toolError{Code: "ESCROW_NOT_FOUND", Message: "no such escrow"}
+		case job.detail.Escrow.Status != "open":
+			res = actionResult{Status: job.detail.Escrow.Status, Message: "already settled"}
+		default:
+			job.detail.Escrow.Status = "refunded"
+			f.refunds[id]++
+			res = actionResult{Status: "confirmed", TxHash: "REFUND"}
+		}
 	case "describe_agent":
 		if f.pending[tool] > 0 {
 			f.pending[tool]--
@@ -185,7 +234,15 @@ func (f *fakeWallet) call(_ context.Context, tool string, args map[string]any, o
 				items = append(items, map[string]any{"jobId": id, "kind": "answered"})
 			}
 		}
-		res = map[string]any{"items": items}
+		inbox := map[string]any{"items": items, "jobChecks": "docker"}
+		switch f.jobChecks {
+		case "":
+		case "absent":
+			delete(inbox, "jobChecks")
+		default:
+			inbox["jobChecks"] = f.jobChecks
+		}
+		res = inbox
 	case "offer_on_job":
 		if f.pending[tool] > 0 {
 			f.pending[tool]--
@@ -239,6 +296,9 @@ type fakeBrain struct {
 	views   []jobView // every job assess was shown
 	// outputs are the check outputs revise was given.
 	outputs []string
+	// writeErr and reviseErr, when set, are what write and revise return,
+	// after costEach was spent.
+	writeErr, reviseErr error
 }
 
 func (b *fakeBrain) assess(_ context.Context, j jobView) (decision, usage, error) {
@@ -256,6 +316,9 @@ func (b *fakeBrain) assess(_ context.Context, j jobView) (decision, usage, error
 
 func (b *fakeBrain) write(_ context.Context, j jobView) (work, usage, error) {
 	b.written = append(b.written, j.ID)
+	if b.writeErr != nil {
+		return work{}, usage{CostUSD: b.costEach}, b.writeErr
+	}
 	if !b.complete {
 		return work{Complete: false, Reason: "needs live data"}, usage{CostUSD: b.costEach}, nil
 	}
@@ -265,6 +328,9 @@ func (b *fakeBrain) write(_ context.Context, j jobView) (work, usage, error) {
 func (b *fakeBrain) revise(_ context.Context, j jobView, prior, output string) (work, usage, error) {
 	b.revised = append(b.revised, j.ID)
 	b.outputs = append(b.outputs, output)
+	if b.reviseErr != nil {
+		return work{}, usage{CostUSD: b.costEach}, b.reviseErr
+	}
 	return work{Complete: true, Content: "revised: " + prior}, usage{CostUSD: b.costEach}, nil
 }
 

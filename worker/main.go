@@ -17,9 +17,11 @@
 //     the worker offered on the job, the escrow locks at least its offer,
 //     pays at its deadline, and names no arbiter but the trusted one; then
 //     it delivers through deliver_job, which checks again. Work for a job
-//     with a check is
-//     delivered only if the check passes it; a failure goes back to the
-//     model once;
+//     with a check is delivered only if the check passes it; a failure
+//     goes back to the model once. A hire it gives up is refunded to its
+//     buyer, so the escrow doesn't pay the worker at its deadline for
+//     nothing; a wallet error marked retryable gives nothing up, and the
+//     next round makes the same call again;
 //   - with --profile a live worker publishes what it offers once
 //     (describe_agent), and --report prints the state file as a table.
 //
@@ -76,6 +78,7 @@ func main() {
 		minPrice     = flag.String("min-price", "0.01", "lowest budget it takes, in AETH")
 		maxPrice     = flag.String("max-price", "50", "highest budget it takes, in AETH (0 for none)")
 		perDay       = flag.Float64("max-usd-per-day", 5, "most it spends on the model in a UTC day, in dollars (estimated from token counts)")
+		reserve      = flag.Float64("reserve-for-hires", -1, "how much of --max-usd-per-day only work for hires may spend, in dollars, so looking at new jobs can't use up the day and leave a hire unwritten (default: half the day's cap)")
 		perJob       = flag.Float64("max-usd-per-job", 1, "most it spends on the model for one job, in dollars")
 		maxOffers    = flag.Int("max-open-offers", 5, "most offers waiting on posters at once")
 		maxSpec      = flag.Int("max-spec-bytes", 16<<10, "largest spec (title and description) it considers")
@@ -119,6 +122,10 @@ func main() {
 	case *maxOffers < 1:
 		log.Fatal("--max-open-offers must be at least 1")
 	}
+	hireReserve, err := reserveForHires(*reserve, *perDay)
+	if err != nil {
+		log.Fatal(err)
+	}
 	for _, e := range []string{*assessEffort, *writeEffort} {
 		switch e {
 		case "low", "medium", "high", "xhigh", "max":
@@ -148,14 +155,18 @@ func main() {
 	defer wallet.close()
 
 	w := &worker{cfg: config{live: *live, writeInDryRun: *dryWrite, minPrice: minP, maxPrice: maxP, maxPerDayUSD: *perDay, maxPerJobUSD: *perJob,
-		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, offerTTL: *offerTTL, maxPayWait: *maxPayWait, trustedArbiter: *trusted, checkedJobs: *checked, askQuestions: *askQuestions},
+		maxOpenOffers: *maxOffers, maxSpecBytes: *maxSpec, minDeliver: *minWithin, offerTTL: *offerTTL, maxPayWait: *maxPayWait, trustedArbiter: *trusted, checkedJobs: *checked, askQuestions: *askQuestions, hireReserveUSD: hireReserve},
 		tools: wallet, brain: b, st: st, now: time.Now}
 	if *publish {
 		w.cfg.profile = newProfile(*skills, *trusted)
 	}
-	log.Printf("jobworker: model %s, caps $%.2f a day and $%.2f a job, state %s", *model, *perDay, *perJob, path)
+	log.Printf("jobworker: model %s, caps $%.2f a day ($%.2f of it kept for hires) and $%.2f a job, state %s", *model, *perDay, hireReserve, *perJob, path)
 	for {
 		if err := w.tick(ctx); err != nil && ctx.Err() == nil {
+			if errors.Is(err, errChecksOff) {
+				wallet.close()
+				log.Fatalf("jobworker: %v", err)
+			}
 			log.Printf("round failed: %v", err)
 		}
 		if *once || ctx.Err() != nil {
@@ -167,6 +178,18 @@ func main() {
 		case <-time.After(*every):
 		}
 	}
+}
+
+// reserveForHires is the part of the day's cap kept for hires: the
+// --reserve-for-hires flag, or half the cap when the flag is left at -1.
+func reserveForHires(flag, perDay float64) (float64, error) {
+	switch {
+	case flag == -1:
+		return perDay / 2, nil
+	case flag < 0 || flag >= perDay:
+		return 0, fmt.Errorf("--reserve-for-hires must be 0 or more and under --max-usd-per-day ($%.2f)", perDay)
+	}
+	return flag, nil
 }
 
 // mcpWallet is agentmcp as a child process, spoken to over MCP on stdio.

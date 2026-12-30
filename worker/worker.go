@@ -24,9 +24,25 @@ type tools interface {
 type toolError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Retryable is agentmcp's word that the identical call may succeed if
+	// repeated (the job board's host is down, a text wasn't stored yet).
+	Retryable bool `json:"retryable"`
 }
 
 func (e *toolError) Error() string { return e.Code + ": " + e.Message }
+
+// final reports whether err is a refusal the same call won't get past: a
+// tool's own error that agentmcp doesn't mark retryable. Anything else
+// (the wallet unreachable, a timeout, a retryable code) says nothing
+// about the job, so the caller leaves its record as it is and the next
+// round makes the same call again.
+func final(err error) (*toolError, bool) {
+	var te *toolError
+	if errors.As(err, &te) && !te.Retryable {
+		return te, true
+	}
+	return nil, false
+}
 
 // brain is the model. It decides and writes; it never calls a tool.
 type brain interface {
@@ -155,6 +171,7 @@ type jobDetail struct {
 
 // hireDTO is the escrow that hired a seller, as get_job reports it.
 type hireDTO struct {
+	EscrowID  uint64 `json:"escrowId"`
 	Seller    string `json:"seller"`
 	Amount    string `json:"amount"` // coins, e.g. "200000uaeth"
 	Arbiter   string `json:"arbiter"`
@@ -198,8 +215,11 @@ type config struct {
 	// (0: any).
 	maxPayWait     time.Duration
 	trustedArbiter string // the hire's arbiter the worker accepts besides none
-	checkedJobs    bool   // take jobs with a job check (the wallet must run checks)
-	askQuestions   bool   // let the model ask a job's poster one question (a public memo)
+	// hireReserveUSD is the part of maxPerDayUSD only work for hires may
+	// spend.
+	hireReserveUSD float64
+	checkedJobs    bool // take jobs with a job check (the wallet must run checks)
+	askQuestions   bool // let the model ask a job's poster one question (a public memo)
 	profile        *profile
 }
 
@@ -248,9 +268,17 @@ func (w *worker) tick(ctx context.Context) error {
 	// The inbox is read-only, so a dry run reads it too (for invitations).
 	var inbox struct {
 		Items []inboxItem `json:"items"`
+		// JobChecks is agentmcp's --job-checks: "docker" or "off" (nothing
+		// from an agentmcp too old to say).
+		JobChecks string `json:"jobChecks"`
 	}
 	if err := w.tools.call(ctx, "job_inbox", map[string]any{"noMatches": true}, &inbox); err != nil {
 		return fmt.Errorf("job_inbox: %w", err)
+	}
+	if w.cfg.checkedJobs && inbox.JobChecks != "docker" {
+		// Offering on a job with a check the wallet can't run ends with a
+		// hire, a paid-for write and nothing delivered.
+		return fmt.Errorf("%w (it reports %q)", errChecksOff, inbox.JobChecks)
 	}
 	invited, awaiting := false, map[string]bool{}
 	var answered []string
@@ -267,6 +295,11 @@ func (w *worker) tick(ctx context.Context) error {
 	if w.cfg.live {
 		if err := w.reconcile(ctx, awaiting); err != nil {
 			return fmt.Errorf("find_jobs mine: %w", err)
+		}
+		for _, id := range w.st.refundsOwed() {
+			if err := w.refund(ctx, id); err != nil {
+				log.Printf("job %s: %v", id, err)
+			}
 		}
 		for _, it := range inbox.Items {
 			if it.Kind == "deliver" {
@@ -326,6 +359,10 @@ func (w *worker) tick(ctx context.Context) error {
 
 var errCapReached = errors.New("spending cap reached")
 
+// errChecksOff stops the worker: it was started with --checked-jobs, and
+// its agentmcp doesn't run job checks.
+var errChecksOff = errors.New(`--checked-jobs needs an agentmcp that runs job checks: pass it --job-checks docker after "--", or leave --checked-jobs out`)
+
 // publishProfile publishes what the worker offers with describe_agent,
 // once: the state file keeps what was published, and the tool itself
 // sends nothing when the account already has this description.
@@ -344,8 +381,7 @@ func (w *worker) publishProfile(ctx context.Context) {
 	}
 	var res actionResult
 	if err := w.tools.call(ctx, "describe_agent", args, &res); err != nil {
-		var te *toolError
-		if errors.As(err, &te) {
+		if _, ok := final(err); ok {
 			w.profiled = true // refused: asking again every round won't help
 		}
 		log.Printf("profile not published: %v", err)
@@ -413,15 +449,28 @@ func (w *worker) reconcile(ctx context.Context, awaiting map[string]bool) error 
 	return nil
 }
 
+// errJobCap: a call doesn't fit what one job may cost. Waiting doesn't
+// help, so the caller gives the job up.
+var errJobCap = errors.New("job's cap")
+
 // room checks a model call of up to cost dollars fits the day's and the
-// job's caps.
-func (w *worker) room(id string, cost float64) error {
-	if day := w.st.spentOn(w.now()); day+cost > w.cfg.maxPerDayUSD {
-		return fmt.Errorf("%w: $%.2f spent today of $%.2f", errCapReached, day, w.cfg.maxPerDayUSD)
+// job's caps. hire: the call is work for a hire. Part of the day's cap
+// (hireReserveUSD) is kept for those, so looking at new jobs can't use up
+// the day and leave a hire, whose work is due within hours, unwritten.
+func (w *worker) room(id string, cost float64, hire bool) error {
+	limit := w.cfg.maxPerDayUSD
+	if !hire {
+		limit -= w.cfg.hireReserveUSD
+	}
+	if day := w.st.spentOn(w.now()); day+cost > limit {
+		if !hire && w.cfg.hireReserveUSD > 0 {
+			return fmt.Errorf("%w: $%.2f spent today of $%.2f for new jobs ($%.2f of the day's $%.2f is kept for hires)", errCapReached, day, limit, w.cfg.hireReserveUSD, w.cfg.maxPerDayUSD)
+		}
+		return fmt.Errorf("%w: $%.2f spent today of $%.2f", errCapReached, day, limit)
 	}
 	r, _ := w.st.job(id)
 	if r.CostUSD+cost > w.cfg.maxPerJobUSD {
-		return fmt.Errorf("job's cap: $%.2f spent of $%.2f", r.CostUSD, w.cfg.maxPerJobUSD)
+		return fmt.Errorf("%w: $%.2f spent of $%.2f", errJobCap, r.CostUSD, w.cfg.maxPerJobUSD)
 	}
 	return nil
 }
@@ -453,9 +502,9 @@ func (w *worker) considerInvited(ctx context.Context, j jobSummary) error {
 	}
 	var res actionResult
 	if err := w.tools.call(ctx, "decline_invitation", map[string]any{"jobId": j.ID}, &res); err != nil {
-		var te *toolError
-		if !errors.As(err, &te) {
-			return fmt.Errorf("decline_invitation: %w", err)
+		te, ok := final(err)
+		if !ok {
+			return fmt.Errorf("decline_invitation: %w", err) // the next round tries again
 		}
 		// Nothing to decline any more (the job closed, or it wasn't an
 		// invitation): don't ask again.
@@ -550,7 +599,10 @@ func (w *worker) consider(ctx context.Context, j jobSummary, answered bool) erro
 		if w.openOffers() >= w.cfg.maxOpenOffers && w.cfg.live {
 			return nil // try again once an offer is settled
 		}
-		if err := w.room(j.ID, w.brain.ceiling(view, callAssess, 0)); err != nil {
+		if err := w.room(j.ID, w.brain.ceiling(view, callAssess, 0), false); err != nil {
+			if errors.Is(err, errJobCap) {
+				return w.skip(j.ID, "looking at it again doesn't fit the "+err.Error())
+			}
 			return err
 		}
 		d, u, err := w.brain.assess(ctx, view)
@@ -608,14 +660,19 @@ func (w *worker) consider(ctx context.Context, j jobSummary, answered bool) erro
 		}
 	}
 	if r.Status == jobAsking {
+		if !w.cfg.askQuestions {
+			// Left by a run that had --ask-questions: this one doesn't.
+			return w.skip(j.ID, "a question was waiting to be sent, and questions are off (--ask-questions)")
+		}
 		return w.ask(ctx, j.ID, r)
 	}
 	var res actionResult
 	if err := w.tools.call(ctx, "offer_on_job", map[string]any{"jobId": j.ID, "price": r.Price, "note": r.Note}, &res); err != nil {
-		var te *toolError
-		if errors.As(err, &te) {
+		if te, ok := final(err); ok {
 			return w.skip(j.ID, "offer refused: "+te.Error())
 		}
+		// The record stays "offering": the next round makes the same
+		// offer again, without asking the model.
 		return fmt.Errorf("offer_on_job: %w", err)
 	}
 	switch res.Status {
@@ -636,10 +693,11 @@ func (w *worker) consider(ctx context.Context, j jobSummary, answered bool) erro
 func (w *worker) ask(ctx context.Context, id string, r jobRecord) error {
 	var res actionResult
 	if err := w.tools.call(ctx, "ask_about_job", map[string]any{"jobId": id, "question": r.Question}, &res); err != nil {
-		var te *toolError
-		if errors.As(err, &te) {
+		if te, ok := final(err); ok {
 			return w.skip(id, "question refused: "+te.Error())
 		}
+		// The record stays "asking": the next round sends the same
+		// question again, without asking the model.
 		return fmt.Errorf("ask_about_job: %w", err)
 	}
 	switch res.Status {
@@ -657,7 +715,7 @@ func (w *worker) ask(ctx context.Context, id string, r jobRecord) error {
 // dryWrite writes the work for a job the dry run would take and prints
 // it, so its quality can be read before going live.
 func (w *worker) dryWrite(ctx context.Context, view jobView) error {
-	if err := w.room(view.ID, w.brain.ceiling(view, callWrite, 0)); err != nil {
+	if err := w.room(view.ID, w.brain.ceiling(view, callWrite, 0), false); err != nil {
 		return err
 	}
 	out, u, err := w.brain.write(ctx, view)
@@ -689,11 +747,25 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 	if err := w.tools.call(ctx, "get_job", map[string]any{"jobId": id}, &detail); err != nil {
 		return fmt.Errorf("get_job: %w", err)
 	}
+	// decline gives the hire up. An escrow that would pay the worker at
+	// its deadline is then refunded (its payee may refund it early):
+	// otherwise the buyer pays for work that never came, and the seller's
+	// record on the board shows a hire paid only by its deadline.
 	decline := func(reason string) error {
 		reason = oneLine(reason)
 		r.Status, r.Reason, r.At = jobDeclined, reason, w.now()
 		log.Printf("job %s: not delivering: %s", id, reason)
-		return w.st.put(id, r)
+		if h := detail.Hire; h != nil && h.Seller == w.self && h.EscrowID != 0 && h.OnExpiry == "release" &&
+			detail.Escrow != nil && detail.Escrow.Status == "open" {
+			r.EscrowID, r.RefundOwed = h.EscrowID, true
+		}
+		if err := w.st.put(id, r); err != nil {
+			return err
+		}
+		if err := w.refund(ctx, id); err != nil {
+			log.Printf("job %s: %v (the next round tries again)", id, err)
+		}
+		return nil
 	}
 	switch {
 	case detail.YourRole != "hired_seller" || detail.Hire == nil || detail.Hire.Seller != w.self:
@@ -705,7 +777,9 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 		// costs nothing.
 		return decline("the hire doesn't protect the seller (it refunds at its deadline, or names an arbiter this worker doesn't trust)")
 	case detail.Spec == nil:
-		return decline("the host doesn't have the spec")
+		// The host had the spec when the worker offered: it is down or
+		// behind, which says nothing about the hire. Look again next round.
+		return errors.New("the host doesn't have the job's spec right now")
 	}
 	// agentmcp's sellerProtected and deliver_job leave gaps a worker
 	// nobody watches can't afford; these are checked here, before the
@@ -725,8 +799,12 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 		return ""
 	}
 	if r.Status != jobWritten {
-		if err := w.room(id, w.brain.ceiling(view, callWrite, 0)); err != nil {
-			return err
+		if err := w.room(id, w.brain.ceiling(view, callWrite, 0), true); err != nil {
+			if errors.Is(err, errJobCap) {
+				// Tomorrow changes nothing for one job's cap.
+				return decline("writing the work doesn't fit the " + err.Error())
+			}
+			return err // the day's cap: try again tomorrow
 		}
 		out, u, err := w.brain.write(ctx, view)
 		if u.CostUSD > 0 {
@@ -736,6 +814,13 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 			r, _ = w.st.job(id)
 		}
 		if err != nil {
+			if u.CostUSD > 0 {
+				// The model answered, but with nothing usable (a refusal,
+				// a cut-off or malformed answer). Paying for the same
+				// answer every round until the job's cap is spent helps
+				// nobody: the hire is declined, as an assessment is.
+				return decline("the model's answer couldn't be used: " + err.Error())
+			}
 			return fmt.Errorf("writing: %w", err)
 		}
 		if why := usable(out); why != "" {
@@ -751,10 +836,10 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 	for detail.Spec.Check != nil && !r.CheckPassed {
 		var run checkRun
 		if err := w.tools.call(ctx, "run_job_check", map[string]any{"jobId": id, "content": r.Work}, &run); err != nil {
-			var te *toolError
-			if errors.As(err, &te) {
+			if te, ok := final(err); ok {
 				return decline("the job's check couldn't be run, so nothing is delivered: " + te.Error())
 			}
+			// The work stays written: the next round runs the check again.
 			return fmt.Errorf("run_job_check: %w", err)
 		}
 		if run.Result.Passed {
@@ -772,7 +857,7 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 		if run.Result.TimedOut {
 			output += "\n(the check timed out)"
 		}
-		if err := w.room(id, w.brain.ceiling(view, callRevise, len(r.Work)+len(output))); err != nil {
+		if err := w.room(id, w.brain.ceiling(view, callRevise, len(r.Work)+len(output)), true); err != nil {
 			if errors.Is(err, errCapReached) {
 				return err // the day's cap: try again tomorrow
 			}
@@ -793,11 +878,13 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 			r, _ = w.st.job(id)
 		}
 		if err != nil {
-			if u.CostUSD == 0 { // nothing was paid for: the revision is still owed
-				r.Revised = false
-				if perr := w.st.put(id, r); perr != nil {
-					return perr
-				}
+			if u.CostUSD > 0 {
+				return decline("revising for the job's check: the model's answer couldn't be used: " + err.Error())
+			}
+			// Nothing was paid for: the revision is still owed.
+			r.Revised = false
+			if perr := w.st.put(id, r); perr != nil {
+				return perr
 			}
 			return fmt.Errorf("revising: %w", err)
 		}
@@ -813,10 +900,12 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 	// and refuses failing work.
 	var res actionResult
 	if err := w.tools.call(ctx, "deliver_job", map[string]any{"jobId": id, "content": r.Work}, &res); err != nil {
-		var te *toolError
-		if errors.As(err, &te) {
+		if te, ok := final(err); ok {
 			return decline("delivery refused: " + te.Error())
 		}
+		// The work stays written, and deliver_job is safe to repeat: it
+		// may have put the memo on chain and failed to store the text, and
+		// the same call then stores it without sending anything twice.
 		return fmt.Errorf("deliver_job: %w", err)
 	}
 	switch res.Status {
@@ -828,6 +917,39 @@ func (w *worker) deliver(ctx context.Context, id string) error {
 		return nil
 	default:
 		return decline(fmt.Sprintf("delivery %s: %s %s", res.Status, res.ErrorCode, res.Message))
+	}
+}
+
+// refund returns the escrow of a hire the worker declined to its buyer,
+// if one is owed (see deliver's decline). The record keeps the debt until
+// the refund is in a block, so a round that can't reach the wallet, or a
+// restart, doesn't lose it.
+func (w *worker) refund(ctx context.Context, id string) error {
+	r, _ := w.st.job(id)
+	if !r.RefundOwed {
+		return nil
+	}
+	done := func(refunded bool, note string) error {
+		r.RefundOwed, r.Refunded, r.RefundNote, r.At = false, refunded, oneLine(note), w.now()
+		log.Printf("job %s: escrow %d: %s", id, r.EscrowID, r.RefundNote)
+		return w.st.put(id, r)
+	}
+	var res actionResult
+	if err := w.tools.call(ctx, "refund_escrow", map[string]any{"id": r.EscrowID}, &res); err != nil {
+		if te, ok := final(err); ok {
+			return done(false, "not refunded: "+te.Error())
+		}
+		return fmt.Errorf("refund_escrow %d: %w", r.EscrowID, err)
+	}
+	switch res.Status {
+	case "confirmed", "refunded":
+		return done(true, "refunded to the buyer")
+	case "released":
+		return done(false, "not refunded: it was already released to this worker")
+	default:
+		// pending, failed or waiting for the owner's approval: the same
+		// call follows it up.
+		return fmt.Errorf("refund_escrow %d: %s %s %s", r.EscrowID, res.Status, res.ErrorCode, res.Message)
 	}
 }
 
@@ -1035,9 +1157,15 @@ func clipTail(s string, n int) string {
 
 func clip(s string, n int) string {
 	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
-	for len(s) > n {
-		r := []rune(s)
-		s = string(r[:len(r)-1])
+	if len(s) <= n {
+		return s
 	}
-	return s
+	if n <= 0 {
+		return ""
+	}
+	// Cut once, at the last rune boundary at or before n bytes.
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

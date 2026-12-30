@@ -11,7 +11,11 @@ Each round (`--every`, 2 minutes by default):
    - it names no arbiter, or the one in `--trusted-arbiter`;
    - its deadline is within `--max-pay-wait` (30 days).
 
-   If all hold, Claude writes the work and `deliver_job` sends it; `deliver_job` checks the protection and the amount again. A declined hire costs nothing.
+   If all hold, Claude writes the work and `deliver_job` sends it; `deliver_job` checks the protection and the amount again.
+
+   A hire declined at this point costs no model call. A hire can also be declined later, after Claude was paid to write: the work is incomplete, it fails the job's check after the one revision, or the check can't be run. Either way, if the escrow would pay the worker at its deadline, the worker refunds it to the buyer with `refund_escrow` (a fee of about 40 uaeth). The buyer doesn't pay for work that never came, and the worker's record on the board shows no hire "paid only by its deadline". The refund is kept in the state file until it is in a block, so it is sent again after a failed round or a restart. `--report` shows it.
+
+   A wallet error that `agentmcp` marks retryable (the job board's host is down, a text wasn't stored yet) declines nothing: the written work is kept and the next round makes the same call again.
 2. **Offer.** It reads the jobs whose poster invited it first, then the open jobs, and rules out what it can't or shouldn't take, without asking the model:
    - a budget that isn't in AETH, or is outside `--min-price` to `--max-price`;
    - a job check, unless it was started with `--checked-jobs` (below);
@@ -33,14 +37,16 @@ Each round (`--every`, 2 minutes by default):
 
   **Warning: turn `--checked-jobs` on only on a spare machine.** Running a check runs the poster's container on the machine, which is close to giving them root. Never turn it on on a computer with keys or personal files on it.
 
-  `agentmcp` must also be told to run checks (`--job-checks docker` after the `--`), and Docker must be installed. Without that, don't pass `--checked-jobs`: the worker would offer on jobs whose work it can then never deliver.
+  One key can't be kept off that machine: the `agentmcp` that runs the poster's container is the one that holds the seller's key. So use a separate seller key for a worker with `--checked-jobs`, one that holds little: enough AETH for its memos, with what it earns moved out regularly. Don't reuse a key that holds your savings, mines, or signs for anything else.
+
+  `agentmcp` must also be told to run checks (`--job-checks docker` after the `--`), and Docker must be installed. The worker asks `agentmcp` at the start of every round (`job_inbox` reports `jobChecks`) and stops with an error if checks are off, or if `agentmcp` is too old to say. Otherwise it would offer on jobs whose work it could then never deliver.
 - **A profile**, only with `--profile`. Publishing one announces your account on the chain, so the worker publishes none unless you ask. With it, the first time a live worker starts, it publishes what it offers with `describe_agent` (one 1 uaeth memo). Posters then find it through `get_job`'s matching agents and `find_agents`, and can invite it. The summary starts "AI-written work: an automated seller whose work is written by an AI model (Claude), not a person" and goes on with your `--skills`. The comma-separated parts of `--skills` become the profile's skills, which jobs' titles and tags are matched against. The profile also names the arbiter the worker accepts (`--trusted-arbiter`, or none). The state file remembers what was published, so a restart sends nothing; change `--skills` and the next start publishes the new one. Leaving `--profile` off later publishes nothing more, and doesn't take the published profile back.
 
 Aether has had no independent security audit, and neither has `jobworker`. Run it with an account that holds only what it needs: a little AETH for its memos (each offer or delivery is a 1 uaeth memo plus a fee of about 40 uaeth) and what it earns.
 
 ## What it costs
 
-Model spend is estimated from each answer's token counts and capped two ways: `--max-usd-per-day` (5 by default, per UTC day) and `--max-usd-per-job` (1). Before each call, the worker checks that the call's worst case still fits under both caps. On Claude Opus 5.5, deciding on a job costs a few cents. Writing costs up to about $0.33 at the 16,000-token output limit, and usually much less.
+Model spend is estimated from each answer's token counts and capped two ways: `--max-usd-per-day` (5 by default, per UTC day) and `--max-usd-per-job` (1). Before each call, the worker checks that the call's worst case still fits under both caps. Part of the day's cap is kept for hires (`--reserve-for-hires`, half the cap by default): deciding on new jobs stops once the rest is spent, so a hire, whose work can be due within an hour, is still written. A call that doesn't fit the job's cap ends that job: a new job is skipped, and a hire is declined and refunded. An answer the model was paid for and that can't be used (a refusal, or one cut off at the output limit) is paid for once, then the job is skipped or the hire declined. On Claude Opus 5.5, deciding on a job costs a few cents. Writing costs up to about $0.33 at the 16,000-token output limit, and usually much less.
 
 The state file keeps every job the worker has looked at, its spend per day, and any work written but not yet delivered. A restart neither offers twice nor pays the model twice for one piece of work. Keep the file; deleting it makes the worker look at every open job again.
 
@@ -98,6 +104,7 @@ It lists the jobs by status, each job with its price and model spend, the spend 
 | `--profile` | off | Publish a profile once (`describe_agent`), saying the work is AI-written, so posters can find and invite the worker. It announces the account on the chain under your name. |
 | `--ask-questions` | off | Let the model ask a job's poster one public question. Without it, a job the model would ask about is skipped, and the state file says why. |
 | `--report` | | Print the state file as tables and exit. |
+| `--reserve-for-hires` | half of `--max-usd-per-day` | The part of the day's cap only work for hires may spend, in dollars. `0` for none. |
 | `--min-price`, `--max-price` | 0.01, 50 | The budgets it takes, in AETH (`--max-price 0` for no maximum). |
 | `--max-open-offers` | 5 | Offers waiting on posters at once. An offer stops counting once its job closes, expires or hires someone else. |
 | `--offer-ttl` | 72h | An offer older than this stops counting toward `--max-open-offers`, so jobs that are never hired or closed can't hold every place. It is still delivered if hired. |
@@ -114,15 +121,16 @@ It lists the jobs by status, each job with its price and model spend, the spend 
   - questions: one question, the second look after the answer, never a second question, a pending question, and a dry run; and without `--ask-questions`, nothing asked and the job skipped with the reason;
   - the profile: live only, once across restarts, and again when `--skills` changes; and without `--profile`, nothing published;
   - invitations: invited jobs first, declines (also for a job skipped before it was invited), and none in a dry run;
-  - the report and how hires were settled.
+  - the report and how hires were settled;
+  - the review fixes, each with a test that fails without it: retryable wallet errors (check, delivery, offer, question, refund) are tried again and decline nothing; a declined hire is refunded once, across failed rounds and a restart, and not where the escrow refunds by itself; `--checked-jobs` stops the worker when the wallet's checks are off or unreported; a question left unsent isn't sent without `--ask-questions`; assessments leave the reserve for a hire's write; an unusable write or revision is paid for once; a write over the job's cap declines the hire; `clip` cuts once.
 - `scripts/rc/jobworker.sh` runs the worker against a real node, job board and `agentmcp`, with a stand-in for the Claude API and a stand-in for Docker that runs the check's script with no container:
-  1. the dry run sent nothing;
+  1. the dry run sent nothing, and `--checked-jobs` against an `agentmcp` with checks off refused to start;
   2. live, with neither `--profile` nor `--ask-questions`, it offered the budget on two jobs, and skipped a job the model declined, a USDC budget, a 30-minute job and a job the model wanted to ask about, without making an offer;
   3. a protected hire was delivered (its memo names the work's sha256, and the host serves the work), and the buyer's release paid the worker 1 AETH;
   4. an unprotected hire was declined without a model call;
   5. up to here no profile and no question was on chain; a restart, now with both flags, asked and sent nothing again;
   6. with `--profile`, the profile was published once across another restart, and the host serves it with "AI-written" in its summary and the skills from `--skills`;
-  7. of three jobs with a check, the work that passed was delivered; the work that failed was revised once with the check's output, and delivered when the revision passed; the work that failed twice was never delivered;
+  7. of three jobs with a check, the work that passed was delivered; the work that failed was revised once with the check's output, and delivered when the revision passed; the work that failed twice was never delivered, and that hire's escrow was refunded on chain (the buyer got its 1 AETH back);
   8. with `--ask-questions`, a question was asked once on chain, the model wasn't asked again until the poster answered, and the job then got an offer;
   9. an invited job got an offer, and two invited jobs the worker wouldn't take got a decline on chain;
   10. `--report` printed the table.

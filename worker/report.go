@@ -64,6 +64,12 @@ func report(out io.Writer, st *state) {
 		if r.InviteDeclined {
 			note += " (invitation declined)"
 		}
+		switch {
+		case r.RefundOwed:
+			note = "REFUND OWED to the buyer; " + note
+		case r.RefundNote != "":
+			note = "escrow " + r.RefundNote + "; " + note
+		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%.4f\t%s\t%s\n", id, statusOf(r), dash(r.Price), r.CostUSD, r.At.UTC().Format("2006-01-02 15:04"), clip(note, 70))
 		if r.Status != jobDelivered {
 			continue
