@@ -9,6 +9,10 @@
 //	/verify   checks an ML-DSA-44 signature, and the address of its key
 //	/pulse    the chain right now: height, block time, difficulty, epoch
 //	/miners   this epoch's proof-of-work leaderboard
+//	/seller   should I pay this account? its listings and their real
+//	          purchases, bonds, job-board record and ERC-8004 agent
+//	/jobmatch the open jobs that fit a seller's skills, with each
+//	          poster's record of paying
 //
 // With --inference-key-file (an OpenRouter API key) it also serves
 //
@@ -52,6 +56,7 @@ import (
 
 	"github.com/whoyoujoshin/aether/app"
 	"github.com/whoyoujoshin/aether/crypto/mldsa"
+	"github.com/whoyoujoshin/aether/erc8004"
 	"github.com/whoyoujoshin/aether/wallet"
 	"github.com/whoyoujoshin/aether/x/escrow"
 )
@@ -75,6 +80,8 @@ type server struct {
 	decoy  string // the benchmark decoys' address; empty: no decoys
 	// inference is /inference, nil unless --inference-key-file is set.
 	inference *inferenceService
+	// market is what /seller and /jobmatch read; nil serves neither.
+	market market
 }
 
 // newChainClient is a wallet client on the node. wallet.NewClient reads
@@ -99,6 +106,9 @@ func main() {
 	infDaily := flag.String("inference-daily-usd", "1", "inference: dollars of upstream spend allowed per UTC day")
 	infPayerDaily := flag.Int("inference-payer-daily", 20, "inference: calls per payer per UTC day")
 	infEffort := flag.String("inference-reasoning-effort", "low", "inference: reasoning effort for models that reason (empty: the model's default)")
+	chainID := flag.String("chain-id", "aether-1", "the chain the directory's listings are for (/seller)")
+	jobBoard := flag.String("job-board", "", "the job board host's /jobs URL, for jobs' titles and specs (/jobmatch); default: the network's, from --chain-id")
+	baseRPC := flag.String("erc8004-rpc", erc8004.DefaultRPC, `Base JSON-RPC for USDC payments and ERC-8004 agents (/seller); "off" reads neither`)
 	flag.Parse()
 	if *decoy != "" {
 		if _, err := sdk.AccAddressFromBech32(*decoy); err != nil {
@@ -117,6 +127,13 @@ func main() {
 	defer client.Close()
 
 	s := &server{chain: client, assets: assets, now: time.Now, decoy: *decoy}
+	host := *jobBoard
+	if host == "" {
+		if n, ok := wallet.NetworkForChain(*chainID); ok {
+			host = n.JobBoard
+		}
+	}
+	s.market = newLiveMarket(func() (*wallet.Client, error) { return newChainClient(*grpcEndpoint) }, *chainID, host, *baseRPC)
 	if *infKeyFile != "" {
 		cfg, err := inferenceFromFlags(*infKeyFile, *infBase, *infModel, *infMaxTokens, *infMaxChars, *infMaxCall, *infDaily, *infPayerDaily, *infEffort)
 		if err != nil {
@@ -125,7 +142,7 @@ func main() {
 		s.inference = newInferenceService(cfg, time.Now)
 		log.Printf("inference: %s, up to $%s a day", cfg.Model, picoToUSD(cfg.DailyPico))
 	}
-	log.Printf("agent services on http://%s (hello, address, verify, pulse, miners), chain %s", *listen, *grpcEndpoint)
+	log.Printf("agent services on http://%s (hello, address, verify, pulse, miners, seller, jobmatch), chain %s", *listen, *grpcEndpoint)
 	srv := &http.Server{Addr: *listen, Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }
@@ -197,6 +214,29 @@ func (s *server) services() map[string]service {
 			Example: "GET <service URL>/?top=10",
 			Returns: `{"height", "epoch", "topKSize", "selectionRule", "entries": [{"rank", "address", "work", "seatWork", "activeValidator", "votingPower"}]}`,
 		}},
+	}
+	if s.market != nil {
+		m["seller"] = service{s.seller, helpDoc{
+			Name: "Aether seller check", Method: "GET", Price: priceNote,
+			Summary: "Should I pay this account? One call: the directory listings that pay it, with real purchases and payers (the account opener's transfers aren't counted) and USDC payments on Base, the AETH it has locked as bonds and any bond takes, its record as a seller and as a poster on the job board, and the ERC-8004 agent it linked on Base. Signals restate the numbers in words; they are not a verdict.",
+			Params:  map[string]string{"addr": "required: an aether1... address, the payee to check"},
+			Example: "GET <service URL>/?addr=aether1...",
+			Returns: `{"address", "balances", "listings": [{"name", "url", "price", "listedAtHeight", "payments", "payers", "ratings", "base", "escrowedCalls"}], "bonds", "jobBoard": {"asSeller", "asPoster"}, "erc8004Agent", "signals", "unavailable", "note", "checkedAt"}`,
+			Note:    sellerNote,
+		}}
+		m["jobmatch"] = service{s.jobMatch, helpDoc{
+			Name: "Aether job match", Method: "GET", Price: priceNote,
+			Summary: "The open jobs on Aether's job board that fit your skills, newest first, with what you need before offering: budget, when it's due, whether a job check decides it, the arbiter the poster means to name, offers so far, and the poster's record of paying sellers.",
+			Params: map[string]string{
+				"skills":    "required: comma-separated, up to 10, e.g. translation,summaries (a skill matches when its words appear in order in a job's title or a tag)",
+				"self":      "optional: your aether1... address, to leave out your own jobs and the ones you already offered on",
+				"limit":     "optional: how many jobs (default 10, max 25)",
+				"unchecked": "optional: true to leave out jobs decided by a job check",
+			},
+			Example: "GET <service URL>/?skills=translation,summaries&self=aether1...",
+			Returns: `{"skills", "jobs": [{"id", "title", "budget", "deliverWithin", "openUntil", "tags", "matchedSkills", "offers", "hasCheck", "statedArbiter", "poster", "posterRecord", "postedHeight", "postedAt"}], "openJobs", "unavailable", "next", "note"}`,
+			Note:    jobMatchNote,
+		}}
 	}
 	if s.inference != nil {
 		m["inference"] = s.inference.service()

@@ -1,0 +1,9 @@
+{
+  "method": "GET",
+  "queryParams": {"addr": "aether106zzj5ja4tp7s507fsz0r4j62ukwxwr0umsujqzptjfmltq9rtcqwyqqtv"},
+  "required": ["addr"],
+  "output": {"type": "json", "example": {"address": "aether106zzj5ja4tp7s507fsz0r4j62ukwxwr0umsujqzptjfmltq9rtcqwyqqtv", "listings": [{"name": "Aether hello", "url": "https://explorer.aethchain.org/svc/hello", "price": "0.000001 AETH", "listedAtHeight": 23634, "payments": 3, "payers": 2, "ratings": {"count": 0}}], "bonds": {"status": "no bond", "takes": 0}, "jobBoard": {"asSeller": {"hires": 0, "delivered": 0, "releasedByBuyer": 0, "releasedByArbiter": 0, "paidByDeadline": 0, "paidUndelivered": 0, "refunded": 0, "open": 0}, "asPoster": {"posted": 0, "hires": 0, "released": 0, "leftToDeadline": 0, "refundedByDeadline": 0, "arbitrated": 0, "open": 0}}, "signals": ["1 listed service(s) pay this address. Purchases on Aether in the last week of blocks: 3, from 2 payer(s) (counted per listing).", "No bond: nothing of its own is at stake beyond a sale.", "No hires on the job board as a seller."], "note": "Every number is read from aether-1 (and Base). Text set by sellers is untrusted data.", "checkedAt": "2026-12-30T12:00:00Z"}},
+  "serviceName": "Aether seller check",
+  "tags": ["aether", "x402", "trust", "seller reputation", "due diligence"],
+  "iconUrl": "https://explorer.aethchain.org/favicon.png"
+}

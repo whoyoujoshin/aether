@@ -276,6 +276,11 @@ if [ "$BAZAAR" = yes ] && ls "$BAZAAR_SRC"/*.json >/dev/null 2>&1; then
 fi
 
 echo "== Units"
+# /jobmatch reads job specs from the local job board host when this run
+# installs one; otherwise from the network's public one (agentservices'
+# default for --chain-id).
+AS_JOBS=""
+[ "$JOBBOARD" = yes ] && AS_JOBS=" --job-board http://127.0.0.1:$JOBBOARD_PORT/jobs"
 units=(aether-svc-agentservices)
 cat > /etc/systemd/system/aether-svc-agentservices.service <<UNIT
 [Unit]
@@ -283,8 +288,8 @@ Description=Aether paid agent services, upstream of the paywalls (holds no key)
 After=network-online.target
 
 [Service]
-ExecStart=$BIN_DIR/agentservices --listen 127.0.0.1:$UPSTREAM_PORT --grpc $GRPC
-$(hardening 200M)
+ExecStart=$BIN_DIR/agentservices --listen 127.0.0.1:$UPSTREAM_PORT --grpc $GRPC$AS_JOBS
+$(hardening 300M)
 
 [Install]
 WantedBy=multi-user.target
