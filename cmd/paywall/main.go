@@ -163,6 +163,7 @@ func main() {
 	offerReceiptKey := flag.String("offer-receipt-key", "", "ML-DSA-65 key file from `paywall offer-receipt-keygen`; turns on standard x402 offer-receipts (JWS) on 402s and successful paid responses. Off by default. Independent of --receipt-key")
 	offerReceiptKid := flag.String("offer-receipt-kid", "", "kid for offer-receipt JWS (default: the key's did:jwk identifier)")
 	offerReceiptAuth := flag.String("offer-receipt-authorization", "", "file from `paywall offer-receipt-authorize`: the payee's own signature binding --offer-receipt-key to --pay-to, served as X-AETHER-OFFER-RECEIPT-KEY so the payee's key can stay offline")
+	exactRequireTimeout := flag.Bool("exact-require-timeout", false, "refuse an exact payment with no timeout_height, or one further ahead than its window allows (latest + clamp(maxTimeoutSeconds, 60, 600) + 40), so a payment can't be held and broadcast long after the request. Off by default: buyers built before v1.0.24 sign none")
 	exact := flag.Bool("exact", true, "also accept the standard x402 v2 exact scheme (network cosmos:<chain-id>), from any x402 v2 client, settled through this node")
 	uptoKey := flag.String("upto-key", "", "keyring account agents grant upto allowances to; setting it also offers the standard x402 v2 upto scheme (opt-in batched pull vouchers). Off by default. Needs --keyring-dir and --upto-ledger")
 	uptoLedger := flag.String("upto-ledger", "", "file recording accepted upto vouchers (required with --upto-key)")
@@ -311,6 +312,7 @@ func main() {
 		}
 		fac := x402.NewFacilitator(*chainID, x402.NodeChain{Client: client})
 		fac.Sponsor = sponsor
+		fac.RequireTimeout = *exactRequireTimeout
 		if *settlementClaims != "" {
 			claims, err := x402.OpenFileClaims(*settlementClaims)
 			if err != nil {

@@ -86,6 +86,12 @@ type Facilitator struct {
 	// Sponsor, when Granter is set, pays exact-scheme fees through
 	// x/feegrant. Off by default: the payer pays, and a granter is refused.
 	Sponsor FeeSponsorship
+	// RequireTimeout refuses a payment that could be held and broadcast
+	// long after the request: one with no timeout_height, or one whose
+	// timeout_height is further ahead than the payment's window allows
+	// (RequireTimeoutWindow). Off by default, because buyers built before
+	// v1.0.24 sign none; Aether's clients have set one since.
+	RequireTimeout bool
 
 	sponsorOnce sync.Once
 	sponsorLim  *sponsorLimiter
@@ -510,6 +516,9 @@ func (f *Facilitator) check(ctx context.Context, p PaymentPayload, req PaymentRe
 		return c, reason
 	}
 
+	if body.TimeoutHeight == 0 && f.RequireTimeout {
+		return c, ReasonTimeout
+	}
 	if body.TimeoutHeight != 0 {
 		h, err := f.Chain.LatestHeight(ctx)
 		if err != nil {
@@ -517,6 +526,9 @@ func (f *Facilitator) check(ctx context.Context, p PaymentPayload, req PaymentRe
 		}
 		if body.TimeoutHeight <= uint64(h) {
 			return c, ReasonExpired
+		}
+		if f.RequireTimeout && body.TimeoutHeight > RequireTimeoutLimit(h, req.MaxTimeoutSeconds) {
+			return c, ReasonTimeout
 		}
 	}
 
