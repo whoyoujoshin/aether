@@ -51,6 +51,8 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -63,7 +65,7 @@ const aetherArbiter = "aether1hzy7g702whm6sytncw254udglfs303dnqud9l8y5h5u9z8q6j4
 func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	var (
-		agentmcpPath = flag.String("agentmcp", "agentmcp", "path to agentmcp, the wallet this worker drives")
+		agentmcpPath = flag.String("agentmcp", "", "path to agentmcp, the wallet this worker drives (default: the agentmcp beside this program, else the one on PATH)")
 		live         = flag.Bool("live", false, "offer and deliver for real; without it, a dry run that sends nothing")
 		dryWrite     = flag.Bool("write-in-dry-run", false, "in a dry run, also have the model write the work for each job it would take, and print it")
 		every        = flag.Duration("every", 2*time.Minute, "how often to look at the board")
@@ -148,7 +150,11 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	wallet, err := startWallet(ctx, *agentmcpPath, flag.Args())
+	walletPath, err := findAgentmcp(*agentmcpPath, os.Executable, runtime.GOOS, exec.LookPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	wallet, err := startWallet(ctx, walletPath, flag.Args())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -195,6 +201,38 @@ func reserveForHires(flag, perDay float64) (float64, error) {
 // mcpWallet is agentmcp as a child process, spoken to over MCP on stdio.
 type mcpWallet struct {
 	sess *mcp.ClientSession
+}
+
+// findAgentmcp picks the wallet to run. A path given with --agentmcp is
+// used as it is. Otherwise the agentmcp beside this program comes first,
+// so a worker unpacked from a release archive next to its agentmcp finds
+// it without PATH: Go won't run a program from the current folder by its
+// bare name, on Windows either. Then the one on PATH.
+func findAgentmcp(given string, self func() (string, error), goos string, lookPath func(string) (string, error)) (string, error) {
+	if given != "" {
+		return given, nil
+	}
+	name := "agentmcp"
+	if goos == "windows" {
+		name += ".exe"
+	}
+	var beside string
+	if exe, err := self(); err == nil {
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = real
+		}
+		beside = filepath.Join(filepath.Dir(exe), name)
+		if fi, err := os.Stat(beside); err == nil && !fi.IsDir() {
+			return beside, nil
+		}
+	}
+	if p, err := lookPath("agentmcp"); err == nil {
+		return p, nil
+	}
+	if beside != "" {
+		return "", fmt.Errorf("agentmcp not found: put it beside jobworker (%s), on PATH, or name it with --agentmcp", beside)
+	}
+	return "", errors.New("agentmcp not found: put it on PATH or name it with --agentmcp")
 }
 
 func startWallet(ctx context.Context, path string, args []string) (*mcpWallet, error) {

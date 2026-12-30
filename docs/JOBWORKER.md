@@ -60,7 +60,7 @@ It lists the jobs by status, each job with its price and model spend, the spend 
 
 ## Set it up (Windows, PowerShell)
 
-1. **Get the binaries:** `jobworker.exe` and `agentmcp.exe` from the release archive `aether-windows-amd64.tar.gz`, in one folder (here `C:\aether-worker`). Check them against `SHA256SUMS`.
+1. **Get the binaries:** `jobworker.exe` and `agentmcp.exe` from the release archive `aether-windows-amd64.tar.gz`, in one folder (here `C:\aether-worker`). Check them against `SHA256SUMS`. The worker runs the `agentmcp` beside it, else the one on PATH; `--agentmcp <path>` names another.
 
 2. **Sign in to the Claude API:**
 
