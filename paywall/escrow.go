@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -346,6 +345,9 @@ type EscrowOffer struct {
 	RefundAtExpiry bool
 	// CallURL is the offer's callUrl, unchecked: see CallRecordURL.
 	CallURL string
+	// Answer is the offer's answer promise (extra.answer), unchecked like
+	// the rest until SignedOffer is.
+	Answer *AnswerPromise
 	// SignedOffer is the offer signed by the seller's receipt key ("" from
 	// a seller that signs nothing), unchecked: DecodeEscrowOffer,
 	// VerifyWith and Matches check it.
@@ -359,17 +361,9 @@ type EscrowOffer struct {
 // is the seller's word, and a signed read request must not be sent to
 // wherever an offer points.
 func CallRecordURL(serviceURL, callURL string, id uint64) (string, error) {
-	su, err := url.Parse(serviceURL)
-	if err != nil || su.Host == "" || (su.Scheme != "http" && su.Scheme != "https") {
-		return "", fmt.Errorf("%q is not an http(s) URL", serviceURL)
-	}
-	base := su.Scheme + "://" + su.Host + CallPathPrefix
-	if callURL != "" {
-		cu, err := url.Parse(callURL)
-		if err != nil || cu.Scheme != su.Scheme || cu.Host != su.Host || cu.RawQuery != "" || cu.Fragment != "" || !strings.HasSuffix(cu.Path, CallPathPrefix) {
-			return "", fmt.Errorf("the service's callUrl %q is not under %s://%s", callURL, su.Scheme, su.Host)
-		}
-		base = cu.Scheme + "://" + cu.Host + cu.Path
+	base, err := recordBase(serviceURL, callURL, CallPathPrefix, "callUrl")
+	if err != nil {
+		return "", err
 	}
 	return base + strconv.FormatUint(id, 10), nil
 }
@@ -419,7 +413,10 @@ func ReadEscrowOffer(req PaymentRequirements) (EscrowOffer, error) {
 		return o, fmt.Errorf("the offer's onExpiry %q is neither release nor any", req.Extra.OnExpiry)
 	}
 	o.PayTo, o.Denom, o.Invoice, o.Price = req.PayTo, req.Asset, req.Extra.Invoice, price
-	o.CallURL, o.SignedOffer = req.Extra.CallURL, req.Extra.SignedOffer
+	if err := req.Extra.Answer.Validate(); err != nil {
+		return o, fmt.Errorf("the offer's answer promise is malformed: %w", err)
+	}
+	o.CallURL, o.SignedOffer, o.Answer = req.Extra.CallURL, req.Extra.SignedOffer, req.Extra.Answer
 	o.Arbiters, o.Window, o.Max = append([]string(nil), req.Extra.Arbiters...), window, max
 	return o, nil
 }
@@ -505,19 +502,37 @@ func (p *Paywall) serveEscrow(w http.ResponseWriter, r *http.Request, payload js
 		return
 	}
 
-	settlement, _ := EncodeHeader(SettlementResponse{Success: true, Transaction: strings.ToUpper(strings.TrimSpace(pay.TxHash)), Network: p.cfg.Network, Payer: e.Payer, EscrowID: id})
-	w.Header().Set(HeaderPaymentResponse, settlement)
-	cw := &callWriter{ResponseWriter: w}
-	status := p.serveReceipted(cw, r, next, paidRequest{scheme: SchemeEscrow, payer: e.Payer, payment: strconv.FormatUint(id, 10), body: body})
-
+	// The record goes in before the upstream is asked: while a slow call
+	// runs, an arbiter asked about it must find a call being served, not
+	// "no such call" (which it would refund, and the buyer would still
+	// get the response).
 	rec := CallRecord{
 		EscrowID: id, Network: p.cfg.Network, PayTo: p.cfg.PayTo, Payer: e.Payer, Arbiter: e.Arbiter,
 		Amount: e.Amount.String(), ExpiresAt: e.ExpiresAt, Terms: e.Terms, Invoice: pay.Invoice, TxHash: strings.ToUpper(strings.TrimSpace(pay.TxHash)),
-		Method: r.Method, Path: r.URL.Path, RequestHash: HashHex(body), Status: status, ContentType: w.Header().Get("Content-Type"),
-		Receipt: w.Header().Get(HeaderReceipt), ServedAt: p.cfg.Now().Unix(),
+		Method: r.Method, Path: r.URL.Path, RequestHash: HashHex(body),
 	}
+	if err := c.Calls.begin(rec, now.Unix()); err != nil {
+		log.Printf("paywall: recording the call paid by escrow %d: %v", id, err)
+		p.releaseEscrow(id)
+		p.store.Release(pay.Invoice)
+		w.Header().Set("Retry-After", "10")
+		http.Error(w, "the call could not be recorded, so it wasn't served; retry with the same X-PAYMENT", http.StatusServiceUnavailable)
+		return
+	}
+
+	settlement, _ := EncodeHeader(SettlementResponse{Success: true, Transaction: strings.ToUpper(strings.TrimSpace(pay.TxHash)), Network: p.cfg.Network, Payer: e.Payer, EscrowID: id})
+	w.Header().Set(HeaderPaymentResponse, settlement)
+	cw := &callWriter{ResponseWriter: w}
+	status := p.serveReceipted(cw, r, next, paidRequest{scheme: SchemeEscrow, payer: e.Payer, payment: strconv.FormatUint(id, 10), body: body, hold: true})
+
+	rec.Status, rec.ContentType = status, w.Header().Get("Content-Type")
+	rec.Receipt, rec.ServedAt = w.Header().Get(HeaderReceipt), p.cfg.Now().Unix()
 	var kept []byte
-	if !cw.overflow {
+	if cw.overflow {
+		// Not reached while the response is held (paidRequest.hold):
+		// one too big to keep is answered 502 instead.
+		log.Printf("paywall: the response to the call paid by escrow %d was too big to keep; a dispute of it would be refunded", id)
+	} else {
 		kept = cw.body.Bytes()
 		rec.ResponseHash, rec.ResponseStored = HashHex(kept), true
 	}
@@ -603,29 +618,10 @@ func EncodeCallAuth(network, payTo string, id uint64, account string, timestamp 
 // callReader is who a valid HeaderCallAuth is from ("" if the header is
 // absent or doesn't verify).
 func (p *Paywall) callReader(r *http.Request, id uint64) string {
-	h := r.Header.Get(HeaderCallAuth)
-	if h == "" {
-		return ""
-	}
-	var a CallAuth
-	if err := DecodeHeader(h, &a); err != nil {
-		return ""
-	}
-	if d := p.cfg.Now().Sub(time.Unix(a.Timestamp, 0)); d > signedRequestWindow || d < -signedRequestWindow {
-		return ""
-	}
-	pub, err := decodePubKey(a.PubKey)
-	if err != nil {
-		return ""
-	}
-	sig, err := base64.StdEncoding.DecodeString(a.Signature)
-	if err != nil || !pub.VerifySignature(CallReadMessage(p.cfg.Network, p.cfg.PayTo, id, a.Account, a.Timestamp), sig) {
-		return ""
-	}
-	if ok, err := wallet.SignsFor(r.Context(), p.cfg.AccountKeys, a.Account, pub.Key); err != nil || !ok {
-		return ""
-	}
-	return a.Account
+	who, _ := p.signedAccount(r, HeaderCallAuth, func(account string, ts int64) []byte {
+		return CallReadMessage(p.cfg.Network, p.cfg.PayTo, id, account, ts)
+	})
+	return who
 }
 
 // CallView is what CallPathPrefix<id> answers: the call's record and, for

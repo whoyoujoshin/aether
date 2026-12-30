@@ -203,6 +203,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go svc.run(ctx, 10*time.Second)
+	go svc.runProbes(ctx)
 
 	h := &handler{svc: svc, publicURL: strings.TrimRight(*publicURL, "/"), checksOn: svc.checks != nil || svc.remote != nil,
 		checkSlots: make(chan struct{}, maxChecksInFlight)}
@@ -620,13 +621,15 @@ func (h *handler) ruleRequest(w http.ResponseWriter, r *http.Request) {
 
 // callHow says how each method decides a call.
 var callHow = map[string]string{
-	methodNoReceipt:    "by a refund: the seller signed no receipt for this escrow",
-	methodServerError:  "by a refund: the seller's receipt says it answered with a server error",
-	methodNoResponse:   "by a refund: the seller can't show the response its receipt commits to",
-	methodHashMismatch: "by a refund: the response the seller shows isn't the one its receipt commits to",
-	methodUnpinned:     "by a refund: nothing but the seller's own record shows what it answered",
-	methodDelivered:    "by a release: the seller kept the response its receipt commits to, and it is handed to the buyer",
-	methodModel:        "by Claude reading the request and the response against what the service says it sells (it may decline, and then no ruling is made)",
+	methodNoReceipt:     "by a refund: the seller signed no receipt for this escrow",
+	methodServerError:   "by a refund: the seller's receipt says it answered with a server error",
+	methodNoResponse:    "by a refund: the seller can't show the response its receipt commits to",
+	methodHashMismatch:  "by a refund: the response the seller shows isn't the one its receipt commits to",
+	methodPromiseBroken: "by a refund: the response breaks the answer promise of the seller's signed offer for this call",
+	methodRefused:       "by a refund: the seller's receipt says it refused the call",
+	methodUnpinned:      "by a refund: nothing but the seller's own record shows what it answered",
+	methodDelivered:     "by a release: the seller kept the response its receipt commits to, and it is handed to the buyer",
+	methodModel:         "by Claude reading the request and the response against what the service says it sells (it may decline, and then no ruling is made)",
 }
 
 // checkCall is free: whether a paid request about this call would get a
@@ -808,12 +811,12 @@ func (h *handler) callHelp() any {
 		"what":    "One paid API call whose price is locked in an escrow naming this arbiter (x402 scheme aether-escrow, docs/ESCROWED-CALLS.md). Until the escrow's deadline, when it pays the seller, the arbiter can refund it.",
 		"request": `POST / {"escrowId": <id>, "receipt": "<your X-PAYMENT-RECEIPT, if you got one>", "offer": "<the 402's extra.signedOffer>", "method": "<the request's method>", "requestHash": "<sha256 hex of its body>", "claim": "nothing" | "bad", "detail": "<what went wrong, up to 2000 bytes>", "auth": "<the claim, signed by the escrow's payer>", "request": "<the request body, for a bad claim>"} (paid). Only escrowId is required`,
 		"decides": map[string]string{
-			"without a claim": "refunds when the seller signed no receipt for the escrow, when its receipt says HTTP 500 or more, and when it can't show the response its receipt commits to (gone, or with another hash); otherwise no ruling (no_grounds)",
+			"without a claim": "refunds when the seller signed no receipt for the escrow, when its receipt says the call wasn't served (HTTP 500 or more, or 403: the statuses that free the escrow for another try at the paywall), and when its record shows it no longer holds the response its receipt commits to (gone, or with another hash); otherwise no ruling (no_grounds). A record that can't be read at all refunds nothing without the buyer's signed claim",
 			"claim nothing":   "releases when the seller kept the response its receipt commits to and the receipt is pinned (notarized within " + h.svc.calls.notarizeWithin.String() + " of signing, or the buyer holds the same receipt), and hands the buyer the response; refunds when nothing pins it",
 			"claim bad":       "Claude reads the request and the response against what the service's listing says it sells; a receipt nothing pins is refunded without asking",
-			"unreachable":     "a seller whose record can't be read has " + h.svc.calls.grace.String() + " from the first request (evidence_unavailable) before the call is ruled on without it",
+			"unreachable":     "a seller whose record can't be read has " + h.svc.calls.grace.String() + " from the first request (evidence_unavailable); the arbiter reads it again through that time, and rules without it only if it stayed unreachable. A call the seller's service says is still being served gets as long as a paywall serves one request for",
 		},
-		"rules": "only on a call the seller took on: its signed offer for the escrow's invoice names this arbiter, or it signed a receipt for the escrow, or its listed service's manifest names this arbiter; one ruling per call, final. A claim is the buyer's alone: signed with the key of the escrow's payer",
+		"rules": "only on a call the seller took on: its signed offer for the escrow's invoice names this arbiter, or it signed a receipt for the escrow, or its listed service's manifest names this arbiter and its own record holds the call; where both hold a receipt, the buyer's copy is ruled on unless it is of a failed try and the seller's is later; one ruling per call, final. A claim is the buyer's alone: signed with the key of the escrow's payer",
 	}
 }
 

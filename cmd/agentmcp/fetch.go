@@ -60,17 +60,18 @@ var fetchHTTPClient = directory.SafeHTTPClient(false, httpTimeout)
 var fetchAllowPrivate bool
 
 type fetchPaidInput struct {
-	URL            string `json:"url" jsonschema:"http(s) URL to request"`
-	Method         string `json:"method,omitempty" jsonschema:"HTTP method (default GET)"`
-	Body           string `json:"body,omitempty" jsonschema:"request body, if any"`
-	ContentType    string `json:"contentType,omitempty" jsonschema:"Content-Type of body (default application/json when a body is given)"`
-	MaxAmount      string `json:"maxAmount" jsonschema:"the most you'll pay for this request, WITH its unit, in the asset the service charges: e.g. \"0.05 AETH\", or \"0.10 USDC\" for a service priced in USDC. A higher price, or one in another asset, is refused without paying"`
-	IdempotencyKey string `json:"idempotencyKey" jsonschema:"unique ID for this purchase. Retrying with the same key never pays twice: it resumes the same payment"`
-	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"how long to wait for the payment to confirm (default 150, max 300); blocks are ~6s apart"`
-	Prepay         string `json:"prepay,omitempty" jsonschema:"for making many requests to one service: if it offers prepaid, deposit this much (with unit, in the same asset as maxAmount, e.g. \"1 AETH\" or \"5 USDC\") whenever the balance there runs out, then pay each request instantly by signature instead of one transaction per request. The seller holds the unspent balance"`
-	Escrow         bool   `json:"escrow,omitempty" jsonschema:"pay through an escrowed call, if the service offers aether-escrow: the price is locked in an escrow instead of sent, the seller is paid when its dispute window ends (about an hour), and until then the arbiter can refund it if the service answered nothing, an error, or not what it sells. Costs one transaction like a direct payment. Needs the agent's own funds (not grant mode)"`
-	EscrowArbiter  string `json:"escrowArbiter,omitempty" jsonschema:"with escrow: the arbiter to name, one of those the service accepts. Left out, the service's arbiter that this network's operators run; a service that accepts only others is refused unless you name one here"`
-	PullAllowance  string `json:"pullAllowance,omitempty" jsonschema:"for making many requests to one service, preferred over prepay: if it offers aether-pull, grant it an on-chain allowance of this much (with unit, in the same asset as maxAmount, e.g. \"1 AETH\" or \"5 USDC\"; payable only to it, for 7 days, revocable) when it has none or it runs low, then pay each request instantly by signature. Nothing is deposited: the seller collects what you owe from your account in batches. Needs the agent's own funds (not grant mode); granting counts as a payment of the allowance for the owner's approval threshold and for the rolling 24h limit (requests paid under it don't count again)"`
+	URL                 string `json:"url" jsonschema:"http(s) URL to request"`
+	Method              string `json:"method,omitempty" jsonschema:"HTTP method (default GET)"`
+	Body                string `json:"body,omitempty" jsonschema:"request body, if any"`
+	ContentType         string `json:"contentType,omitempty" jsonschema:"Content-Type of body (default application/json when a body is given)"`
+	MaxAmount           string `json:"maxAmount" jsonschema:"the most you'll pay for this request, WITH its unit, in the asset the service charges: e.g. \"0.05 AETH\", or \"0.10 USDC\" for a service priced in USDC. A higher price, or one in another asset, is refused without paying"`
+	IdempotencyKey      string `json:"idempotencyKey" jsonschema:"unique ID for this purchase. Retrying with the same key never pays twice: it resumes the same payment"`
+	TimeoutSeconds      int    `json:"timeoutSeconds,omitempty" jsonschema:"how long to wait for the payment to confirm (default 150, max 300); blocks are ~6s apart"`
+	Prepay              string `json:"prepay,omitempty" jsonschema:"for making many requests to one service: if it offers prepaid, deposit this much (with unit, in the same asset as maxAmount, e.g. \"1 AETH\" or \"5 USDC\") whenever the balance there runs out, then pay each request instantly by signature instead of one transaction per request. The seller holds the unspent balance"`
+	Escrow              bool   `json:"escrow,omitempty" jsonschema:"pay through an escrowed call, if the service offers aether-escrow: the price is locked in an escrow instead of sent, the seller is paid when its dispute window ends (about an hour), and until then the arbiter can refund it if the service answered nothing, an error, or not what it sells. Costs one transaction like a direct payment. Needs the agent's own funds (not grant mode)"`
+	EscrowArbiter       string `json:"escrowArbiter,omitempty" jsonschema:"with escrow: the arbiter to name, one of those the service accepts. Left out, the service's arbiter that this network's operators run; a service that accepts only others is refused unless you name one here"`
+	AllowUnsignedEscrow bool   `json:"allowUnsignedEscrow,omitempty" jsonschema:"with escrow: also take an escrow offer the seller didn't sign. By default one is refused (ESCROW_OFFER_UNSIGNED), because without the seller's signature an arbiter may have nothing to rule on. For devnets"`
+	PullAllowance       string `json:"pullAllowance,omitempty" jsonschema:"for making many requests to one service, preferred over prepay: if it offers aether-pull, grant it an on-chain allowance of this much (with unit, in the same asset as maxAmount, e.g. \"1 AETH\" or \"5 USDC\"; payable only to it, for 7 days, revocable) when it has none or it runs low, then pay each request instantly by signature. Nothing is deposited: the seller collects what you owe from your account in batches. Needs the agent's own funds (not grant mode); granting counts as a payment of the allowance for the owner's approval threshold and for the rolling 24h limit (requests paid under it don't count again)"`
 }
 
 type fetchPaymentDTO struct {
@@ -216,7 +217,9 @@ func (r *httpResult) output(status string) fetchPaidOutput {
 	// error (it releases the invoice, or refunds the charge), so the same
 	// key gets the response later without paying again. Say so: "paid"
 	// alone reads as done.
-	if status == "paid" && r.status >= 500 {
+	if msg := promiseBrokenMessage(r); status == "paid" && msg != "" {
+		out.Message = msg
+	} else if status == "paid" && r.status >= 500 {
 		out.Message = fmt.Sprintf("the service failed (HTTP %d) after the payment; the seller doesn't count a payment it answers with a server error, so call fetch_paid again later with the same idempotencyKey to get the response without paying again", r.status)
 	}
 	return out
@@ -447,6 +450,7 @@ func toolFetchPaid(ctx context.Context, _ *mcp.CallToolRequest, in fetchPaidInpu
 		return nil, fetchPaidOutput{}, err
 	}
 	var res *httpResult
+	retrieved := false
 	for attempt := 0; ; attempt++ {
 		res, err = doHTTP(ctx, in, method, proof)
 		if err != nil {
@@ -467,10 +471,24 @@ func toolFetchPaid(ctx context.Context, _ *mcp.CallToolRequest, in fetchPaidInpu
 			}
 			continue
 		}
+		if reason == paywall.ErrAlreadyRedeemed {
+			// The reply to an earlier try was lost. A seller that keeps
+			// paid responses gives it again to the account that paid.
+			if kept := retrieveKept(ctx, in, res, rec.PayTo, paywall.Scheme, sent.From, sent.TxHash); kept != nil {
+				res, retrieved = kept, true
+				break
+			}
+		}
 		return nil, fetchPaidOutput{}, refusedAfterPayment(reason, res, sent.TxHash)
+	}
+	if !retrieved {
+		res = presentAgain(ctx, in, method, proof, res)
 	}
 
 	out := res.output("paid")
+	if retrieved {
+		out.Message = "the seller had already answered this payment (an earlier reply was lost); this is that response, read again from the copy the seller keeps for its buyer"
+	}
 	out.Payment = payment
 	out.Receipt = recordPurchase(purchase{u: u, method: method, payTo: rec.PayTo, scheme: paywall.Scheme, payer: sent.From,
 		payment: sent.TxHash, amount: price, asset: asset, reqBody: []byte(in.Body), res: res})

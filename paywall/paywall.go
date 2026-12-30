@@ -102,6 +102,16 @@ type Config struct {
 	// call paid into an escrow the seller's arbiter can refund. Run the
 	// Paywall's RunCalls alongside it and serve CallHandler.
 	Escrow *EscrowConfig
+	// Promise, if set, is what this service promises about a paid answer
+	// (promise.go): stated in every offer it signs, and enforced here (an
+	// upstream answer that breaks it is answered 502 and not charged).
+	// It needs Receipts or OfferReceipts: an unsigned promise binds
+	// nobody. Paid responses are then held whole, never streamed.
+	Promise *AnswerPromise
+	// Retrieval, if set, keeps each paid response encrypted for a day
+	// and gives it again to its buyer alone (retrieve.go). Serve
+	// PaidHandler and run RunPaid alongside it.
+	Retrieval *RetrievalConfig
 	// Refunded, if set, reports whether this payment already has a
 	// refund claim. A refunded memo or exact payment is not served
 	// again. Nil (the default) leaves retries after a 5xx unchanged.
@@ -246,6 +256,26 @@ func New(cfg Config) (*Paywall, error) {
 	if cfg.OfferReceipts != nil {
 		if err := checkOfferReceiptConfig(cfg.OfferReceipts); err != nil {
 			return nil, fmt.Errorf("offer-receipts wouldn't verify: %w", err)
+		}
+	}
+	if cfg.Promise != nil {
+		if err := cfg.Promise.Validate(); err != nil {
+			return nil, err
+		}
+		if cfg.Receipts == nil && (cfg.OfferReceipts == nil || cfg.OfferReceipts.Key == nil) {
+			return nil, errors.New("an answer promise needs a key to sign it: the offer-receipt key (OfferReceipts) or the receipt key (Receipts)")
+		}
+		// A promise is kept by not charging for an answer that breaks
+		// it. A Base payment settled before the upstream is asked has
+		// been charged by then, and its authorization can't be
+		// presented again.
+		if cfg.EVM != nil && cfg.EVM.SettleFirst {
+			return nil, errors.New("an answer promise can't be kept for Base payments settled before serving (EVM.SettleFirst): a withheld answer would already be paid for. Drop one of the two")
+		}
+	}
+	if cfg.Retrieval != nil {
+		if err := cfg.Retrieval.check(); err != nil {
+			return nil, err
 		}
 	}
 	if cfg.Escrow != nil {
@@ -394,12 +424,17 @@ func (p *Paywall) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-// paymentUnserved reports a paid response the buyer did not get: the
-// upstream failed (5xx), or a mandate refused the payer after the
-// payment was checked (403). The payment may be presented again.
-func paymentUnserved(status int) bool {
+// Unserved reports a paid response the buyer did not get: the upstream
+// failed (5xx), or a mandate refused the payer after the payment was
+// checked (403). The payment may be presented again. It is the one test
+// of "not served" for the paywall and for an arbiter ruling on an
+// escrowed call: what frees an escrow for another try is also what an
+// arbiter refunds.
+func Unserved(status int) bool {
 	return status >= 500 || status == http.StatusForbidden
 }
+
+func paymentUnserved(status int) bool { return Unserved(status) }
 
 // Payer returns the address that paid for this request, as recorded
 // in the settlement header the middleware set.
@@ -439,6 +474,8 @@ func (p *Paywall) priced(e Extra) Extra {
 		e.AmountAeth = wallet.FormatAeth(p.cfg.Price)
 	}
 	e.Aether = p.aetherExtra()
+	e.Answer = p.cfg.Promise
+	e.RetrievePath, e.RetrieveURL = p.retrieveWhere()
 	return e
 }
 

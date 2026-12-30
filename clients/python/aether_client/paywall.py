@@ -26,7 +26,9 @@ from .amount import DENOM, Asset, format_amount, parse_uaeth
 from .client import AetherClient
 from .tx import grant_send_msg
 from .keys import Key
+from .promise import is_promise_broken
 from .receipt import RECEIPT_HEADER, ReceiptCheck, check_receipt, decode_receipt
+from .retrieve import NotKept, paid_record_url, purchase_id, retrieve_paid
 from .safe_http import NoRedirect, PrivateAddressError, build_opener
 
 SCHEME_MEMO = "aether-memo"
@@ -166,6 +168,68 @@ class FetchPaidResult:
     dispute_until: Optional[int] = None
     call_url: Optional[str] = None
     signed_offer: Optional[str] = None
+    # The seller had already answered this payment (an earlier reply was lost): response is that
+    # answer, read again from the copy the seller keeps for its buyer (aether_client.retrieve).
+    retrieved: bool = False
+    # Set when response is the seller's 502 promise_broken, twice: its answer broke the promise in its
+    # signed offer (this is why: "stale", "empty", ...), so its paywall served neither. Nothing was
+    # delivered and the payment is not used up: present it again later (present_payment, or
+    # present_escrow_payment) without paying again.
+    promise_broken: Optional[str] = None
+
+
+PROMISE_RETRY_SECONDS = 2.0  # the wait before presenting a payment once more after a promise_broken answer
+
+
+def present_again(resp: "HttpResponse", again, wait: Optional[float] = None) -> "HttpResponse":
+    """The one free retry: resp is what the seller answered to a payment. If its paywall withheld an
+    answer that broke the seller's signed promise (a 502 promise_broken, which uses up nothing),
+    again() presents the same proof once more, and that answer is returned if it is one."""
+    if is_promise_broken(resp.status, resp.body) is None:
+        return resp
+    time.sleep(PROMISE_RETRY_SECONDS if wait is None else wait)
+    try:
+        nxt = again()
+    except Exception:  # noqa: BLE001 - the first answer stands
+        return resp
+    return resp if nxt.status == 402 else nxt
+
+
+def _note_promise(r: "FetchPaidResult") -> "FetchPaidResult":
+    """Marks a result whose response is still a promise_broken answer."""
+    if r.response is not None:
+        r.promise_broken = is_promise_broken(r.response.status, r.response.body)
+    return r
+
+
+def retrieve_kept(client: AetherClient, key: Key, url: str, refusal, pay_to: str, scheme: str, payment: str,
+                  allow_private: bool = False) -> Optional["HttpResponse"]:
+    """Reads again, from the seller's kept copy, the response a payment already bought: for a refusal
+    that says the payment was redeemed (the first reply was lost on the way). refusal is that 402's
+    decoded body. The request is signed with key; the seller gives the response to its payer only.
+    None if the seller keeps none, or it can't be read."""
+    accepts = refusal.get("accepts") if isinstance(refusal, dict) else None
+    where = None
+    for a in accepts if isinstance(accepts, list) else []:
+        extra = a.get("extra") if isinstance(a, dict) else None
+        if isinstance(extra, dict) and a.get("payTo") == pay_to and isinstance(extra.get("retrievePath"), str) and extra["retrievePath"]:
+            where = extra
+            break
+    if where is None:
+        return None
+    purchase = purchase_id(client.chain_id, pay_to, scheme, key.address, payment)
+    try:
+        named = where.get("retrieveUrl")
+        target = paid_record_url(url, named if isinstance(named, str) else "", purchase)
+        got = retrieve_paid(target, key, client.chain_id, pay_to, purchase, allow_private=allow_private)
+    except (NotKept, ValueError, OSError, PaymentError):
+        return None
+    headers = {}
+    if got.content_type:
+        headers["Content-Type"] = got.content_type
+    if got.receipt:
+        headers[RECEIPT_HEADER] = got.receipt
+    return HttpResponse(got.status, headers, got.body)
 
 
 def _amounts(asset: Asset, **amounts) -> dict:
@@ -253,7 +317,7 @@ def _signing_host(url: str) -> str:
 def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, prepay: Optional[str] = None,
                pull_allowance: Optional[str] = None, method: str = "GET", body: bytes = b"", headers: Optional[dict] = None,
                request_id: Optional[str] = None, confirm_timeout: float = 150, allow_private: bool = False,
-               escrow: bool = False, escrow_arbiter: str = "", keys=None) -> FetchPaidResult:
+               escrow: bool = False, escrow_arbiter: str = "", keys=None, allow_unsigned_escrow: bool = False) -> FetchPaidResult:
     """Requests url; if it answers 402 with an Aether payment option, pays and
     returns the response. If this returns payment_pending (or raises with a
     tx_hash), the payment was made: finish with present_payment, don't pay again.
@@ -320,7 +384,7 @@ def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, pre
     if escrow:
         from .escrow_call import _fetch_escrow  # it imports this module
         return _fetch_escrow(client, key, url, method, body, pick(SCHEME_ESCROW), asset, maximum, send, escrow_arbiter,
-                             confirm_timeout, keys)
+                             confirm_timeout, keys, allow_unsigned=allow_unsigned_escrow)
     pull = pick(SCHEME_PULL)
     if allowance is not None and pull:
         return _fetch_pull(client, key, url, method, body, pull, asset, maximum, allowance, send, request_id, confirm_timeout)
@@ -358,27 +422,41 @@ def fetch_paid(client: AetherClient, key: Key, url: str, *, max_amount: str, pre
     base = dict(scheme=SCHEME_MEMO, tx_hash=sent.hash, invoice=invoice, **_amounts(asset, amount=price))
     if conf.status == "pending":
         return FetchPaidResult("payment_pending", **base)
-    r = present_payment(client, url, invoice, sent.hash, send=send, allow_private=allow_private)
+    r = present_payment(client, url, invoice, sent.hash, send=send, allow_private=allow_private, key=key, pay_to=memo["payTo"])
     parts = urllib.parse.urlsplit(url)
-    return _with_receipt(FetchPaidResult(r.status, r.response, **base), network=client.chain_id, pay_to=memo["payTo"],
-                         payer=key.address, scheme=SCHEME_MEMO, payment=sent.hash, amount=price, denom=asset.denom, method=method,
-                         host=_signing_host(url), path=urllib.parse.unquote(parts.path or "/"), request_body=body)
+    return _note_promise(_with_receipt(
+        FetchPaidResult(r.status, r.response, retrieved=r.retrieved, **base), network=client.chain_id, pay_to=memo["payTo"],
+        payer=key.address, scheme=SCHEME_MEMO, payment=sent.hash, amount=price, denom=asset.denom, method=method,
+        host=_signing_host(url), path=urllib.parse.unquote(parts.path or "/"), request_body=body))
 
 
 def present_payment(client: AetherClient, url: str, invoice: str, tx_hash: str, send=None,
-                    allow_private: bool = False) -> FetchPaidResult:
+                    allow_private: bool = False, key: Optional[Key] = None, pay_to: str = "",
+                    promise_retry: Optional[float] = None) -> FetchPaidResult:
     """Repeats a request with proof of an aether-memo payment (e.g. after payment_pending).
-    allow_private as fetch_paid's."""
+    allow_private as fetch_paid's.
+
+    With key and pay_to (the account that paid, and whom): if the seller says the payment was already
+    redeemed (an earlier reply was lost) and it keeps paid responses, that response is read again
+    from the seller's kept copy, by a request signed with the key, and returned with retrieved set.
+    An answer the seller's paywall withheld for breaking its promise (502 promise_broken) is asked
+    for once more."""
     send = send or (lambda p: _http("GET", url, b"", {"X-PAYMENT": p}, allow_private=allow_private))
     proof = memo_payment_header(client.chain_id, invoice, tx_hash)
     for attempt in range(5):
         resp = _after_payment(tx_hash, lambda: send(proof))
         if resp.status != 402:
-            return FetchPaidResult("paid", resp)
+            return _note_promise(FetchPaidResult("paid", present_again(resp, lambda: send(proof), promise_retry)))
         pr = json.loads(resp.body)
         if pr.get("error") == "payment_not_confirmed" and attempt < 4:
             time.sleep(3)
             continue
+        if pr.get("error") == "invoice_already_redeemed" and key is not None and pay_to:
+            # The reply to an earlier try was lost. A seller that keeps paid responses gives it again
+            # to the account that paid.
+            kept = retrieve_kept(client, key, url, pr, pay_to, SCHEME_MEMO, tx_hash, allow_private=allow_private)
+            if kept is not None:
+                return FetchPaidResult("paid", kept, retrieved=True)
         code = "PAYMENT_ALREADY_REDEEMED" if pr.get("error") == "invoice_already_redeemed" else "PAYMENT_REJECTED"
         raise PaymentError(code, f"the server refused the payment ({pr.get('error')}): {pr.get('message', '')}", tx_hash)
 

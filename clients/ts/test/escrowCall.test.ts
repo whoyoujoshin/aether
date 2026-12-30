@@ -393,12 +393,14 @@ test("escrowed calls: nothing is locked for an offer that must not be paid", asy
   const { chain, client, buyer, sellerKey, arbiter } = setup();
   const stranger = keyOf("stranger").address;
   const opts = { maxAmount: "0.01 AETH", method: "POST", body: REQ, escrow: true, escrowArbiter: arbiter, escrowRetryMs: 1, allowPrivate: true };
-  const cases: [string, SellerOpts, Partial<typeof opts>, string, RegExp][] = [
+  const cases: [string, SellerOpts, Partial<typeof opts> & { allowUnsignedEscrow?: boolean }, string, RegExp][] = [
     ["price over the limit", { price: "20000" }, {}, "PRICE_EXCEEDS_MAX", /Nothing was paid/],
     ["no arbiter the network knows", {}, { escrowArbiter: undefined }, "ARBITER_NOT_KNOWN", /escrowArbiter/],
     ["an arbiter the seller doesn't accept", {}, { escrowArbiter: stranger }, "PAYMENT_UNSUPPORTED", /doesn't accept/],
     ["an offer signed by a stranger", { signOffer: "stranger" }, {}, "PAYMENT_UNSUPPORTED", /signed escrow offer doesn't check out/],
     ["a signed offer for another invoice", { signOffer: "other-invoice" }, {}, "PAYMENT_UNSUPPORTED", /isn't the offer the server made/],
+    ["an offer the seller didn't sign", { signOffer: "none" }, {}, "ESCROW_OFFER_UNSIGNED", /isn't signed.*Nothing was paid.*allowUnsignedEscrow/],
+    ["an offer signed by a stranger, with unsigned ones allowed", { signOffer: "stranger" }, { allowUnsignedEscrow: true }, "PAYMENT_UNSUPPORTED", /signed escrow offer doesn't check out/],
     ["no escrow offer", { noEscrowOffer: true }, {}, "PAYMENT_UNSUPPORTED", /doesn't offer escrowed calls/],
     ["an unusable offer", { arbiters: [] }, {}, "PAYMENT_UNSUPPORTED", /unusable/],
   ];
@@ -414,11 +416,37 @@ test("escrowed calls: nothing is locked for an offer that must not be paid", asy
   assert.equal(chain.created.length, 0);
 });
 
+test("escrowed calls: an unsigned offer is taken only when the caller allows it", async () => {
+  const { chain, client, buyer, sellerKey, arbiter } = setup();
+  const s = await seller(chain, sellerKey, arbiter, { signOffer: "none" });
+  try {
+    const opts = { maxAmount: "0.01 AETH", method: "POST", body: REQ, escrow: true, escrowArbiter: arbiter, escrowRetryMs: 1, allowPrivate: true };
+    await assert.rejects(fetchPaid(client, buyer, s.url, opts), refusedWith("ESCROW_OFFER_UNSIGNED"));
+    assert.equal(chain.created.length, 0, "nothing is locked for an offer the seller didn't sign");
+    const res = await fetchPaid(client, buyer, s.url, { ...opts, allowUnsignedEscrow: true });
+    assert.equal(res.status, "paid");
+    assert.equal(res.signedOffer, undefined);
+    assert.equal(chain.created.length, 1);
+
+    // The toolkit: refused by default, with the code; taken with allow_unsigned_escrow.
+    const kit = new AetherToolkit(client, buyer, { maxPerPayment: "1 AETH", dailyBudget: "5 AETH", allowPrivate: true });
+    const args = { url: s.url, max_amount: "0.01 AETH", method: "POST", body: REQ, escrow: true, escrow_arbiter: arbiter };
+    const refused = (await kit.callPaidApi(args)) as { error?: { code: string } };
+    assert.equal(refused.error?.code, "ESCROW_OFFER_UNSIGNED");
+    assert.equal(chain.created.length, 1);
+    const taken = (await kit.callPaidApi({ ...args, allow_unsigned_escrow: true })) as { status?: string; escrowId?: string };
+    assert.equal(taken.status, "paid");
+    assert.equal(chain.created.length, 2);
+  } finally {
+    await s.close();
+  }
+});
+
 test("escrowed calls: a refusal after the escrow keeps its transaction", async () => {
   const { chain, client, buyer, sellerKey, arbiter } = setup();
   const opts = { maxAmount: "0.01 AETH", method: "POST", body: REQ, escrow: true, escrowArbiter: arbiter, escrowRetryMs: 1, allowPrivate: true };
   const cases: [SellerOpts, string, number][] = [
-    [{ refuse: "invoice_already_redeemed", signOffer: "none" }, "PAYMENT_ALREADY_REDEEMED", 2],
+    [{ refuse: "invoice_already_redeemed" }, "PAYMENT_ALREADY_REDEEMED", 2],
     [{ refuse: "escrow_mismatch" }, "PAYMENT_REJECTED", 2],
     [{ notOpenTimes: 99 }, "PAYMENT_PENDING", 7], // the first request, then six presentations
   ];

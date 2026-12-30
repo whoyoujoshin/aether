@@ -75,7 +75,22 @@ deadline: without one a buyer could lock it for a year.
 A call answered with a server error (or refused upstream with 403) is
 not the end of the escrow: the paywall keeps the signed receipt of the
 failure and lets the same escrow be presented again, even with less than
-the window left. A later good answer replaces the failure.
+the window left. A later good answer replaces the failure. The paywall
+and the arbiter use one test of "not served" (`paywall.Unserved`: 500 or
+more, or 403), so what frees the escrow for another try is exactly what
+the arbiter refunds.
+
+The paywall writes the call's record before it asks its upstream, marked
+`serving`. An arbiter asked about the call during a slow answer is told
+to come back (`evidence_unavailable`) instead of reading "no such call".
+
+An escrowed call's response is held whole, never streamed, so the receipt
+can hash it and the call store can keep it. A response over 4 MiB (or an
+event stream that grows past it) is not sent: the buyer gets a 502
+(`response_not_escrowable`) with a signed receipt for that, the paywall
+logs it, and the call counts as not served. **Don't offer escrowed calls
+for responses that large or for endless streams**: the upstream does the
+work and the buyer is refunded.
 
 ## Selling escrowed calls
 
@@ -109,8 +124,12 @@ What the seller should know:
   `arbiterRecord`, the explorer's Arbiters section). Its refund is final.
 - Keep `--escrow-calls` on durable storage and keep the service
   reachable. If an arbiter can't read a call's record for
-  10 minutes after it is first asked, it rules without it, and a seller
-  that can't show what it answered is refunded against.
+  10 minutes after it is first asked (it reads again through that time,
+  and one read that works ends the wait), it rules without it, and on
+  the buyer's signed claim a seller that can't show what it answered is
+  refunded against.
+- Keep responses under 4 MiB and don't sell streams this way (see
+  "The deadline rule"): a bigger response is replaced by a 502.
 - Run a notary, or point at one that lets you in. Without a notarized
   receipt, a buyer who says it got nothing is refunded unless it shows
   the same receipt itself.
@@ -175,19 +194,47 @@ What the Aether Arbiter ([ARBITER.md](ARBITER.md)) rules, in order:
 
 | Case | Evidence | Ruling | Model |
 |---|---|---|---|
-| The seller signed no receipt for this escrow | its record answers "no such call", and the buyer shows none | refund, `no-receipt` | no |
-| The receipt's status is 500 or more | the signed receipt | refund, `server-error` | no |
-| The seller can't show the response | the record has a receipt but no body, or the seller stayed unreachable past the grace | refund, `no-response` | no |
+| The seller signed no receipt for this escrow | its record holds the call with no receipt, or (with the seller's signed offer for this escrow) answers "no such call"; the buyer shows none | refund, `no-receipt` | no |
+| The seller's record can't be read at all, and no receipt exists | the seller's signed offer for this escrow, the buyer's signed claim, and the seller unreachable through the whole grace | with a claim: refund, `no-receipt`; without one: `no_grounds` | no |
+| The seller's record says the call is being served now | the record's `serving` mark | no ruling yet: `evidence_unavailable`, for at most 16 minutes from the arbiter's first sight of it (dropping out and coming back doesn't renew it) | no |
+| The receipt's status is 500 or more, or 403 | the signed receipt | refund, `server-error` or `refused` | no |
+| The seller's record has the receipt but not the response | the record | refund, `no-response` | no |
+| The seller's record can't be read at all, and it signed a receipt for a served call | the buyer's copy of the receipt, the buyer's signed claim, and the seller unreachable through the whole grace | with a claim: refund, `no-response`; without one: `no_grounds` | no |
 | The stored response isn't the one it signed for | hashes | refund, `hash-mismatch` | no |
+| The seller's signed offer for this call promised what the answer would be, and the stored response breaks it | the buyer's copy of the signed offer (`offer`), whose invoice is in the escrow's terms; the response, held to the promise at the receipt's time ([ANSWER-PROMISES.md](ANSWER-PROMISES.md)) | refund, `promise-broken` | no |
 | None of the above, and no claim | | no ruling: `no_grounds` | no |
 | A claim, but the receipt isn't pinned to serving time | not notarized within 15 minutes of the receipt, and the buyer holds no matching receipt | refund, `not-notarized` | no |
 | Claim `nothing` | the stored response matches the pinned receipt | release, `delivered`; the response is handed to the buyer in the answer | no |
 | Claim `bad` | request, response, the service's listing | refund or release, `model` | yes |
 
-The first four need no claim and nobody's word: anyone may ask, and the
-escrow is refunded on the record alone. A claim is the buyer's, signed
-(`not_buyer` otherwise), because `nothing` ends in a release: without the
-signature a seller could ask for its own early payment.
+The refunds read from the seller's own signed receipt or its own record
+need no claim and nobody's word: anyone may ask. A claim is the buyer's,
+signed (`not_buyer` otherwise), because `nothing` ends in a release:
+without the signature a seller could ask for its own early payment. A
+record that can't be read is different: the buyer may well hold the
+response (with or without a receipt in hand), and anyone can ask for a
+ruling, so only the buyer's signed claim turns an unreachable seller into
+a refund. "Unreachable" means through the grace: the arbiter reads the
+record again five times over the 10 minutes, any read that works ends
+the wait, and at least three must have failed. The grace starts at the
+first read that failed. An earlier ask that found the call being served
+doesn't count towards it, and the arbiter's own reads cover such a call
+too.
+
+Receipts carry whole seconds. If the buyer shows the receipt of a try
+that wasn't served and the seller's record holds a receipt of the same
+second or later, the record's is the one ruled on: an unserved try frees
+the escrow for another, a served one ends it, so the served one came
+last.
+
+**Which receipt is ruled on.** The buyer's copy, where it has one: it is
+what the buyer got. The seller's record replaces it only where the
+buyer's copy is of a try that wasn't served and the record holds a later
+receipt (the retry on the same escrow). A seller can sign another receipt
+for an escrow at any time, for a better response, and notarize it at
+once; that never displaces the receipt of a served response the buyer
+holds. If the seller's stored response then isn't the one the buyer's
+receipt commits to, that is a `hash-mismatch` refund.
 
 Every ruling is published as hires' are: the settling transaction's memo
 is `arbiter:v1:call-<escrow id>:<sha256 of the ruling>`, and `GET
@@ -207,7 +254,12 @@ seller agreed to it, by one of:
   the request it was for (the buyer sends `offer`, `method` and
   `requestHash`; the terms must hash to them);
 - the seller's listing in the directory offering escrowed calls with
-  this arbiter.
+  this arbiter, **and** the seller's own record holding a call paid by
+  this escrow. A listing alone is not enough: the listed arbiter is
+  public, so anyone could open an escrow to a listed seller with made-up
+  `call:` terms and have the "no such call" answer refunded onto the
+  seller's record. A buyer whose real call was never recorded sends the
+  signed offer from its 402 (the agent tools always do).
 
 Otherwise it refuses (`call_unchecked`) and settles nothing. This is what
 `jobs.CheckHire` does for hires. The design's sentence "refuse to rule on
@@ -412,6 +464,19 @@ arbiter. So every escrow offer is also signed (`extra.signedOffer`): the
 seller's receipt key over the invoice, the arbiters and the window. The
 buyer keeps it and shows it to the arbiter.
 
+**An offer the seller didn't sign.** Buyers refuse it by default, before
+anything is locked: `agentmcp`'s `fetch_paid` and the TypeScript and
+Python clients' `fetchPaid` / `fetch_paid` (and `aether_call_paid_api`)
+answer `ESCROW_OFFER_UNSIGNED` for an escrow offer with no
+`extra.signedOffer`. Without it nothing shows the seller agreed to the
+arbiter, and the arbiter rules on a "the answer is bad" claim only where
+the seller did. A buyer that wants the escrow all the same, on a devnet
+against a paywall run with `--escrow-unsigned`, passes
+`allowUnsignedEscrow` (`allow_unsigned_escrow` in the TypeScript and
+Python tools, `allowUnsignedEscrow` / `allow_unsigned_escrow` in their
+libraries). The opt-in is only for a missing signed offer: one that is
+present and doesn't check out is refused either way.
+
 **A read replayed as a claim.** The buyer signs to read its stored
 response from the seller, and signs again to make a claim to the arbiter.
 They are different messages under different domains, and a claim names
@@ -489,8 +554,15 @@ weaker protection of its own).
   copy. Without that the seller's record is its word alone, and the
   buyer is refunded (`not-notarized`).
 - **An unreachable seller gets a grace period**, kept across restarts,
-  then is ruled against. The design didn't say what happens when the
-  evidence can't be fetched.
+  then is ruled against on the buyer's signed claim. The design didn't
+  say what happens when the evidence can't be fetched.
+- **Review fixes** (after the first draft): the buyer's receipt is the
+  one ruled on (a same-second served retry in the seller's record wins
+  over an unserved try); an unreadable record needs the buyer's claim,
+  receipt or not, and a seller unreachable through a grace counted from
+  the first failed read; a listing alone is no consent; the
+  record is written before the upstream is asked; one test of "not
+  served" for paywall and arbiter; responses are held, never streamed.
 - **Buyers can't be refused for their record before serving** (under
   Abuse). Not built.
 - **No automatic refund key** for malformed escrows (under Abuse).

@@ -41,9 +41,9 @@ type store struct {
 	mu   sync.Mutex
 	jobs map[string]*record
 	asks modelAsks
-	// waits is when each call's record was first found unreadable
+	// waits is each call whose record couldn't be ruled on yet
 	// (waitsFile), so a seller's grace survives a restart.
-	waits map[string]string
+	waits map[string]callWait
 }
 
 // modelAsks counts the times the model was asked on one UTC day, in all
@@ -70,16 +70,62 @@ const asksFile = "model-asks"
 // waitsFile holds the evidence waits; like asksFile, not a ruling.
 const waitsFile = "call-evidence-waits"
 
-// evidenceWait is when key's record was first found unreadable (zero if
-// it wasn't).
-func (s *store) evidenceWait(key string) time.Time {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, _ := time.Parse(time.RFC3339, s.waits[key])
+// callWait is a call whose seller's record couldn't be ruled on yet:
+// unreadable, or of a call still being served.
+type callWait struct {
+	// First is when the wait began (RFC 3339).
+	First string `json:"first"`
+	// URLs, Payee and ID are where and how the record is read again
+	// while the wait lasts (service.probeWaits).
+	URLs  []string `json:"urls,omitempty"`
+	Payee string   `json:"payee,omitempty"`
+	ID    uint64   `json:"id,omitempty"`
+	// Failed counts the reads that failed, at most one per probe
+	// interval; LastFailed is the last one counted.
+	Failed     int    `json:"failed,omitempty"`
+	LastFailed string `json:"lastFailed,omitempty"`
+	// Serving is when this arbiter first saw the seller's record say the
+	// call was being served (RFC 3339), empty if it never did. It is
+	// kept while the wait lasts, whatever happens to the rest: a seller
+	// that drops out and comes back doesn't get a new serving window.
+	Serving string `json:"serving,omitempty"`
+}
+
+// servingSince is when the call was first seen being served, zero if it
+// wasn't.
+func (w callWait) servingSince() time.Time {
+	t, _ := time.Parse(time.RFC3339, w.Serving)
 	return t
 }
 
-func (s *store) saveWaits(next map[string]string) error {
+func (w callWait) first() time.Time {
+	t, _ := time.Parse(time.RFC3339, w.First)
+	return t
+}
+
+// evidenceWait is key's wait, nil if it has none.
+func (s *store) evidenceWait(key string) *callWait {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok := s.waits[key]
+	if !ok {
+		return nil
+	}
+	return &w
+}
+
+// waiting is every call with a wait.
+func (s *store) waiting() map[string]callWait {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]callWait, len(s.waits))
+	for k, v := range s.waits {
+		out[k] = v
+	}
+	return out
+}
+
+func (s *store) saveWaits(next map[string]callWait) error {
 	b, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -91,19 +137,71 @@ func (s *store) saveWaits(next map[string]string) error {
 	return nil
 }
 
-// startEvidenceWait records, durably, that key's record was unreadable
-// at now. Waits older than a week are dropped: their escrows are long
-// settled.
-func (s *store) startEvidenceWait(key string, now time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	next := map[string]string{key: now.UTC().Format(time.RFC3339)}
+// withWait is the waits with key's set to w. Waits older than a week
+// are dropped: their escrows are long settled. The caller holds s.mu.
+func (s *store) withWait(key string, w callWait, now time.Time) map[string]callWait {
+	next := map[string]callWait{key: w}
 	for k, v := range s.waits {
-		if t, err := time.Parse(time.RFC3339, v); err == nil && now.Sub(t) < 7*24*time.Hour && k != key {
+		if now.Sub(v.first()) < 7*24*time.Hour && k != key {
 			next[k] = v
 		}
 	}
-	return s.saveWaits(next)
+	return next
+}
+
+// failedRead records, durably, that key's record couldn't be read at
+// now, and returns the wait as it is after. The first failed read starts
+// the wait's unreachable window at now, whatever came before it (no
+// wait, or a wait for a call being served): the grace is counted from
+// when the seller was first found unreachable. A later one is counted,
+// unless one was counted less than every ago. at says where the record
+// is read again.
+//
+// It is one step under the store's lock, so a wait cleared meanwhile
+// (a probe that reached the seller) is started again, never missing.
+func (s *store) failedRead(key string, at callWait, now time.Time, every time.Duration) (*callWait, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp := now.UTC().Format(time.RFC3339)
+	w, ok := s.waits[key]
+	if !ok || w.Failed == 0 {
+		at.First, at.Failed, at.LastFailed, at.Serving = stamp, 1, stamp, w.Serving
+		if err := s.saveWaits(s.withWait(key, at, now)); err != nil {
+			return nil, err
+		}
+		return &at, nil
+	}
+	if last, err := time.Parse(time.RFC3339, w.LastFailed); err == nil && now.Sub(last) < every {
+		return &w, nil
+	}
+	w.Failed++
+	w.LastFailed = stamp
+	if err := s.saveWaits(s.withWait(key, w, now)); err != nil {
+		w = s.waits[key] // not counted: the wait is as it was
+	}
+	return &w, nil
+}
+
+// servingSeen records, durably, that the seller's record says key's call
+// is being served, and returns the wait as it is after. The first sight
+// is kept: a later one doesn't move it. The seller was reached, so any
+// unreachable window is over. at says where the record is read again.
+func (s *store) servingSeen(key string, at callWait, now time.Time) (*callWait, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp := now.UTC().Format(time.RFC3339)
+	w, ok := s.waits[key]
+	if ok && w.Serving != "" && w.Failed == 0 {
+		return &w, nil
+	}
+	at.First, at.Serving = stamp, stamp
+	if ok && w.Serving != "" {
+		at.Serving = w.Serving
+	}
+	if err := s.saveWaits(s.withWait(key, at, now)); err != nil {
+		return nil, err
+	}
+	return &at, nil
 }
 
 func (s *store) clearEvidenceWait(key string) {
@@ -112,7 +210,7 @@ func (s *store) clearEvidenceWait(key string) {
 	if _, ok := s.waits[key]; !ok {
 		return
 	}
-	next := map[string]string{}
+	next := map[string]callWait{}
 	for k, v := range s.waits {
 		if k != key {
 			next[k] = v

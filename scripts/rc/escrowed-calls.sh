@@ -22,6 +22,9 @@
 #   6. an escrow naming the wrong arbiter: not served, the arbiter won't
 #      touch it, the seller refunds it by hand
 #   7. the seller's call-dispute record, from the chain (find_services)
+#   8. the seller's paywall runs with an answer promise and keeps paid
+#      responses: every call above is served under both, the kept copies
+#      are sealed, and a purchase ID with no signature opens nothing
 #
 #   scripts/rc/escrowed-calls.sh
 #
@@ -197,7 +200,8 @@ HOME=$S/a nohup $S/bin/paywall --listen 127.0.0.1:8518 --upstream http://127.0.0
   --grpc localhost:9090 --chain-id $CID --name "Address report" --public-url http://127.0.0.1:8518 --mime-type application/json \
   --receipt-key seller --keyring-dir $H --keyring-backend test \
   --escrow-arbiters $ARB --escrow-window $WINDOW --escrow-min-window 1m --escrow-slack $SLACK \
-  --escrow-calls $S/calls --escrow-notary http://127.0.0.1:8501 --settlement-claims $S/seller-claims > $S/seller.log 2>&1 &
+  --escrow-calls $S/calls --escrow-notary http://127.0.0.1:8501 --settlement-claims $S/seller-claims \
+  --promise-nonempty --promise-fields report --paid-responses $S/paid --paid-responses-key $S/paid.key > $S/seller.log 2>&1 &
 for i in $(seq 1 40); do
   curl -sf localhost:8501/help >/dev/null && curl -sf localhost:8502/help >/dev/null && curl -sf localhost:8517/help >/dev/null \
     && curl -sf localhost:8518/.well-known/x402 >/dev/null && break
@@ -403,6 +407,18 @@ got={k:rec[k] for k in want}
 assert got==want,(got,want)
 print("   find_services: aether-escrow offered; record",json.dumps(got))
 PYEOF
+# The seller also promises its answers (docs/ANSWER-PROMISES.md) and
+# keeps them for their buyers (docs/PAID-RETRIEVAL.md): the calls above
+# ran with both on. The kept copies are sealed, and a purchase ID alone
+# opens nothing.
+kept=$(ls $S/paid/*.paid 2>/dev/null | wc -l)
+[ "$kept" -ge 6 ] || fail "the seller kept $kept paid responses, want the 6 answered calls"
+grep -l "3 transactions" $S/paid/*.paid >/dev/null 2>&1 && fail "a kept response is readable on disk"
+pid=$(basename $(ls $S/paid/*.paid | head -1) .paid)
+code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8518/x402/paid/$pid)
+[ "$code" = 401 ] || fail "a purchase ID with no signature got HTTP $code, want 401"
+curl -s -X POST http://127.0.0.1:8518/x402/402-probe -d '{}' | grep -q '"answer"' || fail "the seller's offers name no answer promise"
+echo "   the seller's signed offers promise the answer; $kept paid responses kept sealed; a purchase ID with no signature: HTTP 401"
 python3 - "$S" $(( a0 - $(bal $ARB) )) $(( n0 - $(bal $NA) )) $(( $(bal $SELLER) - s0 )) $CALL $FEE <<'PYEOF'
 import json,sys,glob
 S=sys.argv[1]; arb,notary,seller,CALL,FEE=map(int,sys.argv[2:])

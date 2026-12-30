@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -305,6 +306,10 @@ type paidRequest struct {
 	scheme, payer, payment string
 	network                string // CAIP-2 when the payment isn't on the paywall's Aether network
 	body                   []byte // nil: too big to hash
+	// hold: the response is never streamed. One too big to hold (or an
+	// endless stream) is replaced by a 502: an escrowed call's response
+	// must be one the receipt hashes and the call store keeps.
+	hold bool
 }
 
 // readForReceipt buffers r's body (up to maxSignedBody) for its hash,
@@ -336,6 +341,16 @@ type receiptWriter struct {
 	status    int
 	buf       bytes.Buffer
 	streaming bool
+	// hold never streams: past maxReceiptBody the response is dropped
+	// (tooBig) and finish answers 502 in its place.
+	hold, tooBig bool
+	// check, if set, holds a complete response to the seller's answer
+	// promise; a broken one (broken) is answered 502 in its place.
+	check  func(status int, body []byte) *PromiseBroken
+	broken *PromiseBroken
+	// keep, if set, is given a complete response that was served, before
+	// its headers go out (retrieve.go).
+	keep func(status int, body []byte, receipt string)
 }
 
 func (rw *receiptWriter) Header() http.Header { return rw.w.Header() }
@@ -353,7 +368,15 @@ func (rw *receiptWriter) Write(b []byte) (int, error) {
 	if rw.streaming {
 		return rw.w.Write(b)
 	}
+	if rw.tooBig {
+		return len(b), nil
+	}
 	if rw.buf.Len()+len(b) > maxReceiptBody {
+		if rw.hold {
+			rw.tooBig = true
+			rw.buf.Reset()
+			return len(b), nil
+		}
 		rw.stream()
 		return rw.w.Write(b)
 	}
@@ -366,6 +389,9 @@ func (rw *receiptWriter) Flush() {
 	}
 	// httputil.ReverseProxy flushes after every write when the upstream
 	// sends no Content-Length; only a real stream needs its bytes now.
+	if rw.hold {
+		return
+	}
 	if !rw.streaming && !strings.HasPrefix(rw.w.Header().Get("Content-Type"), "text/event-stream") {
 		return
 	}
@@ -391,6 +417,10 @@ func (rw *receiptWriter) stream() {
 	rw.buf.Reset()
 }
 
+// notEscrowableBody is what a buyer gets in place of a response too big
+// to hold.
+const notEscrowableBody = `{"error":"response_not_escrowable","message":"the upstream's response is larger than this service can hold whole (4 MiB) or is a stream, which an escrowed call or a service with an answer promise must do; nothing was served, and the payment (or escrow) may be presented again or refunded"}` + "\n"
+
 // finish sends a held response with its receipt.
 func (rw *receiptWriter) finish() {
 	if rw.streaming {
@@ -399,8 +429,34 @@ func (rw *receiptWriter) finish() {
 	if rw.status == 0 {
 		rw.status = http.StatusOK
 	}
-	if h := rw.receipt(rw.status, rw.buf.Bytes(), true); h != "" {
-		rw.w.Header().Set(HeaderReceipt, h)
+	if rw.tooBig {
+		// Nothing of the upstream's answer goes out: the buyer gets a
+		// failure the receipt states, which frees its payment.
+		h := rw.w.Header()
+		for _, k := range []string{"Content-Length", "Content-Encoding", "Etag", "Last-Modified"} {
+			h.Del(k)
+		}
+		h.Set("Content-Type", "application/json")
+		rw.status = http.StatusBadGateway
+		rw.buf.WriteString(notEscrowableBody)
+	} else if rw.check != nil {
+		if rw.broken = rw.check(rw.status, rw.buf.Bytes()); rw.broken != nil {
+			h := rw.w.Header()
+			for _, k := range []string{"Content-Length", "Content-Encoding", "Etag", "Last-Modified"} {
+				h.Del(k)
+			}
+			h.Set("Content-Type", "application/json")
+			rw.status = http.StatusBadGateway
+			rw.buf.Reset()
+			rw.buf.Write(promiseBrokenBody(rw.broken))
+		}
+	}
+	receipt := rw.receipt(rw.status, rw.buf.Bytes(), true)
+	if receipt != "" {
+		rw.w.Header().Set(HeaderReceipt, receipt)
+	}
+	if rw.keep != nil && !Unserved(rw.status) {
+		rw.keep(rw.status, rw.buf.Bytes(), receipt)
 	}
 	if rw.after != nil {
 		rw.after(rw.status)
@@ -443,12 +499,20 @@ func (p *Paywall) signReceipt(r *http.Request, paid paidRequest, status int, bod
 func (p *Paywall) serveReceipted(w http.ResponseWriter, r *http.Request, next http.Handler, paid paidRequest) int {
 	r, done := paidContext(r)
 	defer done()
-	if p.cfg.Receipts == nil && !p.offerReceiptOn() {
+	if p.cfg.Promise != nil {
+		// Held whole: the promise is checked before the first byte goes.
+		// And read as it is: an upstream that compresses for the buyer
+		// would hand the check bytes it can't read (a proxy's transport
+		// still compresses on its own leg, and undoes it).
+		paid.hold = true
+		r.Header.Del("Accept-Encoding")
+	}
+	if p.cfg.Receipts == nil && !p.offerReceiptOn() && !paid.hold && p.cfg.Retrieval == nil {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		return rec.status
 	}
-	rw := &receiptWriter{w: w, receipt: func(status int, body []byte, hashed bool) string {
+	rw := &receiptWriter{w: w, hold: paid.hold, receipt: func(status int, body []byte, hashed bool) string {
 		if p.cfg.Receipts == nil {
 			return ""
 		}
@@ -456,14 +520,31 @@ func (p *Paywall) serveReceipted(w http.ResponseWriter, r *http.Request, next ht
 	}, after: func(status int) {
 		p.attachOfferReceipt(w.Header(), r, paid, status)
 	}}
+	if c := p.cfg.Promise; c != nil {
+		rw.check = func(status int, body []byte) *PromiseBroken { return c.CheckAnswer(status, body, p.cfg.Now()) }
+	}
+	if p.cfg.Retrieval != nil {
+		rw.keep = func(status int, body []byte, receipt string) { p.keepPaid(w.Header(), r, paid, status, body, receipt) }
+	}
 	next.ServeHTTP(rw, r)
 	rw.finish()
+	if rw.broken != nil {
+		log.Printf("paywall: the upstream's answer to %s %s paid by %s %s broke this service's promise (%s): answered 502 in its place, payment not used", r.Method, r.URL.Path, paid.scheme, paid.payment, rw.broken.Detail)
+	}
+	if rw.tooBig {
+		log.Printf("paywall: the response to %s %s paid by %s %s was over %d bytes: answered 502 in its place. Don't offer escrowed calls for responses this large or for streams", r.Method, r.URL.Path, paid.scheme, paid.payment, maxReceiptBody)
+	}
 	return rw.status
 }
 
 // paidRequestTimeout bounds a paid request once its buyer can no longer
 // end it by hanging up.
 const paidRequestTimeout = 15 * time.Minute
+
+// PaidRequestTimeout is the longest a paid request is served for: past
+// it, a call record still marked as being served (CallRecord.Serving)
+// is of a call that never finished.
+const PaidRequestTimeout = paidRequestTimeout
 
 // paidContext detaches a paid request from its client's connection: from
 // here the upstream's own answer decides whether the payment was used. A

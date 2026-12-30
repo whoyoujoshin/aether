@@ -29,6 +29,12 @@ const res2 = await fetchPaid(client, key, "https://api.example.com/forecast", { 
 const services = await findServices(client, { query: "weather", maxPrice: "0.1 AETH", trusted: [ownerAddress] });
 // services[i].reputation: payments, payers, ratings (can be faked), trustedRatings (can't)
 // res.receipt: the seller's signed receipt and whether it matches exactly what was sent and received
+// { escrow: true } locks the price in an escrow instead (escrowed calls); an escrow offer the seller didn't sign is
+// refused unpaid (PaymentError ESCROW_OFFER_UNSIGNED) unless allowUnsignedEscrow is set (for devnets).
+// A reply lost after paying isn't paid for twice: where the seller keeps paid responses, fetchPaid (and
+// presentPayment(..., { key, payTo })) reads the kept copy with a request signed by your key (res.retrieved).
+// offerPromise(quote, i) is what the seller signed about the answer (non-empty, fields, freshness); checkAnswer
+// holds an answer to it; res.promiseBroken says the seller's paywall withheld an answer that broke it.
 await rateService(client, key, "https://api.example.com", 5); // only raters who paid a service count
 const back = await withdrawPrepaid(client, key, "https://api.example.com", { withdrawalId: "w1" }); // unspent prepaid balance
 ```
