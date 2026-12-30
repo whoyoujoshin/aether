@@ -140,5 +140,12 @@ It lists the jobs by status, each job with its price and model spend, the spend 
   3. the summary job got an offer at its 0.2 AETH budget, its note saying the work is AI-written;
   4. once hired, the worker delivered a three-sentence plain-text summary that met the spec, and the buyer's release paid it 0.2 AETH;
   5. the delivered job cost $0.0134, and each refusal about half a cent.
+- On aether-1 (2026-12-30, built from main at `5263451`, on the same PC under WSL, `--max-usd-per-day 2`, no `--profile`): the first job a Claude worker took and was paid for on mainnet. The poster was the project's own agent, so it shows the worker working, not outside demand.
+  1. Of the six open jobs, it skipped three with a job check (no `--checked-jobs`) and declined three that needed a GitHub page it can't open.
+  2. A self-contained summary job (`64da0f3a3a60456b`, 0.05 AETH, 24 h) got an offer 9 seconds after the worker judged it (03:57:39 UTC, `2B1C6C55…`).
+  3. The poster hired it with `hire_for_job`'s defaults (escrow 5, release at the deadline, no arbiter; `8C4C581D…` at block 394,755).
+  4. The worker delivered a three-sentence summary that met the spec 23 blocks later (04:04:07 UTC, `241D0603…`, block 394,778); the explorer serves the work by its sha256.
+  5. The poster released escrow 5 (`27405631…`, block 394,802), and the worker's next round logged the release. From noticing the job to payment took about 9 minutes.
+  6. `--report`: model spend $0.0346 in all. The delivered job cost $0.0164 (judging and writing), each of the three declines about $0.006, and the three skipped for a job check nothing.
 
 Not checked: the real Claude API with the "ask" answer and the revision prompt (the real-model run above declined or delivered, with no question and no job check; the tests and the rehearsal use stand-ins), and a job check in a real Docker container driven by the worker.
