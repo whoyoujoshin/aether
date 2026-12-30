@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build aetherd on a workstation or in CI. Refuses to run where an aetherd
 # validator is active: compiling on a validator has halted the chain.
-# Requires Go 1.26.10, the version in go.mod. Writes GO_VERSION and
+# Requires Go 1.26.12, the version in go.mod. Writes GO_VERSION and
 # SHA256SUMS next to the binaries for cutover.sh --prebuilt.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

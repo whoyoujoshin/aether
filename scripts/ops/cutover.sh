@@ -4,7 +4,7 @@
 # Dry-run is the default: read-only preflight runs for real, and every
 # restart is printed and not performed. Pass --apply to restart nodes.
 # This script does not compile. Build on a workstation with
-# build-aetherd.sh (Go 1.26.10) and pass that folder as --prebuilt.
+# build-aetherd.sh (Go 1.26.12) and pass that folder as --prebuilt.
 #
 # Before each restart the others must still hold strictly more than 2/3
 # of the voting power, and the latest block must have been signed by
@@ -16,14 +16,14 @@ source "$HERE/lib.sh"
 
 usage() {
   cat <<'EOF'
-Usage: cutover.sh --nodes nodes.txt --activation-height HEIGHT (--prebuilt DIR | --binary FILE --sha256 HEX --built-with go1.26.10) [--apply]
+Usage: cutover.sh --nodes nodes.txt --activation-height HEIGHT (--prebuilt DIR | --binary FILE --sha256 HEX --built-with go1.26.12) [--apply]
 
   --nodes FILE              lines: name ssh rpc validator [unit]
   --activation-height N     rollback is refused at and after this height
   --prebuilt DIR            output of build-aetherd.sh (checks GO_VERSION and SHA256SUMS)
   --binary FILE             linux aetherd to install
   --sha256 HEX              checksum of --binary
-  --built-with go1.26.10    required with --binary; the Go that produced it
+  --built-with go1.26.12    required with --binary; the Go that produced it
   --apply                   perform the restarts (default: dry-run)
   --only NAME               one node from the file
   --backup-suffix SUFFIX    default .pre-cutover; refused if that backup exists

@@ -3,9 +3,9 @@
 # HasQuorum in cmd/chainwatch/power.go: CometBFT commits only when the
 # signed power is strictly more than 2/3 of the total.
 
-REQUIRED_GO=go1.26.10
+REQUIRED_GO=go1.26.12
 
-# go_version_ok TEXT WANT: TEXT is `go version` output, WANT is go1.26.10.
+# go_version_ok TEXT WANT: TEXT is `go version` output, WANT is go1.26.12.
 go_version_ok() {
   local got=$1 want=$2
   [[ "$got" =~ (^|[[:space:]])"${want}"($|[[:space:]]) ]]

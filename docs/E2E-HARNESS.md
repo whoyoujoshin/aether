@@ -27,7 +27,7 @@ mining. That genesis is only for this harness.
 
 ## Run
 
-From the repo root, with Go 1.26.10:
+From the repo root, with Go 1.26.12:
 
 ```bash
 # full suite

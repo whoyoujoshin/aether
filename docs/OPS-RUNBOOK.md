@@ -36,7 +36,7 @@ A chainwatch on the seed dies with the seed. A second copy on another host, watc
 
 ## Deploy chainwatch
 
-On a workstation, from a clean checkout, with `go version` printing `go1.26.10`:
+On a workstation, from a clean checkout, with `go version` printing `go1.26.12`:
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/chainwatch ./cmd/chainwatch
@@ -88,7 +88,7 @@ One new `aetherd`, built once, then each validator restarted only after the prev
 bash scripts/ops/build-aetherd.sh --out dist/aetherd-cutover
 ```
 
-This refuses to run if `aetherd` is an active systemd unit or process. It requires Go `go1.26.10`, and writes `aetherd`, `aetherd.exe`, `SHA256SUMS` and `GO_VERSION`.
+This refuses to run if `aetherd` is an active systemd unit or process. It requires Go `go1.26.12`, and writes `aetherd`, `aetherd.exe`, `SHA256SUMS` and `GO_VERSION`.
 
 ### 2. Linux nodes
 
@@ -106,7 +106,7 @@ bash scripts/ops/cutover.sh \
 
 Preflight on every node, before any restart:
 
-- the new binary's sha256 matches `SHA256SUMS`, and `GO_VERSION` is `go1.26.10`
+- the new binary's sha256 matches `SHA256SUMS`, and `GO_VERSION` is `go1.26.12`
 - the node is synced (`catching_up` false) and has at least `--min-peers` (1)
 - it signed the latest block
 - the latest commit carries strictly more than 2/3 of the voting power
