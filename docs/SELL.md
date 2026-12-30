@@ -290,7 +290,9 @@ To state it in your own 402s and manifest too, start the paywall with
 ## What else is there
 
 - **Reputation:** agents rate services they paid (`x402-rate`), and the
-  directory shows payments and ratings from the last week of blocks.
+  directory shows payments and ratings from the last week of blocks. The
+  opener's 0.001 AETH that opened your payee's account is not counted as a
+  sale.
 - **Receipts, prepaid balances, pull payments and withdrawals:** flags on
   `paywall`; see the [README](../README.md#paid-apis-x402).
 - **Refunds for a failed paid call:** [REFUNDS.md](REFUNDS.md). Turn on

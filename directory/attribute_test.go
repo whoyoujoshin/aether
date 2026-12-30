@@ -1,6 +1,8 @@
 package directory
 
 import (
+	"encoding/json"
+	"os"
 	"testing"
 
 	sdkmath "cosmossdk.io/math"
@@ -46,4 +48,35 @@ func TestAssess_HelloDoesNotInheritASiblingServicesPayment(t *testing.T) {
 	rep := Assess("https://hello.example", payee, wallet.BaseDenom, helloPaid, nil, 1)
 	require.Equal(t, 0, rep.Stats.Payments)
 	require.True(t, rep.Stats.Volume.IsZero())
+}
+
+// The opener's 0.001 AETH to a payee it opened is not a sale, even when it
+// matches the price (a seller found its listing at "2 payments, 2 payers"
+// after one purchase).
+func TestAssess_TheOpenersTransferIsNotAPurchase(t *testing.T) {
+	payee, buyer := addr("payee"), addr("buyer")
+	paid := []wallet.IncomingPayment{
+		pay(10, OpenerAccount, "", 1000, 0),
+		pay(20, buyer, "inv", 1000, 0),
+	}
+	rep := Assess("https://seller.example", payee, wallet.BaseDenom, paid, nil, 1)
+	require.Equal(t, 1, rep.Stats.Payments)
+	require.Equal(t, 1, rep.Stats.Payers)
+	require.Equal(t, int64(1000), rep.Stats.Volume.Int64())
+
+	shared := FilterPayments(paid, payee, wallet.BaseDenom, sdkmath.NewInt(1000), []sdkmath.Int{sdkmath.NewInt(1), sdkmath.NewInt(1000)}, false)
+	require.Len(t, shared, 1)
+	require.Equal(t, buyer, shared[0].From)
+}
+
+// The opener's account here is the one the TypeScript and Python clients
+// skip (clients/testdata/opener.json).
+func TestOpenerAccount_SharedVector(t *testing.T) {
+	bz, err := os.ReadFile("../clients/testdata/opener.json")
+	require.NoError(t, err)
+	var v struct {
+		Account string `json:"mainnetAccount"`
+	}
+	require.NoError(t, json.Unmarshal(bz, &v))
+	require.Equal(t, OpenerAccount, v.Account)
 }
