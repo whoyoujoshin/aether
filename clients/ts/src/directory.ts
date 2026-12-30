@@ -75,6 +75,11 @@ export async function readSellerBonds(client: AetherClient, sellers: string[], n
 }
 
 export const RATE_PREFIX = "x402-rate:";
+
+// aether-1's account opener, which sends 0.001 AETH to every account it
+// opens: never a purchase (Go directory.OpenerAccount; clients/testdata/opener.json).
+export const OPENER_ACCOUNT = "aether1ey6gvlzhaw2qvfde2uhvk2ghwdajaaljuzp52g92rutgz3v8sftqqa9nwz";
+export const NOT_PURCHASE_SENDERS: ReadonlySet<string> = new Set([OPENER_ACCOUNT]);
 /** How far back reputation looks, in blocks (about a week of ~6s blocks). */
 export const DEFAULT_WINDOW = 100_800;
 
@@ -261,7 +266,7 @@ export async function findServices(client: AetherClient, opts: FindServicesOptio
       let payments = 0;
       let volume = 0n;
       for (const p of paid) {
-        if (p.code !== 0 || !p.from || p.from === payTo || p.height < since) continue;
+        if (p.code !== 0 || !p.from || p.from === payTo || NOT_PURCHASE_SENDERS.has(p.from) || p.height < since) continue;
         if (!unique && !paymentFits(p.amount, price, prices)) continue;
         payments++;
         volume += p.amount;
