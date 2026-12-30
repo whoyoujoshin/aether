@@ -389,6 +389,24 @@ export interface ServiceListing {
   };
   // The payee's bonds, read from the chain (docs/JOBS.md, "Bonds"). Always sent by a current explorer.
   bond?: SellerBonds;
+  // Set for a service that sells escrowed calls (docs/ESCROWED-CALLS.md).
+  escrowedCalls?: EscrowedCalls;
+}
+
+/** A listing's escrowed-call offer and its seller's call-dispute record, read from the chain. */
+export interface EscrowedCalls {
+  arbiters: string[];
+  disputeWindowSeconds: number;
+  record: {
+    status: "known" | "partial" | "unknown";
+    calls: number;
+    open: number;
+    asked: number; // an arbiter was asked to rule
+    refunded: number; // ...and gave the buyer the money back
+    released: number; // ...and paid the seller
+    sellerRefunds: number;
+    unread?: number;
+  };
 }
 
 /** A seller's open bonds and the takes against them, as /api/services states them for a listing's payee. */

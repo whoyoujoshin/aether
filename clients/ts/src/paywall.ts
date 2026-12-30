@@ -5,8 +5,11 @@ import { AetherClient } from "./client.js";
 import { grantSendMsg } from "./tx.js";
 import { Key } from "./keys.js";
 import { DENOM, formatAmount, parseUaeth, type Asset } from "./amount.js";
+import { isPromiseBroken, type AnswerPromise } from "./promise.js";
+import { paidRecordUrl, purchaseId, retrievePaid } from "./retrieve.js";
 import { RECEIPT_HEADER, checkReceipt, decodeReceipt, type Receipt, type ReceiptExpectation } from "./receipt.js";
 import { PrivateAddressError, UnsupportedUrlError, safeFetch } from "./safeFetch.js";
+import { fetchEscrowed } from "./escrowCall.js";
 
 // Buying from paid APIs (package paywall, x402 wire format):
 //  - aether-memo: pay the quoted invoice (memo = invoice), wait for the
@@ -16,10 +19,14 @@ import { PrivateAddressError, UnsupportedUrlError, safeFetch } from "./safeFetch
 //  - aether-pull (bots): grant the seller a capped, expiring allowance on
 //    chain, then sign each request; the seller collects what's owed from
 //    your account in batches, so nothing is deposited with it.
+//  - aether-escrow (escrowCall.ts): lock the price of one call in an escrow
+//    the seller is paid from when its dispute window ends, unless an
+//    arbiter the seller named refunds it first.
 
 export const SCHEME_MEMO = "aether-memo";
 export const SCHEME_PREPAID = "aether-prepaid";
 export const SCHEME_PULL = "aether-pull";
+export const SCHEME_ESCROW = "aether-escrow";
 export const DEPOSIT_MEMO_PREFIX = "prepaid:";
 
 /**
@@ -87,6 +94,12 @@ export interface PaymentRequirements {
     invoice?: string; memo?: string; amountAeth?: string; expiresAt?: string; depositMemo?: string; minDeposit?: string; balance?: string; withdrawPath?: string;
     /** aether-pull: grant this address the allowance; credit is the most owed before collection; owed is what you owe now. */
     grantee?: string; credit?: string; owed?: string;
+    /** aether-escrow: the arbiters the seller accepts, the dispute window, the longest an escrow may run, and where the call's record is read. */
+    arbiters?: string[]; disputeWindowSeconds?: number; maxEscrowSeconds?: number; onExpiry?: string; callPath?: string; callUrl?: string; signedOffer?: string;
+    /** What the seller promises about the paid answer (promise.ts). The same promise is in the offers it signs: check it there (offerPromise, or the signed escrow offer) before relying on it. */
+    answer?: AnswerPromise;
+    /** Where a paid response can be read again by its buyer for 24 hours (retrieve.ts), less the purchase ID. */
+    retrievePath?: string; retrieveUrl?: string;
   };
 }
 
@@ -95,6 +108,8 @@ export interface PaymentRequired {
   error: string;
   message?: string;
   accepts: PaymentRequirements[];
+  /** x402 extensions: "offer-receipt" carries the seller's signed offers (offerPromise). */
+  extensions?: Record<string, unknown>;
 }
 
 export interface RequestFields {
@@ -176,6 +191,29 @@ export interface FetchPaidOptions {
    * low. Nothing is deposited: the seller collects what you owe later.
    */
   pullAllowance?: string;
+  /**
+   * Pay by an escrowed call (aether-escrow): the price is locked in an
+   * escrow that pays the seller when its dispute window ends, unless the
+   * arbiter refunds it first. Refused unpaid if the service doesn't offer it.
+   */
+  escrow?: boolean;
+  /** With escrow: the arbiter to name, one the offer lists. Left out, the offer's first arbiter this network's operators run; an offer with none is refused (ARBITER_NOT_KNOWN). */
+  escrowArbiter?: string;
+  /** With escrow: how long to wait before presenting again an escrow the seller's node can't see yet (default 3000). */
+  escrowRetryMs?: number;
+  /**
+   * With escrow: also take an escrow offer the seller didn't sign. By
+   * default one is refused unpaid (PaymentError ESCROW_OFFER_UNSIGNED):
+   * the signed offer is the seller's consent to the arbiter, and without
+   * it an arbiter may have nothing to rule on. For devnets.
+   */
+  allowUnsignedEscrow?: boolean;
+  /**
+   * How long to wait before presenting a payment once more after the
+   * seller's paywall withheld an answer that broke its signed promise
+   * (502 promise_broken, which uses up nothing). Default 2000.
+   */
+  promiseRetryMs?: number;
   method?: string;
   body?: string | Uint8Array;
   headers?: Record<string, string>;
@@ -241,8 +279,90 @@ export interface FetchPaidResult {
   owedUaeth?: bigint;
   allowanceUaeth?: bigint;
   grantTxHash?: string; // pull: an allowance granted by this call
+  /** aether-escrow: the escrow holding the price, the arbiter it names and its deadline (unix seconds): the seller is paid then unless it is refunded first. */
+  escrowId?: bigint;
+  arbiter?: string;
+  disputeUntil?: number;
+  /** aether-escrow: where the seller serves the call's record (getEscrowedCall). */
+  callUrl?: string;
+  /** aether-escrow: the seller's signed offer, its consent to the arbiter. Keep it, with method and requestHash, for a dispute (disputeCall). */
+  signedOffer?: string;
+  method?: string;
+  requestHash?: string;
   /** The seller's signed receipt, if it gives them, and whether it matches exactly what was sent and received. */
   receipt?: { receipt?: Receipt; verified: boolean; problem?: string };
+  /**
+   * The seller had already answered this payment (an earlier reply was
+   * lost): response is that answer, read again from the copy the seller
+   * keeps for its buyer (retrieve.ts).
+   */
+  retrieved?: boolean;
+  /**
+   * Set when response is the seller's 502 promise_broken, twice: its
+   * answer broke the promise in its signed offer (this is why: "stale",
+   * "empty", ...), so its paywall served neither. Nothing was delivered
+   * and the payment is not used up: present it again later
+   * (presentPayment, or presentEscrowPayment) without paying again.
+   */
+  promiseBroken?: string;
+}
+
+/**
+ * The one free retry: resp is what the seller answered to a payment. If
+ * its paywall withheld an answer that broke the seller's signed promise
+ * (a 502 promise_broken, which uses up nothing), again presents the same
+ * proof once more, and that answer is returned if it is one.
+ */
+export async function presentAgain(resp: Response, again: () => Promise<Response>, waitMs = 2000): Promise<Response> {
+  if ((await brokenPromise(resp)) === undefined) return resp;
+  await sleep(waitMs);
+  try {
+    const next = await again();
+    return next.status === 402 ? resp : next;
+  } catch {
+    return resp;
+  }
+}
+
+/** Why resp is a paywall's promise_broken answer, undefined if it isn't one (reads a clone of the body). */
+async function brokenPromise(resp: Response): Promise<string | undefined> {
+  if (resp.status !== 502) return undefined;
+  return isPromiseBroken(resp.status, new Uint8Array(await resp.clone().arrayBuffer()));
+}
+
+/** Marks a result whose response is still a promise_broken answer. */
+export async function notePromise(r: FetchPaidResult): Promise<FetchPaidResult> {
+  const reason = r.response ? await brokenPromise(r.response) : undefined;
+  return reason === undefined ? r : { ...r, promiseBroken: reason };
+}
+
+/**
+ * Reads again, from the seller's kept copy, the response a payment
+ * already bought: for a refusal that says the payment was redeemed (the
+ * first reply was lost on the way). refusal is that 402's body. The
+ * request is signed with key; the seller gives the response to its payer
+ * only. undefined if the seller keeps none, or it can't be read.
+ */
+export async function retrieveKept(
+  client: AetherClient, key: Key, url: string, refusal: PaymentRequired, payTo: string, scheme: string, payment: string,
+  opts: { allowPrivate?: boolean; fetch?: typeof fetch } = {},
+): Promise<Response | undefined> {
+  const where = (Array.isArray(refusal?.accepts) ? refusal.accepts : []).find((a) => a?.payTo === payTo && typeof a.extra?.retrievePath === "string" && a.extra.retrievePath !== "");
+  if (!where) return undefined;
+  const id = purchaseId(client.chainId, payTo, scheme, key.address, payment);
+  try {
+    const target = paidRecordUrl(url, typeof where.extra.retrieveUrl === "string" ? where.extra.retrieveUrl : "", id);
+    const got = await retrievePaid(paidFetch(opts), target, key, client.chainId, payTo, id);
+    // A status a Response can't carry is no kept answer.
+    if (got.status < 200 || got.status > 599) return undefined;
+    const headers = new Headers();
+    if (got.contentType) headers.set("Content-Type", got.contentType);
+    if (got.receipt) headers.set(RECEIPT_HEADER, got.receipt);
+    const bodyless = got.status === 204 || got.status === 205 || got.status === 304;
+    return new Response(bodyless ? null : (got.body as unknown as BodyInit), { status: got.status, headers });
+  } catch {
+    return undefined;
+  }
 }
 
 /** Checks a paid response's receipt against the purchase (reads a clone of the body). */
@@ -302,6 +422,7 @@ export async function fetchPaid(client: AetherClient, key: Key, url: string, opt
   const quote = (await first.json()) as PaymentRequired;
   // Only an offer in maxAmount's asset is taken.
   const pick = (scheme: string) => quote.accepts?.find((a) => a.scheme === scheme && a.network === client.chainId && a.asset === asset.denom);
+  if (opts.escrow) return fetchEscrowed(client, key, url, method, body, pick(SCHEME_ESCROW), asset, maxAmount, send, opts);
 
   const pull = pick(SCHEME_PULL);
   if (pullAllowance !== undefined && pull) return fetchPull(client, key, url, method, body, pull, asset, maxAmount, pullAllowance, send, opts);
@@ -333,27 +454,44 @@ export async function fetchPaid(client: AetherClient, key: Key, url: string, opt
   const base = { scheme: SCHEME_MEMO, txHash: sent.hash, invoice: memo.extra.invoice, ...amounts(asset, { amount: price }) };
   if (conf.status === "pending") return { status: "payment_pending", ...base };
   const u = new URL(url);
-  return withReceipt({ ...(await presentPayment(client, url, memo.extra.invoice, sent.hash, send, opts)), ...base }, {
+  const paid = await presentPayment(client, url, memo.extra.invoice, sent.hash, send, { ...opts, key, payTo: memo.payTo });
+  return notePromise(await withReceipt({ ...paid, ...base }, {
     network: client.chainId, payTo: memo.payTo, payer: key.address, scheme: SCHEME_MEMO, payment: sent.hash, amount: price, denom: asset.denom,
     method, host: u.host, path: decodeURIComponent(u.pathname || "/"), requestBody: body,
-  });
+  }));
 }
 
-/** Repeats a request with proof of an aether-memo payment (e.g. after payment_pending); opts.allowPrivate and opts.fetch as fetchPaid's. */
+/**
+ * Repeats a request with proof of an aether-memo payment (e.g. after
+ * payment_pending); opts.allowPrivate and opts.fetch as fetchPaid's.
+ *
+ * With opts.key and opts.payTo (the account that paid, and whom): if the
+ * seller says the payment was already redeemed (an earlier reply was
+ * lost) and it keeps paid responses, that response is read again from
+ * the seller's kept copy, by a request signed with the key, and returned
+ * with retrieved: true. An answer the seller's paywall withheld for
+ * breaking its promise (502 promise_broken) is asked for once more.
+ */
 export async function presentPayment(
   client: AetherClient, url: string, invoice: string, txHash: string, send?: (p: string) => Promise<Response>,
-  opts: { allowPrivate?: boolean; fetch?: typeof fetch } = {},
+  opts: { allowPrivate?: boolean; fetch?: typeof fetch; key?: Key; payTo?: string; promiseRetryMs?: number } = {},
 ): Promise<FetchPaidResult> {
   const doFetch = paidFetch(opts);
   const doSend = send ?? ((p: string) => doFetch(url, { headers: { "X-PAYMENT": p }, redirect: "manual" }));
   const proof = memoPaymentHeader(client.chainId, invoice, txHash);
   for (let attempt = 0; ; attempt++) {
     const resp = await afterPayment(txHash, () => doSend(proof));
-    if (resp.status !== 402) return { status: "paid", response: resp };
+    if (resp.status !== 402) return { status: "paid", response: await presentAgain(resp, () => doSend(proof), opts.promiseRetryMs) };
     const pr = (await resp.json()) as PaymentRequired;
     if (pr.error === "payment_not_confirmed" && attempt < 4) {
       await sleep(3000);
       continue;
+    }
+    if (pr.error === "invoice_already_redeemed" && opts.key && opts.payTo) {
+      // The reply to an earlier try was lost. A seller that keeps paid
+      // responses gives it again to the account that paid.
+      const kept = await retrieveKept(client, opts.key, url, pr, opts.payTo, SCHEME_MEMO, txHash, opts);
+      if (kept) return { status: "paid", response: kept, retrieved: true };
     }
     throw new PaymentError(pr.error === "invoice_already_redeemed" ? "PAYMENT_ALREADY_REDEEMED" : "PAYMENT_REJECTED", `the server refused the payment (${pr.error}): ${pr.message ?? ""}`, txHash);
   }

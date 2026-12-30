@@ -22,8 +22,25 @@ export { AetherClient, transfers, decodeSendGrant } from "./client.js";
 export { feeFor, autoFeeFor, parseGasPrices, GasPriceAboveCeilingError, MAX_AUTO_GAS_PRICE, GAS_PRICE_ABOVE_CEILING } from "./fees.js";
 export type { Fee, GasPrice } from "./fees.js";
 export type { TransactionInfo, IncomingPayment, SendResult, TxStatus, Transfer, SendGrant } from "./client.js";
-export { fetchPaid, paidFetch, presentPayment, signingMessage, memoFor, depositMemo, serviceSlug, memoPaymentHeader, prepaidPaymentHeader, pullSigningMessage, pullPaymentHeader, PaymentError, SCHEME_MEMO, SCHEME_PREPAID, SCHEME_PULL, DEPOSIT_MEMO_PREFIX, PULL_GRANT_SECONDS } from "./paywall.js";
+export { fetchPaid, paidFetch, presentPayment, presentAgain, retrieveKept, signingMessage, memoFor, depositMemo, serviceSlug, memoPaymentHeader, prepaidPaymentHeader, pullSigningMessage, pullPaymentHeader, PaymentError, SCHEME_MEMO, SCHEME_PREPAID, SCHEME_PULL, SCHEME_ESCROW, DEPOSIT_MEMO_PREFIX, PULL_GRANT_SECONDS } from "./paywall.js";
 export type { FetchPaidOptions, FetchPaidResult, PaymentRequired, PaymentRequirements, RequestFields } from "./paywall.js";
+export {
+  promiseProblem, promiseHash, samePromise, checkAnswer, trimAnswerSpace, unserved, isPromiseBroken, verifyOffer, offerPromise, caip2Network, readSignedPromise, decodeOfferKey,
+  OFFER_RECEIPT_EXTENSION, OFFER_ALG, MAX_PROMISE_FIELDS, MAX_PROMISE_FIELD, ERR_PROMISE_BROKEN, BROKEN_EMPTY, BROKEN_NOT_JSON, BROKEN_MISSING_FIELD, BROKEN_NO_TIMESTAMP, BROKEN_STALE,
+} from "./promise.js";
+export type { AnswerPromise, AnswerFreshness, PromiseBroken, SignedOffer } from "./promise.js";
+export {
+  purchaseId, purchasePayment, isPurchaseId, paidReadMessage, paidAuthHeader, paidRecordUrl, retrievePaid, NotKeptError,
+  PAID_PATH_PREFIX, PURCHASE_HEADER, PAID_AUTH_HEADER, PAID_STATUS_HEADER, PAID_RESPONSE_TTL_SECONDS, ERR_PAID_AUTH_REQUIRED, ERR_PAID_AUTH_REPLAYED, ERR_NO_PURCHASE,
+} from "./retrieve.js";
+export type { Retrieved } from "./retrieve.js";
+export {
+  CALL_TERMS_PREFIX, CALL_PATH_PREFIX, CALL_AUTH_HEADER, MAX_ESCROW_ARBITERS, CLAIM_NOTHING, CLAIM_BAD, MAX_CLAIM_DETAIL,
+  hashHex, receiptHeaderHash, callTerms, isCallTerms, readEscrowOffer, escrowExpiresIn, escrowExpiresAt, escrowOfferMessage, decodeEscrowOffer, verifyEscrowOffer, escrowOfferMatches,
+  pickArbiter, escrowPaymentHeader, callRecordUrl, callReadMessage, callAuthHeader, callClaimMessage, validClaim, callClaimHeader, checkCallReceipt,
+  presentEscrowPayment, releaseCallEscrow, getEscrowedCall, disputeBody, disputeCall,
+} from "./escrowCall.js";
+export type { EscrowOffer, SignedEscrowOffer, ReleaseCallEscrowResult, CallRecord, EscrowedCall, GetEscrowedCallOptions, DisputeFields, DisputeCallOptions, DisputeCallResult } from "./escrowCall.js";
 export { findServices, readSellerBonds, fetchManifest, normalizeURL, rateService, ratingMemo, paymentFits, DIRECTORY_ADDRESS, ANNOUNCE_PREFIX, DELIST_PREFIX, MANIFEST_PATH, RATE_PREFIX, DEFAULT_WINDOW, OPENER_ACCOUNT, NOT_PURCHASE_SENDERS } from "./directory.js";
 export type { Manifest, Service, Rating, RatingSummary, Reputation, FindServicesOptions } from "./directory.js";
 export { withdrawPrepaid } from "./withdraw.js";
@@ -33,7 +50,7 @@ export { Paywall, KeyPayout, WITHDRAW_PATH } from "./seller.js";
 export type { PaywallConfig, Payment, SellerRequest, Decision, Respond } from "./seller.js";
 export { FileLedger, LedgerError } from "./ledger.js";
 export type { Ledger, Withdrawal } from "./ledger.js";
-export { RECEIPT_HEADER, checkReceipt, createReceiptDelegation, decodeReceipt, delegationSigningMessage, inspectReceipt, parseReceipt, receiptHeader, receiptSigningMessage, signReceipt, verifyReceipt } from "./receipt.js";
+export { RECEIPT_HEADER, checkReceipt, createReceiptDelegation, decodeReceipt, delegationSigningMessage, inspectReceipt, parseReceipt, payeeSigner, receiptHeader, receiptSigningMessage, signReceipt, verifyReceipt } from "./receipt.js";
 export type { Receipt, ReceiptDelegation, ReceiptExpectation, ReceiptInspection, ReceiptParse } from "./receipt.js";
 export { AetherToolkit, manifestPrice } from "./agentTools.js";
 export { decodeInflowCaps, inflowRoom, INFLOW_CAPS_PATH, type InflowCap, type InflowCaps } from "./inflowCaps.js";

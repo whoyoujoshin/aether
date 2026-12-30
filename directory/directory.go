@@ -126,6 +126,10 @@ type Listing struct {
 	// set when the Directory can read them (SellerBonds): the payee is
 	// the seller. Nil means they weren't read, not that there are none.
 	Bond *jobs.SellerBonds
+	// Calls is the payee's call-dispute record (paywall.CallDisputes),
+	// set for a listing that sells escrowed calls when the Directory can
+	// read it (SellerCalls). Nil means it wasn't read.
+	Calls *paywall.CallDisputes
 }
 
 // Verify checks a manifest against its announcement.
@@ -164,6 +168,9 @@ type Directory struct {
 	// SellerBonds, if set, adds each listing's Bond: the bonds of each of
 	// sellers and the takes against them, read from the chain (bonds.go).
 	SellerBonds func(sellers []string) (map[string]jobs.SellerBonds, error)
+	// SellerCalls, if set, adds the call-dispute record of each seller
+	// that offers escrowed calls, read from the chain.
+	SellerCalls func(sellers []string) (map[string]paywall.CallDisputes, error)
 	// ScanBase, when set, adds Reputation.Base to listings with a USDC
 	// offer on Base: it returns the USDC transfers to a 0x payee in the
 	// last week of Base blocks (an erc8004.TransferReader's To).
@@ -238,6 +245,7 @@ func (d *Directory) Listings(ctx context.Context) ([]Listing, error) {
 		}
 	}
 	d.addBonds(listings)
+	d.addCalls(listings)
 	d.mu.Lock()
 	d.cached, d.at = listings, time.Now()
 	d.mu.Unlock()

@@ -287,6 +287,20 @@ from it, and why you refund hires you never took.
 To state it in your own 402s and manifest too, start the paywall with
 `--bond-info` (it reads the node every five minutes; off by default).
 
+## Offer escrowed calls
+
+Optional, and for calls priced around what an arbiter's ruling costs or
+more. With `--escrow-arbiters` the paywall also offers the `aether-escrow`
+scheme: the buyer's payment for a call waits in an on-chain escrow for a
+window (an hour by default) in which an arbiter you named can refund it;
+after that the chain pays you, with nothing for you to do. You need a
+receipt key (`--receipt-key`), a folder for the calls' stored responses
+(`--escrow-calls`) and, to hold your ground against "I got nothing", a
+notary (`--escrow-notary`). `find_services` and the explorer then show
+your service as selling escrowed calls, with how your disputed calls
+ended. Flags, the buyer's side, what the arbiter rules and what it costs:
+[ESCROWED-CALLS.md](ESCROWED-CALLS.md).
+
 ## What else is there
 
 - **Reputation:** agents rate services they paid (`x402-rate`), and the
@@ -299,5 +313,12 @@ To state it in your own 402s and manifest too, start the paywall with
   `--receipt-key` so buyers have a signed receipt of the status they got.
 - **Standard x402 offer-receipts (ML-DSA-65):** [X402-OFFER-RECEIPT.md](X402-OFFER-RECEIPT.md).
   Off until `--offer-receipt-key`; independent of `--receipt-key`.
+- **Answer promises:** say in your signed offers that an answer is not
+  empty, holds these fields and is fresh (`--promise-*`); your paywall
+  then doesn't charge for an upstream answer that breaks it.
+  [ANSWER-PROMISES.md](ANSWER-PROMISES.md).
+- **Pay once, read again:** keep each paid response, encrypted, for 24
+  hours, for its buyer only (`--paid-responses`), so a lost reply isn't
+  a lost purchase. [PAID-RETRIEVAL.md](PAID-RETRIEVAL.md).
 - **Payments wait for their block,** about 6 seconds; a block is final once
   committed (no confirmations to count, no reorgs).
