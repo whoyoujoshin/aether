@@ -385,13 +385,18 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 	if view != nil && view.Serving != 0 {
 		wait := s.store.evidenceWait(key)
 		now := s.now()
-		first := now
-		if wait != nil {
-			first = wait.first()
-		} else if !dry {
-			if err := s.store.startEvidenceWait(key, callWait{}, now); err != nil {
+		if !dry {
+			// With where the record is read again: should the seller
+			// drop out now, the arbiter's own reads see it through the
+			// grace (probeWaits).
+			var err error
+			if wait, err = s.store.servingSeen(key, callWait{URLs: urls, Payee: e.Payee, ID: id}, now); err != nil {
 				return nil, nil, refuse(http.StatusServiceUnavailable, "state_unavailable", "this arbiter couldn't record the request; ask again later")
 			}
+		}
+		first := now
+		if wait != nil && wait.Serving != "" {
+			first = wait.servingSince()
 		}
 		if until := first.Add(paywall.PaidRequestTimeout + servingSlack); now.Before(until) {
 			return nil, nil, &refusal{HTTP: http.StatusServiceUnavailable, Code: "evidence_unavailable", Retry: until.UTC().Format(time.RFC3339),
@@ -403,20 +408,19 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 	// record may hold a later receipt than the buyer's. The arbiter reads
 	// it again through the grace (probeWaits), and one read that works
 	// ends the wait: only a seller unreachable across the grace is ruled
-	// on without its record.
+	// on without its record. The grace starts at the first read that
+	// failed, not at an earlier ask that found the call being served.
 	if view == nil && unreachable {
 		wait := s.store.evidenceWait(key)
 		now := s.now()
 		every := d.grace / waitProbes
-		if wait == nil {
-			if !dry {
-				if err := s.store.startEvidenceWait(key, callWait{URLs: urls, Payee: e.Payee, ID: id, Failed: 1, LastFailed: now.UTC().Format(time.RFC3339)}, now); err != nil {
-					return nil, nil, refuse(http.StatusServiceUnavailable, "state_unavailable", "this arbiter couldn't record the request; ask again later")
-				}
+		if !dry {
+			var err error
+			if wait, err = s.store.failedRead(key, callWait{URLs: urls, Payee: e.Payee, ID: id}, now, every); err != nil {
+				return nil, nil, refuse(http.StatusServiceUnavailable, "state_unavailable", "this arbiter couldn't record the request; ask again later")
 			}
+		} else if wait == nil || wait.Failed == 0 {
 			wait = &callWait{First: now.UTC().Format(time.RFC3339), Failed: 1}
-		} else if !dry {
-			wait = s.store.noteFailedRead(key, now, every)
 		}
 		until := wait.first().Add(d.grace)
 		if now.Before(until) || (len(urls) > 0 && wait.Failed < minFailedReads) {
@@ -460,9 +464,34 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 	if view != nil {
 		header = view.Receipt
 	}
-	if buyerReceipt != nil && (receipt == nil || !paywall.Unserved(buyerReceipt.Status) || buyerReceipt.At >= receipt.At) {
+	//
+	// A receipt's time is in whole seconds, and a try that wasn't served
+	// can be followed by the served one within the same second (a buyer
+	// can provoke the refusal and retry at once). On a tie the record's
+	// receipt is the later try: an unserved try frees the escrow for
+	// another, a served one ends it.
+	if buyerReceipt != nil && (receipt == nil || !paywall.Unserved(buyerReceipt.Status) || buyerReceipt.At > receipt.At) {
 		receipt, header, from = buyerReceipt, req.Receipt, "buyer"
 	}
+
+	// A claim, if one is made, is the buyer's alone.
+	claimed := false
+	checkClaim := func() error {
+		if req.Claim == "" || claimed {
+			return nil
+		}
+		if err := paywall.VerifyCallClaim(ctx, d.keys, req.Auth, chainID, me, id, e.Payer, req.Claim, req.Detail, s.now()); err != nil {
+			return refuse(http.StatusForbidden, "not_buyer", "a claim about a call is the buyer's to make, signed with the key of the escrow's payer (%s): %v", e.Payer, err)
+		}
+		c.Claim, c.ClaimSha = req.Claim, paywall.HashHex([]byte(req.Detail))
+		var claim paywall.CallClaim
+		if paywall.DecodeHeader(req.Auth, &claim) == nil {
+			c.ClaimProof = claim.Signature
+		}
+		claimed = true
+		return nil
+	}
+
 	if receipt == nil {
 		switch c.Record {
 		case "read":
@@ -470,7 +499,19 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 		case "none":
 			return decided(methodNoReceipt, verdictRefund, "The seller's service has no record of a call paid by escrow %d, and no receipt signed for it exists: the call was never answered.", id)
 		}
-		return decided(methodNoReceipt, verdictRefund, "The seller's record could not be read for %s, and no receipt signed for escrow %d exists: nothing shows the call was answered.", d.grace, id)
+		// The seller's record can't be read, so nothing shows whether
+		// the call was answered. As with a receipt in hand, that refunds
+		// nothing without the buyer's own claim: the buyer may hold the
+		// response, and anyone with the offer can ask for a ruling.
+		if err := checkClaim(); err != nil {
+			return nil, nil, err
+		}
+		if req.Claim == "" {
+			return nil, nil, refuse(http.StatusConflict, "no_grounds",
+				"the seller's record of the call paid by escrow %d can't be read, and no receipt for it was sent. That alone refunds nothing: the buyer may claim %q or %q, signed (auth); otherwise the escrow pays the seller at its deadline",
+				id, paywall.ClaimNothing, paywall.ClaimBad)
+		}
+		return decided(methodNoReceipt, verdictRefund, "The seller's record could not be read for %s, no receipt signed for escrow %d exists, and the buyer says the call wasn't answered as sold: nothing shows that it was.", d.grace, id)
 	}
 	c.Receipt, c.ReceiptHash, c.ReceiptFrom = header, paywall.ReceiptHeaderHash(header), from
 	c.Status, c.Method, c.Path, c.RequestHash, c.ResponseHash = receipt.Status, receipt.Method, receipt.Path, receipt.RequestHash, receipt.ResponseHash
@@ -483,16 +524,8 @@ func (s *service) decideCall(ctx context.Context, req callRequest, dry bool) (*R
 		return decided(methodRefused, verdictRefund, "The seller's own signed receipt says it answered this call with HTTP %d: the buyer was refused, not served.", receipt.Status)
 	}
 
-	// A claim, if one is made, is the buyer's alone.
-	if req.Claim != "" {
-		if err := paywall.VerifyCallClaim(ctx, d.keys, req.Auth, chainID, me, id, e.Payer, req.Claim, req.Detail, s.now()); err != nil {
-			return nil, nil, refuse(http.StatusForbidden, "not_buyer", "a claim about a call is the buyer's to make, signed with the key of the escrow's payer (%s): %v", e.Payer, err)
-		}
-		c.Claim, c.ClaimSha = req.Claim, paywall.HashHex([]byte(req.Detail))
-		var claim paywall.CallClaim
-		if paywall.DecodeHeader(req.Auth, &claim) == nil {
-			c.ClaimProof = claim.Signature
-		}
+	if err := checkClaim(); err != nil {
+		return nil, nil, err
 	}
 
 	// The seller signed that it served this call, and its record can't
@@ -607,22 +640,29 @@ func (s *service) probeWaits(ctx context.Context) {
 	}
 	for key, w := range s.store.waiting() {
 		if len(w.URLs) == 0 || ctx.Err() != nil {
-			continue // a call being served, or nowhere to read
+			continue // nowhere to read
 		}
-		reached := false
+		reached, serving := false, false
 		for _, u := range w.URLs {
 			rctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			_, err := d.read(rctx, u, w.Payee, w.ID)
+			v, err := d.read(rctx, u, w.Payee, w.ID)
 			cancel()
 			if err == nil {
-				reached = true
+				reached, serving = true, v != nil && v.Serving != 0
 				break
 			}
 		}
-		if reached {
+		at := callWait{URLs: w.URLs, Payee: w.Payee, ID: w.ID}
+		switch {
+		case !reached:
+			// Counted, or, for a call that was being served when last
+			// seen, the start of its unreachable window.
+			_, _ = s.store.failedRead(key, at, s.now(), d.grace/waitProbes)
+		case serving:
+			// Still being served: the first sight of that stays.
+			_, _ = s.store.servingSeen(key, at, s.now())
+		default:
 			s.store.clearEvidenceWait(key)
-		} else {
-			s.store.noteFailedRead(key, s.now(), d.grace/waitProbes)
 		}
 	}
 }
