@@ -91,7 +91,7 @@ Launched 2026-12-05 at 06:00 UTC as a solo launch: one genesis validator, and ev
 | **gRPC** | `grpc.aethchain.org:443` (TLS) |
 | **Explorer** | `https://explorer.aethchain.org` (mine in the browser at `/mine`; Scrypt ASICs at [pool.aethchain.org](https://pool.aethchain.org)) |
 | **Wallet** | Aether Pay: the desktop app from the [latest release](../../releases), or the browser extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/aether-pay/loignmfakhphihfikkclaokhihaifoej) (Chrome, Brave, Edge) |
-| **Binaries** | the [latest release](../../releases): `aetherd` is built reproducibly (`scripts/rc/build-aetherd.sh`), so check it by sha256 |
+| **Binaries** | the [latest release](../../releases): `aetherd` is built reproducibly (`scripts/rc/build-aetherd.sh`), so check it by sha256, or run `bash scripts/rc/check-release.sh <tag>` to check the release against its sums and a build of its tag |
 
 ### Running a node
 

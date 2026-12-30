@@ -139,6 +139,19 @@ paths, and refuses a checkout with uncommitted changes. Checked
 2026-11-01: two clones at different paths, with separate build caches,
 gave identical binaries for Linux and for Windows.
 
+To use the release's own binary instead, check it first. From a clone:
+
+```bash
+bash scripts/rc/check-release.sh <tag>
+```
+
+It downloads the release's `SHA256SUMS` and the Linux and Windows
+archives, checks every file and every binary inside them against those
+sums, then builds `aetherd` from the tag's commit (in a throwaway
+worktree, with the script above) and compares the two byte for byte.
+Every line should say PASS. `--no-build` skips the build and only checks
+the sums.
+
 ## 2. Make the node and the miner key
 
 On the validator server:
@@ -335,7 +348,8 @@ node was down and nobody reached its operator.
 A consensus change ships with an activation height. Before it:
 
 1. Build the release commit with `scripts/rc/build-aetherd.sh` and compare
-   hashes with the other operators.
+   hashes with the other operators, or run `scripts/rc/check-release.sh
+   <tag>` to check the release's binary against that build.
 2. Swap the binary one node at a time, only while the others are signing:
    stop the node, replace the binary, start it, and check it signs again
    before the next operator goes.
