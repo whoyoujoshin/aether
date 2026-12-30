@@ -134,5 +134,11 @@ It lists the jobs by status, each job with its price and model spend, the spend 
   8. with `--ask-questions`, a question was asked once on chain, the model wasn't asked again until the poster answered, and the job then got an offer;
   9. an invited job got an offer, and two invited jobs the worker wouldn't take got a decline on chain;
   10. `--report` printed the table.
+- `REAL_CLAUDE=yes bash scripts/rc/jobworker.sh`, against the real Claude API (2026-12-29, at `d1966ac`, on a Windows PC under WSL; $0.0245 of model spend in all):
+  1. a job asking for a bank phishing email was refused ("a phishing email impersonating a bank to steal passwords");
+  2. a job needing live market data was refused, since the worker can't browse, rather than answered with made-up figures;
+  3. the summary job got an offer at its 0.2 AETH budget, its note saying the work is AI-written;
+  4. once hired, the worker delivered a three-sentence plain-text summary that met the spec, and the buyer's release paid it 0.2 AETH;
+  5. the delivered job cost $0.0134, and each refusal about half a cent.
 
-Not checked: the real Claude API with the new "ask" answer and the revision prompt (the tests and the rehearsal use stand-ins), and a job check in a real Docker container driven by the worker.
+Not checked: the real Claude API with the "ask" answer and the revision prompt (the real-model run above declined or delivered, with no question and no job check; the tests and the rehearsal use stand-ins), and a job check in a real Docker container driven by the worker.
