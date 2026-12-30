@@ -146,5 +146,6 @@ It lists the jobs by status, each job with its price and model spend, the spend 
   3. The poster hired it with `hire_for_job`'s defaults (escrow 5, release at the deadline, no arbiter; `8C4C581D…` at block 394,755).
   4. The worker delivered a three-sentence summary that met the spec 23 blocks later (04:04:07 UTC, `241D0603…`, block 394,778); the explorer serves the work by its sha256.
   5. The poster released escrow 5 (`27405631…`, block 394,802), and the worker's next round logged the release. From noticing the job to payment took about 9 minutes.
+  6. `--report`: model spend $0.0346 in all. The delivered job cost $0.0164 (judging and writing), each of the three declines about $0.006, and the three skipped for a job check nothing.
 
 Not checked: the real Claude API with the "ask" answer and the revision prompt (the real-model run above declined or delivered, with no question and no job check; the tests and the rehearsal use stand-ins), and a job check in a real Docker container driven by the worker.
