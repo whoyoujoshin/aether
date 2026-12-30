@@ -13,6 +13,14 @@ bash scripts/rc/release-gate.sh --strict
 
 It builds `aetherd` reproducibly (the two hashes in its summary are the ones the release must match), runs every test suite, and runs the rehearsals in `scripts/rc/`: the real binaries against devnets on that machine, about an hour and a half on 4 cores. A release whose gate hasn't passed isn't tagged. [RELEASE-GATE.md](RELEASE-GATE.md) lists the steps and which program each one exercises.
 
+Also run Go's vulnerability check on the same commit:
+
+```bash
+bash scripts/rc/vulncheck.sh
+```
+
+It runs `govulncheck` (installing v1.11.0 if needed; it needs `vuln.go.dev`) over the root module, `arbiter`, `sim` and `worker`, and fails on any vulnerability our code calls that isn't allowed in the script with a reason. Fix one by updating the module or the Go toolchain. The `vulncheck` workflow runs the same check on every pull request that touches Go code and every Monday, so a new advisory against code already on main shows up within a week. `bench/` is reported, not checked: it stays on Go 1.25 and isn't shipped.
+
 ## 1. Tag
 
 From a clone, on the merge commit you're releasing, named by its full hash (never a branch name):

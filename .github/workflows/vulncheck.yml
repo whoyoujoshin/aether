@@ -1,0 +1,43 @@
+name: vulncheck
+
+# Go's vulnerability check (govulncheck) over every Go module we ship.
+# It fails on a vulnerability our code calls unless scripts/rc/vulncheck.sh
+# allows it with a reason. The weekly run catches advisories published
+# against code already on main.
+
+on:
+  pull_request:
+    paths:
+      - "**.go"
+      - "**/go.mod"
+      - "**/go.sum"
+      - "scripts/rc/vulncheck.sh"
+      - ".github/workflows/vulncheck.yml"
+  push:
+    branches: [main]
+    paths:
+      - "**.go"
+      - "**/go.mod"
+      - "**/go.sum"
+      - "scripts/rc/vulncheck.sh"
+      - ".github/workflows/vulncheck.yml"
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.12"
+      - name: govulncheck
+        env:
+          GOTOOLCHAIN: go1.26.12
+        run: bash scripts/rc/vulncheck.sh
