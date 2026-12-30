@@ -316,7 +316,7 @@ export REMOTE_COPY_OVERRIDE=fake_copy
 export REMOTE_SCRIPT_OVERRIDE=fake_script
 
 out=$(bash "$HERE/cutover.sh" --nodes "$NODES" --activation-height 500 \
-  --binary "$NEW" --sha256 "$NEWSHA" --built-with go1.26.10 \
+  --binary "$NEW" --sha256 "$NEWSHA" --built-with go1.26.12 \
   --chain-id aether-testnet-1)
 [[ "$out" == *dry-run* && "$out" == *remote-swap.sh* ]] || fail "dry-run output: $out"
 [[ ! -f "$SEEN" ]] || fail "dry-run invoked the swap"
@@ -324,7 +324,7 @@ echo "dry-run ok"
 
 rm -f "$SEEN" "$SEEN.copy"
 out=$(bash "$HERE/cutover.sh" --apply --nodes "$NODES" --activation-height 500 \
-  --binary "$NEW" --sha256 "$NEWSHA" --built-with go1.26.10 \
+  --binary "$NEW" --sha256 "$NEWSHA" --built-with go1.26.12 \
   --chain-id aether-testnet-1 --wait-timeout 5 --poll-every 1)
 [[ -f "$SEEN" ]] || fail "apply did not run remote-swap"
 [[ "$out" == *"is signing"* ]] || fail "apply output: $out"
@@ -336,7 +336,7 @@ VALJSON=$(jq -n --arg a1 "$A1" --arg a2 "$(pad40 BCEF78B5)" --arg a3 "$(pad40 F9
 export VALJSON
 rc=0
 out=$(bash "$HERE/cutover.sh" --nodes "$NODES" --activation-height 500 \
-  --binary "$NEW" --sha256 "$NEWSHA" --built-with go1.26.10 --chain-id aether-testnet-1 2>&1) || rc=$?
+  --binary "$NEW" --sha256 "$NEWSHA" --built-with go1.26.12 --chain-id aether-testnet-1 2>&1) || rc=$?
 [[ "$rc" -eq 1 ]] || fail "unsafe cutover exit $rc: $out"
 [[ "$out" == *unsafe* ]] || fail "unsafe cutover text: $out"
 [[ ! -f "$SEEN" ]] || fail "unsafe cutover invoked the swap"
@@ -344,10 +344,10 @@ echo "unsafe preflight ok"
 
 rc=0
 out=$(bash "$HERE/cutover.sh" --nodes "$NODES" --activation-height 500 --accept-halt \
-  --binary "$NEW" --sha256 "$NEWSHA" --built-with go1.26.10 --chain-id aether-testnet-1 2>&1) || rc=$?
+  --binary "$NEW" --sha256 "$NEWSHA" --built-with go1.26.12 --chain-id aether-testnet-1 2>&1) || rc=$?
 [[ "$rc" -eq 2 && "$out" == *"needs --only"* ]] || fail "--accept-halt without --only ($rc): $out"
 out=$(bash "$HERE/cutover.sh" --apply --nodes "$NODES" --only sync3 --accept-halt --activation-height 500 \
-  --binary "$NEW" --sha256 "$NEWSHA" --built-with go1.26.10 --chain-id aether-testnet-1 --wait-timeout 5 --poll-every 1 2>&1)
+  --binary "$NEW" --sha256 "$NEWSHA" --built-with go1.26.12 --chain-id aether-testnet-1 --wait-timeout 5 --poll-every 1 2>&1)
 [[ -f "$SEEN" && "$(cat "$SEEN")" == *--accept-halt* ]] || fail "--accept-halt did not reach remote-swap: $(cat "$SEEN" 2>/dev/null)"
 [[ "$out" == *WARNING* && "$out" == *"is signing"* ]] || fail "--accept-halt output: $out"
 rm -f "$SEEN" "$SEEN.copy"

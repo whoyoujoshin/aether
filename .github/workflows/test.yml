@@ -15,40 +15,40 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.10"
+          go-version: "1.26.12"
       - name: Test the explorer and agentmcp tool annotations
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
         run: |
           go test ./cmd/explorer/ -count=1 -timeout 20m
           go test ./cmd/agentmcp/ -count=1 -timeout 20m -run 'TestToolAnnotations'
       - name: Audit fuzz seeds, escrow, accountauth, claims, paywall, directory
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
         run: |
           go test ./x/escrow/ ./x/accountauth/ ./x402/ ./paywall/ ./directory/ ./cmd/facilitator/ -count=1 -timeout 20m
           go test -race ./x402/ ./paywall/ ./directory/ ./cmd/facilitator/ -count=1 -timeout 20m
       - name: Test paywall receipts and the receipt checker
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
         run: |
           go vet ./crypto/mldsa65/ ./paywall/ ./paywall/refunds/ ./cmd/receiptcheck/ ./cmd/paywall/ ./internal/x402gateway/ ./cmd/x402gateway/
           go test ./crypto/mldsa65/ ./paywall/ ./paywall/refunds/ ./cmd/receiptcheck/ ./cmd/paywall/ -count=1 -timeout 10m
           go test -race ./paywall/refunds/ ./internal/x402gateway/ ./cmd/x402gateway/ -count=1 -timeout 10m
       - name: Test x402 exact, sponsored fees, and upto
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
         run: |
           test -z "$(gofmt -l x402 cmd/facilitator paywall cmd/paywall cmd/x402check)"
           go vet ./x402/ ./x402/extensions/ ./cmd/facilitator/ ./paywall/ ./cmd/paywall/ ./cmd/x402check/
           go test -race ./x402/ ./x402/extensions/ ./cmd/facilitator/ ./paywall/ ./cmd/paywall/ ./internal/x402gateway/ -count=1 -timeout 15m
       - name: Test the x402 conformance checker
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
         run: go test -race ./x402/conformance/... ./cmd/x402check/... -count=1 -timeout 10m
       - name: Test the history indexer against PostgreSQL, and the wallet's use of it
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
           HISTORY_PG_REQUIRED: "yes"
         run: |
           go vet ./history/ ./cmd/historyd/
@@ -57,21 +57,21 @@ jobs:
           go test ./cmd/agentservices/ ./cmd/minerwatch/ ./cmd/paywall/ -count=1 -timeout 10m -run 'HistoryGRPC'
       - name: Test the analytics indexer
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
         run: |
           test -z "$(gofmt -l indexer cmd/indexer)"
           go vet ./indexer/... ./cmd/indexer/
           go test -race ./indexer/... ./cmd/indexer/... -count=1 -timeout 5m
       - name: Test the agent simulator (its own module, sim/)
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
         working-directory: sim
         run: |
           go vet ./...
           go test ./... -count=1 -timeout 10m
       - name: Test the Arbiter (its own module, arbiter/)
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
         working-directory: arbiter
         run: |
           test -z "$(gofmt -l .)"
@@ -79,7 +79,7 @@ jobs:
           go test ./... -count=1 -timeout 10m
       - name: Test the job worker (its own module, worker/)
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
         working-directory: worker
         run: |
           test -z "$(gofmt -l .)"
@@ -87,7 +87,7 @@ jobs:
           go test -race ./... -count=1 -timeout 5m
       - name: Test the isolated job-check runner
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
         run: |
           test -z "$(gofmt -l jobcheck cmd/jobcheckd)"
           go vet ./jobcheck/ ./cmd/jobcheckd/
@@ -95,7 +95,7 @@ jobs:
           bash scripts/jobcheck/refuse-shared-host_test.sh
       - name: Test the GPU kernel against Go's scrypt (pocl, an OpenCL driver for CPUs)
         env:
-          GOTOOLCHAIN: go1.26.10
+          GOTOOLCHAIN: go1.26.12
           CGO_ENABLED: "0"
           AETHER_GPU_TESTS: required
         run: |

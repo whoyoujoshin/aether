@@ -84,7 +84,7 @@ More:
 
 ## Working on this repository
 
-- **Go 1.26.10** (`go.mod`). Root module: `go build ./...`, `go vet ./...`.
+- **Go 1.26.12** (`go.mod`). Root module: `go build ./...`, `go vet ./...`.
 - **Tests:**
   - Run the package you change: `go test ./cmd/agentmcp/`, `./app/`, `./x/pow/`.
   - `wallet`'s `TestWallet_BuildSignAndBroadcast_RealTransferSucceeds` needs a running local faucet.
