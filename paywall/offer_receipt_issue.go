@@ -102,7 +102,20 @@ func rewriteSettlementExtensions(h http.Header, name string, ext map[string]any)
 
 func (p *Paywall) offerReceiptAuthorization() string {
 	c := p.cfg.OfferReceipts
-	if c == nil || c.Authorize == nil {
+	if c == nil {
+		return ""
+	}
+	if c.Authorization != nil {
+		if c.Authorization.Expires <= p.cfg.Now().Unix() {
+			return ""
+		}
+		h, err := EncodeHeader(c.Authorization)
+		if err != nil {
+			return ""
+		}
+		return h
+	}
+	if c.Authorize == nil {
 		return ""
 	}
 	exp := p.cfg.Now().Add(365 * 24 * time.Hour).Unix()

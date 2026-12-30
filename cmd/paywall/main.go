@@ -162,6 +162,7 @@ func main() {
 	receiptDelegation := flag.String("receipt-delegation", "", "file from `paywall delegate-receipts`, letting --receipt-key sign for --pay-to so its key can stay offline")
 	offerReceiptKey := flag.String("offer-receipt-key", "", "ML-DSA-65 key file from `paywall offer-receipt-keygen`; turns on standard x402 offer-receipts (JWS) on 402s and successful paid responses. Off by default. Independent of --receipt-key")
 	offerReceiptKid := flag.String("offer-receipt-kid", "", "kid for offer-receipt JWS (default: the key's did:jwk identifier)")
+	offerReceiptAuth := flag.String("offer-receipt-authorization", "", "file from `paywall offer-receipt-authorize`: the payee's own signature binding --offer-receipt-key to --pay-to, served as X-AETHER-OFFER-RECEIPT-KEY so the payee's key can stay offline")
 	exact := flag.Bool("exact", true, "also accept the standard x402 v2 exact scheme (network cosmos:<chain-id>), from any x402 v2 client, settled through this node")
 	uptoKey := flag.String("upto-key", "", "keyring account agents grant upto allowances to; setting it also offers the standard x402 v2 upto scheme (opt-in batched pull vouchers). Off by default. Needs --keyring-dir and --upto-ledger")
 	uptoLedger := flag.String("upto-ledger", "", "file recording accepted upto vouchers (required with --upto-key)")
@@ -220,6 +221,10 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "offer-receipt-keygen" {
 		offerReceiptKeygen(os.Args[2:])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "offer-receipt-authorize" {
+		offerReceiptAuthorize(os.Args[2:])
 		return
 	}
 	flag.Parse()
@@ -448,10 +453,27 @@ func main() {
 			kid = *offerReceiptKid
 		}
 		cfg.OfferReceipts = &paywall.OfferReceiptConfig{Key: k, Kid: kid}
-		if cfg.Receipts != nil {
+		switch {
+		case *offerReceiptAuth != "":
+			a, err := loadOfferReceiptAuthorization(*offerReceiptAuth)
+			if err != nil {
+				log.Fatalf("--offer-receipt-authorization: %v", err)
+			}
+			cfg.OfferReceipts.Authorization = a
+			log.Printf("paywall: offer-receipt key bound to %s by the payee's signature, until %s", a.PayTo, time.Unix(a.Expires, 0).UTC().Format(time.RFC3339))
+			if time.Until(time.Unix(a.Expires, 0)) < 30*24*time.Hour {
+				log.Printf("paywall: WARNING: the offer-receipt authorization expires within 30 days: sign a new one with `paywall offer-receipt-authorize`")
+			}
+		case cfg.Receipts != nil && cfg.Receipts.Delegation == nil:
 			cfg.OfferReceipts.Authorize = cfg.Receipts.Sign
+		case cfg.Receipts != nil:
+			// A delegate's signature on the binding isn't one verifiers
+			// accept: they want the payee's own key.
+			log.Printf("paywall: offer-receipts aren't bound to %s: --receipt-key is a delegate; bind them with --offer-receipt-authorization", *payTo)
 		}
 		log.Printf("paywall: 402s and successful paid responses carry ML-DSA-65 offer-receipts (kid %s)", kid)
+	} else if *offerReceiptAuth != "" {
+		log.Fatal("--offer-receipt-authorization needs --offer-receipt-key")
 	}
 	switch *mandates {
 	case "":
@@ -667,6 +689,72 @@ func delegateReceipts(args []string) {
 		*signer, acc.Address, time.Unix(d.Expires, 0).UTC().Format(time.RFC3339), *out)
 }
 
+// offerReceiptAuthorize signs, with the payee's own key, a binding of a
+// service's ML-DSA-65 offer-receipt key to the payee, so verifiers know
+// the key speaks for it while the payee's key stays off the server. It
+// needs only the key's public kid (printed by offer-receipt-keygen), never
+// the key itself. Run it where the payee's key is; copy the output to the
+// server and pass it as --offer-receipt-authorization.
+func offerReceiptAuthorize(args []string) {
+	fs := flag.NewFlagSet("offer-receipt-authorize", flag.ExitOnError)
+	payeeKey := fs.String("payee-key", "", "keyring account payments go to (--pay-to's key)")
+	kid := fs.String("kid", "", "the offer-receipt key's public kid, did:jwk:... as offer-receipt-keygen printed it")
+	pubFile := fs.String("pubkey-file", "", "file holding that kid instead: the .pub file offer-receipt-keygen wrote beside the key")
+	valid := fs.Duration("valid-for", 365*24*time.Hour, "how long the binding lasts")
+	keyringDir := fs.String("keyring-dir", "", "keyring directory holding --payee-key")
+	keyringBackend := fs.String("keyring-backend", "test", "keyring backend holding --payee-key")
+	out := fs.String("out", "offer-receipt-authorization.json", "file to write")
+	_ = fs.Parse(args)
+	if *pubFile != "" {
+		if *kid != "" {
+			log.Fatal("give --kid or --pubkey-file, not both")
+		}
+		bz, err := os.ReadFile(*pubFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		*kid = strings.TrimSpace(string(bz))
+	}
+	if *payeeKey == "" || *kid == "" {
+		log.Fatal("--payee-key and --kid (or --pubkey-file) are required")
+	}
+	pub, err := mldsa65.ParseDIDKey(*kid)
+	if err != nil {
+		log.Fatalf("--kid: %v", err)
+	}
+	w := openKeyring(*keyringDir, *keyringBackend, "--payee-key")
+	acc, err := w.GetAccount(*payeeKey)
+	if err != nil {
+		log.Fatalf("--payee-key %q: %v", *payeeKey, err)
+	}
+	a, err := paywall.NewOfferReceiptAuthorization(acc.Address, pub, *kid, time.Now().Add(*valid).Unix(),
+		func(msg []byte) ([]byte, []byte, error) { return w.SignBytes(*payeeKey, msg) })
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := paywall.CheckOwnAuthorization(a, pub, *kid, acc.Address, time.Now().Unix()); err != nil {
+		log.Fatal(err)
+	}
+	bz, _ := json.MarshalIndent(a, "", "  ")
+	if err := os.WriteFile(*out, append(bz, '\n'), 0o644); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("bound offer-receipt key %s to %s until %s. Wrote %s: pass it to the paywall as --offer-receipt-authorization.\n",
+		*kid, acc.Address, time.Unix(a.Expires, 0).UTC().Format(time.RFC3339), *out)
+}
+
+func loadOfferReceiptAuthorization(path string) (*paywall.OfferReceiptAuthorization, error) {
+	bz, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var a paywall.OfferReceiptAuthorization
+	if err := json.Unmarshal(bz, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 func offerReceiptKeygen(args []string) {
 	fs := flag.NewFlagSet("offer-receipt-keygen", flag.ExitOnError)
 	out := fs.String("out", "offer-receipt.key", "file to write (mode 0600)")
@@ -682,7 +770,13 @@ func offerReceiptKeygen(args []string) {
 	if err := os.WriteFile(*out, bz, 0o600); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("wrote %s (ML-DSA-65). Pass it to the paywall as --offer-receipt-key. The public kid is %s.\n", *out, k.Public().DIDKey())
+	// The public half, to carry to wherever the payee's key is for
+	// offer-receipt-authorize. It holds nothing secret.
+	pub := *out + ".pub"
+	if err := os.WriteFile(pub, []byte(k.Public().DIDKey()+"\n"), 0o644); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("wrote %s (ML-DSA-65) and its public kid in %s. Pass the key to the paywall as --offer-receipt-key; bind it with `paywall offer-receipt-authorize --pubkey-file %s` where the payee's key is.\n", *out, pub, pub)
 }
 
 const (

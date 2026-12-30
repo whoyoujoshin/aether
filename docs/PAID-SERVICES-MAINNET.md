@@ -609,6 +609,69 @@ JSON-RPC they already use for ERC-8004 links (default
 Base is shown. The TypeScript and Python clients compute reputation
 themselves from Aether and don't read Base yet.
 
+## Signed offers and receipts
+
+Each paywall can sign its offers and successful paid responses with an
+ML-DSA-65 key of its own (x402's offer-receipt extension,
+[X402-OFFER-RECEIPT.md](X402-OFFER-RECEIPT.md)). Decided by Joshua
+(2026-12-30): one key per service, each bound to the payee by the
+payee's own signature, so a buyer can check that the key speaks for
+`aether106zzj5…yqqtv`. The payee's key stays on Joshua's PC. Off until
+`install-mainnet.sh` is run with `OFFER_RECEIPTS`.
+
+For each service (`hello` first, then `address`, `verify`, `pulse`,
+`miners`, `notary`, `arbiter`, one at a time):
+
+1. **Key, on Tokyo (Gitty).** Make it in a tmpfs, seal it, and shred
+   the plain copy:
+
+   ```bash
+   n=hello; d=$(mktemp -d -p /dev/shm); chmod 700 $d
+   /opt/aether/bin/paywall offer-receipt-keygen --out $d/$n.key
+   systemd-creds encrypt --name=offer-receipt $d/$n.key /etc/credstore.encrypted/offer-receipt-$n
+   cp $d/$n.key.pub /root/offer-receipt-$n.pub
+   shred -u $d/$n.key; rm -rf $d
+   ```
+
+   Send Joshua the `.pub` files. They hold only the public kid.
+
+2. **Binding, on Joshua's PC.** With the payee keyring used for
+   `paywall list`:
+
+   ```powershell
+   paywall offer-receipt-authorize --payee-key <payee key name> `
+     --keyring-dir C:\aether-keys\payee-mainnet --keyring-backend <backend> `
+     --pubkey-file offer-receipt-hello.pub --out hello.json
+   ```
+
+   Send Gitty the `.json` files. They're public, and signing them moves
+   no funds.
+
+3. **Install, on Tokyo (Gitty).** Copy each to
+   `/etc/aether-svc/offer-receipt/<name>.json`, then rerun the installer
+   with the usual settings plus `OFFER_RECEIPTS`:
+
+   ```bash
+   OFFER_RECEIPTS="hello" PREBUILT=... PAY_TO=... GRPC=localhost:9190 ... bash scripts/agentservices/install-mainnet.sh
+   ```
+
+   The installer refuses a named service with no sealed key or no
+   binding, or a binding for another payee; the paywall refuses a
+   binding for another key. Its checks print `signed offers yes` for
+   each named service.
+
+4. **Check.** An unpaid request's `PAYMENT-REQUIRED` carries
+   `extensions["offer-receipt"]`; after one small paid call, the
+   response has the receipt and `X-AETHER-OFFER-RECEIPT-KEY`, and
+   `go run ./cmd/receiptcheck --authorization <header> --pay-to <payee> <settlement>`
+   prints `authorized: payee-address`. The ML-DSA-44 `X-PAYMENT-RECEIPT`
+   and `paywall preflight` are unchanged.
+
+To turn one off, leave it out of `OFFER_RECEIPTS` and rerun the
+installer; keep its sealed key so its kid stays the same if it comes
+back. The bindings expire after a year: sign new ones before then (the
+paywall logs a warning when under 30 days are left).
+
 ## Not in this plan
 
 - Selling for others: `docs/SELL.md` already lets anyone list a paywalled

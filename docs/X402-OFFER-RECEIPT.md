@@ -41,6 +41,30 @@ not part of the x402 artifact.
 `--offer-receipt-kid` overrides the JWS `kid` (default: the key's
 `did:jwk` identifier).
 
+### Binding the key while the payee's key stays offline
+
+A verifier accepts `X-AETHER-OFFER-RECEIPT-KEY` only when the payee's
+own key signed it (`CheckAuthorization`). A receipt delegate's
+signature doesn't count, so a paywall whose `--receipt-key` is a
+delegate doesn't send one. A payee whose key never touches the server
+signs the binding ahead of time instead:
+
+```bash
+# on the server, as the service's user or in a tmpfs
+paywall offer-receipt-keygen --out offer-receipt.key   # also writes offer-receipt.key.pub
+# where the payee's key is (the .pub file holds nothing secret)
+paywall offer-receipt-authorize --payee-key <name> --keyring-dir <dir> \
+  --keyring-backend <backend> --pubkey-file offer-receipt.key.pub --out binding.json
+# back on the server
+paywall ... --offer-receipt-key offer-receipt.key --offer-receipt-authorization binding.json
+```
+
+The binding lasts a year (`--valid-for`). The paywall checks it at
+start against its key, kid and `--pay-to`, refuses one that doesn't
+match or has expired, warns when under 30 days are left, and stops
+sending it once it expires. A paywall that has both a pre-signed
+binding and the payee's own `--receipt-key` sends the pre-signed one.
+
 ## Algorithm and key identifiers
 
 **ML-DSA-44 (Aether receipts).** The receipt's `signer` field is the

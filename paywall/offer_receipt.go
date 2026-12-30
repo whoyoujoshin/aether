@@ -45,8 +45,47 @@ type OfferReceiptConfig struct {
 	// receipt without it cannot name the payment.
 	IncludeTransaction *bool
 	// Authorize, if set, signs an OfferReceiptAuthorization with the
-	// payee's ML-DSA-44 key (or its receipt delegate).
+	// payee's own ML-DSA-44 key. A receipt delegate's signature isn't
+	// one verifiers accept (CheckAuthorization wants the payee's key), so
+	// a payee whose key stays off the server signs one ahead of time
+	// instead: Authorization.
 	Authorize Signer
+	// Authorization, if set, is a binding the payee signed ahead of time
+	// (`paywall offer-receipt-authorize`, where the payee's key is). It is
+	// served as is, until it expires, and takes the place of Authorize.
+	Authorization *OfferReceiptAuthorization
+}
+
+// CheckOwnAuthorization confirms a pre-signed authorization is one a
+// verifier would accept for this key, kid and payee at now: signed by the
+// payee's own key, naming payTo, this public key and kid, and not expired.
+func CheckOwnAuthorization(a *OfferReceiptAuthorization, pub *mldsa65.PublicKey, kid, payTo string, now int64) error {
+	if a == nil {
+		return errors.New("authorization: missing")
+	}
+	if err := a.VerifySignature(); err != nil {
+		return err
+	}
+	if a.PayTo != payTo {
+		return fmt.Errorf("authorization: names payee %s, not %s", a.PayTo, payTo)
+	}
+	if a.PubKey != base64.StdEncoding.EncodeToString(pub.Key) {
+		return errors.New("authorization: binds a different ML-DSA-65 key")
+	}
+	if a.Kid != kid {
+		return fmt.Errorf("authorization: kid %q is not %q", a.Kid, kid)
+	}
+	if a.Expires <= now {
+		return errors.New("authorization: expired")
+	}
+	direct, err := walletSignsForOffline(a.PayTo, a.PayToPubKey)
+	if err != nil {
+		return err
+	}
+	if !direct {
+		return errors.New("authorization: not signed by the payee's own key")
+	}
+	return nil
 }
 
 func (c *OfferReceiptConfig) includeTx() bool {

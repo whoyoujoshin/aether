@@ -257,6 +257,11 @@ func New(cfg Config) (*Paywall, error) {
 		if err := checkOfferReceiptConfig(cfg.OfferReceipts); err != nil {
 			return nil, fmt.Errorf("offer-receipts wouldn't verify: %w", err)
 		}
+		if a := cfg.OfferReceipts.Authorization; a != nil {
+			if err := CheckOwnAuthorization(a, cfg.OfferReceipts.Key.Public(), cfg.OfferReceipts.kid(), cfg.PayTo, cfg.Now().Unix()); err != nil {
+				return nil, fmt.Errorf("offer-receipt %w", err)
+			}
+		}
 	}
 	if cfg.Promise != nil {
 		if err := cfg.Promise.Validate(); err != nil {

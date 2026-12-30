@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
@@ -168,6 +169,21 @@ func (pk *PublicKey) DIDKey() string {
 	j := pk.JWK()
 	bz, _ := json.Marshal(j)
 	return "did:jwk:" + base64.RawURLEncoding.EncodeToString(bz) + "#0"
+}
+
+// ParseDIDKey reads a did:jwk identifier as DIDKey writes it (an optional
+// "#0" fragment) and returns its public key.
+func ParseDIDKey(did string) (*PublicKey, error) {
+	rest, ok := strings.CutPrefix(did, "did:jwk:")
+	if !ok {
+		return nil, errors.New("did: not a did:jwk identifier")
+	}
+	rest, _, _ = strings.Cut(rest, "#")
+	raw, err := base64.RawURLEncoding.DecodeString(rest)
+	if err != nil {
+		return nil, errors.New("did: JWK is not base64url")
+	}
+	return ParseJWK(raw)
 }
 
 // LoadKeyFile reads a keygen file.
