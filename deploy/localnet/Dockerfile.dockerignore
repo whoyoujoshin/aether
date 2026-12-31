@@ -1,0 +1,11 @@
+# What the image build doesn't read. Go sources stay: the build compiles
+# the programs from the whole module.
+.git
+dist
+**/node_modules
+**/target
+**/.env
+deploy/seller/secrets
+desktop
+extension
+contracts
