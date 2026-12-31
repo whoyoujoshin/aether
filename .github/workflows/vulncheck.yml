@@ -1,9 +1,11 @@
 name: vulncheck
 
-# Go's vulnerability check (govulncheck) over every Go module we ship.
-# It fails on a vulnerability our code calls unless scripts/rc/vulncheck.sh
-# allows it with a reason. The weekly run catches advisories published
-# against code already on main.
+# Go's vulnerability check (govulncheck) over every Go module we ship, and
+# npm's advisory check over every package-lock.json (what each package
+# ships, not its build tools). Each fails on a finding its script
+# (scripts/rc/vulncheck.sh, scripts/rc/npm-audit.sh) doesn't allow with a
+# reason. The weekly run catches advisories published against code
+# already on main.
 
 on:
   pull_request:
@@ -11,7 +13,10 @@ on:
       - "**.go"
       - "**/go.mod"
       - "**/go.sum"
+      - "**/package.json"
+      - "**/package-lock.json"
       - "scripts/rc/vulncheck.sh"
+      - "scripts/rc/npm-audit.sh"
       - ".github/workflows/vulncheck.yml"
   push:
     branches: [main]
@@ -19,7 +24,10 @@ on:
       - "**.go"
       - "**/go.mod"
       - "**/go.sum"
+      - "**/package.json"
+      - "**/package-lock.json"
       - "scripts/rc/vulncheck.sh"
+      - "scripts/rc/npm-audit.sh"
       - ".github/workflows/vulncheck.yml"
   schedule:
     - cron: "17 6 * * 1"
@@ -41,3 +49,14 @@ jobs:
         env:
           GOTOOLCHAIN: go1.26.12
         run: bash scripts/rc/vulncheck.sh
+
+  npm-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: npm audit
+        run: bash scripts/rc/npm-audit.sh

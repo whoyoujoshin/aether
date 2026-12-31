@@ -21,6 +21,14 @@ bash scripts/rc/vulncheck.sh
 
 It runs `govulncheck` (installing v1.11.0 if needed; it needs `vuln.go.dev`) over the root module, `arbiter`, `sim` and `worker`, and fails on any vulnerability our code calls that isn't allowed in the script with a reason. Fix one by updating the module or the Go toolchain. The `vulncheck` workflow runs the same check on every pull request that touches Go code and every Monday, so a new advisory against code already on main shows up within a week. `bench/` is reported, not checked: it stays on Go 1.25 and isn't shipped.
 
+And npm's advisory check over every `package-lock.json`:
+
+```bash
+bash scripts/rc/npm-audit.sh
+```
+
+It counts only what each package ships (`npm audit --omit=dev`; build tools aren't counted) and fails on any moderate, high or critical advisory the script doesn't allow with a reason. A fix is usually `npm update <package> --package-lock-only`, or an `overrides` entry in `package.json` when the parent pins the old version. The same workflow runs it when a `package.json` or lockfile changes, and every Monday.
+
 ## 1. Tag
 
 From a clone, on the merge commit you're releasing, named by its full hash (never a branch name):
