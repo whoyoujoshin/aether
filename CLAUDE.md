@@ -11,8 +11,9 @@ Solo dev project. Originated from an earlier scaffolding pass in Grok, then buil
 
 ## Environment
 - **OS:** Windows, developed via PowerShell
-- **Stack:** Cosmos SDK v0.50.14, CometBFT v0.38.27 (since `v1.0.28`, 2026-12-22), ibc-go v8.8.0, Go 1.26 (`go 1.26.10` in `go.mod` since 2026-10-20, for the `golang.org/x/net` 0.60 and `x/crypto` 0.57 security fixes, which need Go 1.26).
-  - **Builders need Go 1.26.10:** Gitty's workstation `prebuild.sh` and peer-1's Windows `.exe` build. Gitty installed it on their computer on 2026-10-20 and builds with it from then on. The release workflows read the version from `go.mod`.
+- **Stack:** Cosmos SDK v0.50.14, CometBFT v0.38.27 (since `v1.0.28`, 2026-12-22), ibc-go v8.8.0, Go 1.26 (`go 1.26.12` in `go.mod` since 2026-12-30, #482, for six `net/http` fixes our public HTTP servers call; it was `go 1.26.10` from 2026-10-20).
+  - **Builders need Go 1.26.12** (from #482; 1.26.10 before): Gitty's workstation `prebuild.sh` and any Windows `.exe` build. `prebuild.sh` and `build-aetherd.sh` take the version from `go.mod` (`GOTOOLCHAIN`). The release workflows read it from `go.mod` too.
+  - **Vulnerability checks (#483, #485):** `scripts/rc/vulncheck.sh` (govulncheck over the Go modules) and `scripts/rc/npm-audit.sh` (`npm audit --omit=dev` over every lockfile) fail on any finding their `ALLOW` list doesn't name with a reason; the `vulncheck` workflow runs both on changes and every Monday, and `docs/RELEASING.md` runs them before a tag. This session's environment ("Aether") allows `vuln.go.dev` for them (Joshua, 2026-12-30).
   - **`bench/` stays on Go 1.25:** it's a separate module that doesn't depend on the root one.
   - **Mixed builds are fine:** the `3988485` binaries validating 396,000 were built with Go 1.25.8 and stay as they are. A devnet run by a Go 1.25 `aetherd` was continued by a Go 1.26 build on the same data, across three boundaries, with no app-hash errors.
 - **Data directory:** `C:\aether-data` (moved off OneDrive — see gotcha below)
