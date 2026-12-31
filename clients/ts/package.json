@@ -15,6 +15,7 @@
     "usdc",
     "coinbase-agentkit",
     "goat-sdk",
+    "vercel-ai-sdk",
     "elizaos"
   ],
   "homepage": "https://github.com/whoyoujoshin/aether/tree/main/clients/ts#readme",
@@ -46,6 +47,10 @@
       "types": "./dist/src/goat.d.ts",
       "default": "./dist/src/goat.js"
     },
+    "./ai-sdk": {
+      "types": "./dist/src/aiSdk.d.ts",
+      "default": "./dist/src/aiSdk.js"
+    },
     "./x402": {
       "types": "./dist/src/x402.d.ts",
       "default": "./dist/src/x402.js"
@@ -59,6 +64,9 @@
       ],
       "goat": [
         "dist/src/goat.d.ts"
+      ],
+      "ai-sdk": [
+        "dist/src/aiSdk.d.ts"
       ],
       "x402": [
         "dist/src/x402.d.ts"
@@ -82,9 +90,13 @@
     "@scure/bip39": "^2.0.0"
   },
   "peerDependencies": {
+    "ai": ">=4",
     "zod": "^3.23.0 || ^4.0.0"
   },
   "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    },
     "zod": {
       "optional": true
     }
