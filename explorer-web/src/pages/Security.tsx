@@ -45,15 +45,40 @@ function Ext({ href, children }: { href: string; children: React.ReactNode }) {
   );
 }
 
-function Bound({ title, sub, b, honestLabel }: { title: string; sub: string; b: BudgetBound; honestLabel: string }) {
+function Bound({
+  title,
+  sub,
+  b,
+  halt,
+  honestLabel,
+  measured,
+  children,
+}: {
+  title: string;
+  sub: string;
+  b: BudgetBound;
+  halt: BudgetBound;
+  honestLabel: string;
+  measured: boolean;
+  children?: React.ReactNode;
+}) {
   return (
     <div className="card card-pad budget-bound">
-      <div className="eyebrow">{title}</div>
+      <div className="eyebrow">{title} · control, over two thirds</div>
       <div className="budget-usd">
-        {usd(b.usd)}
+        {measured ? usd(b.usd) : "—"}
         {b.placeholder && <span className="budget-flag">placeholder price</span>}
+        {b.priceStale && <span className="budget-flag">price read {b.priceAgeDays >= 0 ? `${b.priceAgeDays} days ago` : "at an unknown date"}</span>}
       </div>
+      {!measured && <div className="budget-sub">No hash rate measured: no seated miner did any work in these epochs.</div>}
       <div className="budget-sub">{sub}</div>
+      {measured && (
+        <div className="budget-sub">
+          To stop blocks instead (over one third): <strong className="mono">{usd(halt.usd)}</strong>, {int(halt.vcpus)} vCPUs
+          for {halt.epochs} epochs.
+        </div>
+      )}
+      {measured && children}
       <div className="budget-formula mono">{b.formula}</div>
       <div className="budget-inputs">
         <div>
@@ -124,7 +149,7 @@ function EpochBars({ budget }: { budget: SecurityBudget }) {
       {hr.lowHashesPerSecond < hr.seatedHashesPerSecond && (
         <div className="faint budget-chart-note">
           Marked: epochs {int(hr.lowFirstEpoch)}–{int(hr.lowLastEpoch)}, the lowest {budget.rule.windowEpochs}-epoch stretch (
-          {rate(hr.lowHashesPerSecond)}), which the lower bound uses.
+          {rate(hr.lowHashesPerSecond)}), which the cheaper case uses.
         </div>
       )}
     </div>
@@ -148,9 +173,14 @@ export default function Security() {
       <div className="warning-banner budget-warning">
         <strong>An estimate of a rental bill, not a guarantee.</strong> It prices rented cloud CPUs only. Hardware someone
         already owns costs almost nothing extra, and GPUs have not been measured on a discrete GPU, so a GPU attacker could
-        need far less than the lower figure. Read <a href="#budget-caveats">what this leaves out</a> before quoting a number.
+        need far less than the cheaper figure. Neither figure is a floor. Read <a href="#budget-caveats">what this leaves out</a> before quoting a number.
       </div>
 
+      {b?.stale && (
+        <div className="warning-banner">
+          The node isn't answering, so these are the figures from {b.generatedAt.replace("T", " ").replace("Z", " UTC")}.
+        </div>
+      )}
       {error && !b && <div className="warning-banner">Couldn't read the estimate: {error}</div>}
       {loading && !b && <div className="faint">Reading the chain…</div>}
 
@@ -168,14 +198,35 @@ export default function Security() {
               title="Central estimate"
               sub={`20% over the bare minimum hash rate, on typical cloud CPUs at on-demand prices, for ${b.central.epochs} epochs.`}
               b={b.central}
+              halt={b.centralHalt}
+              measured={b.measured}
               honestLabel={`Seated miners' hash rate (epochs ${int(b.hashRate.firstEpoch)}–${int(b.hashRate.lastEpoch)})`}
             />
             <Bound
-              title="Lower bound"
-              sub={`The lowest honest hash rate of the last ${b.hashRate.lookbackDays} days, the fastest CPU measured, the cheapest spot price, and the fewest epochs the rule allows.`}
+              title="Cheaper case"
+              sub={
+                b.hashRate.source === "epochs"
+                  ? `Not a floor. The lowest honest hash rate of the last ${b.hashRate.lookbackDays} days${
+                      b.hashRate.lookbackComplete ? "" : " that could be read"
+                    }, the fastest CPU measured, the cheapest spot price, and the fewest epochs the rule allows.`
+                  : "Not a floor. This node keeps no past state, so this uses the live window's hash rate, not the lowest of the last days (which may be lower), with the fastest CPU measured, the cheapest spot price, and the fewest epochs the rule allows."
+              }
               b={b.low}
-              honestLabel={`Lowest seated hash rate (epochs ${int(b.hashRate.lowFirstEpoch)}–${int(b.hashRate.lowLastEpoch)})`}
-            />
+              halt={b.lowHalt}
+              measured={b.measured}
+              honestLabel={
+                b.hashRate.source === "epochs"
+                  ? `Lowest seated hash rate (epochs ${int(b.hashRate.lowFirstEpoch)}–${int(b.hashRate.lowLastEpoch)})`
+                  : "Seated hash rate (the live window)"
+              }
+            >
+              <div className="budget-sub">
+                Renting only what each epoch needs: <strong className="mono">{usd(b.ramp.controlUsd)}</strong> for control (
+                {b.ramp.controlWork.toFixed(1)} epochs' worth of the seated miners' work, not {b.ramp.controlFlatWork}; the last
+                epoch at {b.ramp.controlPeak.toFixed(1)}× their rate), <strong className="mono">{usd(b.ramp.haltUsd)}</strong> to
+                stop blocks. A faster miner or a GPU lowers all of these.
+              </div>
+            </Bound>
           </div>
 
           <div className="card card-pad about-card">
@@ -243,6 +294,12 @@ export default function Security() {
                 the lowest hash rate may be lower than shown.
               </p>
             )}
+            {b.hashRate.source === "window" && (
+              <p className="spread-note">
+                This node keeps no past state, so no finished epoch could be read: the hash rate is the live window's, and the
+                lowest of the last {b.hashRate.lookbackDays} days is unknown and may be lower.
+              </p>
+            )}
           </div>
 
           <div className="card card-pad about-card">
@@ -250,7 +307,8 @@ export default function Security() {
             <p className="prose">
               Power moves by at most {b.rule.entryLimitBps / 100}% of the total at each epoch boundary, and a newcomer enters
               at {b.rule.entryLimitBps / 100}%. Passing one third takes at least {b.rule.haltBoundaries} boundaries and passing
-              two thirds at least {b.rule.controlBoundaries}, hashing the whole time. An epoch is{" "}
+              two thirds at least {b.rule.controlBoundaries}, hashing the whole time, though not at the full rate from the
+              start: its share of the window's work only has to keep {b.rule.entryLimitBps / 100} points ahead of its power. An epoch is{" "}
               {int(b.rule.epochLengthBlocks)} blocks, about {duration(b.hashRate.epochSeconds)} at the measured{" "}
               {b.hashRate.blockSeconds.toFixed(1)} s a block, so that is about{" "}
               {duration(b.rule.controlBoundaries * b.hashRate.epochSeconds)} at the least; the central estimate allows{" "}
@@ -286,7 +344,7 @@ export default function Security() {
                       <td>{h.label}</td>
                       <td className="num mono">{int(h.hashesPerSecondPerThread)}</td>
                       <td className="mono">{h.measured}</td>
-                      <td>{h.use === "typical" ? "Central estimate" : h.use === "best" ? "Lower bound" : "—"}</td>
+                      <td>{h.use === "typical" ? "Central estimate" : h.use === "best" ? "Cheaper case" : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -305,18 +363,18 @@ export default function Security() {
                 </thead>
                 <tbody>
                   {b.prices.map((p) => (
-                    <tr key={p.provider} title={`${p.source}; price list of ${p.priceListDate}`}>
+                    <tr key={`${p.provider} ${p.instance} ${p.region}`} title={`${p.source}; price list of ${p.priceListDate}`}>
                       <td>{p.provider}</td>
                       <td className="mono">
                         {p.instance} <span className="faint">{p.region}</span>
                       </td>
                       <td className="num mono">
                         {perVcpuHour(p.onDemandUsdPerVcpuHour)}
-                        {p.provider === b.central.provider && <span className="faint"> central</span>}
+                        {p.provider === b.central.provider && p.instance === b.central.instance && <span className="faint"> central</span>}
                       </td>
                       <td className="num mono">
                         {perVcpuHour(p.spotUsdPerVcpuHour)}
-                        {p.provider === b.low.provider && <span className="faint"> lower</span>}
+                        {p.provider === b.low.provider && p.instance === b.low.instance && <span className="faint"> cheaper</span>}
                       </td>
                       <td className="mono">
                         {p.checked}

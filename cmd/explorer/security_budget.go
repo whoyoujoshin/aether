@@ -56,7 +56,7 @@ type budgetHashRate struct {
 	PerVCPU  float64 `json:"hashesPerSecondPerThread"`
 	Measured string  `json:"measured"` // date
 	Source   string  `json:"source"`
-	// "typical" (the central estimate's r), "best" (the lower bound's) or "".
+	// "typical" (the central estimate's r), "best" (the cheaper case's) or "".
 	Use string `json:"use"`
 }
 
@@ -156,6 +156,8 @@ const (
 	// budgetMaxEpochs caps the epochs read for that (7 days is about 81
 	// epochs at 5.2 s blocks).
 	budgetMaxEpochs = 240
+	// budgetPriceStaleDays: a price read longer ago than this is marked.
+	budgetPriceStaleDays = 90
 )
 
 // boundariesToPass is the fewest epoch boundaries for a newcomer's power
@@ -166,6 +168,38 @@ func boundariesToPass(num, den, stepBps int64) int64 {
 	}
 	// The least n with n·stepBps/10000 > num/den.
 	return num*10_000/(den*stepBps) + 1
+}
+
+// budgetRamp is the least work a newcomer needs in each epoch for its power
+// to pass num/den at the earliest boundary, in units of what the seated
+// miners do in one epoch. The rule only lets power rise stepBps of the total
+// a boundary, so the full rate isn't needed from the start: at boundary k of
+// n the newcomer's share of the window's work only has to be over
+// num/den − (n−k)·step. A window share s needs window·s/(1−s) of work in
+// the window; each epoch does what its window still lacks.
+func budgetRamp(num, den, stepBps, window int64) []float64 {
+	n := boundariesToPass(num, den, stepBps)
+	out := make([]float64, 0, n)
+	for k := int64(1); k <= n; k++ {
+		s := float64(num)/float64(den) - float64(n-k)*float64(stepBps)/10_000
+		var need float64
+		if s > 0 {
+			need = float64(window) * s / (1 - s)
+		}
+		for i := len(out) - 1; i >= 0 && i > len(out)-int(window); i-- {
+			need -= out[i]
+		}
+		out = append(out, math.Max(need, 0))
+	}
+	return out
+}
+
+func sumOf(xs []float64) (sum, peak float64) {
+	for _, x := range xs {
+		sum += x
+		peak = math.Max(peak, x)
+	}
+	return sum, peak
 }
 
 // budgetEpoch is one finished epoch's native seat work and how long it took.
@@ -353,6 +387,28 @@ type budgetBoundDTO struct {
 	USD float64 `json:"usd"`
 	// True when the price behind it is a placeholder nobody checked.
 	Placeholder bool `json:"placeholder"`
+	// Days since the price was read, and whether that is too long ago to
+	// lean on (over 90 days, or a date that can't be read).
+	PriceAgeDays int  `json:"priceAgeDays"`
+	PriceStale   bool `json:"priceStale"`
+}
+
+// budgetRampDTO: the cheaper case again for an attacker that rents only what
+// each epoch needs (budgetRamp) instead of the full rate throughout. Work is
+// in units of what the seated miners do in one epoch.
+type budgetRampDTO struct {
+	ControlEpochWork []float64 `json:"controlEpochWork"`
+	ControlWork      float64   `json:"controlWork"`
+	// The full rate for the same epochs, for comparison (2 × boundaries).
+	ControlFlatWork float64 `json:"controlFlatWork"`
+	// The largest epoch's rate, as a multiple of the seated rate.
+	ControlPeak float64 `json:"controlPeak"`
+	ControlUSD  float64 `json:"controlUsd"`
+	// The same for passing one third.
+	HaltEpochWork []float64 `json:"haltEpochWork"`
+	HaltWork      float64   `json:"haltWork"`
+	HaltFlatWork  float64   `json:"haltFlatWork"`
+	HaltUSD       float64   `json:"haltUsd"`
 }
 
 type securityBudgetDTO struct {
@@ -364,17 +420,30 @@ type securityBudgetDTO struct {
 	// False where merged (AuxPoW) work also seats validators (the retired
 	// testnet, devnets): renting CPUs isn't the cheapest attack there, and
 	// the bounds below mean little.
-	Applies         bool              `json:"applies"`
-	MergedWorkSeats bool              `json:"mergedWorkSeats"`
-	Rule            budgetRuleDTO     `json:"rule"`
-	HashRate        budgetHashRateDTO `json:"hashRate"`
-	Lines           budgetLinesDTO    `json:"lines"`
-	Central         budgetBoundDTO    `json:"central"`
-	Low             budgetBoundDTO    `json:"low"`
-	DataUpdated     string            `json:"dataUpdated"`
-	HashRates       []budgetHashRate  `json:"hashRates"`
-	Prices          []budgetPrice     `json:"prices"`
-	Caveats         []string          `json:"caveats"`
+	Applies         bool `json:"applies"`
+	MergedWorkSeats bool `json:"mergedWorkSeats"`
+	// False when no seated miner did any work in the epochs measured (a
+	// long halt, a new devnet): the dollar figures are then zero and mean
+	// nothing.
+	Measured bool `json:"measured"`
+	// True when the node didn't answer the last time it was asked, so this
+	// is an earlier answer (generatedAt says from when).
+	Stale    bool              `json:"stale"`
+	Rule     budgetRuleDTO     `json:"rule"`
+	HashRate budgetHashRateDTO `json:"hashRate"`
+	Lines    budgetLinesDTO    `json:"lines"`
+	// Over two thirds of the power (control). "low" is a cheaper case, not
+	// a floor: see ramp and the caveats.
+	Central budgetBoundDTO `json:"central"`
+	Low     budgetBoundDTO `json:"low"`
+	// Over one third (enough to stop blocks), with the same inputs.
+	CentralHalt budgetBoundDTO   `json:"centralHalt"`
+	LowHalt     budgetBoundDTO   `json:"lowHalt"`
+	Ramp        budgetRampDTO    `json:"ramp"`
+	DataUpdated string           `json:"dataUpdated"`
+	HashRates   []budgetHashRate `json:"hashRates"`
+	Prices      []budgetPrice    `json:"prices"`
+	Caveats     []string         `json:"caveats"`
 }
 
 // budgetCaveats are shown on the page, word for word.
@@ -382,9 +451,11 @@ func budgetCaveats(d budgetData) []string {
 	return []string{
 		"This is what renting the CPUs would cost at list prices, not a guarantee. The real cost could be lower or higher.",
 		"Hardware someone already owns costs them almost nothing extra to point at Aether, and the honest hash rate is small: a few idle servers or a botnet could match it without renting anything.",
-		"GPUs have not been measured on a discrete GPU. Aether's native scrypt (N=1024) suits GPUs, and the only GPU measured, an integrated one, was slower than its own CPU. Against an attacker with real GPUs the lower bound here may be far too high.",
+		"GPUs have not been measured on a discrete GPU. Aether's native scrypt (N=1024) suits GPUs, and the only GPU measured, an integrated one, was slower than its own CPU. Against an attacker with real GPUs even the cheaper case here may be far too high.",
+		"The CPU hash rates are Aether's own Go miner. Optimised scrypt miners (SIMD) hash faster on the same CPU, by a factor nobody has measured for Aether's header; an attacker would use one, and need that many fewer vCPUs.",
+		"Neither figure is a floor. Both charge the full hash rate for every epoch, but the rule only lets power rise 10 points a boundary, so an attacker can start small and rent more each epoch: the page gives that figure too. Stopping blocks (over one third) costs a fraction of taking control.",
 		"Only native work seats validators on aether-1, so scrypt ASICs (which can't hash the 128-byte native header) and merged mining don't count toward this.",
-		"The honest hash rate moves. The estimate uses what was measured over the epochs shown, and the lowest over the last 7 days for the lower bound.",
+		"The honest hash rate moves. The estimate uses what was measured over the epochs shown, and the lowest over the last 7 days for the cheaper case.",
 		d.HashRateCaveat,
 		d.PriceCaveat,
 	}
@@ -487,23 +558,49 @@ func computeSecurityBudget(chainID string, height, epoch, epochLength int64, now
 	best, _ := d.hashRate("best")
 	onDemand, spot := d.medianOnDemand(), d.cheapestSpot()
 	minEpochs := float64(out.Rule.ControlBoundaries)
+	haltEpochs := float64(out.Rule.HaltBoundaries)
 	out.Central = budgetBound(
 		"B_central = (2 × H_h × 1.2) / r_typical × p_on-demand × T_central",
-		cur.seated, budgetCentralMargin, typical, onDemand.OnDemandPerVCPUHour, "on-demand", onDemand,
-		minEpochs+budgetCentralExtraEpochs, epochSeconds)
+		2, cur.seated, budgetCentralMargin, typical, onDemand.OnDemandPerVCPUHour, "on-demand", onDemand,
+		minEpochs+budgetCentralExtraEpochs, epochSeconds, now)
 	out.Low = budgetBound(
 		"B_low = (2 × H_h,min) / r_best × p_spot × T_min",
-		low.seated, 1, best, spot.SpotPerVCPUHour, "spot", spot,
-		minEpochs, epochSeconds)
+		2, low.seated, 1, best, spot.SpotPerVCPUHour, "spot", spot,
+		minEpochs, epochSeconds, now)
+	out.CentralHalt = budgetBound(
+		"B_halt = (H_h / 2 × 1.2) / r_typical × p_on-demand × T_central",
+		0.5, cur.seated, budgetCentralMargin, typical, onDemand.OnDemandPerVCPUHour, "on-demand", onDemand,
+		haltEpochs+budgetCentralExtraEpochs, epochSeconds, now)
+	out.LowHalt = budgetBound(
+		"B_halt,low = (H_h,min / 2) / r_best × p_spot × T_min",
+		0.5, low.seated, 1, best, spot.SpotPerVCPUHour, "spot", spot,
+		haltEpochs, epochSeconds, now)
+	out.Measured = cur.seated > 0 && low.seated > 0
+
+	// The cheaper case with a ramp: vCPU-hours for each epoch's work at the
+	// lowest seated rate, the best CPU and the cheapest spot price.
+	perEpochWork := low.seated * epochSeconds / best.PerVCPU / 3600 * spot.SpotPerVCPUHour // dollars for one epoch of H_h,min
+	ramp := budgetRampDTO{
+		ControlEpochWork: budgetRamp(2, 3, pow.SeatEntryLimitBps, pow.SeatWorkWindowEpochs),
+		HaltEpochWork:    budgetRamp(1, 3, pow.SeatEntryLimitBps, pow.SeatWorkWindowEpochs),
+		ControlFlatWork:  2 * minEpochs,
+		HaltFlatWork:     haltEpochs / 2,
+	}
+	ramp.ControlWork, ramp.ControlPeak = sumOf(ramp.ControlEpochWork)
+	ramp.HaltWork, _ = sumOf(ramp.HaltEpochWork)
+	ramp.ControlUSD = ramp.ControlWork * perEpochWork
+	ramp.HaltUSD = ramp.HaltWork * perEpochWork
+	out.Ramp = ramp
 	return out
 }
 
-func budgetBound(formula string, honest, margin float64, r budgetHashRate, price float64, kind string, p budgetPrice, epochs, epochSeconds float64) budgetBoundDTO {
+// budgetBound prices hashing at multiple × honest × margin for epochs.
+func budgetBound(formula string, multiple, honest, margin float64, r budgetHashRate, price float64, kind string, p budgetPrice, epochs, epochSeconds float64, now time.Time) budgetBoundDTO {
 	b := budgetBoundDTO{
 		Formula:                 formula,
 		HonestHashesPerSecond:   honest,
 		Margin:                  margin,
-		AttackerHashesPerSecond: 2 * honest * margin,
+		AttackerHashesPerSecond: multiple * honest * margin,
 		HashesPerSecondPerVCPU:  r.PerVCPU,
 		HashRateID:              r.ID,
 		HashRateMeasured:        r.Measured,
@@ -518,6 +615,12 @@ func budgetBound(formula string, honest, margin float64, r budgetHashRate, price
 	}
 	b.VCPUs = math.Ceil(b.AttackerHashesPerSecond / r.PerVCPU)
 	b.USD = b.VCPUs * price * b.Hours
+	if read, err := time.Parse("2006-01-02", p.Checked); err != nil {
+		b.PriceAgeDays, b.PriceStale = -1, true
+	} else {
+		b.PriceAgeDays = max(int(now.Sub(read).Hours()/24), 0)
+		b.PriceStale = b.PriceAgeDays > budgetPriceStaleDays
+	}
 	return b
 }
 
@@ -578,13 +681,21 @@ func (nodeBudgetSource) seatWork(ctx context.Context, h int64) (*pow.QuerySeatWo
 // budgetReader keeps finished epochs (they never change) and the answer
 // for the current epoch, so the node is read once per epoch and, between
 // epochs, asked only for its height.
+//
+// One refresh runs at a time, on its own context, and mu is never held
+// across a node call: a request waits for the running refresh only as long
+// as its own context lasts.
 type budgetReader struct {
-	mu      sync.Mutex
-	epochs  map[int64]budgetEpoch
-	times   map[int64]time.Time // block times read
-	answer  *securityBudgetDTO
-	settled bool      // the answer needs nothing more read this epoch
-	checked time.Time // when the node was last asked
+	mu       sync.Mutex
+	answer   *securityBudgetDTO
+	settled  bool          // the answer needs nothing more read this epoch
+	stale    bool          // the node didn't answer the last refresh
+	checked  time.Time     // when the node was last asked
+	inflight chan struct{} // closed when the running refresh ends
+	lastErr  error         // the last refresh's error
+	// Only the running refresh touches these.
+	epochs map[int64]budgetEpoch
+	times  map[int64]time.Time // block times read
 }
 
 var securityBudget = &budgetReader{}
@@ -603,9 +714,7 @@ func handleSecurityBudget(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("security budget data file: %w", err))
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), budgetReadTimeout)
-	defer cancel()
-	out, err := securityBudget.get(ctx, budgetNode, d, time.Now())
+	out, err := securityBudget.get(r.Context(), budgetNode, d, time.Now())
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -613,33 +722,82 @@ func handleSecurityBudget(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// served is the kept answer as it goes out: marked stale when the node
+// didn't answer the last refresh. Call with mu held.
+func (b *budgetReader) served() *securityBudgetDTO {
+	if b.answer == nil || !b.stale {
+		return b.answer
+	}
+	out := *b.answer
+	out.Stale = true
+	return &out
+}
+
 func (b *budgetReader) get(ctx context.Context, src budgetSource, d budgetData, now time.Time) (*securityBudgetDTO, error) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if b.answer != nil && now.Sub(b.checked) < budgetRecheck {
-		return b.answer, nil
+		defer b.mu.Unlock()
+		return b.served(), nil
 	}
+	done := b.inflight
+	if done == nil {
+		done = make(chan struct{})
+		b.inflight = done
+		go b.refresh(src, d, now, done)
+	}
+	b.mu.Unlock()
+
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.answer != nil {
+		return b.served(), nil // the newest there is, if the caller gave up first
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if b.lastErr != nil {
+		return nil, b.lastErr
+	}
+	return nil, fmt.Errorf("no estimate yet")
+}
+
+// refresh asks the node once, for everyone waiting.
+func (b *budgetReader) refresh(src budgetSource, d budgetData, now time.Time, done chan struct{}) {
+	ctx, cancel := context.WithTimeout(context.Background(), budgetReadTimeout)
+	defer cancel()
+	b.mu.Lock()
+	prev, wasSettled := b.answer, b.settled
+	b.mu.Unlock()
+
+	var out *securityBudgetDTO
+	settled := false
 	chainID, height, tipTime, err := src.tip(ctx)
+	switch {
+	case err != nil:
+	case prev != nil && wasSettled && prev.ChainID == chainID && prev.Rule.EpochLength > 0 && height/prev.Rule.EpochLength == prev.Epoch:
+		out, settled = prev, true // the same epoch: nothing new to read
+	default:
+		out, settled, err = b.read(ctx, src, d, prev, chainID, height, tipTime)
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if err != nil {
+		// The last answer stands, marked stale; the node is asked again
+		// after the usual wait rather than by every request.
+		b.lastErr, b.stale = err, true
 		if b.answer != nil {
-			return b.answer, nil // the last one, while the node isn't answering
+			b.checked = now
 		}
-		return nil, err
+	} else {
+		b.answer, b.settled, b.stale, b.lastErr, b.checked = out, settled, false, nil, now
 	}
-	if b.answer != nil && b.settled && b.answer.ChainID == chainID && b.answer.Rule.EpochLength > 0 &&
-		height/b.answer.Rule.EpochLength == b.answer.Epoch {
-		b.checked = now
-		return b.answer, nil
-	}
-	out, settled, err := b.read(ctx, src, d, chainID, height, tipTime)
-	if err != nil {
-		if b.answer != nil {
-			return b.answer, nil
-		}
-		return nil, err
-	}
-	b.answer, b.settled, b.checked = out, settled, now
-	return out, nil
+	b.inflight = nil
+	close(done)
 }
 
 func (b *budgetReader) timeAt(ctx context.Context, src budgetSource, h int64) (time.Time, error) {
@@ -657,7 +815,7 @@ func (b *budgetReader) timeAt(ctx context.Context, src budgetSource, h int64) (t
 // read works the estimate out, reading the finished epochs it doesn't
 // have yet, newest first. settled is false when a later refresh could
 // read more (the time ran out, or a read failed).
-func (b *budgetReader) read(ctx context.Context, src budgetSource, d budgetData, chainID string, height int64, tipTime time.Time) (*securityBudgetDTO, bool, error) {
+func (b *budgetReader) read(ctx context.Context, src budgetSource, d budgetData, prev *securityBudgetDTO, chainID string, height int64, tipTime time.Time) (*securityBudgetDTO, bool, error) {
 	live, err := src.seatWork(ctx, 0)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to fetch seat work: %w", err)
@@ -674,7 +832,7 @@ func (b *budgetReader) read(ctx context.Context, src budgetSource, d budgetData,
 		b.epochs, b.times = map[int64]budgetEpoch{}, map[int64]time.Time{}
 	}
 	// A chain restarted from genesis (a devnet) invalidates what was kept.
-	if b.answer != nil && (b.answer.ChainID != chainID || b.answer.Epoch > epoch) {
+	if prev != nil && (prev.ChainID != chainID || prev.Epoch > epoch) {
 		b.epochs, b.times = map[int64]budgetEpoch{}, map[int64]time.Time{}
 	}
 

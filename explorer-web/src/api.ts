@@ -355,6 +355,8 @@ export interface BudgetBound {
   hours: number;
   usd: number;
   placeholder: boolean; // the price behind it was never checked
+  priceAgeDays: number;
+  priceStale: boolean; // read over 90 days ago
 }
 
 export interface BudgetHashRateInput {
@@ -388,6 +390,8 @@ export interface SecurityBudget {
   generatedAt: string;
   applies: boolean;
   mergedWorkSeats: boolean;
+  measured: boolean; // false: no seated work in the epochs measured
+  stale: boolean; // the node didn't answer; an earlier answer
   rule: {
     windowEpochs: number;
     epochLengthBlocks: number;
@@ -423,7 +427,22 @@ export interface SecurityBudget {
     haltExcludingLargestHashesPerSecond: number;
   };
   central: BudgetBound;
-  low: BudgetBound;
+  low: BudgetBound; // a cheaper case, not a floor
+  centralHalt: BudgetBound;
+  lowHalt: BudgetBound;
+  // The cheaper case for an attacker that rents only what each epoch needs.
+  // Work is in units of one epoch of the seated miners' work.
+  ramp: {
+    controlEpochWork: number[];
+    controlWork: number;
+    controlFlatWork: number;
+    controlPeak: number;
+    controlUsd: number;
+    haltEpochWork: number[];
+    haltWork: number;
+    haltFlatWork: number;
+    haltUsd: number;
+  };
   dataUpdated: string;
   hashRates: BudgetHashRateInput[];
   prices: BudgetPrice[];

@@ -275,7 +275,8 @@ type fakeBudgetNode struct {
 	noHistoryBelow int64
 	down           bool
 	tips, headers  int
-	seatWorks      []int64 // heights asked
+	seatWorks      []int64       // heights asked
+	block          chan struct{} // tip waits for it to close
 }
 
 const fakeEpochLen = 10
@@ -286,6 +287,9 @@ func (f *fakeBudgetNode) at(h int64) time.Time {
 
 func (f *fakeBudgetNode) tip(context.Context) (string, int64, time.Time, error) {
 	f.tips++
+	if f.block != nil {
+		<-f.block
+	}
 	if f.down {
 		return "", 0, time.Time{}, errors.New("node down")
 	}
@@ -405,7 +409,21 @@ func TestBudgetReader_MeasuresEpochsAndReadsEachOnce(t *testing.T) {
 	f.height = 225
 	stale, err := r.get(context.Background(), f, d, now.Add(6*budgetRecheck))
 	require.NoError(t, err)
-	require.Same(t, next, stale)
+	require.True(t, stale.Stale, "an earlier answer says so")
+	require.False(t, next.Stale)
+	require.Equal(t, next.GeneratedAt, stale.GeneratedAt)
+	require.Equal(t, next.Central.USD, stale.Central.USD)
+	// A down node is asked again after the usual wait, not by every request.
+	tipsBefore := f.tips
+	_, err = r.get(context.Background(), f, d, now.Add(6*budgetRecheck+time.Second))
+	require.NoError(t, err)
+	require.Equal(t, tipsBefore, f.tips)
+	// Back again: a fresh answer, no longer stale.
+	f.down = false
+	back, err := r.get(context.Background(), f, d, now.Add(8*budgetRecheck))
+	require.NoError(t, err)
+	require.False(t, back.Stale)
+	require.EqualValues(t, 22, back.Epoch)
 }
 
 func TestBudgetReader_FallsBackToTheLiveWindowWithoutHistory(t *testing.T) {
@@ -542,4 +560,114 @@ func TestSecurityBudget_ListedForAgentsAndCrawlers(t *testing.T) {
 	handleLLMsTxt(rec, req)
 	require.Contains(t, rec.Body.String(), "https://explorer.example/api/security-budget")
 	require.Contains(t, sitemapPaths, "/security")
+}
+
+// The ramp: power may rise only 10 points a boundary, so the newcomer's
+// window share has to be over 6.7, 16.7, ... 66.7% at boundaries 1..7.
+func TestBudget_RampIsTheLeastWorkTheRuleAllows(t *testing.T) {
+	ramp := budgetRamp(2, 3, 1000, 3)
+	require.Len(t, ramp, 7)
+	need := func(s float64) float64 { return 3 * s / (1 - s) }
+	// Every boundary's window holds just what its share needs.
+	for k := range ramp {
+		var window float64
+		for i := max(k-2, 0); i <= k; i++ {
+			window += ramp[i]
+		}
+		require.InDelta(t, need(2.0/3-float64(6-k)*0.1), window, 1e-9, "boundary %d", k+1)
+	}
+	// And no schedule does less: windows 1, 2..4 and 5..7 don't overlap,
+	// so the total is at least what those three need.
+	total, peak := sumOf(ramp)
+	require.InDelta(t, need(2.0/3-0.6)+need(2.0/3-0.3)+need(2.0/3), total, 1e-9)
+	require.InDelta(t, 7.951, total, 0.001)
+	require.Less(t, total, 14.0, "the full rate for seven epochs")
+	require.InDelta(t, 2.937, peak, 0.001)
+
+	halt := budgetRamp(1, 3, 1000, 3)
+	require.Len(t, halt, 4)
+	total, _ = sumOf(halt)
+	require.InDelta(t, need(1.0/3-0.3)+need(1.0/3), total, 1e-9)
+	require.InDelta(t, 1.603, total, 0.001)
+}
+
+func TestBudget_HaltAndRampArePriced(t *testing.T) {
+	d := testBudgetData(t)
+	// One epoch of an hour at 1,000,000 H/s seated.
+	e := epochOf(3, 3_600_000_000, 0, 0)
+	out := computeSecurityBudget("aether-1", 50, 4, 1440, e.End.Add(time.Minute), []budgetEpoch{e}, "epochs", true, 0, d)
+	require.True(t, out.Measured)
+	// Central halt: 1e6/2 × 1.2 = 600,000 H/s → 600 vCPUs × $0.05 × 6 h.
+	require.EqualValues(t, 600, out.CentralHalt.VCPUs)
+	require.EqualValues(t, 6, out.CentralHalt.Epochs)
+	require.InDelta(t, 180, out.CentralHalt.USD, 1e-6)
+	// Cheaper halt: 500,000 H/s → 125 vCPUs × $0.01 × 4 h.
+	require.InDelta(t, 5, out.LowHalt.USD, 1e-6)
+	require.Less(t, out.CentralHalt.USD, out.Central.USD)
+	// One epoch of the seated rate: 1e6/4000 vCPUs × 1 h × $0.01 = $2.50.
+	require.InDelta(t, out.Ramp.ControlWork*2.5, out.Ramp.ControlUSD, 1e-6)
+	require.InDelta(t, out.Ramp.HaltWork*2.5, out.Ramp.HaltUSD, 1e-6)
+	require.Less(t, out.Ramp.ControlUSD, out.Low.USD)
+	require.Less(t, out.Ramp.HaltUSD, out.LowHalt.USD)
+	require.EqualValues(t, 14, out.Ramp.ControlFlatWork)
+}
+
+func TestBudget_NoSeatedWorkIsNotAZeroDollarBudget(t *testing.T) {
+	e := epochOf(3, 0, 0, 0)
+	out := computeSecurityBudget("aether-1", 50, 4, 1440, e.End.Add(time.Minute), []budgetEpoch{e}, "epochs", true, 0, testBudgetData(t))
+	require.False(t, out.Measured)
+	require.Zero(t, out.Central.USD)
+}
+
+func TestBudget_OldPricesAreMarked(t *testing.T) {
+	d := testBudgetData(t)
+	e := epochOf(3, 1e9, 1e9, 0)
+	at := func(s string) time.Time {
+		ts, err := time.Parse("2006-01-02", s)
+		require.NoError(t, err)
+		return ts
+	}
+	old := e
+	old.Start, old.End = at("2027-05-01").Add(-time.Hour), at("2027-05-01")
+	out := computeSecurityBudget("aether-1", 50, 4, 1440, at("2027-05-01"), []budgetEpoch{old}, "epochs", true, 0, d)
+	require.Equal(t, 122, out.Central.PriceAgeDays) // checked 2026-12-30
+	require.True(t, out.Central.PriceStale)
+	out = computeSecurityBudget("aether-1", 50, 4, 1440, at("2027-01-10"), []budgetEpoch{e}, "epochs", true, 0, d)
+	require.False(t, out.Central.PriceStale)
+	d.Prices[1].Checked = "soon"
+	out = computeSecurityBudget("aether-1", 50, 4, 1440, at("2027-01-10"), []budgetEpoch{e}, "epochs", true, 0, d)
+	require.True(t, out.Central.PriceStale, "a date that can't be read")
+}
+
+// A slow node holds up nobody past their own context, and one refresh
+// serves everyone waiting.
+func TestBudgetReader_WaitersGiveUpOnTheirOwnContext(t *testing.T) {
+	d := testBudgetData(t)
+	f := &fakeBudgetNode{chainID: "aether-1", height: 205, block: make(chan struct{})}
+	r := &budgetReader{}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err := r.get(ctx, f, d, f.at(f.height))
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	// Two more callers join the refresh already running.
+	type res struct {
+		out *securityBudgetDTO
+		err error
+	}
+	got := make(chan res, 2)
+	for range 2 {
+		go func() {
+			out, err := r.get(context.Background(), f, d, f.at(f.height))
+			got <- res{out, err}
+		}()
+	}
+	time.Sleep(20 * time.Millisecond)
+	close(f.block)
+	for range 2 {
+		g := <-got
+		require.NoError(t, g.err)
+		require.EqualValues(t, 20, g.out.Epoch)
+	}
+	require.Equal(t, 1, f.tips, "one refresh for all three")
 }

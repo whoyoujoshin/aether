@@ -27,7 +27,7 @@
       "use": "best"
     }
   ],
-  "hashRateCaveat": "None of these was measured on the instance types priced here. A vCPU on those is one hardware thread (AWS c7a: one core). The lower bound assumes every rented vCPU hashes as fast as the best CPU thread measured.",
+  "hashRateCaveat": "None of these was measured on the instance types priced here. A vCPU on those is one hardware thread (AWS c7a: one core). The cheaper case assumes every rented vCPU hashes as fast as the best CPU thread measured. All three are Aether's own Go miner (x/crypto/scrypt); an optimised SIMD scrypt miner would be faster on the same CPU and has not been measured.",
   "prices": [
     {
       "provider": "AWS",
