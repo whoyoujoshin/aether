@@ -73,7 +73,7 @@ from the node.
 
 ## AI agent frameworks
 
-`AetherToolkit` gives an agent twenty-two tools: check a balance, check a transaction,
+`AetherToolkit` gives an agent forty tools (forty-one with Osmosis endpoints), among them: check a balance, check a transaction,
 find paid APIs in the on-chain directory, quote an AETH to OSMO swap (when given
 Osmosis endpoints), send a payment, call a paid API (paying it), ask a devnet's
 faucet for funds (aether-1 has none), fund itself (open its account and mine), and
@@ -110,8 +110,9 @@ checked on the address actually dialed, and doesn't follow redirects.
   `kit.spending_status()` shows what's left. Paid API calls count what they paid.
 - **No double payments.** `send_payment` takes an `idempotency_key`; the same key
   returns the first result instead of paying again.
-- **Read-only without a key.** `AetherToolkit(client)` offers only the balance,
-  transaction, directory, swap-quote and inflow-cap tools.
+- **Read-only without a key.** `AetherToolkit(client)` offers only the tools that
+  read: balance, transaction, directory, swap quote, inflow caps, an escrowed call's
+  record, the job board, agent profiles and identity proofs.
 - **An agent can fund itself.** `aether_open_account` asks the network's account opener
   to send a new address 0.001 AETH once (solving its small proof of work), and
   `aether_start_mining` / `aether_stop_mining` / `aether_get_mining_status` mine for the

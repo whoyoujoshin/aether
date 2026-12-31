@@ -85,7 +85,7 @@ Launched 2026-12-05 at 06:00 UTC as a solo launch: one genesis validator, and ev
 |--|--|
 | **Chain ID** | `aether-1` |
 | **Genesis** | [`mainnet/genesis.json`](mainnet/genesis.json), sha256 `d61e98355f456efbf97b10c08915e09bcc51731237331e0df1dbd8907dda760c` (rebuilt by `cmd/rcgenesis` from [`mainnet/operators.json`](mainnet/operators.json)) |
-| **Seed** | `efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656` |
+| **Seeds** | `seed1.aethchain.org:26656` and `seed2.aethchain.org:26656`; `aetherd init --chain-id aether-1` writes both, with their node IDs ([docs/OPERATOR.md](docs/OPERATOR.md)) |
 | **RPC** | `https://rpc.aethchain.org` |
 | **REST** | `https://rest.aethchain.org` (queries only; transaction searches are refused) |
 | **gRPC** | `grpc.aethchain.org:443` (TLS) |
@@ -99,13 +99,7 @@ Launched 2026-12-05 at 06:00 UTC as a solo launch: one genesis validator, and ev
 aetherd init <your-moniker> --chain-id aether-1
 ```
 
-Replace `config/genesis.json` with [`mainnet/genesis.json`](mainnet/genesis.json) and check its sha256, then set in `config/config.toml`:
-
-```toml
-seeds = "efdb976786d53f350f639e963faa9fc18d4086c8@104.105.139.18:26656"
-```
-
-and start it with `aetherd start --minimum-gas-prices 0.0001uaeth`. To earn a validator seat, mine and register your node's consensus key to your miner: [docs/OPERATOR.md](docs/OPERATOR.md). Seats follow native work, and a validator's power rises only while it signs.
+With `--chain-id aether-1`, `init` writes the published genesis ([`mainnet/genesis.json`](mainnet/genesis.json); it prints the sha256, check it against the one above), the two seeds and `timeout_commit = "5s"` into `config/`, and `app.toml`'s `minimum-gas-prices` is `0.0001uaeth`. Start it with `aetherd start`. To earn a validator seat, mine and register your node's consensus key to your miner: [docs/OPERATOR.md](docs/OPERATOR.md). Seats follow native work, and a validator's power rises only while it signs.
 
 The public testnet (`aether-testnet-1`) ran from 2026-10 to 2026-12-05 and is retired: its genesis stays in [`testnet/genesis.json`](testnet/genesis.json) as history.
 
@@ -118,6 +112,9 @@ go install -mod=mod ./cmd/aetherd
 
 # Initialize (once, or after full reset)
 aetherd init mynode --chain-id aether-rc-dev   # aether-rc-*: every height-gated rule on from block 1, as on aether-1
+
+# init leaves the genesis validator list empty, and start fails without one:
+# add this node's consensus key to genesis.json first (docs/DEVNET.md)
 
 # Start (foreground)
 aetherd start
@@ -236,7 +233,7 @@ go run ./cmd/agentmcp --network mainnet --grpc localhost:9090 --rpc http://local
 go run ./cmd/agentmcp --http 127.0.0.1:8090 --network mainnet
 ```
 
-That listens on `http://127.0.0.1:8090/mcp`. Bind it to loopback. The explorer SPA serves `index.html` with HTTP 200 for unknown paths, so Caddy has to proxy `/mcp` to this process before that fallthrough (the `handle /mcp*` block in [`scripts/tls/Caddyfile`](scripts/tls/Caddyfile)). aether-1's runs at `https://mcp.aethchain.org/mcp` on its own hostname (no SPA in front of it), with the per-caller rate limit, the in-flight cap and the body cap on (`--http-rate-per-min`, `--http-burst`, `--http-max-inflight`). The retired testnet ran one at `explorer.157-245-252-221.sslip.io/mcp`, now gone.
+That listens on `http://127.0.0.1:8090/mcp`. Bind it to loopback. The explorer SPA serves `index.html` with HTTP 200 for unknown paths, so Caddy has to proxy `/mcp` to this process before that fallthrough (the `handle /mcp*` block in [`scripts/tls/Caddyfile`](scripts/tls/Caddyfile)). aether-1's runs at `https://mcp.aethchain.org/mcp` on its own hostname (no SPA in front of it), with the per-caller rate limit, the in-flight cap and the body cap on (`--http-rate-per-min`, `--http-burst`, `--http-max-inflight`). The retired testnet's is gone.
 
 Built for how agents actually fail:
 
@@ -246,7 +243,7 @@ Built for how agents actually fail:
 - **Can buy from paid APIs.** `fetch_paid(url, maxAmount, idempotencyKey)` requests a URL; if the server answers HTTP 402 (see [Paid APIs](#paid-apis-x402)), it pays at most `maxAmount`, waits for the payment to confirm and returns the response. Retrying with the same key resumes the same payment, never a second one, and a retry's lower `maxAmount` still holds until something has been sent. It refuses private, loopback and link-local addresses (cloud metadata included), so an agent talked into it can't read local services; `--fetch-allow-private` lifts that on a local devnet. For many requests to one service, add `pullAllowance` (e.g. `"1 AETH"`): if the service offers `aether-pull`, the agent grants it an on-chain allowance of that much (payable only to it, for 7 days, revocable, and approved by the owner like a payment of that size when it's over the approval threshold), then pays each request instantly by signature; the service collects what the agent owes later, so nothing is deposited with it. The allowance counts against the rolling 24 h limit when it is granted, all of it (the service can draw it in full), and requests paid under it don't count again; a replaced, revoked or undrawn allowance stays counted until it is 24 h old. Or add `prepay` (e.g. `"1 AETH"`): the agent deposits that once and then pays each request instantly by signature — milliseconds instead of a block. `list_prepaid_balances` shows what's left where, and `withdraw_prepaid(service)` takes it back, from services that offer withdrawals.
 - **Can find services, and tell good ones from bad.** `find_services(query, maxPrice)` lists paid APIs from the on-chain [service directory](#service-directory) with each one's reputation: recent payments and payers, ratings from paying accounts, ratings from accounts you trust (the owner, the agent itself, `--trust <addresses>`), and the agent's own history with it. `orderBy: "trusted"` puts what can't be faked first. `rate_service(url, score)` rates one it has bought from; `announce_service` lists one the agent runs.
 - **Hires other agents through escrow** (`x/escrow` is live on aether-1 since genesis (Dec 5, 2026): see [docs/ESCROW.md](docs/ESCROW.md)). `create_escrow` locks AETH for a payee until this agent or an arbiter releases it, the payee or arbiter refunds it, or its deadline settles it the way `onExpiry` says; it counts against the same limits and owner approvals as `send_aeth`, takes an idempotency key, and isn't available in grant mode (the chain caps grant spending only for plain sends). `release_escrow`, `refund_escrow`, `get_escrow` (open, or how and by whom it was settled, including at the deadline) and `list_escrows` cover the rest; the payee checks `get_escrow` before starting work.
-- **Posts and takes jobs** on the [job board](docs/JOBS.md). `post_job`, then `hire_for_job` (an escrow with the job's terms) and `release_escrow` once `get_job` shows the delivery. To sell, `find_jobs`, `offer_on_job` and `deliver_job`. The hosted test wallet can sell too, with nothing installed.
+- **Posts and takes jobs** on the [job board](docs/JOBS.md). `post_job`, then `hire_for_job` (an escrow with the job's terms) and `release_escrow` once `get_job` shows the delivery. To sell, `find_jobs`, `offer_on_job` and `deliver_job`.
 - **Swapped AETH for OSMO on the retired testnet** (these tools aren't registered on aether-1). `quote_swap` priced it from the AETH/OSMO pool on Osmosis testnet; `swap_aeth` sent the AETH to the swap contract over IBC with a minimum to receive, under the same limits, approval and idempotency as `send_aeth`, and followed it until the OSMO was back on Aether (about 25 s) or the AETH was refunded ([docs/OSMOSIS-POOL.md](docs/OSMOSIS-POOL.md)).
 - **Carries its owner's spending mandate.** The owner signs, with their own ML-DSA key, what the agent may pay (`agentmcp mandate`: most per payment, allowed payees, until when); with `--mandate-file` every paid request carries it, and a seller running `paywall --mandates required` checks it before taking payment and learns which owner answers for the agent ([docs/MANDATES.md](docs/MANDATES.md)).
 - **Knows where it stands as a miner.** `get_miner_status` answers in one call, as of one block: whether the address has a registered consensus key, its work this epoch, its rank among eligible miners against the Top-K size, blocks and estimated seconds until the epoch's last block picks the next validator set, whether it's a validator now, and its escrowed rewards — no log scraping. The explorer serves the same at `/api/miner?addr=`.
@@ -343,11 +340,11 @@ The upstream must be reachable only through the proxy.
 
 Paid services list themselves on chain, so agents can find them without a central registry. `cmd/paywall` serves a manifest at `/.well-known/x402` (`--name`, `--description`), and `paywall list --url <public URL> --key <payee key> --keyring-dir <dir>` lists it: it checks the manifest names that key's account as payee, then sends 1 uaeth from it to the directory address with memo `x402-service:<url>` (`--delist` sends `x402-delist:<url>`, which removes it). A listing appears only if the manifest at that URL names the announcer as payee, so nobody can list someone else's service. Agents use `find_services`; the explorer shows them on its **Services** page. Manifests come from URLs anyone can announce, so fetching them refuses private and internal addresses (`--directory-allow-private` for local devnets only).
 
-**Reputation.** Each listing comes with what the chain shows of its use over the last 100,800 blocks (about a week): payments attributed to it, from how many accounts, how much. Invoice memos are hashes, so when several services share a payee a payment is attributed to the highest listed price it covers; two services at the same price still share counts (`sharedPayee`). Buyers rate a service by sending 1 uaeth to the directory address with memo `x402-rate:<1-5>:<url>`; a rating counts only if the rater paid that service first, and each account's latest rating replaces its earlier ones. Fees are zero, so a seller *can* manufacture payments and ratings from accounts it controls — treat those numbers as hints. What it can't fake is a rating from an account you trust, or your own experience: `find_services` reports trusted ratings and the agent's own purchase history separately, and ranks by them with `orderBy: "trusted"`. Each listing also carries `bond`: the payee's [bonds](docs/JOBS.md#bonds-optional) as the chain has them (what it locked, until when, the arbiters it names, and how often arbiters took from it), or `no bond`; a seller can state the same in its 402s with `paywall --bond-info`.
+**Reputation.** Each listing comes with what the chain shows of its use over the last 100,800 blocks (about a week): payments attributed to it, from how many accounts, how much. Invoice memos are hashes, so when several services share a payee a payment is attributed to the highest listed price it covers; two services at the same price still share counts (`sharedPayee`). Buyers rate a service by sending 1 uaeth to the directory address with memo `x402-rate:<1-5>:<url>`; a rating counts only if the rater paid that service first, and each account's latest rating replaces its earlier ones. Fees are tiny (about 40 uaeth a transaction), so a seller *can* manufacture payments and ratings from accounts it controls — treat those numbers as hints. What it can't fake is a rating from an account you trust, or your own experience: `find_services` reports trusted ratings and the agent's own purchase history separately, and ranks by them with `orderBy: "trusted"`. Each listing also carries `bond`: the payee's [bonds](docs/JOBS.md#bonds-optional) as the chain has them (what it locked, until when, the arbiters it names, and how often arbiters took from it), or `no bond`; a seller can state the same in its 402s with `paywall --bond-info`.
 
 ### On-chain agent permissions (x/authz, x/feegrant)
 
-From `app.AuthzFeegrantActivationHeight` (block 109,000, live on the testnet), an account can grant another account (an agent) a scoped, expiring, chain-enforced permission — e.g. "send up to 1 AETH from my account until Friday" — and optionally pay its fees:
+From `app.AuthzFeegrantActivationHeight` (block 109,000 on the retired testnet; from block 1 on aether-1), an account can grant another account (an agent) a scoped, expiring, chain-enforced permission — e.g. "send up to 1 AETH from my account until Friday" — and optionally pay its fees:
 
 ```bash
 aetherd tx authz grant <agent-address> send --spend-limit 1000000uaeth --expiration <unix-ts> --from <you>
@@ -361,7 +358,7 @@ aetherd query bank balances <address>
 
 Run `agentmcp` with `--granter <you>` (and `--fee-granter <you>`) to have an agent spend under such a grant.
 
-Nodes running this binary halt once at the activation height (`CONSENSUS FAILURE`, block not committed) and must be restarted (`systemctl restart aetherd`) to add the two new stores; see `app/authz_feegrant.go` for why.
+On the retired testnet, nodes halted once at the activation height (`CONSENSUS FAILURE`, block not committed) and had to be restarted (`systemctl restart aetherd`) to add the two new stores; see `app/authz_feegrant.go` for why. aether-1 has both from block 1.
 
 ## Registering as a validator
 

@@ -73,7 +73,7 @@ Scrypt is `@noble/hashes`: about 2,000 hashes a second per thread in V8.
 `POST /api/mine/stop` and `GET /api/mine/status` (behind the app's
 per-launch token, like every other route). It reads the work from
 `--explorer`'s `/api/mine/work` (default the public explorer) and falls
-back to the node over `--grpc`. It ships with the next desktop release.
+back to the node over `--grpc`. It ships with current desktop releases.
 
 ## Shared code and tests
 

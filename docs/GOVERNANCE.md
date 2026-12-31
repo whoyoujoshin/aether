@@ -51,6 +51,8 @@ and the largest at about 26%.
 1. **Deposit:** at least 25 AETH (`min_deposit`, 25000000 uaeth). Below that
    the proposal waits up to 14 days for more deposits (anyone may add), then
    expires and the deposit is burned. At or above it, voting opens at once.
+   From block 521,280 a proposal's first deposit must be at least a fifth
+   of it (5 AETH).
 2. **Voting:** 7 days.
 3. **Quorum:** the validators who voted, abstains included, must hold at least
    60% of the active set's total weight. Below that the proposal fails and the
@@ -104,7 +106,7 @@ aetherd tx governance submit-proposal <recipient aether1...> <amount in uaeth> 2
   --from miner --keyring-backend file --chain-id aether-1 --node <rpc> --gas 400000 --fees 40uaeth -y
 ```
 
-The recipient must be an ML-DSA account: an `aether1…` of about 63
+The recipient must be an ML-DSA account: an `aether1…` of 65
 characters, as Aether Pay, `agentmcp` and `wallet` make. aether-1 refuses
 payments to a 20-byte address (the kind a Keplr-style secp256k1 wallet
 makes), so a spend to one would fail at execution.

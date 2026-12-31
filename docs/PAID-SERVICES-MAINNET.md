@@ -91,14 +91,14 @@ host already carries the project's name. The alternative is a separate
 `svc.aethchain.org` host (one more DNS record, isolates the services' logs
 and limits).
 
-Each process runs as its own no-shell user with no keys, `MemoryMax`
-(agentservices 200 MB, each paywall 64 MB) and `NoNewPrivileges`, like the
+Each process runs as the no-shell user `aether-svc` with no keys, `MemoryMax`
+(agentservices 300 MB, each paywall 64 MB) and `NoNewPrivileges`, like the
 hosted MCP. They read from **Tokyo's public RPC node's gRPC**, never the
 main node that is London's only peer, so service load can't slow block
 relay (Gitty to confirm the port).
 
 **Settlement claims:** every paywall runs with `--settlement-claims
-/var/lib/aether-svc/claims` (the units' shared state directory): the five
+/var/lib/aether-svc/claims` (the units' shared state directory): the
 services', the notary's and the arbiter's, which `install-mainnet.sh`
 checks before it starts them. They must all name that one folder. It is
 the only thing the separate paywall processes share, and a paywall with a
@@ -169,7 +169,9 @@ buyer's own account, and the payee rose by exactly 2,501 uaeth.
 ## Deploy (Gitty, then Joshua)
 
 1. Gitty builds the prebuild from the merge commit on the workstation and
-   runs `install-mainnet.sh` on Tokyo with `PAY_TO=<payee address>`.
+   runs `install-mainnet.sh` on Tokyo with `PREBUILT=<the prebuild's
+   folder>`, `PAY_TO=<payee address>` and `GRPC=<the public RPC node's
+   gRPC>` (all three are required).
 2. Gitty adds the Caddy block and reloads Caddy.
 3. Gitty checks each service from outside: `/help` 200, unpaid 402,
    manifest 200 naming the payee.
@@ -268,7 +270,7 @@ out). Its routes keep their `/jobs` prefix, and a delivery can be up to
 	# END aether-1 job board
 ```
 
-Then `https://explorer.aethchain.org/jobs/healthz` answers `ok`, and
+Then `https://explorer.aethchain.org/jobs/healthz` answers `{"ok":true}`, and
 `wallet.MainnetNetwork.JobBoard` (agentmcp's default on `--network mainnet`)
 points at `https://explorer.aethchain.org/jobs`. The explorer shows jobs'
 titles with `--job-board http://127.0.0.1:8404/jobs`, and the hosted MCP
@@ -684,7 +686,7 @@ For each service (`hello` first, then `address`, `verify`, `pulse`,
 4. **Check.** An unpaid request's `PAYMENT-REQUIRED` carries
    `extensions["offer-receipt"]`; after one small paid call, the
    response has the receipt and `X-AETHER-OFFER-RECEIPT-KEY`, and
-   `go run ./cmd/receiptcheck --authorization <header> --pay-to <payee> <settlement>`
+   `go run ./cmd/receiptcheck --authorization <file holding that header> --pay-to <payee> <settlement>`
    prints `authorized: payee-address`. The ML-DSA-44 `X-PAYMENT-RECEIPT`
    and `paywall preflight` are unchanged.
 
