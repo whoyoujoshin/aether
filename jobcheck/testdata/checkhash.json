@@ -1,0 +1,65 @@
+[
+  {
+    "name": "command only",
+    "check": {
+      "image": "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "command": [
+        "true"
+      ]
+    },
+    "encoding": "{\"image\":\"docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"command\":[\"true\"]}",
+    "checkHash": "13090e6ce2c09e92253a8ccd292fa1c0d9f48b8f62947f18f63ff6264404e346"
+  },
+  {
+    "name": "every field",
+    "check": {
+      "image": "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "command": [
+        "sh",
+        "/check/check.sh"
+      ],
+      "script": "#!/bin/sh\ngrep -q PASS /work/delivery\n",
+      "timeoutSeconds": 30,
+      "referenceHash": "abababababababababababababababababababababababababababababababab"
+    },
+    "encoding": "{\"image\":\"docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"command\":[\"sh\",\"/check/check.sh\"],\"script\":\"#!/bin/sh\\ngrep -q PASS /work/delivery\\n\",\"timeoutSeconds\":30,\"referenceHash\":\"abababababababababababababababababababababababababababababababab\"}",
+    "checkHash": "3fa48889f70d86b6ce0657835ccfd8a3f49885756d75088ada84917c35a5a20a"
+  },
+  {
+    "name": "html characters are escaped",
+    "check": {
+      "image": "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "command": [
+        "sh",
+        "-c",
+        "test -s /work/delivery \u0026\u0026 wc -c \u003c /work/delivery \u003e /dev/null"
+      ]
+    },
+    "encoding": "{\"image\":\"docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"command\":[\"sh\",\"-c\",\"test -s /work/delivery \\u0026\\u0026 wc -c \\u003c /work/delivery \\u003e /dev/null\"]}",
+    "checkHash": "3b3c3b683231d28e44a27720d8791d2a9bf37f02ee19a4b25f8b92c3f2f903bb"
+  },
+  {
+    "name": "quotes, backslash, slash and control characters",
+    "check": {
+      "image": "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "command": [
+        "printf",
+        "a\"b\\c/d\te\u0001fg\bh\fi\r"
+      ]
+    },
+    "encoding": "{\"image\":\"docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"command\":[\"printf\",\"a\\\"b\\\\c/d\\te\\u0001fg\\bh\\fi\\r\"]}",
+    "checkHash": "fe0b9e02a4ba29d6322529ab61d405103387b03d755fde1272381fefb2a4774a"
+  },
+  {
+    "name": "non-ASCII and the line separators",
+    "check": {
+      "image": "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "command": [
+        "echo",
+        "héllo 世界 😀 \u2028\u2029"
+      ]
+    },
+    "encoding": "{\"image\":\"docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"command\":[\"echo\",\"héllo 世界 😀 \\u2028\\u2029\"]}",
+    "checkHash": "23e5b0745655bea93b61a75fc903cd71aa9e9f0e1b2f733d70b2882bb42760dd"
+  }
+]

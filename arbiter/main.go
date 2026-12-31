@@ -900,16 +900,33 @@ func newCallDeps(client *wallet.Client, w *wallet.Wallet, key, addr, chainID str
 // the same order in each flag. A secret file left out is systemd's
 // credential jobcheck-hmac (one runner) or jobcheck-hmac-1..3 (three).
 func checkRunnerClients(urls, secretFiles, pubs, credDir string) ([]*jobcheck.Client, error) {
-	split := func(s string) []string {
-		var out []string
-		for _, f := range strings.Split(s, ",") {
-			if f = strings.TrimSpace(f); f != "" {
-				out = append(out, f)
-			}
+	// An empty field is refused, not dropped: dropping one from
+	// "k1,,k3,k4" would shift every value after it onto the wrong runner.
+	split := func(flag, s string) ([]string, error) {
+		if strings.TrimSpace(s) == "" {
+			return nil, nil
 		}
-		return out
+		var out []string
+		for i, f := range strings.Split(s, ",") {
+			if f = strings.TrimSpace(f); f == "" {
+				return nil, fmt.Errorf("%s: value %d is empty (a stray comma?)", flag, i+1)
+			}
+			out = append(out, f)
+		}
+		return out, nil
 	}
-	us, fs, ps := split(urls), split(secretFiles), split(pubs)
+	us, err := split("--job-check-runner", urls)
+	if err != nil {
+		return nil, err
+	}
+	fs, err := split("--job-check-secret-file", secretFiles)
+	if err != nil {
+		return nil, err
+	}
+	ps, err := split("--job-check-pubkey", pubs)
+	if err != nil {
+		return nil, err
+	}
 	n := len(us)
 	if n != 1 && n != quorumRunners {
 		return nil, fmt.Errorf(`--job-checks runner needs --job-check-runner: one jobcheckd URL, or %d separated by commas for a %d-of-%d quorum (got %d)`, quorumRunners, quorumNeed, quorumRunners, n)

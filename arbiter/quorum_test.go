@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -402,30 +403,35 @@ func TestQuorumVerdictForSomethingElse(t *testing.T) {
 // stubRunner is a checkRunner that isn't a jobcheck.Client: it returns
 // whatever it was given, checked by nobody.
 type stubRunner struct {
-	answer func(jobID string, c jobs.Check, delivery []byte) (jobcheck.SignedVerdict, error)
+	answer func(jobID string, c jobs.Check, delivery []byte, nonce string) (jobcheck.SignedVerdict, error)
 	health error
 }
 
 func (f stubRunner) Health(context.Context) error { return f.health }
-func (f stubRunner) RunJob(_ context.Context, jobID string, c jobs.Check, delivery []byte) (jobcheck.SignedVerdict, error) {
-	return f.answer(jobID, c, delivery)
+func (f stubRunner) RunJobNonce(_ context.Context, jobID string, c jobs.Check, delivery []byte, nonce string) (jobcheck.SignedVerdict, error) {
+	return f.answer(jobID, c, delivery, nonce)
 }
 
-// The quorum tests every verdict itself, and doesn't count two verdicts
-// with one nonce: it takes nothing on a runner client's word.
+// The quorum tests every verdict itself, the nonce included: it makes
+// each request's nonce and takes nothing on a runner client's word.
 func TestQuorumChecksVerdictsItself(t *testing.T) {
 	check, delivery := *checkedSpec().Check, []byte("the work")
 	var keys [3]ed25519.PrivateKey
 	for i := range keys {
 		_, keys[i], _ = ed25519.GenerateKey(nil)
 	}
+	// honest signs with key i for the nonce it was sent; edit changes the
+	// verdict, nonce (if set) answers with that nonce instead.
 	honest := func(i int, nonce string, edit func(*jobcheck.Verdict)) stubRunner {
-		return stubRunner{answer: func(id string, c jobs.Check, d []byte) (jobcheck.SignedVerdict, error) {
-			req := jobcheck.Request{JobID: id, DeliveryHash: jobs.Hash(d), Check: c, Nonce: nonce}
+		return stubRunner{answer: func(id string, c jobs.Check, d []byte, sent string) (jobcheck.SignedVerdict, error) {
+			if nonce != "" {
+				sent = nonce
+			}
+			req := jobcheck.Request{JobID: id, DeliveryHash: jobs.Hash(d), Check: c, Nonce: sent}
 			return passFor(t, keys[i], req, edit), nil
 		}}
 	}
-	down := stubRunner{answer: func(string, jobs.Check, []byte) (jobcheck.SignedVerdict, error) {
+	down := stubRunner{answer: func(string, jobs.Check, []byte, string) (jobcheck.SignedVerdict, error) {
 		return jobcheck.SignedVerdict{}, fmt.Errorf("down")
 	}}
 	build := func(rs ...checkRunner) *checkQuorum {
@@ -435,18 +441,24 @@ func TestQuorumChecksVerdictsItself(t *testing.T) {
 		}
 		return q
 	}
-	n1, n2 := strings.Repeat("1", jobcheck.NonceLength), strings.Repeat("2", jobcheck.NonceLength)
+	old := strings.Repeat("1", jobcheck.NonceLength)
 
-	if got, err := build(honest(0, n1, nil), honest(1, n2, nil), down).run(context.Background(), jobID, check, delivery); err != nil || len(got.Verdicts) != 2 {
+	got, err := build(honest(0, "", nil), honest(1, "", nil), down).run(context.Background(), jobID, check, delivery)
+	if err != nil || len(got.Verdicts) != 2 {
 		t.Fatalf("two good verdicts: %v %+v", err, got)
 	}
+	if a, b := got.Verdicts[0].Verdict.Nonce, got.Verdicts[1].Verdict.Nonce; a == b || !jobcheck.ValidNonce(a) || !jobcheck.ValidNonce(b) {
+		t.Fatalf("each runner is sent its own fresh nonce: %q %q", a, b)
+	}
 	for name, q := range map[string]*checkQuorum{
-		"one nonce twice":  build(honest(0, n1, nil), honest(1, n1, nil), down),
-		"another delivery": build(honest(0, n1, nil), honest(1, n2, func(v *jobcheck.Verdict) { v.DeliveryHash = jobs.Hash([]byte("x")) }), down),
-		"another check":    build(honest(0, n1, nil), honest(1, n2, func(v *jobcheck.Verdict) { v.CheckHash = jobs.Hash([]byte("x")) }), down),
-		"another job":      build(honest(0, n1, nil), honest(1, n2, func(v *jobcheck.Verdict) { v.JobID = "fedcba9876543210" }), down),
-		// Runner 2's slot answers with runner 1's own, good verdict.
-		"another runner's verdict": build(honest(0, n1, nil), honest(0, n2, nil), down),
+		// A well-formed nonce that isn't the one the quorum sent: a
+		// verdict kept from another request.
+		"a nonce that wasn't sent": build(honest(0, "", nil), honest(1, old, nil), down),
+		"another delivery":         build(honest(0, "", nil), honest(1, "", func(v *jobcheck.Verdict) { v.DeliveryHash = jobs.Hash([]byte("x")) }), down),
+		"another check":            build(honest(0, "", nil), honest(1, "", func(v *jobcheck.Verdict) { v.CheckHash = jobs.Hash([]byte("x")) }), down),
+		"another job":              build(honest(0, "", nil), honest(1, "", func(v *jobcheck.Verdict) { v.JobID = "fedcba9876543210" }), down),
+		// Runner 2's slot answers with a verdict signed by runner 1's key.
+		"another runner's verdict": build(honest(0, "", nil), honest(0, "", nil), down),
 	} {
 		got, err := q.run(context.Background(), jobID, check, delivery)
 		var short *errQuorum
@@ -454,6 +466,68 @@ func TestQuorumChecksVerdictsItself(t *testing.T) {
 			t.Fatalf("%s: %+v %v", name, got, err)
 		}
 	}
+}
+
+// A verdict's output isn't signed: the ruling keeps it from the first
+// matching verdict only, cut to size, and from no dissenting one.
+func TestQuorumKeepsOneBoundedOutput(t *testing.T) {
+	check, delivery := *checkedSpec().Check, []byte("the work")
+	var keys [3]ed25519.PrivateKey
+	for i := range keys {
+		_, keys[i], _ = ed25519.GenerateKey(nil)
+	}
+	huge := strings.Repeat("x", 3*jobcheck.MaxStoredOutput)
+	member := func(i int, pass bool) stubRunner {
+		return stubRunner{answer: func(id string, c jobs.Check, d []byte, sent string) (jobcheck.SignedVerdict, error) {
+			if i == 2 {
+				time.Sleep(30 * time.Millisecond) // so the dissent is in before the quorum
+			}
+			req := jobcheck.Request{JobID: id, DeliveryHash: jobs.Hash(d), Check: c, Nonce: sent}
+			v := passFor(t, keys[i], req, func(v *jobcheck.Verdict) {
+				if !pass {
+					v.Passed, v.ExitCode = false, 1
+				}
+			})
+			v.Output = huge // swapped in after signing: Verify still passes
+			return v, nil
+		}}
+	}
+	q := &checkQuorum{need: quorumNeed, logf: t.Logf}
+	for i, r := range []checkRunner{member(0, true), member(1, false), member(2, true)} {
+		q.members = append(q.members, quorumMember{runner: r, pub: keys[i].Public().(ed25519.PublicKey)})
+	}
+	// Collect all three answers: the dissent is recorded only if it came
+	// in before the quorum, so run until it did.
+	var got *CheckQuorum
+	for try := 0; try < 200 && (got == nil || len(got.Dissent) == 0); try++ {
+		var err error
+		if got, err = q.run(context.Background(), jobID, check, delivery); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got.Verdicts) != 2 || len(got.Dissent) != 1 {
+		t.Fatalf("want two matching and one dissent: %+v", got)
+	}
+	if n := len(got.Verdicts[0].Output); n == 0 || n > jobcheck.MaxStoredOutput {
+		t.Fatalf("the first matching verdict keeps a bounded output, got %d bytes", n)
+	}
+	if got.Verdicts[1].Output != "" || got.Dissent[0].Output != "" {
+		t.Fatal("only the first matching verdict keeps its output")
+	}
+	for _, v := range append(got.Verdicts, got.Dissent...) {
+		if err := jobcheck.Verify(ed25519.PublicKey(mustHex(t, v.Verdict.Runner)), v); err != nil {
+			t.Fatalf("a stored verdict still verifies: %v", err)
+		}
+	}
+}
+
+func mustHex(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func asErrQuorum(err error, target **errQuorum) bool {
@@ -494,7 +568,12 @@ func TestQuorumNeedsThreeDifferentRunners(t *testing.T) {
 	sameURL.BaseURL = a.BaseURL + "/"
 	sameSecret := *c
 	sameSecret.Secret = b.Secret
-	for name, third := range map[string]*jobcheck.Client{"key": &sameKey, "URL": &sameURL, "secret": &sameSecret} {
+	sameHost := *c
+	sameHost.BaseURL = strings.Replace(a.BaseURL, "http://", "HTTP://", 1)
+	if !sameRunnerURL("https://host.example:8503", "https://HOST.example:8503/") || sameRunnerURL("https://a.example:8503", "https://a.example:8504") {
+		t.Fatal("sameRunnerURL")
+	}
+	for name, third := range map[string]*jobcheck.Client{"key": &sameKey, "URL": &sameURL, "URL in another case": &sameHost, "secret": &sameSecret} {
 		if _, err := newCheckQuorum([]*jobcheck.Client{a, b, third}); err == nil {
 			t.Fatalf("a quorum with one %s twice was accepted", name)
 		}
@@ -548,6 +627,12 @@ func TestCheckRunnerFlags(t *testing.T) {
 		"three URLs, two keys": {urls, strings.Join(files, ","), pubs[0] + "," + pubs[1]},
 		"a secret missing":     {urls, files[0] + "," + files[1], strings.Join(pubs, ",")},
 		"a bad key":            {urls, strings.Join(files, ","), pubs[0] + "," + pubs[1] + ",zz"},
+		// An empty field would shift the values after it onto the wrong
+		// runner: refused, not dropped.
+		"an empty key":     {urls, strings.Join(files, ","), pubs[0] + ",," + pubs[1] + "," + pubs[2]},
+		"an empty URL":     {"https://r1.example:8503,,https://r2.example:8503,https://r3.example:8503", strings.Join(files, ","), strings.Join(pubs, ",")},
+		"an empty secret":  {urls, files[0] + ",," + files[1] + "," + files[2], strings.Join(pubs, ",")},
+		"a trailing comma": {urls + ",", strings.Join(files, ","), strings.Join(pubs, ",")},
 	} {
 		if _, err := checkRunnerClients(args[0], args[1], args[2], ""); err == nil {
 			t.Fatalf("%s: accepted", name)

@@ -80,12 +80,22 @@ func NewNonce() (string, error) {
 // runner (or anyone on the path) kept from an earlier request, or one
 // made for another job, delivery or check, is refused.
 func (c *Client) RunJob(ctx context.Context, jobID string, check jobs.Check, delivery []byte) (SignedVerdict, error) {
-	if err := check.Validate(); err != nil {
-		return SignedVerdict{}, err
-	}
 	nonce, err := NewNonce()
 	if err != nil {
 		return SignedVerdict{}, err
+	}
+	return c.RunJobNonce(ctx, jobID, check, delivery, nonce)
+}
+
+// RunJobNonce is RunJob with a nonce the caller made, so that the caller
+// can test the verdict's nonce itself. The nonce must be fresh: one
+// request, one nonce.
+func (c *Client) RunJobNonce(ctx context.Context, jobID string, check jobs.Check, delivery []byte, nonce string) (SignedVerdict, error) {
+	if err := check.Validate(); err != nil {
+		return SignedVerdict{}, err
+	}
+	if !ValidNonce(nonce) {
+		return SignedVerdict{}, fmt.Errorf("a nonce is %d lowercase hex digits", NonceLength)
 	}
 	body, err := json.Marshal(Request{
 		Version:      RequestVersion,
@@ -141,5 +151,8 @@ func (c *Client) RunJob(ctx context.Context, jobID string, check jobs.Check, del
 	if signed.Verdict.Nonce != nonce {
 		return SignedVerdict{}, fmt.Errorf("verdict nonce is not this request's: a verdict from another request")
 	}
+	// The output isn't under the signature: keep no more of it than a
+	// runner sends.
+	signed.Output = BoundOutput(signed.Output)
 	return signed, nil
 }

@@ -133,11 +133,36 @@ The runner answers one check at a time (`busy` otherwise).
 }
 ```
 
-`checkHash` is the sha256 of the check's JSON with its fields in the
-order `image`, `command`, `script`, `timeoutSeconds`, `referenceHash`,
-the empty optional ones left out (`jobcheck.CheckHash`). The runner
-computes it from the check it ran; the Arbiter computes it from the
-check in the job's spec.
+`checkHash` is the sha256 of the check, encoded as below
+(`jobcheck.CheckHash`). The runner computes it from the check it ran; the
+Arbiter computes it from the check in the job's spec.
+
+`output` is **not under the signature** (only `outputHash`, the sha256 of
+the check's stdout, is, and the output sent is the end of stdout and
+stderr together, so the two can't be compared). Read it as the runner's
+note on why a check failed, not as evidence. The Arbiter keeps at most
+its last 4 KiB.
+
+### The check's hash
+
+`checkHash` is the lowercase hex sha256 of these exact bytes, which are
+what Go's `encoding/json` writes for the check:
+
+- one JSON object with no white space, its members in the order `image`,
+  `command`, `script`, `timeoutSeconds`, `referenceHash`;
+- `image` and `command` are always there (a valid check has at least one
+  argument). `script` and `referenceHash` are left out when empty, and
+  `timeoutSeconds` when 0;
+- strings are UTF-8, with only these escapes: `\"`, `\\`, `\n`, `\r`,
+  `\t`, `\b`, `\f`; `\u00XX` (lowercase hex) for the other characters
+  below U+0020; and `\u003c`, `\u003e`, `\u0026`, `\u2028`, `\u2029`
+  for `<`, `>`, `&` and the two line separators. `/`, U+007F and every
+  other character are written as they are.
+
+The last rule is the one another language gets wrong: most JSON encoders
+write `&&` and `>` as they are, and a check's script usually has one.
+`jobcheck/testdata/checkhash.json` has fixed vectors (the check, the
+exact text hashed, and the hash), which a test holds the Go code to.
 
 The Arbiter pins the runner's public key (`--job-check-pubkey`). It
 checks the signature, the canonical encoding, and that the verdict is
@@ -168,8 +193,8 @@ them agree.
 - A verdict **counts** only if it is signed by the key pinned for the
   runner that returned it and names this job, this delivery's hash, this
   check's hash, the check's image and the nonce sent to that runner. The
-  quorum tests this itself, and refuses two verdicts that carry one
-  nonce.
+  quorum makes each request's nonce and tests all of this itself, on top
+  of the runner client's own test.
 - Two verdicts **match** when both count and both say the same of the
   delivery: passed, or not passed. Exit codes, output and timing may
   differ between machines and are not compared.
@@ -210,7 +235,10 @@ of them. To check a ruling yourself: for each entry, verify `signature`
 (Ed25519) over the bytes of `verdictJson` under the entry's `runner`
 key, which must be one of `runners`; the entries must come from
 different runners, carry different nonces, and name the ruling's
-`jobId` and `deliveryHash` and one `checkHash`.
+`jobId` and `deliveryHash` and one `checkHash`, which you can compute
+from the job's check ("The check's hash" above). Only the first matching
+verdict keeps its `output`, cut to 4 KiB; the others and any dissent
+carry none, because output isn't signed.
 
 The Arbiter refuses to start with three runners that aren't three: the
 same URL, the same public key or the same HMAC secret given twice. It
@@ -259,7 +287,7 @@ Rootless Docker is enough: set `DOCKER_HOST` to the rootless socket.
 | One runner lies about pass/fail, or is taken over | With three runners, one can't decide: two matching verdicts are needed, and its verdict is kept as dissent. With one runner the Arbiter trusts that runner. |
 | One runner answers for another | Each verdict is checked against the key pinned for the runner that returned it, and each runner has its own HMAC secret, so one runner's secret opens no other runner. |
 | Two of the three runners lie together | Not answered here: they decide. Keep the three on separate servers with separate keys and logins; independent operators are step 3 of VERIFIED-WORK.md. |
-| Arbiter rules while runners are down | Fail closed: `check_error` (one runner) or `check_quorum_failed` (fewer than two of three), no settlement. `/check` pings `/healthz` first so an AETH payment is less likely to be wasted. |
+| Arbiter rules while runners are down | Fail closed: `check_error` (one runner) or `check_quorum_failed` (fewer than two of three), no settlement. `/check` pings `/healthz` first so an AETH payment is less likely to be wasted. It can't predict a split: with two runners healthy, one may pass and the other fail, and a requester who paid in AETH gets `check_quorum_failed` and no ruling. With one runner down and a check that isn't deterministic, either party can ask again until two agree, so write checks that give the same answer every time. |
 | Output flood | Cap; overflow is an error, not a pass. |
 
 Out of scope: a malicious operator who runs two runners that always

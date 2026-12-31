@@ -3,6 +3,7 @@ package jobcheck
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/whoyoujoshin/aether/jobs"
 )
@@ -73,16 +74,42 @@ func ValidNonce(s string) bool {
 	return true
 }
 
-// CheckHash is the sha256 of c's JSON as encoding/json writes the struct:
-// image, command, script, timeoutSeconds, referenceHash, in that order,
-// with the empty optional fields left out. The runner and the Arbiter
-// both compute it from the check they hold.
+// CheckHash is the lowercase hex sha256 of c's JSON as Go's
+// encoding/json writes the struct. The exact bytes
+// (docs/JOB-CHECK-RUNNER.md, "The check's hash"; fixed vectors in
+// testdata/checkhash.json):
+//
+//   - one object, no white space, members in the order image, command,
+//     script, timeoutSeconds, referenceHash;
+//   - image and command are always written (a valid check has at least
+//     one argument, so command is never null or empty); script and
+//     referenceHash are left out when empty, timeoutSeconds when 0;
+//   - strings are UTF-8 with only these escapes: \" \\ \n \r \t \b \f,
+//     \u00XX (lowercase hex) for the other characters below U+0020, and
+//     \u003c \u003e \u0026 \u2028 \u2029 for < > & and the two line
+//     separators. "/", U+007F and everything else is written as it is.
+//
+// The runner and the Arbiter both compute it from the check they hold.
 func CheckHash(c jobs.Check) string {
 	b, err := json.Marshal(c)
 	if err != nil { // strings and ints only: can't happen
 		return ""
 	}
 	return jobs.Hash(b)
+}
+
+// MaxStoredOutput is the most of a verdict's output the Arbiter keeps.
+// The runner sends at most a 4 KiB tail; the output is not under the
+// verdict's signature, so what arrives is cut to this before it is kept.
+const MaxStoredOutput = 4 << 10
+
+// BoundOutput is the end of s, at most MaxStoredOutput bytes of valid
+// UTF-8.
+func BoundOutput(s string) string {
+	if len(s) > MaxStoredOutput {
+		s = s[len(s)-MaxStoredOutput:]
+	}
+	return strings.ToValidUTF8(s, "")
 }
 
 // SignedVerdict is a verdict, the exact bytes that were signed, and the
