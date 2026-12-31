@@ -20,3 +20,6 @@ spend-capped wallet whose key stays there, encrypted, and prints the line
 that adds it to Claude Code ([docs/CONNECT.md](../../docs/CONNECT.md)).
 
 aether-1 is a mainnet: AETH is real and transactions are final.
+
+`version` in `.claude-plugin/plugin.json` moves only when this folder
+changes, so installed copies update only then.

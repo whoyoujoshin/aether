@@ -7,7 +7,7 @@
 // A tool is { description, inputSchema, execute }, which is what the AI
 // SDK's tool() helper returns unchanged, so this file doesn't import "ai":
 // it needs only zod. `parameters` is the same schema under the name AI SDK 4
-// reads. Tools pay from the Aether key in the toolkit, within its limits.
+// reads (tested with ai 4.3, 5.0, 6.0 and 7.1). Tools pay from the Aether key in the toolkit, within its limits.
 
 import type { z } from "zod";
 import type { AetherToolkit, ToolResult } from "./agentTools.js";

@@ -70,7 +70,7 @@ test("GOAT's getTools takes the plugin", async (t) => {
   const { kit } = setup();
   const wallet = { getChain: () => ({ type: "evm", id: 84532 }), getCoreTools: () => [] };
   const tools = await goat.getTools({ wallet, plugins: [aether(kit)] });
-  assert.equal(tools.length, 7);
+  assert.equal(tools.length, 40);
 });
 
 test("AI SDK: a tool set with zod input schemas that keeps the limits", async () => {
@@ -96,21 +96,35 @@ test("AI SDK: a tool set with zod input schemas that keeps the limits", async ()
 test("the AI SDK's generateText calls a tool from the set", async (t) => {
   const ai = await optional("ai");
   const aiTest = await optional("ai/test");
-  // The mock's result shape follows the provider spec: v3 and later nest the finish reason and usage.
-  const flat = !aiTest?.MockLanguageModelV3;
-  const Mock = aiTest?.MockLanguageModelV3 ?? aiTest?.MockLanguageModelV2;
-  if (!ai || !Mock) return t.skip("ai not installed");
+  if (!ai || !aiTest) return t.skip("ai not installed");
   const { kit } = setup();
-  const tokens = { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0, text: 1, reasoning: 0 };
-  const usage = flat ? { inputTokens: 1, outputTokens: 1, totalTokens: 2 } : { inputTokens: tokens, outputTokens: tokens };
-  const finish = (r: string) => (flat ? r : { unified: r, raw: r });
   let calls = 0;
-  const model = new Mock({
-    doGenerate: async () => (calls++ === 0
-      ? { content: [{ type: "tool-call", toolCallId: "c1", toolName: "aether_get_balance", input: "{}" }], finishReason: finish("tool-calls"), usage, warnings: [] }
-      : { content: [{ type: "text", text: "done" }], finishReason: finish("stop"), usage, warnings: [] }),
-  });
-  const result = await ai.generateText({ model, tools: aetherTools(kit), stopWhen: ai.stepCountIs(3), prompt: "balance?" });
+  let model: unknown;
+  let loop: Record<string, unknown>;
+  if (aiTest.MockLanguageModelV3 || aiTest.MockLanguageModelV2) {
+    // AI SDK 5 and later. The mock's result follows the provider spec: v3 nests the finish reason and usage.
+    const flat = !aiTest.MockLanguageModelV3;
+    const tokens = { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0, text: 1, reasoning: 0 };
+    const usage = flat ? { inputTokens: 1, outputTokens: 1, totalTokens: 2 } : { inputTokens: tokens, outputTokens: tokens };
+    const finish = (r: string) => (flat ? r : { unified: r, raw: r });
+    model = new (aiTest.MockLanguageModelV3 ?? aiTest.MockLanguageModelV2)({
+      doGenerate: async () => (calls++ === 0
+        ? { content: [{ type: "tool-call", toolCallId: "c1", toolName: "aether_get_balance", input: "{}" }], finishReason: finish("tool-calls"), usage, warnings: [] }
+        : { content: [{ type: "text", text: "done" }], finishReason: finish("stop"), usage, warnings: [] }),
+    });
+    loop = { stopWhen: ai.stepCountIs(3) };
+  } else {
+    // AI SDK 4: tools carry `parameters`, and the loop is maxSteps.
+    const base = { usage: { promptTokens: 1, completionTokens: 1 }, rawCall: { rawPrompt: null, rawSettings: {} } };
+    model = new aiTest.MockLanguageModelV1({
+      doGenerate: async () => (calls++ === 0
+        ? { ...base, finishReason: "tool-calls", toolCalls: [{ toolCallType: "function", toolCallId: "c1", toolName: "aether_get_balance", args: "{}" }] }
+        : { ...base, finishReason: "stop", text: "done" }),
+    });
+    loop = { maxSteps: 3 };
+  }
+  const result = await ai.generateText({ model, tools: aetherTools(kit), ...loop, prompt: "balance?" });
   assert.equal(result.text, "done");
-  assert.equal(result.steps[0].toolResults[0].output.address, kit.key!.address);
+  const first = result.steps[0].toolResults[0];
+  assert.equal((first.output ?? first.result).address, kit.key!.address);
 });

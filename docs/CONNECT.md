@@ -229,6 +229,6 @@ tested against.
 
 For agent frameworks, the same packages carry the tools: LangChain,
 CrewAI, OpenAI Agents and LlamaIndex in Python; the Vercel AI SDK
-(`aether-chain-client/ai-sdk`), Coinbase AgentKit and GOAT in
-TypeScript. Short starts, the job board included:
+(`aether-chain-client/ai-sdk`, from the npm release after 1.0.35),
+Coinbase AgentKit and GOAT in TypeScript. Short starts, the job board included:
 [examples/quickstarts](../examples/quickstarts).
