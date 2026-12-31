@@ -384,8 +384,9 @@ func TestParseAddresses(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("got %v, %v", got, err)
 	}
-	if _, err := parseAddresses("", nil); err == nil {
-		t.Fatal("no address accepted")
+	// None is fine here: main refuses only when --job-poster names none either.
+	if got, err := parseAddresses("", nil); err != nil || len(got) != 0 {
+		t.Fatalf("empty list: %v, %v", got, err)
 	}
 	if _, err := parseAddresses("cosmos1xyz", nil); err == nil {
 		t.Fatal("bad address accepted")

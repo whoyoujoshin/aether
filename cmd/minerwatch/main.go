@@ -35,6 +35,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -108,6 +109,9 @@ type stateFile struct {
 	// validator_new fires for one that isn't in it. The first poll that
 	// reads the set only records it.
 	Validators map[string]bool `json:"validators,omitempty"`
+	// JobItems holds every job board offer, question and delivery seen
+	// (kind:txHash) for --job-poster, reported or not.
+	JobItems map[string]bool `json:"jobItems,omitempty"`
 }
 
 type watcher struct {
@@ -135,6 +139,12 @@ type watcher struct {
 	// reads the window back.
 	rings         map[string]*signRing
 	signedThrough int64
+
+	// The posters whose jobs are followed (--job-poster), the board, and
+	// where a job's explorer page is ("" for none).
+	posters  map[string]bool
+	jobs     jobSource
+	jobPages string
 }
 
 // checkStall notices a node that answers but whose chain stopped: no
@@ -202,6 +212,7 @@ func (w *watcher) poll(ctx context.Context) {
 	}
 	w.checkSigning(ctx, h, snaps)
 	w.checkValidatorSet(ctx, h, snaps)
+	w.checkJobs(ctx, h)
 	w.lastHeight = h
 	if w.statePath != "" {
 		if err := saveState(w.statePath, w.state); err != nil {
@@ -266,14 +277,13 @@ func parseAddresses(list string, args []string) ([]string, error) {
 		seen[a] = true
 		out = append(out, a)
 	}
-	if len(out) == 0 {
-		return nil, errors.New("no address to watch: pass --address aether1... (comma-separated for several)")
-	}
 	return out, nil
 }
 
 func main() {
 	addressList := flag.String("address", "", "address(es) to watch, comma-separated (or pass them as arguments)")
+	jobPosters := flag.String("job-poster", "", "job board posters to follow, comma-separated: job_offer, job_question and job_delivery when an offer, a question or a delivery waits on one of them")
+	jobPages := flag.String("job-pages", "", "base URL of a job's explorer page, the job's id appended (default: the network's, https://explorer.aethchain.org/job-board/); \"off\" for no links")
 	grpcEndpoint := flag.String("grpc", wallet.DefaultNetwork.GRPC, "node gRPC endpoint (defaults to aether-1's public node, over TLS)")
 	webhook := flag.String("webhook", "", "POST each event here as JSON; empty: stdout only")
 	discordURL := flag.String("discord-webhook", "", "also post a sentence per event to this Discord webhook; defaults to $MINERWATCH_DISCORD_WEBHOOK (keep it out of unit files: anyone with it can post)")
@@ -298,6 +308,19 @@ func main() {
 	addresses, err := parseAddresses(*addressList, flag.Args())
 	if err != nil {
 		log.Fatal(err)
+	}
+	posters, err := parsePosters(*jobPosters)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(addresses) == 0 && len(posters) == 0 {
+		log.Fatal("nothing to watch: pass --address aether1... (comma-separated for several) and/or --job-poster aether1...")
+	}
+	switch *jobPages {
+	case "":
+		*jobPages = jobPageBase(wallet.DefaultNetwork.JobBoard)
+	case "off":
+		*jobPages = ""
 	}
 	cfg := config{lowBalance: math.ZeroInt(), atRiskBlocks: *atRiskBlocks, noWorkAt: *noWorkAt,
 		signingWindow: *signingWindow, signingWarnBelow: *signingWarnBelow, concentrationAbove: *concentrationAbove, newValidators: *newValidators}
@@ -352,11 +375,28 @@ func main() {
 		stallAfter:       *stallAfter,
 		now:              time.Now,
 		rings:            map[string]*signRing{},
+		posters:          posters,
+		jobPages:         *jobPages,
+	}
+	if len(posters) > 0 {
+		w.jobs = newBoardSource(client)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.Printf("watching %s via %s every %s", strings.Join(addresses, ", "), *grpcEndpoint, *interval)
+	var watching []string
+	if len(addresses) > 0 {
+		watching = append(watching, strings.Join(addresses, ", "))
+	}
+	if len(posters) > 0 {
+		ps := make([]string, 0, len(posters))
+		for p := range posters {
+			ps = append(ps, p)
+		}
+		sort.Strings(ps)
+		watching = append(watching, "jobs posted by "+strings.Join(ps, ", "))
+	}
+	log.Printf("watching %s via %s every %s", strings.Join(watching, "; "), *grpcEndpoint, *interval)
 	for {
 		w.poll(ctx)
 		if *once {
