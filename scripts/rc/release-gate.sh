@@ -100,6 +100,7 @@ rc-services|1800|yes|26656 26657 26658 9090 18080 18336 18490|the wallet CLI, wa
 rc-bonds-b|900|yes|26656 26657 26658 9090|bonds version B through real transactions
 rc-notary|900|yes|26656 26657 26658 9090 8501 8516|notary and its paywall
 rc-arbiter|1200|yes|26656 26657 26658 9090 8404 8502 8517 8599|the Arbiter, job board host and paywall
+rc-check-quorum|1200|yes|26656 26657 26658 9090 8404 8502 8511 8512 8513|the Arbiter's 2-of-3 check-runner quorum, three local jobcheckd (needs openssl)
 rc-history|1500|yes|26656 26657 26658 26666 26667 26668 9090 9190 9095 8099|historyd against PostgreSQL (needs PostgreSQL 16 server binaries)
 rc-agents|1800|yes|26656 26657 26658 9090 1317 18080 18404 18500 18411 18412 18413 18414 18415|agentmcp, the opener, paid services: firstagent, then a short agent run
 rc-clients|1500|yes|26656 26657 26658 9090 1317 18080 18404 18500 18411 18412 18413 18414 18415|the TypeScript and Python clients sign a whole job against a real node (needs npm and python3 with venv)
@@ -268,6 +269,7 @@ step_rc_services() { rehearsal scripts/rc/services.sh; }
 step_rc_bonds_b() { rehearsal scripts/rc/bonds-b.sh; }
 step_rc_notary() { rehearsal scripts/rc/notary.sh; }
 step_rc_arbiter() { rehearsal scripts/rc/arbiter.sh; }
+step_rc_check_quorum() { rehearsal scripts/rc/check-quorum.sh; }
 step_rc_halt_rescue() { rehearsal scripts/rc/halt-rescue.sh; }
 step_rc_drills() { rehearsal scripts/rc/drills.sh; }
 step_rc_staged_takeover() { rehearsal scripts/rc/staged-takeover.sh; }

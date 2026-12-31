@@ -8,8 +8,12 @@ import (
 )
 
 const (
-	// Version is the signed verdict's version string.
+	// Version is the signed verdict's version string for a request that
+	// carried no nonce.
 	Version = "jobcheck:v1"
+	// Version2 is the version of a verdict bound to its request: it names
+	// the check's hash and repeats the request's nonce.
+	Version2 = "jobcheck:v2"
 	// RequestVersion is the run request's version string.
 	RequestVersion = "jobcheck-run:v1"
 
@@ -25,6 +29,11 @@ type Request struct {
 	DeliveryHash string     `json:"deliveryHash"`
 	Delivery     []byte     `json:"delivery"`
 	Check        jobs.Check `json:"check"`
+	// Nonce, if set, is 32 lowercase hex digits the caller made for this
+	// one request. The runner then signs a Version2 verdict that repeats
+	// it and names the check's hash, so the verdict answers this request
+	// and no other.
+	Nonce string `json:"nonce,omitempty"`
 }
 
 // Verdict is the structured result the runner signs. Field order is the
@@ -42,6 +51,38 @@ type Verdict struct {
 	OutputBytes  int     `json:"outputBytes"`
 	Seconds      float64 `json:"seconds"`
 	Runner       string  `json:"runner"`
+	// CheckHash and Nonce are set together, on a Version2 verdict only.
+	// A Version verdict omits both, so its bytes are what they always were.
+	CheckHash string `json:"checkHash,omitempty"`
+	Nonce     string `json:"nonce,omitempty"`
+}
+
+// NonceLength is a nonce's length in hex digits (16 random bytes).
+const NonceLength = 32
+
+// ValidNonce reports whether s is a nonce: NonceLength lowercase hex digits.
+func ValidNonce(s string) bool {
+	if len(s) != NonceLength {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckHash is the sha256 of c's JSON as encoding/json writes the struct:
+// image, command, script, timeoutSeconds, referenceHash, in that order,
+// with the empty optional fields left out. The runner and the Arbiter
+// both compute it from the check they hold.
+func CheckHash(c jobs.Check) string {
+	b, err := json.Marshal(c)
+	if err != nil { // strings and ints only: can't happen
+		return ""
+	}
+	return jobs.Hash(b)
 }
 
 // SignedVerdict is a verdict, the exact bytes that were signed, and the
@@ -69,6 +110,8 @@ func (r Request) validate(maxDelivery int) error {
 	switch {
 	case r.Version != "" && r.Version != RequestVersion:
 		return fmt.Errorf("request version %q, want %s", r.Version, RequestVersion)
+	case r.Nonce != "" && !ValidNonce(r.Nonce):
+		return fmt.Errorf("nonce is %d lowercase hex digits", NonceLength)
 	case !jobs.ValidID(r.JobID):
 		return fmt.Errorf("jobId is the job's %d hex digits", jobs.IDLength)
 	case !jobs.ValidHash(r.DeliveryHash):
@@ -89,8 +132,14 @@ func (r Request) validate(maxDelivery int) error {
 
 func (v Verdict) validate() error {
 	switch {
-	case v.Version != Version:
-		return fmt.Errorf("verdict version %q, want %s", v.Version, Version)
+	case v.Version != Version && v.Version != Version2:
+		return fmt.Errorf("verdict version %q, want %s or %s", v.Version, Version, Version2)
+	case v.Version == Version && (v.CheckHash != "" || v.Nonce != ""):
+		return fmt.Errorf("a %s verdict carries no check hash or nonce", Version)
+	case v.Version == Version2 && !jobs.ValidHash(v.CheckHash):
+		return fmt.Errorf("verdict checkHash is malformed")
+	case v.Version == Version2 && !ValidNonce(v.Nonce):
+		return fmt.Errorf("verdict nonce is malformed")
 	case !jobs.ValidID(v.JobID):
 		return fmt.Errorf("verdict jobId is malformed")
 	case !jobs.ValidHash(v.DeliveryHash):
