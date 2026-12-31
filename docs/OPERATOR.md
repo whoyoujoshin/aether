@@ -330,7 +330,9 @@ Run it somewhere other than the validator, so it still speaks when the
 validator's machine is down; it reads the public node by default
 (`--grpc` for another). Your Discord user ID: Settings, Advanced,
 Developer Mode, then right-click your name and Copy User ID.
-`--discord-events` picks the events (`minerwatch -h` lists them). On
+`--discord-events` picks the events (`minerwatch -h` lists them).
+`--job-poster <address>` adds alerts for work waiting on a job board
+poster (docs/JOBS.md, "Get told when work comes in"). On
 aether-1 the chain stopped for hours at 134,248 while one validator's
 node was down and nobody reached its operator.
 

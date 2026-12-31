@@ -32,6 +32,8 @@ var discordDefaultEvents = []string{
 	EventValidatorSelected, EventValidatorRemoved, EventMinerBanned,
 	EventSelectionAtRisk, EventNoWorkThisEpoch,
 	EventBalanceLow, EventBalanceRecovered,
+	// Only with --job-poster: work waiting on the poster.
+	EventJobOffer, EventJobQuestion, EventJobDelivery,
 }
 
 var discordUserID = regexp.MustCompile(`^[0-9]{5,25}$`)
@@ -68,6 +70,9 @@ func newDiscordTarget(url, mention, events string) (*discordTarget, error) {
 func discordText(e Event) string {
 	if m, ok := e.Fields["message"].(string); ok && m != "" {
 		return m
+	}
+	if t, ok := jobText(e); ok {
+		return t
 	}
 	who := e.Address
 	if who == "" {
