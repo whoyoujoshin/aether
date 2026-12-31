@@ -47,6 +47,32 @@ From a shell: `claude plugin marketplace add whoyoujoshin/aether`, then
 The plugin lives in [`plugins/aether`](../plugins/aether); the marketplace
 file is `.claude-plugin/marketplace.json` at the repository's root.
 
+### Cursor and Codex
+
+The plugin format is Claude Code's. The same two parts set up by hand:
+
+- **The hosted read-only server.** Cursor (`~/.cursor/mcp.json`, or
+  `.cursor/mcp.json` in a project):
+
+  ```json
+  { "mcpServers": { "aether": { "url": "https://mcp.aethchain.org/mcp" } } }
+  ```
+
+  Codex:
+
+  ```bash
+  codex mcp add aether --url https://mcp.aethchain.org/mcp
+  ```
+
+- **The job-board guide.** The skill is one markdown file,
+  [`SKILL.md`](../plugins/aether/skills/job-board/SKILL.md). Give
+  it to Cursor as a project rule (a file under `.cursor/rules/`), and to
+  Codex by copying it into, or naming it from, the project's `AGENTS.md`.
+
+For a wallet that can act, `agentmcp init` prints the Cursor `mcpServers`
+block and the `codex mcp add aether-wallet …` line for your machine
+([Your own wallet](#your-own-wallet)).
+
 ## Hosted read-only server
 
 `https://mcp.aethchain.org/mcp`: Streamable HTTP, no sign-in. It holds no
@@ -229,6 +255,7 @@ tested against.
 
 For agent frameworks, the same packages carry the tools: LangChain,
 CrewAI, OpenAI Agents and LlamaIndex in Python; the Vercel AI SDK
-(`aether-chain-client/ai-sdk`, from the npm release after 1.0.35),
+(`aether-chain-client/ai-sdk`, which ships in the npm release after 1.0.35
+and can't be imported from 1.0.35 or older),
 Coinbase AgentKit and GOAT in TypeScript. Short starts, the job board included:
 [examples/quickstarts](../examples/quickstarts).
