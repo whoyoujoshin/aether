@@ -335,6 +335,101 @@ export interface Spread {
   seatWork?: SpreadSeatWork;
 }
 
+/** /api/security-budget: what renting enough CPUs to take over two
+ *  thirds of the voting power would cost. A rental-cost estimate. */
+export interface BudgetBound {
+  formula: string;
+  honestHashesPerSecond: number;
+  margin: number;
+  attackerHashesPerSecond: number;
+  hashesPerSecondPerVcpu: number;
+  hashRateId: string;
+  hashRateMeasured: string;
+  vcpus: number;
+  usdPerVcpuHour: number;
+  priceKind: string; // "on-demand" or "spot"
+  provider: string;
+  instance: string;
+  priceChecked: string;
+  epochs: number;
+  hours: number;
+  usd: number;
+  placeholder: boolean; // the price behind it was never checked
+}
+
+export interface BudgetHashRateInput {
+  id: string;
+  label: string;
+  hashesPerSecondPerThread: number;
+  measured: string;
+  source: string;
+  use: string; // "typical", "best" or ""
+}
+
+export interface BudgetPrice {
+  provider: string;
+  instance: string;
+  region: string;
+  vcpus: number;
+  onDemandUsdPerHour: number;
+  spotUsdPerHour: number;
+  checked: string;
+  priceListDate: string;
+  source: string;
+  placeholder: boolean;
+  onDemandUsdPerVcpuHour: number;
+  spotUsdPerVcpuHour: number;
+}
+
+export interface SecurityBudget {
+  chainId: string;
+  height: number;
+  epoch: number;
+  generatedAt: string;
+  applies: boolean;
+  mergedWorkSeats: boolean;
+  rule: {
+    windowEpochs: number;
+    epochLengthBlocks: number;
+    entryLimitBps: number;
+    minShareBps: number;
+    signingProofBps: number;
+    haltBoundaries: number;
+    controlBoundaries: number;
+  };
+  hashRate: {
+    source: string; // "epochs" or "window"
+    firstEpoch: number;
+    lastEpoch: number;
+    seatedHashesPerSecond: number;
+    allHashesPerSecond: number;
+    excludingLargestHashesPerSecond: number;
+    largestMiner?: string;
+    largestMinerShare: number;
+    epochSeconds: number;
+    blockSeconds: number;
+    lowHashesPerSecond: number;
+    lowFirstEpoch: number;
+    lowLastEpoch: number;
+    lookbackDays: number;
+    epochsRead: number;
+    lookbackComplete: boolean;
+    epochs: { epoch: number; seconds: number; seatedHashesPerSecond: number; allHashesPerSecond: number }[];
+  };
+  lines: {
+    controlHashesPerSecond: number;
+    haltHashesPerSecond: number;
+    controlExcludingLargestHashesPerSecond: number;
+    haltExcludingLargestHashesPerSecond: number;
+  };
+  central: BudgetBound;
+  low: BudgetBound;
+  dataUpdated: string;
+  hashRates: BudgetHashRateInput[];
+  prices: BudgetPrice[];
+  caveats: string[];
+}
+
 export interface GovernanceParams {
   minDeposit: number; // uaeth
   depositPeriod: number; // seconds
@@ -1062,6 +1157,7 @@ export const api = {
   validatorSet: () => getJSON<ValidatorSet>("/api/validator-set"),
   spread: () => getJSON<Spread>("/api/spread"),
   liveness: () => getJSON<Liveness>("/api/liveness"),
+  securityBudget: () => getJSON<SecurityBudget>("/api/security-budget"),
   price: () => getJSON<Price>("/api/price"),
   miner: (addr: string) => getJSON<MinerStatus>(`/api/miner?addr=${encodeURIComponent(addr)}`),
   governanceParams: () => getJSON<GovernanceParams>("/api/governance/params"),

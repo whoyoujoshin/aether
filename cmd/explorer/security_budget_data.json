@@ -1,0 +1,70 @@
+{
+  "note": "Inputs for GET /api/security-budget that the chain can't supply: how fast one rented vCPU hashes Aether's native scrypt, and what a vCPU-hour costs. Every figure names where it came from and when. Update the figures and the dates together; nothing here is consensus.",
+  "updated": "2026-12-31",
+  "hashRates": [
+    {
+      "id": "shared-cloud-vcpu",
+      "label": "Shared cloud vCPU (DigitalOcean s-4vcpu-8gb, London)",
+      "hashesPerSecondPerThread": 1250,
+      "measured": "2026-12-06",
+      "source": "powminer --threads 2 on the founder's validator: 2,400-2,540 H/s on two threads, so 1,200-1,270 a thread; the middle is used",
+      "use": "typical"
+    },
+    {
+      "id": "ci-runner",
+      "label": "CI runner (GitHub-hosted, one thread)",
+      "hashesPerSecondPerThread": 3200,
+      "measured": "2026-12-06",
+      "source": "miner.Search benchmark: 3.2 kH/s on 1 thread, linear to 4",
+      "use": ""
+    },
+    {
+      "id": "desktop",
+      "label": "Desktop CPU (Aether Pay's Mine tab)",
+      "hashesPerSecondPerThread": 3300,
+      "measured": "2026-10-31",
+      "source": "docs/MINE.md: about 3,300 H/s a thread in walletapi",
+      "use": "best"
+    }
+  ],
+  "hashRateCaveat": "None of these was measured on the instance types priced here. A vCPU on those is one hardware thread (AWS c7a: one core). The lower bound assumes every rented vCPU hashes as fast as the best CPU thread measured.",
+  "prices": [
+    {
+      "provider": "AWS",
+      "instance": "c7a.16xlarge",
+      "region": "us-east-1",
+      "vcpus": 64,
+      "onDemandUsdPerHour": 3.28448,
+      "spotUsdPerHour": 1.142,
+      "checked": "2026-12-31",
+      "priceListDate": "2026-12-30",
+      "source": "https://instances.usage.ai/aws/ec2/c7a.16xlarge/spot (reads AWS's public price lists)",
+      "placeholder": false
+    },
+    {
+      "provider": "Google Cloud",
+      "instance": "c3d-highcpu-60",
+      "region": "us-central1",
+      "vcpus": 60,
+      "onDemandUsdPerHour": 2.2409,
+      "spotUsdPerHour": 0.5631,
+      "checked": "2026-12-31",
+      "priceListDate": "2026-12-30",
+      "source": "https://instancefinder.com/gcp/i/c3d-highcpu-60.html (reads Google's Cloud Billing Catalog)",
+      "placeholder": false
+    },
+    {
+      "provider": "Azure",
+      "instance": "Standard_F64s_v2",
+      "region": "eastus",
+      "vcpus": 64,
+      "onDemandUsdPerHour": 2.706,
+      "spotUsdPerHour": 0.6064,
+      "checked": "2026-12-31",
+      "priceListDate": "2026-12-29",
+      "source": "https://instancefinder.com/azure/i/Standard_F64s_v2.html (reads Azure's Retail Prices API)",
+      "placeholder": false
+    }
+  ],
+  "priceCaveat": "Linux list prices for compute only, read on the checked date from sites that republish each provider's price list, not from the providers' own pages. Spot prices change through the day and spot capacity at this scale may not exist; quotas, storage and network are left out."
+}
