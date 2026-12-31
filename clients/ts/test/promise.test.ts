@@ -248,6 +248,10 @@ test("pay-once retrieval: a payment the seller already answered is collected, no
   const sellerKey = keyOf(R.keys, "seller");
   const s = await redeemedSeller(sellerKey, buyer.address, TX, { keep: true });
   try {
+    // Reads are signed deterministically with the current second, so the
+    // retrieval below signs at a second >= before. The test's own header is
+    // signed at before - 1: never the same bytes, whenever the clock ticks.
+    const before = Math.floor(Date.now() / 1000);
     const got = await presentPayment(client, s.url, s.invoice, TX, undefined, { allowPrivate: true, key: buyer, payTo: sellerKey.address });
     assert.equal(got.status, "paid");
     assert.equal(got.retrieved, true);
@@ -266,7 +270,7 @@ test("pay-once retrieval: a payment the seller already answered is collected, no
     const stranger = keyOf(R.keys, "stranger");
     await assert.rejects(retrievePaid(fetch, s.origin + PAID_PATH_PREFIX + s.id, stranger, CHAIN, sellerKey.address, s.id), NotKeptError);
     // And a signed request is good once.
-    const header = paidAuthHeader(buyer, CHAIN, sellerKey.address, s.id, Math.floor(Date.now() / 1000) - 1);
+    const header = paidAuthHeader(buyer, CHAIN, sellerKey.address, s.id, before - 1);
     assert.equal((await fetch(s.origin + PAID_PATH_PREFIX + s.id, { headers: { [PAID_AUTH_HEADER]: header } })).status, 200);
     const again = await fetch(s.origin + PAID_PATH_PREFIX + s.id, { headers: { [PAID_AUTH_HEADER]: header } });
     assert.equal(again.status, 401);
