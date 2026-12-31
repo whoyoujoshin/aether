@@ -49,10 +49,50 @@ Before tagging a consensus change, build `aetherd` from the commit with `scripts
 
 - `aether-<platform>.tar.gz` for Linux, Windows and macOS (Intel and Apple Silicon): `aetherd` (built reproducibly), `wallet`, `faucet`, `explorer`, `agentmcp`, `paywall`, `powminer`, `validatorkeygen`, `minerwatch`, `chainwatch`
 - `SHA256SUMS` for the archives
+- `aether-<platform>.spdx.json`, an SBOM for each archive, and build provenance attestations (below)
 
 The MCP bundle (`aether-wallet.mcpb`), its MCP Registry entry (`server.json`) and the desktop installer are built only for `-testnet` tags, so they don't ship now: an aether-1 bundle and installer hold real funds and wait for their own release decision. The rest of this page's MCP Registry steps apply only once they do. The workflow writes stock release notes; paste the real ones in with Edit afterwards.
 
 Check the run in the Actions tab, and that the published `aetherd` matches the reproducible build.
+
+### Provenance and SBOMs
+
+After the release is published, the workflow's `provenance` job signs a build provenance attestation for it: a statement, signed with the run's own short-lived identity (no stored key) and kept by GitHub and in the public Sigstore log, that this repository's `release.yml`, run at this tag, produced each file, named by its sha256. It covers:
+
+- every download `SHA256SUMS` lists (the archives, the Aether Pay installers, the extension zip);
+- every program inside the archives, so a binary can be checked after unpacking;
+- the SBOMs: `aether-<platform>.spdx.json`, one per archive, added to the release by the same job. Each is an SPDX 2.3 list of the Go modules, with versions, and the Go version inside every program of that archive, read from the built programs by `syft` (the `sbom` jobs).
+
+The job reads the published files and changes none of them: the archives, `SHA256SUMS` and `aetherd`'s sha256 are what they were without it. It runs after the release, so if it fails the release is out without attestations; re-run that one job from the Actions tab (it signs the same files again and replaces the SBOMs with the same ones).
+
+To verify a download, with a recent [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify aether-linux-amd64.tar.gz -R whoyoujoshin/aether \
+  --signer-workflow whoyoujoshin/aether/.github/workflows/release.yml \
+  --source-ref refs/tags/v1.0.37
+
+tar -xzf aether-linux-amd64.tar.gz aetherd
+gh attestation verify aetherd -R whoyoujoshin/aether \
+  --signer-workflow whoyoujoshin/aether/.github/workflows/release.yml \
+  --source-ref refs/tags/v1.0.37
+```
+
+`-R` alone checks the file was built by some workflow of this repository; `--signer-workflow` and `--source-ref` pin it to the release workflow and the tag. It exits 0 and prints the run that built the file, or fails if no attestation matches the file's sha256. Add `--format json` to read the statement (the commit is `predicate.buildDefinition.resolvedDependencies[0].digest.gitCommit`). On a machine without network access, `gh attestation download <file> -R whoyoujoshin/aether` first, then `gh attestation verify <file> -R whoyoujoshin/aether --bundle <the .jsonl it wrote>`.
+
+An attestation says where a file was built, not that the build is right. For `aetherd` the reproducible build is still the check that counts: build the tag with `scripts/rc/build-aetherd.sh` and compare sha256. Releases before the first tag with this job have no attestations.
+
+The seller kit's image (`ghcr.io/whoyoujoshin/aether-paywall`) carries BuildKit's own provenance, attached to the image by `docker/build-push-action`; it isn't part of the attestations above.
+
+### The workflows themselves
+
+- Every action in `.github/workflows` is pinned to a full commit SHA, with its version in a comment beside it. A tag such as `v4` can be moved to other code by whoever controls the action's repository; a commit can't. Dependabot (`.github/dependabot.yml`) opens one grouped pull request a week moving the SHAs and comments together. Read what changed in an action before merging it, above all for the ones that run in publishing jobs (`softprops/action-gh-release`, `pypa/gh-action-pypi-publish`, `actions/attest-build-provenance`, the `docker/*` actions). When adding an action by hand, take the SHA from its repository (`git ls-remote https://github.com/<owner>/<action> refs/tags/<version>`; for an annotated tag use the `^{}` line).
+- Tools a workflow downloads (`mcp-publisher`, `syft`) are fetched at a fixed version and checked against a sha256 written in the workflow.
+- Every workflow's token is read-only unless a job says otherwise, and only the jobs that publish say otherwise: `release` (`contents: write`), `image` (`packages: write`), `provenance`, the registry jobs and `publish-clients.yml`'s jobs (`id-token: write`). No checkout keeps its token in `.git/config` (`persist-credentials: false`).
+- A release takes nothing from a cache: the Go and npm caches are off on tag runs, so modules come from the Go proxy and the npm registry and are checked against `go.sum` and the lockfiles.
+- Values that come from a tag or another job reach `run:` scripts through `env:`, never by `${{ }}` inside the script.
+- No workflow uses `pull_request_target`, and none that runs on pull requests has a secret or a write token. Keep it that way: a workflow that needs either must not check out or run a pull request's code.
+- Dependabot opens security updates only for Go modules, npm, pip and cargo (no routine version bumps: an SDK or CometBFT bump is a consensus decision). `scripts/rc/vulncheck.sh` and `scripts/rc/npm-audit.sh` stay the gate.
 
 ## 3. MCP Registry (automatic)
 
