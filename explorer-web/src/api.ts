@@ -338,6 +338,8 @@ export interface Spread {
 /** /api/security-budget: what renting enough CPUs to take over two
  *  thirds of the voting power would cost. A rental-cost estimate. */
 export interface BudgetBound {
+  /** "CPU-only estimate: GPUs not measured": on every figure. */
+  hardware: string;
   formula: string;
   honestHashesPerSecond: number;
   margin: number;
@@ -421,6 +423,7 @@ export interface SecurityBudget {
     epochs: { epoch: number; seconds: number; seatedHashesPerSecond: number; allHashesPerSecond: number }[];
   };
   lines: {
+    hardware: string;
     controlHashesPerSecond: number;
     haltHashesPerSecond: number;
     controlExcludingLargestHashesPerSecond: number;
@@ -433,6 +436,7 @@ export interface SecurityBudget {
   // The cheaper case for an attacker that rents only what each epoch needs.
   // Work is in units of one epoch of the seated miners' work.
   ramp: {
+    hardware: string;
     controlEpochWork: number[];
     controlWork: number;
     controlFlatWork: number;

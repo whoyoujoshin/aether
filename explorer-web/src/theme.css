@@ -2789,6 +2789,16 @@ a.btn-red, a.btn-outline {
   margin-left: 6px;
   white-space: nowrap;
 }
+.budget-hardware {
+  display: inline-block;
+  font: 600 11px var(--font-mono);
+  letter-spacing: 0.02em;
+  color: var(--warn);
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin: 6px 0 2px;
+}
 .budget-sub {
   color: var(--text-2);
   font-size: 13px;

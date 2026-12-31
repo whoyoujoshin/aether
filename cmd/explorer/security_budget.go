@@ -206,8 +206,9 @@ func sumOf(xs []float64) (sum, peak float64) {
 type budgetEpoch struct {
 	Epoch      int64
 	Start, End time.Time
-	// Seated: work by addresses that hold or qualify for a seat (a
-	// registered key and at least the 1% bar). All: every address's.
+	// Seated: work by addresses the rule seats (a registered key, at
+	// least the 1% bar, and within the top_k by window work). All: every
+	// address's.
 	Seated, All *big.Int
 	// BySeated is each seated address's work.
 	BySeated map[string]*big.Int
@@ -216,7 +217,8 @@ type budgetEpoch struct {
 func (e budgetEpoch) seconds() float64 { return e.End.Sub(e.Start).Seconds() }
 
 // epochFromSeatWork reads one epoch's work out of a SeatWork answer taken
-// at that epoch's last block. If nobody clears the bar (the set then stays
+// at that epoch's last block, applying the bar and the top_k cut as
+// computeSeats does. If nobody clears the bar (the set then stays
 // as it is), every eligible miner's work counts as seated, and failing
 // that everyone's: an attacker has to beat somebody.
 func epochFromSeatWork(sw *pow.QuerySeatWorkResponse, start, end time.Time) budgetEpoch {
@@ -236,7 +238,20 @@ func epochFromSeatWork(sw *pow.QuerySeatWorkResponse, start, end time.Time) budg
 			e.All.Add(e.All, w)
 		}
 	}
-	pick(func(en *pow.SeatWorkInfo) bool { return en.MeetsBar })
+	// Entries come in seating order, so the first top_k that meet the bar
+	// are the ones the rule seats; a miner over the bar but past the cut
+	// holds no power and isn't counted. A node that reports no top_k
+	// (zero) is taken to have no cut.
+	seats := int64(0)
+	seatedSet := map[string]bool{}
+	for _, en := range sw.Entries {
+		if !en.MeetsBar || (sw.TopK > 0 && seats >= sw.TopK) {
+			continue
+		}
+		seats++
+		seatedSet[en.Address] = true
+	}
+	pick(func(en *pow.SeatWorkInfo) bool { return seatedSet[en.Address] })
 	if e.Seated.Sign() == 0 {
 		pick(func(en *pow.SeatWorkInfo) bool { return en.Eligible })
 	}
@@ -352,7 +367,12 @@ type budgetHashRateDTO struct {
 	Epochs           []budgetEpochDTO `json:"epochs"`
 }
 
+// budgetHardware goes on every figure: the hash rates behind them are CPU
+// rates, and no discrete GPU has been measured.
+const budgetHardware = "CPU-only estimate: GPUs not measured"
+
 type budgetLinesDTO struct {
+	Hardware string `json:"hardware"`
 	// Over 2/3 of the power: more than twice the seated rate.
 	ControlHashesPerSecond float64 `json:"controlHashesPerSecond"`
 	// Over 1/3 (blocks can be stopped): more than half the seated rate.
@@ -364,7 +384,8 @@ type budgetLinesDTO struct {
 }
 
 type budgetBoundDTO struct {
-	Formula string `json:"formula"`
+	Hardware string `json:"hardware"`
+	Formula  string `json:"formula"`
 	// H_a, with what it was worked out from.
 	HonestHashesPerSecond   float64 `json:"honestHashesPerSecond"`
 	Margin                  float64 `json:"margin"`
@@ -397,6 +418,7 @@ type budgetBoundDTO struct {
 // each epoch needs (budgetRamp) instead of the full rate throughout. Work is
 // in units of what the seated miners do in one epoch.
 type budgetRampDTO struct {
+	Hardware         string    `json:"hardware"`
 	ControlEpochWork []float64 `json:"controlEpochWork"`
 	ControlWork      float64   `json:"controlWork"`
 	// The full rate for the same epochs, for comparison (2 × boundaries).
@@ -548,6 +570,7 @@ func computeSecurityBudget(chainID string, height, epoch, epochLength int64, now
 	}
 	out.HashRate = hr
 	out.Lines = budgetLinesDTO{
+		Hardware:                budgetHardware,
 		ControlHashesPerSecond:  2 * cur.seated,
 		HaltHashesPerSecond:     cur.seated / 2,
 		ControlExcludingLargest: 2 * cur.exLargest,
@@ -581,6 +604,7 @@ func computeSecurityBudget(chainID string, height, epoch, epochLength int64, now
 	// lowest seated rate, the best CPU and the cheapest spot price.
 	perEpochWork := low.seated * epochSeconds / best.PerVCPU / 3600 * spot.SpotPerVCPUHour // dollars for one epoch of H_h,min
 	ramp := budgetRampDTO{
+		Hardware:         budgetHardware,
 		ControlEpochWork: budgetRamp(2, 3, pow.SeatEntryLimitBps, pow.SeatWorkWindowEpochs),
 		HaltEpochWork:    budgetRamp(1, 3, pow.SeatEntryLimitBps, pow.SeatWorkWindowEpochs),
 		ControlFlatWork:  2 * minEpochs,
@@ -597,6 +621,7 @@ func computeSecurityBudget(chainID string, height, epoch, epochLength int64, now
 // budgetBound prices hashing at multiple × honest × margin for epochs.
 func budgetBound(formula string, multiple, honest, margin float64, r budgetHashRate, price float64, kind string, p budgetPrice, epochs, epochSeconds float64, now time.Time) budgetBoundDTO {
 	b := budgetBoundDTO{
+		Hardware:                budgetHardware,
 		Formula:                 formula,
 		HonestHashesPerSecond:   honest,
 		Margin:                  margin,
@@ -923,7 +948,7 @@ func (b *budgetReader) read(ctx context.Context, src budgetSource, d budgetData,
 // windowAsEpoch is a SeatWork answer with each address's window work in
 // place of its work this epoch, so the whole window reads as one stretch.
 func windowAsEpoch(sw *pow.QuerySeatWorkResponse) *pow.QuerySeatWorkResponse {
-	out := &pow.QuerySeatWorkResponse{Epoch: sw.Epoch}
+	out := &pow.QuerySeatWorkResponse{Epoch: sw.Epoch, TopK: sw.TopK}
 	for _, en := range sw.Entries {
 		out.Entries = append(out.Entries, &pow.SeatWorkInfo{
 			Address: en.Address, WindowWork: en.WindowWork, EpochWork: en.WindowWork, Eligible: en.Eligible, MeetsBar: en.MeetsBar,

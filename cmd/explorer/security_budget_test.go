@@ -671,3 +671,39 @@ func TestBudgetReader_WaitersGiveUpOnTheirOwnContext(t *testing.T) {
 	}
 	require.Equal(t, 1, f.tips, "one refresh for all three")
 }
+
+// A miner over the 1% bar but past the top_k cut holds no seat, so its
+// work is not seated work. Entries come in seating order.
+func TestBudget_SeatedStopsAtTheTopKCut(t *testing.T) {
+	sw := &pow.QuerySeatWorkResponse{Epoch: 4, TopK: 2, Entries: []*pow.SeatWorkInfo{
+		{Address: "a", EpochWork: "500", Eligible: true, MeetsBar: true},
+		{Address: "idle", EpochWork: "0", Eligible: true, MeetsBar: true}, // holds the second seat on earlier work
+		{Address: "c", EpochWork: "300", Eligible: true, MeetsBar: true},  // over the bar, not seated
+		{Address: "u", EpochWork: "900"},
+	}}
+	e := epochFromSeatWork(sw, budgetT0, budgetT0.Add(time.Hour))
+	require.Equal(t, int64(500), e.Seated.Int64())
+	require.Equal(t, int64(1700), e.All.Int64())
+	require.NotContains(t, e.BySeated, "c")
+
+	// The live-window fallback keeps the cut.
+	require.Equal(t, int64(2), windowAsEpoch(sw).TopK)
+
+	// A node that reports no top_k is taken to have no cut.
+	sw.TopK = 0
+	require.Equal(t, int64(800), epochFromSeatWork(sw, budgetT0, budgetT0.Add(time.Hour)).Seated.Int64())
+}
+
+// Every figure says it is a CPU estimate, in the API and not only in the
+// caveats.
+func TestBudget_EveryFigureIsLabelledCPUOnly(t *testing.T) {
+	d := testBudgetData(t)
+	out := computeSecurityBudget("aether-1", 100, 3, 1440, budgetT0, []budgetEpoch{epochOf(3, 3_600_000_000, 0, 0)}, "epochs", true, 3600, d)
+	require.Equal(t, "CPU-only estimate: GPUs not measured", budgetHardware)
+	for name, got := range map[string]string{
+		"lines": out.Lines.Hardware, "central": out.Central.Hardware, "low": out.Low.Hardware,
+		"centralHalt": out.CentralHalt.Hardware, "lowHalt": out.LowHalt.Hardware, "ramp": out.Ramp.Hardware,
+	} {
+		require.Equal(t, budgetHardware, got, name)
+	}
+}

@@ -65,6 +65,7 @@ function Bound({
   return (
     <div className="card card-pad budget-bound">
       <div className="eyebrow">{title} · control, over two thirds</div>
+      <div className="budget-hardware">{b.hardware}</div>
       <div className="budget-usd">
         {measured ? usd(b.usd) : "—"}
         {b.placeholder && <span className="budget-flag">placeholder price</span>}
@@ -221,7 +222,7 @@ export default function Security() {
               }
             >
               <div className="budget-sub">
-                Renting only what each epoch needs: <strong className="mono">{usd(b.ramp.controlUsd)}</strong> for control (
+                <span className="budget-hardware">{b.ramp.hardware}</span> Renting only what each epoch needs: <strong className="mono">{usd(b.ramp.controlUsd)}</strong> for control (
                 {b.ramp.controlWork.toFixed(1)} epochs' worth of the seated miners' work, not {b.ramp.controlFlatWork}; the last
                 epoch at {b.ramp.controlPeak.toFixed(1)}× their rate), <strong className="mono">{usd(b.ramp.haltUsd)}</strong> to
                 stop blocks. A faster miner or a GPU lowers all of these.
@@ -237,6 +238,7 @@ export default function Security() {
               hashing at H<sub>a</sub> against seated miners hashing at H<sub>h</sub> heads for H<sub>a</sub> / (H<sub>a</sub> +
               H<sub>h</sub>) of the power. <Ext href={SEAT_RULE}>The seat rule →</Ext>
             </p>
+            <div className="budget-hardware">{b.lines.hardware}</div>
             <div className="budget-inputs budget-lines">
               <div>
                 <span>
