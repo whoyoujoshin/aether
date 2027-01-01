@@ -120,7 +120,7 @@ Only a hire the board shows the seller agreed to:
 - the seller offered on the job, and the hire is for no more than the
   offer (`jobs.CheckHire`, the same test agentmcp's arbiter refund makes);
 - the seller's offer accepts this arbiter: its arbiter terms
-  (`offer_on_job` `arbiters`) are unset (any arbiter) or list this
+  (`offer_on_job` `acceptArbiter`) are unset (any arbiter) or list this
   address. An offer that says `none`, or lists only other arbiters, is not
   an agreement to a hire naming this one, and such a hire is refused
   (`hire_unchecked`) by `/check` and by a paid request alike. The offer
@@ -259,8 +259,8 @@ otherwise. `--no-calls` turns this off; `--call-evidence-grace`,
   that can be checked, or attach a check.
 - It reads only the spec and the latest delivery: a side agreement made
   anywhere else doesn't count.
-- It holds a key, with AETH for fees only (a settlement costs about 25–60
-  uaeth). It can move only escrows that name it.
+- It holds a key, with AETH for fees only (a release costs about 25–60
+  uaeth, a refund about 800 more for its gas headroom). It can move only escrows that name it.
 - Requests are made one at a time (`busy` otherwise).
 
 ## The first rulings (2026-12-20)
