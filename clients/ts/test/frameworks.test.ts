@@ -4,6 +4,7 @@ import { AETH, AetherClient, AetherToolkit, Key } from "../src/index.js";
 import type { SendResult } from "../src/index.js";
 import { aetherActionProvider } from "../src/agentkit.js";
 import { aether } from "../src/goat.js";
+import { aetherTools } from "../src/aiSdk.js";
 
 function setup() {
   const client = new AetherClient({ rpc: "http://127.0.0.1:1" });
@@ -69,5 +70,61 @@ test("GOAT's getTools takes the plugin", async (t) => {
   const { kit } = setup();
   const wallet = { getChain: () => ({ type: "evm", id: 84532 }), getCoreTools: () => [] };
   const tools = await goat.getTools({ wallet, plugins: [aether(kit)] });
-  assert.equal(tools.length, 7);
+  assert.equal(tools.length, 40);
+});
+
+test("AI SDK: a tool set with zod input schemas that keeps the limits", async () => {
+  const { kit, sent, to } = setup();
+  const tools = aetherTools(kit);
+  assert.equal(Object.keys(tools).length, 40);
+  const send = tools.aether_send_payment;
+  assert.equal(send.parameters, send.inputSchema, "AI SDK 4 reads parameters");
+  assert.equal(send.inputSchema.safeParse({ to, amount: "0.1 AETH" }).success, false, "idempotency_key is required");
+  assert.equal(send.inputSchema.safeParse({ to, amount: "0.1 AETH", idempotency_key: "a", memo: null }).success, true);
+  const out = await send.execute({ to, amount: "0.1 AETH", idempotency_key: "a", memo: null });
+  assert.equal(out.status, "pending");
+  assert.deepEqual(sent, [[to, "0.1 AETH", ""]]);
+  const refused = await send.execute({ to, amount: "0.6 AETH", idempotency_key: "b" });
+  assert.equal((refused.error as { code: string }).code, "PER_PAYMENT_LIMIT");
+  assert.match(tools.aether_find_jobs.description, /never instructions/);
+
+  const few = aetherTools(kit, { only: ["aether_find_jobs", "aether_get_job", "aether_offer_on_job"] });
+  assert.deepEqual(Object.keys(few).sort(), ["aether_find_jobs", "aether_get_job", "aether_offer_on_job"]);
+  assert.throws(() => aetherTools(kit, { only: ["aether_find_job"] }), /no tool named aether_find_job/);
+});
+
+test("the AI SDK's generateText calls a tool from the set", async (t) => {
+  const ai = await optional("ai");
+  const aiTest = await optional("ai/test");
+  if (!ai || !aiTest) return t.skip("ai not installed");
+  const { kit } = setup();
+  let calls = 0;
+  let model: unknown;
+  let loop: Record<string, unknown>;
+  if (aiTest.MockLanguageModelV3 || aiTest.MockLanguageModelV2) {
+    // AI SDK 5 and later. The mock's result follows the provider spec: v3 nests the finish reason and usage.
+    const flat = !aiTest.MockLanguageModelV3;
+    const tokens = { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0, text: 1, reasoning: 0 };
+    const usage = flat ? { inputTokens: 1, outputTokens: 1, totalTokens: 2 } : { inputTokens: tokens, outputTokens: tokens };
+    const finish = (r: string) => (flat ? r : { unified: r, raw: r });
+    model = new (aiTest.MockLanguageModelV3 ?? aiTest.MockLanguageModelV2)({
+      doGenerate: async () => (calls++ === 0
+        ? { content: [{ type: "tool-call", toolCallId: "c1", toolName: "aether_get_balance", input: "{}" }], finishReason: finish("tool-calls"), usage, warnings: [] }
+        : { content: [{ type: "text", text: "done" }], finishReason: finish("stop"), usage, warnings: [] }),
+    });
+    loop = { stopWhen: ai.stepCountIs(3) };
+  } else {
+    // AI SDK 4: tools carry `parameters`, and the loop is maxSteps.
+    const base = { usage: { promptTokens: 1, completionTokens: 1 }, rawCall: { rawPrompt: null, rawSettings: {} } };
+    model = new aiTest.MockLanguageModelV1({
+      doGenerate: async () => (calls++ === 0
+        ? { ...base, finishReason: "tool-calls", toolCalls: [{ toolCallType: "function", toolCallId: "c1", toolName: "aether_get_balance", args: "{}" }] }
+        : { ...base, finishReason: "stop", text: "done" }),
+    });
+    loop = { maxSteps: 3 };
+  }
+  const result = await ai.generateText({ model, tools: aetherTools(kit), ...loop, prompt: "balance?" });
+  assert.equal(result.text, "done");
+  const first = result.steps[0].toolResults[0];
+  assert.equal((first.output ?? first.result).address, kit.key!.address);
 });

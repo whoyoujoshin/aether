@@ -1,0 +1,14 @@
+{
+  "name": "aether",
+  "owner": { "name": "Aether", "url": "https://github.com/whoyoujoshin/aether" },
+  "description": "Aether (aether-1) for agents: read the chain and its job board, take and post paid work, pay x402 services.",
+  "plugins": [
+    {
+      "name": "aether",
+      "source": "./plugins/aether",
+      "description": "Aether's hosted read-only MCP server (balances, transactions, paid services, the job board) and a skill for taking and posting paid work with safe escrow terms.",
+      "category": "productivity",
+      "tags": ["aether", "agent-payments", "job-board", "x402", "mcp"]
+    }
+  ]
+}
