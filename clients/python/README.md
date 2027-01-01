@@ -151,7 +151,7 @@ checked on the address actually dialed, and doesn't follow redirects.
 - **Untrusted text stays data.** Memos, service names and descriptions and API
   response bodies are set by other people; the tool descriptions tell the model so.
 
-Tested with langchain-core 1.6, openai-agents 0.23, crewai 1.6 and llama-index-core 0.14.
+Tested with langchain-core 1.9, openai-agents 0.20, crewai 1.15 and llama-index-core 0.14 (the versions the extras installed on 2027-01-01). The OpenAI Agents SDK uploads a trace of every run, tool inputs and outputs included, to OpenAI by default; `OPENAI_AGENTS_DISABLE_TRACING=1` turns that off.
 
 ## Selling
 
