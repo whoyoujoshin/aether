@@ -66,10 +66,13 @@ type Ruling struct {
 	Model            string                  `json:"model,omitempty"`
 	Check            *jobs.CheckResult       `json:"check,omitempty"`
 	CheckAttestation *jobcheck.SignedVerdict `json:"checkAttestation,omitempty"`
-	Findings         []Finding               `json:"findings,omitempty"`
-	Verdict          string                  `json:"verdict"`
-	Reasons          string                  `json:"reasons"`
-	DecidedAt        string                  `json:"decidedAt"`
+	// CheckQuorum is set instead of CheckAttestation when three runners
+	// were asked: the matching signed verdicts the ruling rests on.
+	CheckQuorum *CheckQuorum `json:"checkQuorum,omitempty"`
+	Findings    []Finding    `json:"findings,omitempty"`
+	Verdict     string       `json:"verdict"`
+	Reasons     string       `json:"reasons"`
+	DecidedAt   string       `json:"decidedAt"`
 	// Call is set on a ruling about an escrowed call (calls.go); JobID is
 	// then "call-<escrow id>" and the fields about a job's spec are empty.
 	Call *CallRuling `json:"call,omitempty"`
@@ -161,6 +164,7 @@ type service struct {
 	judge  judge            // nil: unchecked jobs aren't ruled on
 	checks jobs.Runner      // nil: checked jobs aren't ruled on locally
 	remote *jobcheck.Client // nil: no isolated runner; docker or off
+	quorum *checkQuorum     // nil: no quorum of runners; one runner, docker or off
 	store  *store
 	now    func() time.Time
 
@@ -347,11 +351,20 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 	r.DeliveryHash, r.DeliveryTx = latest.Hash, latest.TxHash
 
 	if spec.Check != nil {
-		if s.checks == nil && s.remote == nil {
+		if s.checks == nil && s.remote == nil && s.quorum == nil {
 			return nil, refuse(http.StatusConflict, "checks_off",
 				"job %s has a check, and this arbiter doesn't run checks yet; the escrow's deadline decides it", jobID)
 		}
 		if dry {
+			if s.quorum != nil {
+				hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				n := s.quorum.healthy(hctx)
+				cancel()
+				if n < s.quorum.need {
+					return nil, refuse(http.StatusServiceUnavailable, "check_quorum_failed",
+						"%d of the %d check runners are reachable; %d must agree on a checked job, so nothing would be ruled right now", n, len(s.quorum.members), s.quorum.need)
+				}
+			}
 			if s.remote != nil {
 				hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				err := s.remote.Health(hctx)
@@ -366,13 +379,21 @@ func (s *service) decide(ctx context.Context, jobID string, dry bool) (*Ruling, 
 		}
 		cctx, cancel := context.WithTimeout(ctx, spec.Check.Timeout()+6*time.Minute) // pull + run
 		started := time.Now()
-		res, att, err := s.runCheck(cctx, jobID, *spec.Check, delivery)
+		res, att, quorum, err := s.runCheck(cctx, jobID, *spec.Check, delivery)
 		cancel()
 		s.metrics.observeCheck(res, err, time.Since(started))
+		s.metrics.observeQuorum(s.quorum != nil, quorum, err)
+		var short *errQuorum
+		if errors.As(err, &short) {
+			// No quorum is no ruling: nothing is stored and nothing is
+			// settled. The escrow stays as it was.
+			return nil, refuse(http.StatusServiceUnavailable, "check_quorum_failed",
+				"job %s's check has no quorum: %v. Nothing is ruled and nothing is settled; ask again later", jobID, short)
+		}
 		if err != nil {
 			return nil, refuse(http.StatusServiceUnavailable, "check_error", "couldn't run job %s's check: %v", jobID, err)
 		}
-		r.Method, r.Check, r.CheckAttestation = methodCheck, &res, att
+		r.Method, r.Check, r.CheckAttestation, r.CheckQuorum = methodCheck, &res, att, quorum
 		if res.Passed {
 			r.Verdict = verdictRelease
 			r.Reasons = "The delivery passed the job's check, which the buyer fixed when posting the job."
@@ -582,27 +603,38 @@ func arbiterTermsText(terms string) string {
 	return "only the arbiter(s) " + strings.ReplaceAll(terms, ",", ", ")
 }
 
-// runCheck runs a job's check. With an isolated runner it verifies the
-// signed verdict and fails closed on any error; with a local docker
-// runner it uses that (dev only: Docker on the Arbiter host is as good
-// as root).
-func (s *service) runCheck(ctx context.Context, jobID string, c jobs.Check, delivery []byte) (jobs.CheckResult, *jobcheck.SignedVerdict, error) {
+// runCheck runs a job's check. With a quorum of isolated runners it
+// needs two matching signed verdicts (an *errQuorum otherwise); with one
+// isolated runner it verifies that runner's signed verdict; either way it
+// fails closed on any error. With a local docker runner it uses that (dev
+// only: Docker on the Arbiter host is as good as root).
+func (s *service) runCheck(ctx context.Context, jobID string, c jobs.Check, delivery []byte) (jobs.CheckResult, *jobcheck.SignedVerdict, *CheckQuorum, error) {
+	if s.quorum != nil {
+		q, err := s.quorum.run(ctx, jobID, c, delivery)
+		if err != nil {
+			return jobs.CheckResult{}, nil, nil, err
+		}
+		// The ruling's result is the first matching verdict's, in the
+		// runners' order. The verdicts agree on pass or fail; exit code,
+		// output and timing are that runner's.
+		return q.Verdicts[0].CheckResult(), nil, q, nil
+	}
 	if s.remote != nil {
 		signed, err := s.remote.RunJob(ctx, jobID, c, delivery)
 		if err != nil {
-			return jobs.CheckResult{}, nil, err
+			return jobs.CheckResult{}, nil, nil, err
 		}
 		res := signed.CheckResult()
 		if res.DeliveryHash != jobs.Hash(delivery) {
-			return jobs.CheckResult{}, nil, fmt.Errorf("verdict delivery hash doesn't match the delivery")
+			return jobs.CheckResult{}, nil, nil, fmt.Errorf("verdict delivery hash doesn't match the delivery")
 		}
-		return res, &signed, nil
+		return res, &signed, nil, nil
 	}
 	if s.checks == nil {
-		return jobs.CheckResult{}, nil, jobs.ErrChecksOff
+		return jobs.CheckResult{}, nil, nil, jobs.ErrChecksOff
 	}
 	res, err := s.checks.Run(ctx, c, delivery)
-	return res, nil, err
+	return res, nil, nil, err
 }
 
 // noDelivery refunds a hire whose seller delivered nothing in the time the

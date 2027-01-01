@@ -71,6 +71,7 @@ curl -fsS http://127.0.0.1:9103/metrics
 - `aether_jobcheckd_duration_seconds`
 - `aether_arbiter_check_runs_total{result}`
 - `aether_arbiter_check_duration_seconds`
+- `aether_arbiter_check_quorum_total{result}` (`agreed`, `dissent`, `failed`; only with three check runners)
 - `aether_arbiter_rulings_total{verdict,method}`
 
 ## Prometheus

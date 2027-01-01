@@ -26,6 +26,10 @@
 //	  --job-checks runner --job-check-runner https://jobcheck.example:8503 \
 //	  --job-check-secret-file /path/to/hmac --job-check-pubkey <hex>
 //
+// Three runners, separated by commas in each of the three flags, make a
+// 2-of-3 quorum (quorum.go): a checked job is ruled only when two of them
+// return matching signed verdicts.
+//
 // The isolated runner (jobcheckd) lives on its own dedicated server,
 // never on Tokyo, London, or sync4. --job-checks docker runs the
 // poster's code on this host and is for development only.
@@ -94,9 +98,9 @@ func main() {
 	fallbacks := flag.Bool("model-fallbacks", true, "let the Claude API re-serve a refused request on another model (server-side fallbacks)")
 	noJudge := flag.Bool("no-judge", false, "rule only on checked jobs (no model, no API key)")
 	jobChecks := flag.String("job-checks", "off", `run checked jobs' checks: "runner" calls the isolated jobcheckd (docs/JOB-CHECK-RUNNER.md; the hosted Arbiter's path), "docker" runs them with the docker CLI on this host (dev only: Docker is as good as root), "off" turns checked jobs down`)
-	jobCheckRunner := flag.String("job-check-runner", "", "jobcheckd base URL, e.g. https://jobcheck.example:8503 (required with --job-checks runner)")
-	jobCheckSecret := flag.String("job-check-secret-file", "", "file holding the HMAC secret shared with jobcheckd (or systemd credential jobcheck-hmac)")
-	jobCheckPub := flag.String("job-check-pubkey", "", "hex Ed25519 public key jobcheckd signs verdicts with")
+	jobCheckRunner := flag.String("job-check-runner", "", "jobcheckd base URL, e.g. https://jobcheck.example:8503 (required with --job-checks runner). Three, separated by commas, make a quorum: a checked job is ruled only when two of the three runners return matching signed verdicts")
+	jobCheckSecret := flag.String("job-check-secret-file", "", "file holding the HMAC secret shared with jobcheckd (or systemd credential jobcheck-hmac). With three runners: three files separated by commas, in the runners' order (or credentials jobcheck-hmac-1, jobcheck-hmac-2, jobcheck-hmac-3), a different secret for each")
+	jobCheckPub := flag.String("job-check-pubkey", "", "hex Ed25519 public key jobcheckd signs verdicts with. With three runners: three keys separated by commas, in the runners' order")
 	maxJudge := flag.Int("max-delivery-bytes", 64<<10, "longest delivery the model judges")
 	maxModelDay := flag.Int("max-model-rulings-per-day", 40, "times the model is asked in a UTC day, whether or not the ask ends in a ruling (0: no limit)")
 	maxModelJobDay := flag.Int("max-model-asks-per-job-per-day", defaultModelAsksPerJobDay, "times the model is asked about one job in a UTC day (0: no limit)")
@@ -169,27 +173,15 @@ func main() {
 	}
 	switch *jobChecks {
 	case "runner":
-		secretPath := *jobCheckSecret
-		if secretPath == "" {
-			if d := os.Getenv("CREDENTIALS_DIRECTORY"); d != "" {
-				p := filepath.Join(d, "jobcheck-hmac")
-				if fileExists(p) {
-					secretPath = p
-				}
-			}
-		}
-		if *jobCheckRunner == "" || secretPath == "" || *jobCheckPub == "" {
-			log.Fatal(`--job-checks runner needs --job-check-runner, --job-check-secret-file (or systemd credential "jobcheck-hmac") and --job-check-pubkey`)
-		}
-		secret, err := jobcheck.LoadSecret(secretPath)
+		clients, err := checkRunnerClients(*jobCheckRunner, *jobCheckSecret, *jobCheckPub, os.Getenv("CREDENTIALS_DIRECTORY"))
 		if err != nil {
 			log.Fatal(err)
 		}
-		pub, err := jobcheck.ParsePublicKey(*jobCheckPub)
-		if err != nil {
-			log.Fatalf("--job-check-pubkey: %v", err)
+		if len(clients) == 1 {
+			svc.remote = clients[0]
+		} else if svc.quorum, err = newCheckQuorum(clients); err != nil {
+			log.Fatal(err)
 		}
-		svc.remote = &jobcheck.Client{BaseURL: *jobCheckRunner, Secret: secret, Pub: pub}
 	case "docker":
 		svc.checks = jobs.DockerRunner{}
 	case "off", "":
@@ -205,7 +197,7 @@ func main() {
 	go svc.run(ctx, 10*time.Second)
 	go svc.runProbes(ctx)
 
-	h := &handler{svc: svc, publicURL: strings.TrimRight(*publicURL, "/"), checksOn: svc.checks != nil || svc.remote != nil,
+	h := &handler{svc: svc, publicURL: strings.TrimRight(*publicURL, "/"), checksOn: svc.checks != nil || svc.remote != nil || svc.quorum != nil,
 		checkSlots: make(chan struct{}, maxChecksInFlight)}
 	srv := &http.Server{Addr: *listen, Handler: h.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
@@ -221,6 +213,9 @@ func main() {
 	log.Printf("arbiter %s on %s (model %s, checks %s) through %s", acc.Address, *listen, judging, *jobChecks, *grpcEndpoint)
 	if svc.remote != nil {
 		log.Printf("checked jobs run on the isolated runner at %s (this host does not run the poster's code)", *jobCheckRunner)
+	}
+	if svc.quorum != nil {
+		log.Printf("checked jobs run on %d isolated runners (%s); %d must return matching signed verdicts (this host does not run the poster's code)", len(svc.quorum.members), *jobCheckRunner, svc.quorum.need)
 	}
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
@@ -764,7 +759,9 @@ func (h *handler) help(w http.ResponseWriter, _ *http.Request) {
 	}
 	checks := "off: a checked job is turned down (the escrow's deadline decides it)"
 	if h.checksOn {
-		if h.svc.remote != nil {
+		if h.svc.quorum != nil {
+			checks = fmt.Sprintf("on: a checked job is put to %d isolated runners (docs/JOB-CHECK-RUNNER.md), each executing its check on the latest delivery; it is ruled only when %d of them return matching signed verdicts for the same job, delivery and check, and otherwise nothing is ruled or settled (check_quorum_failed)", len(h.svc.quorum.members), h.svc.quorum.need)
+		} else if h.svc.remote != nil {
 			checks = "on: a checked job is decided by the isolated runner (docs/JOB-CHECK-RUNNER.md) executing its check on the latest delivery"
 		} else {
 			checks = "on: a checked job is decided by running its check on the latest delivery, in a locked-down container on this host"
@@ -896,4 +893,76 @@ func newCallDeps(client *wallet.Client, w *wallet.Wallet, key, addr, chainID str
 			return nil, fmt.Errorf("%s answered HTTP %d", callURL, res.StatusCode)
 		},
 	}
+}
+
+// checkRunnerClients reads --job-check-runner, --job-check-secret-file
+// and --job-check-pubkey: one runner, or three separated by commas, in
+// the same order in each flag. A secret file left out is systemd's
+// credential jobcheck-hmac (one runner) or jobcheck-hmac-1..3 (three).
+func checkRunnerClients(urls, secretFiles, pubs, credDir string) ([]*jobcheck.Client, error) {
+	// An empty field is refused, not dropped: dropping one from
+	// "k1,,k3,k4" would shift every value after it onto the wrong runner.
+	split := func(flag, s string) ([]string, error) {
+		if strings.TrimSpace(s) == "" {
+			return nil, nil
+		}
+		var out []string
+		for i, f := range strings.Split(s, ",") {
+			if f = strings.TrimSpace(f); f == "" {
+				return nil, fmt.Errorf("%s: value %d is empty (a stray comma?)", flag, i+1)
+			}
+			out = append(out, f)
+		}
+		return out, nil
+	}
+	us, err := split("--job-check-runner", urls)
+	if err != nil {
+		return nil, err
+	}
+	fs, err := split("--job-check-secret-file", secretFiles)
+	if err != nil {
+		return nil, err
+	}
+	ps, err := split("--job-check-pubkey", pubs)
+	if err != nil {
+		return nil, err
+	}
+	n := len(us)
+	if n != 1 && n != quorumRunners {
+		return nil, fmt.Errorf(`--job-checks runner needs --job-check-runner: one jobcheckd URL, or %d separated by commas for a %d-of-%d quorum (got %d)`, quorumRunners, quorumNeed, quorumRunners, n)
+	}
+	if len(ps) != n {
+		return nil, fmt.Errorf("--job-check-pubkey names %d keys for %d runners: one for each, in the same order", len(ps), n)
+	}
+	if len(fs) == 0 && credDir != "" {
+		for i := 0; i < n; i++ {
+			name := "jobcheck-hmac"
+			if n > 1 {
+				name = fmt.Sprintf("jobcheck-hmac-%d", i+1)
+			}
+			if p := filepath.Join(credDir, name); fileExists(p) {
+				fs = append(fs, p)
+			}
+		}
+	}
+	if len(fs) != n {
+		want := `systemd credential "jobcheck-hmac"`
+		if n > 1 {
+			want = `systemd credentials "jobcheck-hmac-1", "jobcheck-hmac-2" and "jobcheck-hmac-3"`
+		}
+		return nil, fmt.Errorf("--job-check-secret-file names %d files for %d runners: one for each, in the same order (or %s)", len(fs), n, want)
+	}
+	var out []*jobcheck.Client
+	for i := range us {
+		secret, err := jobcheck.LoadSecret(fs[i])
+		if err != nil {
+			return nil, err
+		}
+		pub, err := jobcheck.ParsePublicKey(ps[i])
+		if err != nil {
+			return nil, fmt.Errorf("--job-check-pubkey (runner %d): %w", i+1, err)
+		}
+		out = append(out, &jobcheck.Client{BaseURL: us[i], Secret: secret, Pub: pub})
+	}
+	return out, nil
 }

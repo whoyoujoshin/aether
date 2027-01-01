@@ -52,6 +52,18 @@ on a **dedicated server that is never Tokyo, London, or sync4**, verifies
 the signed verdict, and fails closed if the runner is down, times out, or
 returns a bad signature. Until an operator sets that up, a checked job is
 turned down (`checks_off`) and the escrow's deadline decides it.
+
+Given **three runners** (three dedicated servers, each with its own key
+and secret), the Arbiter asks all three and rules only when **two return
+matching signed verdicts** for the same job, delivery hash and check:
+two passes release, two fails refund. Each verdict is bound to the job,
+the delivery's hash, the check's hash and a nonce made for that one
+request, so a runner's verdict can't be replayed or used for another
+job. If the runners disagree with no two matching, or fewer than two
+answer, the request is refused `check_quorum_failed`: no ruling is
+stored and nothing is settled, and the job can be asked about again.
+[JOB-CHECK-RUNNER.md](JOB-CHECK-RUNNER.md#quorum-two-of-three-runners)
+has the rule in full.
 `--job-checks docker` runs the check on the Arbiter host and is for
 development only.
 
@@ -225,8 +237,10 @@ The document names the chain, the arbiter, the job, the escrow, buyer,
 seller, amount, the spec's and delivery's hashes and the delivery
 transaction, how it was decided (`check`, `model` with the model's name, or
 `no-delivery`), the check's result (and, when the isolated runner decided
-it, `checkAttestation`, the signed verdict), or the model's findings, the verdict,
-the reasons and the time.
+it, `checkAttestation`, the signed verdict; when three runners were asked,
+`checkQuorum`: the three pinned runner keys, the matching signed verdicts
+the ruling rests on, and any signed verdict that said otherwise), or the
+model's findings, the verdict, the reasons and the time.
 
 ## Escrowed calls
 
@@ -304,7 +318,13 @@ The Claude API key comes from `ANTHROPIC_API_KEY` or the systemd credential
 `--job-check-runner`, `--job-check-pubkey` and the HMAC secret turns
 checked jobs on; the runner itself is installed only on its dedicated
 server ([JOB-CHECK-RUNNER.md](JOB-CHECK-RUNNER.md)), never on Tokyo,
-London, or sync4. Behind a paywall with `--free /help,/check,/ruling,/rulings`.
+London, or sync4. For the 2-of-3 quorum each of those takes three values
+separated by commas, in the same order: three runner URLs, three public
+keys, and three secrets (credentials `jobcheck-hmac-1`, `-2` and `-3`, or
+three files in `--job-check-secret-file`), for three runners on three
+dedicated servers, none of them Tokyo, London or sync4. The Arbiter
+refuses to start if two of the three share a URL, a key or a secret.
+`scripts/rc/check-quorum.sh` rehearses the quorum on a devnet. Behind a paywall with `--free /help,/check,/ruling,/rulings`.
 On Tokyo, `scripts/agentservices/install-mainnet.sh` with `ARBITER=yes`
 installs both (see the comments at its top). `scripts/rc/arbiter.sh`
 rehearses it on a devnet with a stand-in for the Claude API.
