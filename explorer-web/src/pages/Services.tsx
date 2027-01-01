@@ -9,6 +9,7 @@ import { useNetwork } from "../network";
 
 const X402_LISTING = "https://x402-list.com/services/aether-aethchain-org-aether-1-paid-services";
 const MCP_TC_LISTING = "https://mcp.tc/i/whoyoujoshin-aether";
+const X402BLOCKCHAINS_LISTING = "https://x402blockchains.com/ai-agents-apps/?project=aether-chain-client";
 
 /** What a service was paid, in its own asset (the backend sends a decimal for a known asset, base units otherwise). */
 function volumeText(s: ServiceListing): string {
@@ -348,6 +349,10 @@ export default function Services() {
               <a className="listed-on" href={MCP_TC_LISTING} target="_blank" rel="noopener noreferrer">
                 <img src="/mcp-tc-logo.png" alt="mcp.tc" width={36} height={36} />
                 Listed on mcp.tc
+              </a>
+              <a className="listed-on" href={X402BLOCKCHAINS_LISTING} target="_blank" rel="noopener noreferrer">
+                <img src="/x402blockchains-logo.svg" alt="X402blockchains" width={36} height={36} />
+                Client listed on X402blockchains
               </a>
             </div>
           )}
