@@ -51,8 +51,6 @@ and the largest at about 26%.
 1. **Deposit:** at least 25 AETH (`min_deposit`, 25000000 uaeth). Below that
    the proposal waits up to 14 days for more deposits (anyone may add), then
    expires and the deposit is burned. At or above it, voting opens at once.
-   From block 521,280 a proposal's first deposit must be at least a fifth
-   of it (5 AETH).
 2. **Voting:** 7 days.
 3. **Quorum:** the validators who voted, abstains included, must hold at least
    60% of the active set's total weight. Below that the proposal fails and the
