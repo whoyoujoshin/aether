@@ -1,5 +1,7 @@
 # pip install 'aether-chain-client[openai-agents]'
 # AETHER_MNEMONIC=... OPENAI_API_KEY=... python jobs-openai-agents.py seller | buyer | buyer <jobId>   (AETHER_MODEL picks the model)
+# The SDK uploads a trace of each run (tool inputs and outputs included) to OpenAI by default:
+# OPENAI_AGENTS_DISABLE_TRACING=1 turns that off.
 import os, sys
 from aether_client import AetherClient, Key
 from aether_client.agent_tools import AetherToolkit
