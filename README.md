@@ -105,6 +105,8 @@ The public testnet (`aether-testnet-1`) ran from 2026-10 to 2026-12-05 and is re
 
 ## Quick start (single-node devnet)
 
+For a whole local network in one command (chain, opener, faucet, job board, a paid service, the read-only MCP server and the explorer), see [docs/LOCALNET.md](docs/LOCALNET.md).
+
 ```bash
 # Build
 go build ./...

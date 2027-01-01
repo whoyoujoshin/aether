@@ -1,0 +1,137 @@
+# A whole Aether network on one machine, for building against before
+# touching aether-1 (docs/LOCALNET.md). DEV ONLY: its keys are made at
+# first start, unencrypted, and printed to the log.
+#
+#   docker compose up --build            # from deploy/localnet/
+#   docker compose --profile miner up    # also keep mining, to refill the faucet
+#   bash smoke.sh                        # an end-to-end check against it
+#   docker compose down -v               # stop it and forget the chain and its keys
+#
+# Every container joins the `tools` container's network namespace, so a
+# service is at localhost:<port> for the other containers and, through the
+# ports published below, for programs on this machine: one set of URLs
+# everywhere, which the paywall's 402s and the directory listing name.
+# The ports are published on 127.0.0.1 only.
+name: aether-localnet
+
+x-localnet: &localnet
+  image: ${LOCALNET_IMAGE:-aether-localnet:dev}
+  build:
+    context: ../..
+    dockerfile: deploy/localnet/Dockerfile
+    target: localnet
+  network_mode: "service:tools"
+  restart: unless-stopped
+  environment: &env
+    CHAIN_ID: ${CHAIN_ID:-aether-rc-local}
+    BLOCK_TIME: ${BLOCK_TIME:-2s}
+    FAUCET_AMOUNT: ${FAUCET_AMOUNT:-1000000}
+
+x-keyless: &keyless
+  # The chain's data and the addresses; no keys.
+  volumes:
+    - data:/data
+  depends_on:
+    chain:
+      condition: service_healthy
+
+x-keyed: &keyed
+  volumes:
+    - data:/data
+    - keys:/keys
+  depends_on:
+    chain:
+      condition: service_healthy
+
+services:
+  # Holds the network namespace and the published ports, and is where the
+  # CLIs run: docker compose exec tools aetherd q bank balances aether1...
+  tools:
+    image: ${LOCALNET_IMAGE:-aether-localnet:dev}
+    build:
+      context: ../..
+      dockerfile: deploy/localnet/Dockerfile
+      target: localnet
+    command: ["hold"]
+    restart: unless-stopped
+    environment: *env
+    volumes:
+      - data:/data
+      - keys:/keys
+    ports:
+      - "127.0.0.1:${RPC_PORT:-26657}:26657"      # CometBFT RPC
+      - "127.0.0.1:${GRPC_PORT:-9090}:9090"       # gRPC, no TLS
+      - "127.0.0.1:${REST_PORT:-1317}:1317"       # REST
+      - "127.0.0.1:${OPENER_PORT:-8080}:8080"     # the account opener
+      - "127.0.0.1:${EXPLORER_PORT:-8081}:8081"   # the explorer
+      - "127.0.0.1:${FAUCET_PORT:-8082}:8082"     # the dev faucet
+      - "127.0.0.1:${MCP_PORT:-8090}:8090"        # read-only MCP and A2A
+      - "127.0.0.1:${JOBBOARD_PORT:-8404}:8404"   # the job board's host
+      - "127.0.0.1:${HELLO_PORT:-8411}:8411"      # the hello paywall
+
+  chain:
+    <<: *localnet
+    command: ["chain"]
+    volumes:
+      - data:/data
+      - keys:/keys
+    depends_on:
+      - tools
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/localnet-entrypoint", "ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 5s
+
+  # Runs once: mines the first AETH, funds the opener, the faucet and the
+  # services' payee, and prints the dev keys.
+  bootstrap:
+    <<: [*localnet, *keyed]
+    command: ["bootstrap"]
+    restart: "no"
+
+  opener:
+    <<: [*localnet, *keyed]
+    command: ["opener"]
+
+  faucet:
+    <<: [*localnet, *keyed]
+    command: ["faucet"]
+
+  jobboard:
+    <<: [*localnet, *keyless]
+    command: ["jobboard"]
+
+  agentservices:
+    <<: [*localnet, *keyless]
+    command: ["agentservices"]
+
+  paywall-hello:
+    <<: [*localnet, *keyless]
+    command: ["paywall"]
+
+  # Runs once: the payee lists hello in the on-chain directory.
+  list-hello:
+    <<: [*localnet, *keyed]
+    command: ["list"]
+    restart: "no"
+
+  mcp:
+    <<: [*localnet, *keyless]
+    command: ["mcp"]
+
+  explorer:
+    <<: [*localnet, *keyless]
+    command: ["explorer"]
+
+  # Optional: keeps mining with the founder's key and passes what it mines
+  # on to the faucet. docker compose --profile miner up
+  miner:
+    <<: [*localnet, *keyed]
+    profiles: ["miner"]
+    command: ["miner"]
+
+volumes:
+  data:
+  keys:
