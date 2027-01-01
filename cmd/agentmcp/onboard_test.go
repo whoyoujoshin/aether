@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -112,4 +114,33 @@ func TestInit_CreatesFundsAndPrintsClientConfig(t *testing.T) {
 	require.Contains(t, buf.String(), "Using the existing agent account "+addr)
 	require.NotContains(t, buf.String(), "recovery phrase")
 	require.Contains(t, buf.String(), "--grpc localhost:9090 --rpc http://localhost:26657", "a devnet gets no public defaults")
+}
+
+func TestInit_CarriesTheMiningCapIntoEveryConfig(t *testing.T) {
+	setupAgent(t)
+	keys := filepath.Join(t.TempDir(), "keys")
+	var buf bytes.Buffer
+	origOut := initOut
+	initOut = &buf
+	t.Cleanup(func() { initOut = origOut })
+
+	// Without the flag the configs leave the cap to agentmcp's default.
+	require.NoError(t, runInit([]string{"--keyring-dir", keys, "--no-faucet", "--chain-id", "aether-devnet"}))
+	require.Equal(t, 1, strings.Count(buf.String(), "--mining-max-threads"), "only the closing note names it")
+	require.Contains(t, buf.String(), "Mining: start_mining may use 1 CPU thread(s)")
+
+	// With it, every host's config carries the owner's cap.
+	buf.Reset()
+	require.NoError(t, runInit([]string{"--keyring-dir", keys, "--no-faucet", "--chain-id", "aether-devnet", "--mining-max-threads", "0"}))
+	out := buf.String()
+	require.Contains(t, out, "claude mcp add aether-wallet -- agentmcp")
+	// Claude Code, the JSON config, Codex, VS Code and OpenClaw each name
+	// the cap once, and the closing note once more.
+	require.Equal(t, 6, strings.Count(out, "--mining-max-threads"), out)
+	require.Equal(t, 2, strings.Count(out, "--mining-max-threads 0\n"), "the two shell lines")
+	require.Equal(t, 3, strings.Count(out, `"--mining-max-threads",`), "the three JSON configs")
+	require.Contains(t, out, "Mining: off (--mining-max-threads 0).")
+
+	// A cap past this computer's CPUs is refused before anything is made.
+	require.Error(t, runInit([]string{"--keyring-dir", keys, "--no-faucet", "--chain-id", "aether-devnet", "--mining-max-threads", strconv.Itoa(runtime.NumCPU() + 1)}))
 }

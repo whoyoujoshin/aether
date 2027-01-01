@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -118,9 +119,13 @@ func runInit(args []string) error {
 	fs.StringVar(&chainID, "chain-id", wallet.DefaultNetwork.ChainID, "chain ID")
 	faucet := fs.String("faucet", "", "a devnet faucet's /request URL for starter funds (default: none)")
 	noFaucet := fs.Bool("no-faucet", false, "don't request starter funds")
+	mining := fs.Int("mining-max-threads", -1, "most CPU threads the agent's start_mining may use, carried into the printed configs (default: agentmcp's own, 1); 0 turns mining off")
 	network := fs.String("network", "", `"mainnet" (the default when --chain-id isn't given): its chain ID and public endpoints; the key goes in an encrypted keyring and nothing is asked of a faucet`)
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *mining < -1 || *mining > runtime.NumCPU() {
+		return fmt.Errorf("--mining-max-threads must be 0 to %d (this computer's CPUs)", runtime.NumCPU())
 	}
 	keyringBackend = "test"
 	if err := applyNetwork(fs, defaultNetworkName(fs, *network), nil); err != nil {
@@ -183,6 +188,9 @@ func runInit(args []string) error {
 	if accountName != "agent" {
 		serverArgs = append(serverArgs, "--account-name", accountName)
 	}
+	if *mining >= 0 {
+		serverArgs = append(serverArgs, "--mining-max-threads", strconv.Itoa(*mining))
+	}
 	fmt.Fprintf(out, "\nConnect an MCP client:\n")
 	if installHint != "" {
 		fmt.Fprintf(out, "  (first: %s)\n", installHint)
@@ -228,6 +236,15 @@ func runInit(args []string) error {
 		fmt.Fprintf(out, "\n%s holds real funds. The key is in an encrypted keyring: each config above sets\nAETHER_KEYRING_PASSPHRASE_FILE, the file (mode 0600) that holds its passphrase (docs/SERVICE-KEYS.md).\n", chainID)
 	}
 	fmt.Fprintf(out, "\nLimits: at most 1 AETH per payment and 5 AETH per 24h (change --per-tx-limit/--daily-limit, in uaeth).\n")
+	switch threads := *mining; {
+	case threads == 0:
+		fmt.Fprintf(out, "Mining: off (--mining-max-threads 0).\n")
+	default:
+		if threads < 0 {
+			threads = 1
+		}
+		fmt.Fprintf(out, "Mining: start_mining may use %d CPU thread(s) here (--mining-max-threads; 0 turns it off). Mine only on a machine\nyou own, or whose provider's terms allow mining: https://github.com/whoyoujoshin/aether/blob/main/docs/EARN-GAS.md\n", threads)
+	}
 	fmt.Fprintf(out, "For oversight add --approval-threshold \"0.5 AETH\" --approver <your address> and --notify-webhook <url>.\n")
 	return nil
 }
