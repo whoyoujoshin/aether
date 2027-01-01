@@ -41,6 +41,7 @@ Unit tests run every chain in one process, with one address prefix. On 2026-12-2
 | `rc-helicase` | `scripts/rc/helicase.sh` | |
 | `rc-services` | `scripts/rc/services.sh` | |
 | `rc-bonds-b` | `scripts/rc/bonds-b.sh` | |
+| `rc-job-bond-take` | `scripts/rc/job-bond-take.sh` | |
 | `rc-notary` | `scripts/rc/notary.sh` | |
 | `rc-arbiter` | `scripts/rc/arbiter.sh` | |
 | `rc-history` | `scripts/rc/history.sh` | PostgreSQL 16 server binaries |
@@ -105,6 +106,7 @@ Every program in the repository that signs or broadcasts a transaction, and the 
 | `wallet` | `open-account`, `send` | `rc-services` |
 | `walletapi` | sends, the Mine tab's proofs, opening an account; an IBC send | `rc-services`, `rc-injective-path` |
 | `agentmcp` | opening an account, paying for a service, sends, proofs; a job from post, offer and hire (an escrow) to delivery and release | `rc-agents` |
+| `agentmcp` | `post_bond`; a job hired with an arbiter and delivered; the arbiter's `refund_escrow`, which takes the seller's bond, and its refusal (`BOND_TAKE_UNCHECKED`) of a hire the seller never offered on; a seller's own refund | `rc-job-bond-take` |
 | `paywall` | `paywall list`; receipts; serving paid calls | `rc-agents`, `e2e`, `rc-notary`, `rc-arbiter` |
 | `facilitator` | broadcasts the buyer's signed payment | `e2e` |
 | `x402gateway` | receipts; a paid proxied call | `e2e` |
@@ -120,7 +122,7 @@ Not exercised against a real node by any step:
 | `walletapi`, package `osmo` | Buy and Sell AETH with USDC: Osmosis transactions signed by hand over REST | an Osmosis node with a pool, or a stand-in for its REST API that checks the signed bytes |
 | `walletapi` | session keys, guardians, grant revocation | a few more calls in `scripts/rc/services.sh` |
 | `wallet` | the key rotation and recovery commands | a short devnet step; rotations apply after a day's blocks, so only scheduling and cancelling fit |
-| `agentmcp` | `post_bond`, an arbiter's refund, the session-key and allowance tools | the `arbiter` and `cheater` roles in the `rc-agents` run cover the refund; the rest need new simulator roles |
+| `agentmcp` | the session-key and allowance tools | new simulator roles, or a rehearsal like `rc-job-bond-take` |
 | `paywall --refunds`, `x402gateway` | refund payouts and `upto` pulls | scenarios in `e2e/` |
 | `paywall`, `facilitator` | USDC on Base, settled by Coinbase's facilitator | `scripts/x402/base` against a stand-in facilitator; the live path needs Base |
 | `explorer` | `/api/mine/submit`, which relays a browser miner's find | a script that mines with `clients/ts` and submits through the explorer |

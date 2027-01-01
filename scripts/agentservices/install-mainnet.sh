@@ -76,6 +76,9 @@
 #   ARBITER_JOB_CHECK_RUNNER=https://<dedicated-runner>:8503
 #   ARBITER_JOB_CHECK_PUBKEY=<hex from jobcheckd init-key>
 #   ARBITER_JOB_CHECK_HMAC_CREDENTIAL=/etc/credstore.encrypted/aether-arbiter-jobcheck-hmac
+# Three runners, for the 2-of-3 quorum (docs/JOB-CHECK-RUNNER.md, Quorum):
+# give each of the three variables three values separated by commas, in
+# the same order (three URLs, three keys, three sealed secrets).
 # Its paywall (ARBITER_PAYWALL_PORT, default 8417) charges ARBITER_PRICE
 # for a ruling (default 20 AETH, plus BASE_PRICES' arbiter= on Base, with
 # 600 s for a Base authorization since a ruling can take minutes) and
@@ -166,10 +169,22 @@ if [ "$ARBITER" = yes ]; then
   fi
   [ "$JOBBOARD" = yes ] || { echo "ARBITER=yes needs JOBBOARD=yes: it reads specs and deliveries from the job board's host" >&2; exit 1; }
   if [ "$ARBITER_JOB_CHECKS" = runner ]; then
-    [ -n "$ARBITER_JOB_CHECK_RUNNER" ] && [ -n "$ARBITER_JOB_CHECK_PUBKEY" ] && [ -n "$ARBITER_JOB_CHECK_HMAC_CREDENTIAL" ] && [ -f "$ARBITER_JOB_CHECK_HMAC_CREDENTIAL" ] || {
+    [ -n "$ARBITER_JOB_CHECK_RUNNER" ] && [ -n "$ARBITER_JOB_CHECK_PUBKEY" ] && [ -n "$ARBITER_JOB_CHECK_HMAC_CREDENTIAL" ] || {
       echo "ARBITER_JOB_CHECKS=runner needs ARBITER_JOB_CHECK_RUNNER, ARBITER_JOB_CHECK_PUBKEY and ARBITER_JOB_CHECK_HMAC_CREDENTIAL (docs/JOB-CHECK-RUNNER.md)" >&2
       exit 1
     }
+    # One runner, or three for the 2-of-3 quorum: the same number of
+    # URLs, keys and sealed secrets, in the same order.
+    IFS=, read -ra jc_urls <<< "$ARBITER_JOB_CHECK_RUNNER"
+    IFS=, read -ra jc_pubs <<< "$ARBITER_JOB_CHECK_PUBKEY"
+    IFS=, read -ra jc_creds <<< "$ARBITER_JOB_CHECK_HMAC_CREDENTIAL"
+    { [ "${#jc_urls[@]}" = 1 ] || [ "${#jc_urls[@]}" = 3 ]; } && [ "${#jc_pubs[@]}" = "${#jc_urls[@]}" ] && [ "${#jc_creds[@]}" = "${#jc_urls[@]}" ] || {
+      echo "ARBITER_JOB_CHECK_RUNNER, ARBITER_JOB_CHECK_PUBKEY and ARBITER_JOB_CHECK_HMAC_CREDENTIAL each name one runner, or three separated by commas (docs/JOB-CHECK-RUNNER.md, Quorum)" >&2
+      exit 1
+    }
+    for f in "${jc_creds[@]}"; do
+      [ -f "$f" ] || { echo "ARBITER_JOB_CHECK_HMAC_CREDENTIAL: $f isn't a file" >&2; exit 1; }
+    done
   elif [ "$ARBITER_JOB_CHECKS" != off ]; then
     echo "ARBITER_JOB_CHECKS=$ARBITER_JOB_CHECKS: hosted installs use off or runner (docker stays on the Arbiter host and is not used here)" >&2
     exit 1
@@ -384,6 +399,11 @@ if [ "$ARBITER" = yes ]; then
   if [ "$ARBITER_JOB_CHECKS" = runner ]; then
     checks_flag=" --job-checks runner --job-check-runner $ARBITER_JOB_CHECK_RUNNER --job-check-pubkey $ARBITER_JOB_CHECK_PUBKEY"
     hmac_line="LoadCredentialEncrypted=jobcheck-hmac:$ARBITER_JOB_CHECK_HMAC_CREDENTIAL"
+    if [ "${#jc_creds[@]}" = 3 ]; then
+      hmac_line="LoadCredentialEncrypted=jobcheck-hmac-1:${jc_creds[0]}
+LoadCredentialEncrypted=jobcheck-hmac-2:${jc_creds[1]}
+LoadCredentialEncrypted=jobcheck-hmac-3:${jc_creds[2]}"
+    fi
   fi
   # The paywall below settles Base payments before the Arbiter is asked
   # (--base-settle-first), so the Arbiter is told nobody is charged only

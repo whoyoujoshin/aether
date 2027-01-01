@@ -74,12 +74,10 @@ height plus one. Do this before registering and mining.
 
 ### 1. Install and initialize
 
-Use the current release,
-[v1.0.19](https://github.com/whoyoujoshin/aether/releases/tag/v1.0.19),
-and check its sha256. The Linux `aetherd` is
-`a726ee3c142e1b49e4a6ff4911a3da1286db5e5d7705f50b5c8709aac5c8596d`.
-Any v1.0.6 or later also works: seed2's snapshots are all past height
-66,240, the last consensus change.
+Use the [latest release](https://github.com/whoyoujoshin/aether/releases/latest)
+and check its `aetherd` against the release's `SHA256SUMS`. It has to be
+v1.0.33 or later: every node needs that before block 520,680, and an
+older `aetherd` stops at the first rule change it doesn't know.
 
 ```bash
 aetherd init <your-name> --chain-id aether-1

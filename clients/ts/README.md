@@ -117,9 +117,15 @@ const agentkit = await AgentKit.from({ walletProvider, actionProviders: [aetherA
 // GOAT SDK: a plugin beside the others
 import { aether } from "aether-chain-client/goat";
 const tools = await getOnChainTools({ wallet, plugins: [aether(kit)] });
+
+// Vercel AI SDK: a tool set for generateText / streamText
+import { aetherTools } from "aether-chain-client/ai-sdk";
+const { text } = await generateText({ model, tools: aetherTools(kit), stopWhen: stepCountIs(8), prompt });
 ```
 
-Both need `zod` (AgentKit and GOAT already depend on it) and work whatever
+All three need `zod` (the frameworks already depend on it). `aetherTools(kit, { only: [...] })`
+gives the AI SDK just the named tools (checked with `ai` 4.3, 5.0, 6.0 and 7.1). **`aether-chain-client/ai-sdk` is not on npm yet:**
+it ships in the release after 1.0.35, and the import fails on 1.0.35 or older; until then build this folder from the repository. AgentKit and GOAT work whatever
 network or chain the framework's own wallet is on: they pay from the Aether key
 in the toolkit, within its limits. Checked with AgentKit 0.10 (and its LangChain
 adapter) and GOAT 0.5 (and its Vercel AI adapter). For ElizaOS, use

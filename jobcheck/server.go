@@ -134,6 +134,9 @@ func (s *Server) runCheck(w http.ResponseWriter, r *http.Request) {
 		Seconds:      res.Seconds,
 		Runner:       PublicKeyHex(s.Key),
 	}
+	if req.Nonce != "" {
+		v.Version, v.CheckHash, v.Nonce = Version2, CheckHash(req.Check), req.Nonce
+	}
 	if v.OutputHash == "" {
 		v.OutputHash = jobs.Hash(nil)
 	}

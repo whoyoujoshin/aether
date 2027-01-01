@@ -355,3 +355,106 @@ func TestDockerReal(t *testing.T) {
 		t.Fatalf("oversized output: %v", err)
 	}
 }
+
+// A request with a nonce gets a Version2 verdict that repeats the nonce
+// and names the check's hash; one without gets the Version verdict it
+// always got, byte for byte.
+func TestVerdictBoundToItsRequest(t *testing.T) {
+	h := newHarness(t, Mock{})
+	check := jobs.Check{Image: testImage, Command: []string{"true"}, Script: "exit 0\n", TimeoutSeconds: 30}
+	a, err := h.client.RunJob(context.Background(), "0123456789abcdef", check, []byte("PASS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := h.client.RunJob(context.Background(), "0123456789abcdef", check, []byte("PASS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []Verdict{a.Verdict, b.Verdict} {
+		if v.Version != Version2 || !ValidNonce(v.Nonce) || v.CheckHash != CheckHash(check) {
+			t.Fatalf("%+v", v)
+		}
+	}
+	if a.Verdict.Nonce == b.Verdict.Nonce || a.VerdictJSON == b.VerdictJSON {
+		t.Fatal("two requests got one nonce")
+	}
+	// The check's hash moves with any part of the check.
+	other := check
+	other.Script = "exit 1\n"
+	if CheckHash(other) == CheckHash(check) || !jobs.ValidHash(CheckHash(check)) {
+		t.Fatal("check hash")
+	}
+
+	// No nonce: the old verdict. Its JSON has neither new field.
+	post := func(req Request) SignedVerdict {
+		t.Helper()
+		body, _ := json.Marshal(req)
+		r, _ := http.NewRequest(http.MethodPost, h.srv.URL+"/v1/run", bytes.NewReader(body))
+		SignRequest(h.secret, r, body, time.Now())
+		res, err := h.srv.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		raw, _ := io.ReadAll(res.Body)
+		var s SignedVerdict
+		if res.StatusCode != http.StatusOK || json.Unmarshal(raw, &s) != nil {
+			t.Fatalf("HTTP %d: %s", res.StatusCode, raw)
+		}
+		return s
+	}
+	base := Request{Version: RequestVersion, JobID: "0123456789abcdef", DeliveryHash: jobs.Hash([]byte("PASS")), Delivery: []byte("PASS"), Check: check}
+	old := post(base)
+	if err := Verify(h.pub, old); err != nil {
+		t.Fatal(err)
+	}
+	if old.Verdict.Version != Version || strings.Contains(old.VerdictJSON, "nonce") || strings.Contains(old.VerdictJSON, "checkHash") {
+		t.Fatalf("a request without a nonce got %s", old.VerdictJSON)
+	}
+
+	// A malformed nonce is refused; a Version verdict can't carry one, and
+	// a Version2 verdict can't lack one.
+	bad := base
+	bad.Nonce = "NOT-A-NONCE"
+	body, _ := json.Marshal(bad)
+	r, _ := http.NewRequest(http.MethodPost, h.srv.URL+"/v1/run", bytes.NewReader(body))
+	SignRequest(h.secret, r, body, time.Now())
+	res, err := h.srv.Client().Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a malformed nonce: HTTP %d", res.StatusCode)
+	}
+	v1 := old.Verdict
+	v1.Nonce = strings.Repeat("a", NonceLength)
+	if _, err := SignVerdict(h.priv, v1, ""); err == nil {
+		t.Fatal("a v1 verdict with a nonce was signed")
+	}
+	v2 := a.Verdict
+	v2.Nonce = ""
+	if _, err := SignVerdict(h.priv, v2, ""); err == nil {
+		t.Fatal("a v2 verdict without a nonce was signed")
+	}
+}
+
+// The client refuses a runner that answers with the old, unbound verdict.
+func TestClientRefusesUnboundVerdict(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(nil)
+	secret := []byte(strings.Repeat("s", 32))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req Request
+		_ = json.Unmarshal(body, &req)
+		s, _ := SignVerdict(priv, Verdict{Version: Version, JobID: req.JobID, DeliveryHash: req.DeliveryHash, Image: req.Check.Image,
+			Passed: true, OutputHash: jobs.Hash(nil), Runner: PublicKeyHex(priv)}, "")
+		_ = json.NewEncoder(w).Encode(s)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Secret: secret, Pub: priv.Public().(ed25519.PublicKey), HTTP: srv.Client()}
+	_, err := c.RunJob(context.Background(), "0123456789abcdef", jobs.Check{Image: testImage, Command: []string{"true"}}, []byte("PASS"))
+	if err == nil || !strings.Contains(err.Error(), "bind") {
+		t.Fatalf("an unbound verdict was accepted: %v", err)
+	}
+}

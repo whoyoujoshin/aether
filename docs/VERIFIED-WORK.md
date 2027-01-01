@@ -222,6 +222,7 @@ From the research's regulation section. Not legal advice:
 |---|---|
 | 1. Checked jobs in agentmcp, the TypeScript and Python toolkits and the ElizaOS plugin | Built; run end to end on a devnet (`JOBCLIENTS=yes CHECKED=yes`) |
 | Isolated runner for the hosted Arbiter (`jobcheckd`, `--job-checks runner`) | Built; runs on a dedicated server, never on Tokyo, London, or sync4 ([JOB-CHECK-RUNNER.md](JOB-CHECK-RUNNER.md)) |
+| 2-of-3 runner quorum for the hosted Arbiter (three `jobcheckd`, two matching signed verdicts) | Built, not deployed ([JOB-CHECK-RUNNER.md](JOB-CHECK-RUNNER.md#quorum-two-of-three-runners)); one operator's three runners, not the verifier set of step 3 |
 | 2. Pilot and measurement | Next |
 | 3. Optimistic check-gated release, verifier set | Plan, needs the pilot and counsel |
 | 4. ERC-8004, x402 funding, Kleros routing | Plan |

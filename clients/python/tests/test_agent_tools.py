@@ -193,7 +193,7 @@ def test_specs_and_dispatch(kit):
 def test_langchain_tools(kit):
     pytest.importorskip("langchain_core")
     tools = {t.name: t for t in kit.langchain()}
-    assert len(tools) == 7
+    assert len(tools) == 40
     send = tools["aether_send_payment"]
     assert "never pays twice" in send.description
     assert send.args["amount"]["description"].startswith("with its unit")

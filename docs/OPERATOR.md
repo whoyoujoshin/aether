@@ -7,7 +7,8 @@ are the reference it points into, written for `aether-1`.
 
 ## Joining aether-1
 
-1. **Get `aetherd` v1.0.2 or later**, from the
+1. **Get the latest `aetherd`** (v1.0.33 or later: every node needs it
+   before block 520,680), from the
    [latest release](https://github.com/whoyoujoshin/aether/releases/latest)
    or built with `scripts/rc/build-aetherd.sh` (section 1), and check its
    sha256 against the release. One binary replays the chain from block 1:
@@ -28,7 +29,8 @@ are the reference it points into, written for `aether-1`.
    `minimum-gas-prices = "0.0001uaeth"` (older releases wrote
    `0.0001aeth`, a denom nobody pays in, so the node refused every fee) and
    `timeout_commit = "5s"`. Then `aetherd start` and wait until
-   `aetherd status` shows `catching_up: false`.
+   `curl -s localhost:26657/status | grep catching_up` shows
+   `"catching_up": false`.
 
    **On Linux,** [`scripts/install-aether-node.sh`](../scripts/install-aether-node.sh)
    does steps 1 to 6 in one command, as root on a fresh server

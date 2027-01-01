@@ -19,6 +19,7 @@ type arbiterMetrics struct {
 	modelAsks      *metrics.CounterVec
 	settleFailures *metrics.Counter
 	unsettled      *metrics.Gauge
+	quorum         *metrics.CounterVec
 }
 
 func newArbiterMetrics() *arbiterMetrics {
@@ -33,6 +34,7 @@ func newArbiterMetrics() *arbiterMetrics {
 	m.modelAsks = r.CounterVec("aether_arbiter_model_asks_total", "Times the model was asked, by how it ended (ruled, declined, error).", "result")
 	m.settleFailures = r.Counter("aether_arbiter_settlement_failures_total", "Settling transactions that failed in their block (each is signed again while the escrow is open).")
 	m.unsettled = r.Gauge("aether_arbiter_unsettled_rulings", "Rulings whose settlement failed in a block and whose escrow is still open. Alert when this stays above 0.")
+	m.quorum = r.CounterVec("aether_arbiter_check_quorum_total", "Checked jobs put to the three check runners, by how it ended (agreed, dissent: two agreed and one said otherwise, failed: no quorum or the request ended first, nothing ruled).", "result")
 	m.unsettled.Set(0)
 	m.up.Set(1)
 	return m
@@ -87,5 +89,20 @@ func (m *arbiterMetrics) observeModelAsk(err error) {
 		m.modelAsks.Inc("declined")
 	default:
 		m.modelAsks.Inc("error")
+	}
+}
+
+// observeQuorum counts one checked job put to a quorum of runners.
+func (m *arbiterMetrics) observeQuorum(on bool, q *CheckQuorum, err error) {
+	if m == nil || !on {
+		return
+	}
+	switch {
+	case err != nil || q == nil:
+		m.quorum.Inc("failed")
+	case len(q.Dissent) > 0:
+		m.quorum.Inc("dissent")
+	default:
+		m.quorum.Inc("agreed")
 	}
 }

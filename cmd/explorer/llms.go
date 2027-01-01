@@ -104,6 +104,7 @@ func handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 	p("- [Paid APIs](%s/api/services): services announced on chain, with prices and payment activity; charge for your own with `cmd/paywall` (x402-style HTTP 402)", host)
 	p("- [x402 discovery](%s/discovery/resources): the same directory as GET /discovery/resources (and /discovery/search) in the x402 v2 catalog shape", host)
 	p("- [Clients](%s/tree/main/clients): TypeScript and Python: keys, payments, paid APIs (buying and selling)", repoURL)
+	p("- [Security budget](%s/api/security-budget): an estimate, not a guarantee, of what renting enough CPUs to take over two thirds of the voting power through the seat rule would cost (and one third, enough to stop blocks), with the measured hash rate, every input and its date, and what the estimate leaves out (owned hardware, GPUs); the page is %s/security", host, host)
 	p("- [Miner alerts](%s#miner-and-validator-alerts): `cmd/minerwatch` pushes signed webhooks when a PoW submission lands or fails, the validator set picks or drops you, an epoch is about to close without you on track, your balance runs low, or the chain stalls. `cmd/chainwatch` watches node RPCs for a stuck tip, a node behind or catching up, and a validator that cannot be stopped without halting the chain", repoURL)
 	p("")
 	p("## Optional")
@@ -153,7 +154,7 @@ func handleRobotsTxt(w http.ResponseWriter, r *http.Request) {
 
 // sitemapPaths are the explorer's fixed pages and machine-readable files.
 var sitemapPaths = []string{
-	"/", "/blocks", "/validators", "/governance", "/ibc", "/services", "/job-board", "/job-board/start", "/job-board/feed.atom", "/arena", "/agents", "/mine", "/about",
+	"/", "/blocks", "/validators", "/governance", "/ibc", "/services", "/job-board", "/job-board/start", "/job-board/feed.atom", "/arena", "/agents", "/mine", "/security", "/about",
 	"/llms.txt", "/start.md", "/api/openapi.json",
 }
 

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -59,12 +61,41 @@ func (c *Client) Health(ctx context.Context) error {
 	return nil
 }
 
+// NewNonce is a fresh random nonce for one request.
+func NewNonce() (string, error) {
+	var b [NonceLength / 2]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
 // RunJob asks the runner to execute check on delivery for jobID and
 // returns the verified signed verdict. Any failure is an error: the
 // caller must not invent a pass or a fail.
+//
+// Every call makes a fresh nonce, and the verdict is accepted only if it
+// is signed by the pinned key and names this job, this delivery's hash,
+// this check's hash, the check's image and that nonce. So a verdict the
+// runner (or anyone on the path) kept from an earlier request, or one
+// made for another job, delivery or check, is refused.
 func (c *Client) RunJob(ctx context.Context, jobID string, check jobs.Check, delivery []byte) (SignedVerdict, error) {
+	nonce, err := NewNonce()
+	if err != nil {
+		return SignedVerdict{}, err
+	}
+	return c.RunJobNonce(ctx, jobID, check, delivery, nonce)
+}
+
+// RunJobNonce is RunJob with a nonce the caller made, so that the caller
+// can test the verdict's nonce itself. The nonce must be fresh: one
+// request, one nonce.
+func (c *Client) RunJobNonce(ctx context.Context, jobID string, check jobs.Check, delivery []byte, nonce string) (SignedVerdict, error) {
 	if err := check.Validate(); err != nil {
 		return SignedVerdict{}, err
+	}
+	if !ValidNonce(nonce) {
+		return SignedVerdict{}, fmt.Errorf("a nonce is %d lowercase hex digits", NonceLength)
 	}
 	body, err := json.Marshal(Request{
 		Version:      RequestVersion,
@@ -72,6 +103,7 @@ func (c *Client) RunJob(ctx context.Context, jobID string, check jobs.Check, del
 		DeliveryHash: jobs.Hash(delivery),
 		Delivery:     delivery,
 		Check:        check,
+		Nonce:        nonce,
 	})
 	if err != nil {
 		return SignedVerdict{}, err
@@ -110,5 +142,17 @@ func (c *Client) RunJob(ctx context.Context, jobID string, check jobs.Check, del
 	if signed.Verdict.Image != check.Image {
 		return SignedVerdict{}, fmt.Errorf("verdict image %s, want %s", signed.Verdict.Image, check.Image)
 	}
+	if signed.Verdict.Version != Version2 {
+		return SignedVerdict{}, fmt.Errorf("verdict version %s, want %s: the runner didn't bind its verdict to this request (an older jobcheckd?)", signed.Verdict.Version, Version2)
+	}
+	if signed.Verdict.CheckHash != CheckHash(check) {
+		return SignedVerdict{}, fmt.Errorf("verdict checkHash does not match the job's check")
+	}
+	if signed.Verdict.Nonce != nonce {
+		return SignedVerdict{}, fmt.Errorf("verdict nonce is not this request's: a verdict from another request")
+	}
+	// The output isn't under the signature: keep no more of it than a
+	// runner sends.
+	signed.Output = BoundOutput(signed.Output)
 	return signed, nil
 }
