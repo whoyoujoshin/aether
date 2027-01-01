@@ -35,9 +35,9 @@
 #                    arbiter, jobcheckd and the job board against a local node)
 #   rc-*             the rehearsals: each a devnet on this machine, one at a time
 #
-# Rehearsals run by default: injective-path, helicase, services, bonds-b, notary,
-# arbiter, history, agents, clients, halt-rescue, drills, staged-takeover,
-# solo-launch, tmkms. Not by default: rc-cometbft-swap, which rehearses
+# Rehearsals run by default: injective-path, helicase, services, bonds-b,
+# job-bond-take, notary, arbiter, history, agents, clients, halt-rescue, drills,
+# staged-takeover, solo-launch, tmkms. Not by default: rc-cometbft-swap, which rehearses
 # one past upgrade and needs OLD_REF, a commit still on CometBFT
 # v0.38.26 (name it with --only to run it).
 #
@@ -98,6 +98,7 @@ rc-injective-path|1500|yes|26656 26657 26658 9090 26556 26557 26558 9080 18097 1
 rc-helicase|1200|yes|26656 26657 26658 9090 26556 26557 26558 9080|Helicase: the proposer's own relaying, two chains
 rc-services|1800|yes|26656 26657 26658 9090 18080 18336 18490|the wallet CLI, walletapi (Aether Pay's back end), the opener, auxpowd
 rc-bonds-b|900|yes|26656 26657 26658 9090|bonds version B through real transactions
+rc-job-bond-take|1200|yes|26656 26657 26658 9090 8404|agentmcp: a job from post to an arbiter's refund that takes the seller's bond
 rc-notary|900|yes|26656 26657 26658 9090 8501 8516|notary and its paywall
 rc-arbiter|1200|yes|26656 26657 26658 9090 8404 8502 8517 8599|the Arbiter, job board host and paywall
 rc-check-quorum|1200|yes|26656 26657 26658 9090 8404 8502 8511 8512 8513|the Arbiter's 2-of-3 check-runner quorum, three local jobcheckd (needs openssl)
@@ -267,6 +268,7 @@ step_rc_injective_path() { rehearsal scripts/rc/injective-path.sh; }
 step_rc_helicase() { rehearsal scripts/rc/helicase.sh; }
 step_rc_services() { rehearsal scripts/rc/services.sh; }
 step_rc_bonds_b() { rehearsal scripts/rc/bonds-b.sh; }
+step_rc_job_bond_take() { rehearsal scripts/rc/job-bond-take.sh; }
 step_rc_notary() { rehearsal scripts/rc/notary.sh; }
 step_rc_arbiter() { rehearsal scripts/rc/arbiter.sh; }
 step_rc_check_quorum() { rehearsal scripts/rc/check-quorum.sh; }
@@ -349,6 +351,7 @@ check_rc_injective_path() { want "$1" '^PASS: injective path rehearsal'; }
 check_rc_helicase() { want "$1" '^PASS: helicase rehearsal'; }
 check_rc_services() { want "$1" '^PASS: services rehearsal'; }
 check_rc_bonds_b() { want "$1" '^PASS: bonds version B'; }
+check_rc_job_bond_take() { want "$1" '^PASS: job bond take on'; }
 check_rc_notary() { want "$1" '^PASS: notary on'; }
 check_rc_arbiter() { want "$1" '^PASS: arbiter on'; }
 check_rc_history() { want "$1" '^PASS$'; }
