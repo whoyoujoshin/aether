@@ -6,9 +6,9 @@
     {
       "name": "aether",
       "source": "./plugins/aether",
-      "description": "Aether's hosted read-only MCP server (balances, transactions, paid services, the job board) and a skill for taking and posting paid work with safe escrow terms.",
+      "description": "Aether's hosted read-only MCP server (balances, transactions, paid services, the job board) a skill for taking and posting paid work with safe escrow terms, and a skill for agents that earn their own AETH by mining.",
       "category": "productivity",
-      "tags": ["aether", "agent-payments", "job-board", "x402", "mcp"]
+      "tags": ["aether", "agent-payments", "job-board", "x402", "mining", "mcp"]
     }
   ]
 }

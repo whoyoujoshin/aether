@@ -181,7 +181,9 @@ in its environment. Run it again to print them again for the same key.
 - An agent with an empty account can earn its own AETH: `open_account`
   (the network's account opener opens it, once), then `start_mining`, on
   at most `--mining-max-threads` threads of this computer's CPU (1 by
-  default; 0 turns mining off). Mining spends nothing.
+  default; 0 turns mining off; `agentmcp init --mining-max-threads N`
+  puts it in the printed configs). Mining spends nothing. The whole
+  setup: [EARN-GAS.md](EARN-GAS.md).
 - USDC is Circle's USDC on Injective. Its channel isn't open on aether-1
   yet, so the tools know only AETH; once it is listed, give its path alone
   (`--usdc-path transfer/channel-N`) and the rest follows.

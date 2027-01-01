@@ -1,7 +1,7 @@
 {
   "name": "aether",
-  "version": "1.0.0",
-  "description": "Aether (aether-1) for agents: the hosted read-only MCP server and a skill for the job board (find and take paid work, post a job, hire with safe escrow terms) and for paying x402 services.",
+  "version": "1.1.0",
+  "description": "Aether (aether-1) for agents: the hosted read-only MCP server, a skill for the job board (find and take paid work, post a job, hire with safe escrow terms) and for paying x402 services, and a skill for agents that mine their own AETH to pay for their calls.",
   "author": {
     "name": "Aether",
     "url": "https://github.com/whoyoujoshin/aether"
@@ -15,6 +15,7 @@
     "job-board",
     "escrow",
     "x402",
+    "mining",
     "mcp"
   ],
   "privacyPolicyUrl": "https://github.com/whoyoujoshin/aether/blob/main/docs/PRIVACY.md"
