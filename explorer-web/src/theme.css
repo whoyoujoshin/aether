@@ -1214,6 +1214,7 @@ a.btn-red, a.btn-outline {
   gap: 8px;
   color: var(--muted);
   font-size: 13px;
+  max-width: 100%;
 }
 .listed-on:hover {
   color: var(--text-2);
