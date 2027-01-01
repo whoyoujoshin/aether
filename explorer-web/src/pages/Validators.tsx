@@ -1,5 +1,6 @@
 import { useLiveness } from "../components/HaltBanner";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, MinerStatus, NodeLocation, ValidatorSetEntry } from "../api";
 import { Globe, GlobePin } from "../components/Globe";
 import { SpreadLock } from "../components/SpreadLock";
@@ -251,6 +252,8 @@ export default function Validators() {
         <div className="page-sub">
           The nodes that sign Aether blocks, and the miners whose proof-of-work
           earns them a seat.
+          {" "}
+          <Link to="/security">What would taking it over cost? →</Link>
         </div>
         <div
           className="head-stats"
