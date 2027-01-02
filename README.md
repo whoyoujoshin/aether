@@ -1,5 +1,7 @@
 # Aether (AETH)
 
+[![Aether (aethchain.org, aether-1) paid services on x402-list](https://x402-list.com/badge/aether-aethchain-org-aether-1-paid-services.svg?data=uptime)](https://x402-list.com/services/aether-aethchain-org-aether-1-paid-services?utm_source=badge&utm_medium=referral&utm_campaign=embed)
+
 Aether is a sovereign, staking-free proof-of-work blockchain built on Cosmos SDK and CometBFT. Validators are selected by real, tracked **native mining work** — not bonded capital — and account transactions require **ML-DSA-44 (Dilithium2 / FIPS 204)** signatures from genesis.
 
 **Technical design:** see the full [Technical Whitepaper](docs/WHITEPAPER.md).
