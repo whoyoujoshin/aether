@@ -1,0 +1,88 @@
+# Dependabot: what it may open pull requests for, weekly (Mondays, with
+# the vulncheck workflow's weekly run).
+#
+# - GitHub Actions: version updates, one grouped pull request. Every action
+#   in .github/workflows is pinned to a commit SHA with its version in a
+#   comment; Dependabot moves both together.
+# - Go modules, npm, pip and cargo: security updates only (open-pull-requests-limit: 0
+#   turns version updates off and leaves security updates on), grouped per
+#   ecosystem. A routine bump of the Cosmos SDK, CometBFT or ibc-go changes
+#   aetherd's bytes and may change consensus, so those are made by hand,
+#   by height, never from a weekly pull request. scripts/rc/vulncheck.sh
+#   and scripts/rc/npm-audit.sh are the gate either way.
+#
+# Security updates also need "Dependabot security updates" turned on in
+# the repository's settings (Settings -> Advanced Security).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+    ignore:
+      # Pinned to the 1.81.0 toolchain on purpose: newer rustc emits
+      # bulk-memory, which the CosmWasm VM refuses (contract.yml).
+      - dependency-name: dtolnay/rust-toolchain
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: gomod
+    directories:
+      - /
+      - /arbiter
+      - /sim
+      - /worker
+      - /bench
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 0
+    groups:
+      go-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directories:
+      - /clients/ts
+      - /clients/eliza
+      - /desktop
+      - /dex
+      - /explorer-web
+      - /extension
+      - /scripts/x402/base
+      - /x402gateway-web
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /clients/python
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 0
+    groups:
+      pip-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /contracts/aether-swap
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 0
+    groups:
+      cargo-security:
+        applies-to: security-updates
+        patterns: ["*"]
