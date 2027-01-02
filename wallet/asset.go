@@ -113,12 +113,21 @@ var TestnetUSDC = USDCSetting{
 	Issuer:    "Injective",
 }
 
+// MainnetUSDCChannel is Aether's end of its transfer channel to Injective
+// on aether-1 (injective-1's end is channel-516; opened 2026-12-19,
+// docs/INJECTIVE-MAINNET.md). channel-0 is Osmosis's. Circle's USDC over
+// it is the USDC x/inflowcap lists (governance proposal 3, cap 5,000
+// USDC), and its denom on Aether is MainnetUSDCDenom.
+const (
+	MainnetUSDCChannel = "channel-1"
+	MainnetUSDCDenom   = "ibc/ED4C195406CEFBAC6CF3AA64BBF84292910D27B51C78D81374101F9424BC1EC1"
+)
+
 // MainnetUSDC is the USDC aether-1's tools accept: Circle's USDC on
 // Injective (injective-1) over Aether's channel to Injective. The channel
-// is a parameter because it exists only once the path is opened after
-// launch, and IBC channel IDs go to whoever opens a channel first: use
-// the one that was checked and listed in x/inflowcap
-// (docs/IBC-INFLOW-CAP.md, "Listing on aether-1").
+// is a parameter because IBC channel IDs go to whoever opens a channel
+// first: the one that was checked and listed in x/inflowcap is
+// MainnetUSDCChannel (docs/IBC-INFLOW-CAP.md, "Listing on aether-1").
 func MainnetUSDC(channel string) USDCSetting {
 	return USDCSetting{Path: "transfer/" + channel, BaseDenom: InjectiveMainnetUSDCBaseDenom, Issuer: "Injective"}
 }

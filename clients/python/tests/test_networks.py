@@ -59,7 +59,15 @@ class TestNetworks(unittest.TestCase):
         m = AetherClient("http://localhost:26657", network="mainnet", usdc_path="transfer/channel-7")
         self.assertEqual(m.chain_id, "aether-1")
         self.assertEqual(m.assets.by_symbol("USDC").origin, "Injective over transfer/channel-7")
-        self.assertIsNone(AetherClient("http://localhost:26657", network="mainnet").assets.by_symbol("USDC"))
+        for c in FILE["usdcAssets"]:
+            n = network_by_name(c["network"])
+            for client in (AetherClient(network=n.name), AetherClient("http://localhost:26657", network=n.name),
+                           AetherClient(chain_id=n.chain_id), AetherClient()):
+                usdc = client.assets.by_symbol("USDC")
+                self.assertEqual((usdc.symbol, usdc.denom, usdc.base_unit, usdc.decimals, usdc.origin),
+                                 (c["symbol"], c["denom"], c["baseUnit"], c["decimals"], c["origin"]))
+        self.assertIsNone(AetherClient("http://x", chain_id="aether-rc-dev").assets.by_symbol("USDC"),
+                          "a devnet has none unless given")
         with self.assertRaisesRegex(ValueError, "is chain aether-1"):
             AetherClient("http://x", chain_id="aether-testnet-1", network="mainnet")
         self.assertEqual(AetherClient().chain_id, "aether-1", "no network: aether-1")

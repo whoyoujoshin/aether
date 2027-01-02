@@ -136,7 +136,7 @@ func main() {
 	listen := flag.String("listen", ":8402", "address to serve on")
 	upstream := flag.String("upstream", "", "URL of the API to charge for (required)")
 	payTo := flag.String("pay-to", "", "address payments go to (required)")
-	price := flag.String("price", "", `price per request with its unit, which also picks the asset everything is charged in: e.g. "0.01 AETH", or "0.05 USDC" with --usdc-channel or --usdc-path (required)`)
+	price := flag.String("price", "", `price per request with its unit, which also picks the asset everything is charged in: e.g. "0.01 AETH", or "0.05 USDC" (on aether-1 that is Circle's USDC from Injective; on another chain it needs --usdc-channel or --usdc-path) (required)`)
 	usdc := wallet.USDCFlags(flag.CommandLine, wallet.USDCSetting{})
 	payFees := wallet.FeeFlags(flag.CommandLine) // what prepaid payouts and pull collections pay for gas
 	escrowFlags := addEscrowFlags(flag.CommandLine)
@@ -245,7 +245,7 @@ func main() {
 	} else if warning != "" {
 		log.Print(warning)
 	}
-	assets, err := wallet.NewAssetsFor(*usdc)
+	assets, err := wallet.NewAssetsFor(wallet.USDCForChain(*chainID, *usdc))
 	if err != nil {
 		log.Fatalf("invalid USDC setting: %v", err)
 	}

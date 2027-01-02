@@ -86,10 +86,15 @@ func TestNetwork_MainnetDefaults(t *testing.T) {
 	require.Equal(t, wallet.MainnetUSDC("channel-7"), *usdc, "a path alone is Circle's USDC on Injective")
 	require.NoError(t, checkRealFundsKeyring())
 
-	// Without a USDC path, AETH only: the channel isn't open yet.
+	// Without a USDC flag: the network's own, Circle's USDC from
+	// Injective over channel-1.
 	fs, network, usdc = networkFlags(t, "--network", "mainnet")
 	require.NoError(t, applyNetwork(fs, *network, usdc))
-	require.Equal(t, wallet.USDCSetting{}, *usdc)
+	require.Equal(t, wallet.MainnetUSDC("channel-1"), *usdc)
+	asset, ok, err := usdc.Asset()
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, wallet.MainnetUSDCDenom, asset.Denom)
 }
 
 func TestNetwork_GivenFlagsWinAndConflictsAreRefused(t *testing.T) {

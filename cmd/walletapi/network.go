@@ -27,6 +27,9 @@ func applyNetwork(fs *flag.FlagSet, name string, usdc *wallet.USDCSetting) error
 	if name == "" {
 		if n, ok := wallet.NetworkForChain(chainID); ok {
 			network = n.Name
+			if usdc != nil {
+				*usdc = n.USDCWith(*usdc)
+			}
 		}
 		return nil
 	}

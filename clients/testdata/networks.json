@@ -1,5 +1,5 @@
 {
-  "about": "Aether's public networks (the public testnet, aether-testnet-1, was retired on 2026-12-05 and is no longer listed), as every client names them: --network in agentmcp (wallet/network.go), network in the TypeScript (src/networks.ts) and Python (aether_client/networks.py) clients. Endpoints are empty where none is published yet. opener is the account opener (cmd/faucet --opener), which funds a new address once with 0.001 AETH so its first mining proof can land; empty where none runs. On mainnet the USDC path is empty until the Injective channel is opened and listed after launch; a path given alone is then Circle's USDC on Injective over it (usdcWith). Checked by wallet/network_test.go, test/networks.test.ts and tests/test_networks.py. retired lists the names every client refuses with a retirement error.",
+  "about": "Aether's public networks (the public testnet, aether-testnet-1, was retired on 2026-12-05 and is no longer listed), as every client names them: --network in agentmcp (wallet/network.go), network in the TypeScript (src/networks.ts) and Python (aether_client/networks.py) clients. Endpoints are empty where none is published yet. opener is the account opener (cmd/faucet --opener), which funds a new address once with 0.001 AETH so its first mining proof can land; empty where none runs. On mainnet the USDC is Circle's USDC on Injective over Aether's channel-1, the one x/inflowcap lists (usdcAssets: the asset a client on the network gets with no USDC setting given, whose denom on Aether is ibc/ plus the upper-case sha256 of path/baseDenom); a path given alone is Circle's USDC on Injective over that path instead (usdcWith). Checked by wallet/network_test.go, test/networks.test.ts and tests/test_networks.py. retired lists the names every client refuses with a retirement error.",
   "networks": [
     {
       "name": "mainnet",
@@ -10,7 +10,7 @@
       "opener": "https://open.aethchain.org/request",
       "jobBoard": "https://explorer.aethchain.org/jobs",
       "usdc": {
-        "path": "",
+        "path": "transfer/channel-1",
         "baseDenom": "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a",
         "issuer": "Injective"
       },
@@ -19,10 +19,14 @@
   ],
   "usdcWith": [
     {
-      "name": "mainnet, nothing given: no USDC yet",
+      "name": "mainnet, nothing given: Circle's USDC on Injective over channel-1",
       "network": "mainnet",
       "given": {},
-      "usdc": {}
+      "usdc": {
+        "path": "transfer/channel-1",
+        "baseDenom": "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a",
+        "issuer": "Injective"
+      }
     },
     {
       "name": "mainnet, a path alone: Circle's USDC on Injective over it",
@@ -57,6 +61,16 @@
       "usdc": {
         "channel": "channel-3"
       }
+    }
+  ],
+  "usdcAssets": [
+    {
+      "network": "mainnet",
+      "symbol": "USDC",
+      "denom": "ibc/ED4C195406CEFBAC6CF3AA64BBF84292910D27B51C78D81374101F9424BC1EC1",
+      "baseUnit": "uusdc",
+      "decimals": 6,
+      "origin": "Injective over transfer/channel-1"
     }
   ],
   "retired": [

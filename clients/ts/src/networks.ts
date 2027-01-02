@@ -21,9 +21,9 @@ export interface Network {
   opener: string;
   jobBoard: string;
   /**
-   * The USDC its tools accept. On mainnet the base denom and issuer are known
-   * (Circle's USDC on Injective) but the path is "" until the Injective
-   * channel is opened and listed after launch.
+   * The USDC its tools accept, path "" where the network has none. On
+   * mainnet: Circle's USDC on Injective over Aether's channel-1, the one
+   * x/inflowcap lists (ibc/ED4C1954…1EC1 on Aether).
    */
   usdc: { path: string; baseDenom: string; issuer: string };
   /** Funds have real value: keep keys encrypted; nothing hands out free funds. */
@@ -38,7 +38,7 @@ export const MAINNET: Network = {
   faucet: "",
   opener: "https://open.aethchain.org/request",
   jobBoard: "https://explorer.aethchain.org/jobs",
-  usdc: { path: "", baseDenom: "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a", issuer: "Injective" },
+  usdc: { path: "transfer/channel-1", baseDenom: "erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a", issuer: "Injective" },
   real: true,
 };
 
@@ -69,7 +69,7 @@ export function networkForChain(chainId: string): Network | undefined {
  * What given leaves out of the USDC setting, from the network's: given only
  * a path on mainnet, it is Circle's USDC on Injective over it, not Noble's
  * uusdc, which a bare path otherwise means. Nothing given: the network's own
- * USDC, if its path is open.
+ * USDC, if it has one.
  */
 export function usdcWith(n: Network, given: UsdcSetting): UsdcSetting {
   const empty = !given.usdcChannel && !given.usdcPath && !given.usdcBaseDenom && !given.usdcIssuer;

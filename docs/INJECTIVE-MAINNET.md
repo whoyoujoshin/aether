@@ -370,15 +370,77 @@ aetherd tx governance submit-param-change-proposal /root/usdc-listing.json 25000
 sudo systemctl start aether-powminer
 ```
 
+**Submitted as proposal 3** (voting ends 2027-01-03, about 14:09 UTC):
+`channel-1`, `erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a`, cap
+5,000 USDC.
+
 ### 8. After the listing
 
-- **A client release:** `wallet.MainnetNetwork.USDC.Path =
-  "transfer/channel-<a>"`, so agentmcp, the TS/Python clients, Aether Pay
-  and the explorer know USDC on Aether by default (today `--usdc-path`
-  gives it by hand).
+**What USDC on Aether is.** Circle's USDC on Injective, over Aether's
+`channel-1` (Injective's `channel-516`). Its denom on Aether is
+
+```
+ibc/ED4C195406CEFBAC6CF3AA64BBF84292910D27B51C78D81374101F9424BC1EC1
+```
+
+`ibc/` plus the SHA-256 of
+`transfer/channel-1/erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a`
+(`wallet.MainnetUSDCDenom`; `TestNetworks_MainnetUSDCDenom` works it out
+from the trace). The same USDC arriving any other way (USDC.inj from
+Osmosis over `channel-0`, say) has another denom, is refused by the
+inflow cap, and is never shown as USDC.
+
+**Check, once the proposal has executed** (it executes in the block its
+voting period ends, if it passed):
+
+1. **The entry is there.** `get_inflow_caps` on the hosted MCP
+   (`https://mcp.aethchain.org/mcp`), or on a node:
+
+   ```bash
+   aetherd q inflowcap caps --node https://rpc.aethchain.org:443
+   ```
+
+   One entry: `channel-1`, base denom
+   `erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a`, voucher
+   `ibc/ED4C…1EC1`, cap `5000000000`, supply 0, in flight 0, room
+   `5000000000`. An empty list means the proposal didn't pass or hasn't
+   executed: nothing below works until it has.
+2. **A 1 USDC test transfer** from Injective to a fresh Aether account
+   (32-byte `aether1…` address; the recipient guard refuses 20-byte
+   ones), from any Injective wallet holding Circle's USDC, over
+   `channel-516`, or from the relayer key as in step 6 if it has been
+   sent 1 USDC (`$SEND -send 1000000erc20:0xa00C59fF5a080D2b954d0c75e46E22a0c371235a`). `aether-inbound-injective` relays it within
+   seconds. Then:
+   - the account's balance shows `1000000` of `ibc/ED4C…1EC1`, and
+     `get_balance` names it "1 USDC" (origin "Injective over
+     transfer/channel-1");
+   - `get_inflow_caps` shows supply `1000000`, room `4999000000`;
+   - the explorer's address page labels it USDC, and Aether Pay lists
+     "USDC (Injective)" under the AETH balance with "Arrived from
+     Injective" in the history.
+3. **Home again:** send it back over `channel-1` and check the supply
+   returns to 0 and Injective's escrow for `channel-516` released it
+   (`aether-outbound-injective` relays that leg).
+4. **Over the cap is refused:** not worth 5,000 USDC to test on mainnet;
+   the testnet check (88 USDC against 87 of room, refunded on Injective)
+   and `scripts/rc/injective-path.sh` cover it.
+
+**What follows:**
+
+- **The client release (built, merges once proposal 3 has passed):**
+  `wallet.MainnetNetwork.USDC` names `transfer/channel-1`
+  (`wallet.MainnetUSDCChannel`), so with no flag agentmcp, the TS/Python
+  clients and `aether-mcp`, Aether Pay, the explorer, the paywall
+  (`--price "0.01 USDC"`) and agentservices know USDC on aether-1. Until
+  the tools on Tokyo are redeployed from it they show the voucher as an
+  unrecognized `ibc/…` token (the hosted MCP, the explorer), which is
+  harmless.
 - **Gas in USDC (optional, per node):** operators who want it add
-  `0.0005ibc/<USDC hash>` to `minimum-gas-prices` (decided 2026-11-03).
-  Fees in USDC already reach the treasury (`app/fees.go`).
+  `0.0005ibc/ED4C195406CEFBAC6CF3AA64BBF84292910D27B51C78D81374101F9424BC1EC1`
+  to `minimum-gas-prices` (decided 2026-11-03; [OPERATOR.md](OPERATOR.md)
+  says what a node that doesn't does: it refuses fees paid only in USDC,
+  nothing else). Fees in USDC already reach the treasury
+  (`app/fees.go`).
 - **Registry:** `_IBC/aether-injective.json` in the chain registry.
 - **Docs:** a "Moving USDC" page beside
   [BRING-AETH-HOME.md](BRING-AETH-HOME.md).
@@ -398,8 +460,11 @@ Nothing already built needs undoing. In order of what it touches:
   `channel-0`. Moving USDC from Osmosis to Aether means sending it back
   to Injective first (two transfers; Aether has no packet forwarding).
   Aether Pay's Buy and Sell keep working through Osmosis as they are.
-- **Aether Pay:** shows USDC on Aether once the client release names the
-  path. Its Osmosis USDC line stays.
+- **Aether Pay:** shows USDC on Aether ("USDC (Injective)", with the
+  account's assets; Send sends it to another Aether address) from the
+  client release that names the path. Its "USDC on Osmosis" line and Buy
+  and Sell stay, and stay a different token: the pool trades USDC held
+  on Osmosis.
 - **London:** no change needed (inbound on Tokyo relays). Adding
   Helicase for Injective is optional, at a planned restart.
 - **Spread lock:** lifted 2026-12-13, so the listing is allowed.

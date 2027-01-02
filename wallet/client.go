@@ -170,7 +170,11 @@ type Transaction struct {
 // sees money move to or from. Computed per call, not at package init:
 // the bech32 prefix is only set once the program starts.
 func moduleAccountName(address string) string {
-	for _, name := range []string{"pow", "treasury", "fee_collector", "governance"} {
+	// "transfer" is IBC's: a token from another chain (USDC from Injective)
+	// is minted there and paid out on arrival, and burned there when sent
+	// back. AETH to and from another chain moves through a channel's
+	// escrow account instead, which is not a module account.
+	for _, name := range []string{"pow", "treasury", "fee_collector", "governance", "transfer"} {
 		if authtypes.NewModuleAddress(name).String() == address {
 			return name
 		}

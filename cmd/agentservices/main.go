@@ -95,6 +95,7 @@ func main() {
 	app.SetAddressPrefixes()
 	listen := flag.String("listen", "127.0.0.1:8500", "address to serve on; keep it on loopback, behind the paywalls")
 	grpcEndpoint := flag.String("grpc", "localhost:9090", "node gRPC endpoint")
+	chainID := flag.String("chain-id", wallet.DefaultNetwork.ChainID, "the node's chain ID: on a public network its USDC is known without the --usdc-* flags")
 	usdc := wallet.USDCFlags(flag.CommandLine, wallet.USDCSetting{})
 	decoy := flag.String("decoy-address", "", "also serve the payments benchmark's decoys (decoys.go), naming this address; never list them")
 	infKeyFile := flag.String("inference-key-file", "", "also serve /inference, with the OpenRouter API key in this file (inference.go)")
@@ -116,7 +117,7 @@ func main() {
 		}
 	}
 
-	assets, err := wallet.NewAssetsFor(*usdc)
+	assets, err := wallet.NewAssetsFor(wallet.USDCForChain(*chainID, *usdc))
 	if err != nil {
 		log.Fatal(err)
 	}
