@@ -28,16 +28,21 @@ jobs:
     name: Build Windows installer
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+          # A release (a tag, through release.yml) takes nothing from a
+          # cache an earlier run wrote.
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') && 'npm' || '' }}
           cache-dependency-path: desktop/package-lock.json
 
       - name: Install
@@ -70,7 +75,7 @@ jobs:
           cat desktop/dist/win-unpacked/resources/app-update.yml
           for f in desktop/dist/latest.yml desktop/dist/testnet.yml; do [ -f "$f" ] && { echo "== $f"; cat "$f"; }; done; true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: aether-pay-windows
           path: |
@@ -84,16 +89,21 @@ jobs:
     name: Build macOS apps
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+          # A release (a tag, through release.yml) takes nothing from a
+          # cache an earlier run wrote.
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') && 'npm' || '' }}
           cache-dependency-path: desktop/package-lock.json
 
       - name: Install
@@ -129,7 +139,7 @@ jobs:
             lipo -archs "$app/Contents/MacOS/Aether Pay"
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: aether-pay-mac
           path: desktop/dist/Aether-Pay-*-mac-*.dmg
@@ -139,16 +149,21 @@ jobs:
     name: Build Linux packages
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+          # A release (a tag, through release.yml) takes nothing from a
+          # cache an earlier run wrote.
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') && 'npm' || '' }}
           cache-dependency-path: desktop/package-lock.json
 
       - name: Install
@@ -200,7 +215,7 @@ jobs:
           pkill -f 'Aether-Pay' || true
           rm -f app.log
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: aether-pay-linux
           path: |
